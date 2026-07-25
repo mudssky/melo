@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom'
 
 import { ErrorBoundary } from '@/app/ErrorBoundary'
 import { AppRoutes } from '@/app/routes'
+import { I18nProvider } from '@/i18n'
 
 import '@/styles/global.css'
 
@@ -25,9 +26,11 @@ createRoot(rootElement).render(
   <StrictMode>
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
+        <I18nProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </I18nProvider>
       </QueryClientProvider>
     </ErrorBoundary>
   </StrictMode>,

@@ -30,16 +30,4 @@ export function PlaylistsPage() {
   )
 }
 
-/**
- * 设置占位页。
- *
- * @returns 页面节点
- */
-export function SettingsPage() {
-  return (
-    <section className={styles.page}>
-      <h1 className={styles.pageTitle}>Settings</h1>
-      <p className={styles.pageHint}>设置页面占位，连接与主题配置后续接入。</p>
-    </section>
-  )
-}
+export { SettingsPage } from '@/features/settings'

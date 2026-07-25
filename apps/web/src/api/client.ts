@@ -2,6 +2,8 @@ import type { ApiResponse } from './types'
 
 /** 未配置环境变量时的默认 daemon 地址。 */
 export const DEFAULT_MELO_BASE_URL = 'http://127.0.0.1:38123'
+/** localStorage 中用户配置的 daemon base URL 键名。 */
+export const BASE_URL_STORAGE_KEY = 'melo.baseUrl'
 
 /**
  * API 业务错误（HTTP 成功但 envelope code != 0，或传输层失败）。
@@ -21,14 +23,50 @@ export class ApiClientError extends Error {
 }
 
 /**
+ * 读取 localStorage 中用户保存的 base URL。
+ *
+ * @returns 去掉尾部斜杠的 URL；未配置或不可用时返回 null
+ */
+export function getStoredBaseUrl(): string | null {
+  if (typeof localStorage === 'undefined') {
+    return null
+  }
+  try {
+    const raw = localStorage.getItem(BASE_URL_STORAGE_KEY)
+    if (raw === null) {
+      return null
+    }
+    const trimmed = raw.trim().replace(/\/$/, '')
+    return trimmed.length > 0 ? trimmed : null
+  } catch {
+    // 隐私模式等场景下 localStorage 可能不可用
+    return null
+  }
+}
+
+/**
+ * 将 daemon base URL 持久化到 localStorage。
+ *
+ * @param url 用户输入的 base URL
+ */
+export function setStoredBaseUrl(url: string): void {
+  const normalized = url.trim().replace(/\/$/, '')
+  localStorage.setItem(BASE_URL_STORAGE_KEY, normalized)
+}
+
+/**
  * 解析 API 客户端 baseURL。
  *
- * 优先级：`VITE_MELO_BASE_URL` > 默认 `http://127.0.0.1:38123`。
- * 开发态若希望走 Vite proxy，可将 `VITE_MELO_BASE_URL` 设为空字符串。
+ * 优先级：localStorage `melo.baseUrl` > `VITE_MELO_BASE_URL` > 默认 `http://127.0.0.1:38123`。
+ * 开发态若希望走 Vite proxy，可将 `VITE_MELO_BASE_URL` 设为空字符串，且不写入 localStorage。
  *
  * @returns 去掉尾部斜杠后的 baseURL
  */
 export function getBaseUrl(): string {
+  const stored = getStoredBaseUrl()
+  if (stored !== null) {
+    return stored
+  }
   const envValue = import.meta.env.VITE_MELO_BASE_URL
   if (typeof envValue === 'string') {
     return envValue.replace(/\/$/, '')
