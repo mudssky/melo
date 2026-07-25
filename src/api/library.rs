@@ -1,6 +1,9 @@
 use axum::{
     Json,
+    body::Body,
     extract::{Path, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder};
 use serde::{Deserialize, Serialize};
@@ -197,6 +200,13 @@ pub struct LibraryArtworkResponse {
     pub source_kind: String,
     /// 封面路径（sidecar 时有值）。
     pub source_path: Option<String>,
+}
+
+/// 歌曲封面字节查询参数。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema, IntoParams)]
+pub struct LibrarySongArtworkQuery {
+    /// 尺寸：`thumb` 或 `full`（默认 full）。
+    pub size: Option<String>,
 }
 
 /// 规范化分页参数。
@@ -700,4 +710,166 @@ pub async fn artwork(
         source_kind: record.source_kind,
         source_path: record.source_path,
     })))
+}
+
+/// 返回歌曲封面字节（支持 full/thumb，以及简单 Range）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `song_id`：歌曲 ID
+/// - `query`：尺寸参数
+/// - `headers`：请求头（读取 Range）
+///
+/// # 返回值
+/// - `Result<Response, ApiError>`：图片字节或 404
+#[utoipa::path(
+    get,
+    path = "/api/library/songs/{id}/artwork",
+    params(
+        ("id" = i64, Path, description = "歌曲 ID"),
+        LibrarySongArtworkQuery
+    ),
+    responses(
+        (status = 200, description = "封面图片字节"),
+        (status = 206, description = "封面图片字节（Range）"),
+        (status = 404, description = "无封面")
+    )
+)]
+pub async fn song_artwork(
+    State(state): State<AppState>,
+    Path(song_id): Path<i64>,
+    Query(query): Query<LibrarySongArtworkQuery>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let size = query
+        .size
+        .as_deref()
+        .unwrap_or("full")
+        .trim()
+        .to_ascii_lowercase();
+    if size != "full" && size != "thumb" {
+        return Err(ApiError::invalid_request("invalid_artwork_size"));
+    }
+
+    let cover = state
+        .library
+        .artwork_bytes_for_song(song_id, &size)
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(|| ApiError {
+            status: StatusCode::NOT_FOUND,
+            code: 1404,
+            msg: format!("artwork_not_found:song:{song_id}"),
+        })?;
+
+    let range_header = headers
+        .get(header::RANGE)
+        .and_then(|value| value.to_str().ok());
+    Ok(image_bytes_response(cover.bytes, &cover.mime, range_header))
+}
+
+/// 构造图片字节响应，支持简单 `bytes=start-end` Range。
+///
+/// # 参数
+/// - `bytes`：完整图片字节
+/// - `mime`：Content-Type
+/// - `range_header`：可选 Range 头
+///
+/// # 返回值
+/// - `Response`：200 或 206 响应
+fn image_bytes_response(bytes: Vec<u8>, mime: &str, range_header: Option<&str>) -> Response {
+    let total = bytes.len() as u64;
+    let content_type = HeaderValue::from_str(mime)
+        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+
+    if let Some(range) = range_header.and_then(parse_bytes_range) {
+        let (start, end_inclusive) = clamp_range(range, total);
+        if start >= total {
+            return (
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [(header::CONTENT_RANGE, format!("bytes */{total}"))],
+            )
+                .into_response();
+        }
+        let end = end_inclusive.min(total.saturating_sub(1));
+        let slice = bytes[start as usize..=end as usize].to_vec();
+        let content_range = format!("bytes {start}-{end}/{total}");
+        return (
+            StatusCode::PARTIAL_CONTENT,
+            [
+                (header::CONTENT_TYPE, content_type),
+                (
+                    header::CONTENT_RANGE,
+                    HeaderValue::from_str(&content_range)
+                        .unwrap_or_else(|_| HeaderValue::from_static("bytes */0")),
+                ),
+                (header::ACCEPT_RANGES, HeaderValue::from_static("bytes")),
+                (
+                    header::CONTENT_LENGTH,
+                    HeaderValue::from_str(&slice.len().to_string())
+                        .unwrap_or_else(|_| HeaderValue::from_static("0")),
+                ),
+            ],
+            Body::from(slice),
+        )
+            .into_response();
+    }
+
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::ACCEPT_RANGES, HeaderValue::from_static("bytes")),
+            (
+                header::CONTENT_LENGTH,
+                HeaderValue::from_str(&total.to_string())
+                    .unwrap_or_else(|_| HeaderValue::from_static("0")),
+            ),
+        ],
+        Body::from(bytes),
+    )
+        .into_response()
+}
+
+/// 解析 `bytes=start-end` Range（仅支持单段）。
+///
+/// # 参数
+/// - `header`：Range 头值
+///
+/// # 返回值
+/// - `Option<(u64, Option<u64>)>`：start 与可选 end
+fn parse_bytes_range(header: &str) -> Option<(u64, Option<u64>)> {
+    let header = header.trim();
+    let rest = header.strip_prefix("bytes=")?;
+    // 多段 Range 暂不支持
+    if rest.contains(',') {
+        return None;
+    }
+    let (start_text, end_text) = rest.split_once('-')?;
+    if start_text.is_empty() {
+        // suffix form bytes=-N：取末尾 N 字节，这里简化为从 0 开始
+        let suffix: u64 = end_text.parse().ok()?;
+        return Some((0, Some(suffix.saturating_sub(1))));
+    }
+    let start: u64 = start_text.parse().ok()?;
+    let end = if end_text.is_empty() {
+        None
+    } else {
+        Some(end_text.parse().ok()?)
+    };
+    Some((start, end))
+}
+
+/// 将 Range 夹紧到文件长度。
+///
+/// # 参数
+/// - `range`：解析后的 start/end
+/// - `total`：总字节数
+///
+/// # 返回值
+/// - `(u64, u64)`：夹紧后的 inclusive 区间
+fn clamp_range(range: (u64, Option<u64>), total: u64) -> (u64, u64) {
+    let (start, end) = range;
+    let end = end.unwrap_or_else(|| total.saturating_sub(1));
+    (start, end)
 }

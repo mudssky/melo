@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod cover_cache;
 pub mod lofty_reader;
 pub mod lyrics;
 pub mod metadata;

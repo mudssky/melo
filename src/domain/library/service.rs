@@ -242,6 +242,22 @@ impl LibraryService {
         self.repository.artwork_for_song(song_id).await
     }
 
+    /// 返回歌曲封面字节（full / thumb）。
+    ///
+    /// # 参数
+    /// - `song_id`：歌曲 ID
+    /// - `size`：`thumb` 或 `full`
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<crate::domain::library::cover_cache::CoverBytes>>`：封面字节
+    pub async fn artwork_bytes_for_song(
+        &self,
+        song_id: i64,
+        size: &str,
+    ) -> MeloResult<Option<crate::domain::library::cover_cache::CoverBytes>> {
+        self.repository.artwork_bytes_for_song(song_id, size).await
+    }
+
     /// 返回指定歌曲的低频内容快照。
     ///
     /// # 参数
