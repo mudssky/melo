@@ -534,6 +534,39 @@ pub struct LibrarySettings {
     pub covers: CoverSettings,
 }
 
+/// Wasm 插件系统配置。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct PluginSettings {
+    /// 是否启用插件加载。
+    pub enabled: bool,
+    /// 插件目录列表；每项可为插件根（含 plugin.toml）或含多个子插件的父目录。
+    pub dirs: Vec<String>,
+    /// 每次 hook 调用的 fuel 配额。
+    pub fuel: u64,
+    /// 插件线性内存上限（字节）。
+    pub max_memory_bytes: usize,
+}
+
+impl Default for PluginSettings {
+    /// 默认关闭插件；开启后使用仓库 `plugins/` 与 100 万 fuel / 16MiB。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：默认配置
+    fn default() -> Self {
+        Self {
+            // 默认关闭，避免无配置环境意外加载外部 wasm。
+            enabled: false,
+            dirs: vec!["plugins".to_string()],
+            fuel: 1_000_000,
+            max_memory_bytes: 16 * 1024 * 1024,
+        }
+    }
+}
+
 /// 歌词子系统配置。
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct LibraryLyricsSettings {
@@ -641,6 +674,9 @@ pub struct Settings {
     /// 模板配置。
     #[serde(default)]
     pub templates: TemplateSettings,
+    /// Wasm 插件配置。
+    #[serde(default)]
+    pub plugins: PluginSettings,
 }
 
 impl Settings {
@@ -744,6 +780,14 @@ impl Settings {
             .set_default("library.lyrics.providers.lrclib.timeout_ms", 5000)
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("library.covers.max_bytes", 512u64 * 1024 * 1024)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("plugins.enabled", false)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("plugins.dirs", vec!["plugins".to_string()])
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("plugins.fuel", 1_000_000u64)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("plugins.max_memory_bytes", 16u64 * 1024 * 1024)
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
         let mut settings: Self = builder

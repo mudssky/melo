@@ -142,3 +142,13 @@ template = "{{ artist|sanitize }}/{{ album|default('Unknown Album')|sanitize }}/
 [playlists.smart.aimer]
 query = "artist:\"Aimer\""
 description = "All songs whose artist contains Aimer"
+
+[plugins]
+# 是否在 daemon 启动时加载 Wasm 插件。
+enabled = false
+# 插件目录：可为插件根目录（含 plugin.toml），或包含多个子插件的父目录。
+dirs = ["plugins"]
+# 每次 hook 调用的指令配额（fuel）。
+fuel = 1000000
+# 插件线性内存上限（字节）。
+max_memory_bytes = 16777216

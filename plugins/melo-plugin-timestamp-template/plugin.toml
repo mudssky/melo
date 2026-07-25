@@ -1,0 +1,9 @@
+name = "melo-plugin-timestamp-template"
+version = "0.1.0"
+description = "演示 organize_match：将目标路径固定到 timestamp-template/ 前缀下"
+entry = "plugin.wat"
+hooks = ["organize_match"]
+
+[permissions]
+# 默认禁网；声明 true 会被宿主拒绝加载
+network = false
