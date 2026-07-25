@@ -118,6 +118,10 @@ pub struct App {
     pub current_track_lyrics: Option<String>,
     /// 当前播放曲目的封面摘要。
     pub current_track_cover_summary: Option<String>,
+    /// 终端封面协议探测结果。
+    pub cover_protocol: crate::tui::cover::CoverProtocol,
+    /// 进程内封面栅格缓存。
+    pub cover_cache: crate::tui::cover::CoverCache,
     /// 曲目低频内容缓存。
     pub track_content_cache: BTreeMap<i64, crate::core::model::track_content::TrackContentSnapshot>,
     /// 当前等待远端确认的运行时动作。
@@ -185,6 +189,8 @@ impl App {
             current_track_song_id: None,
             current_track_lyrics: None,
             current_track_cover_summary: None,
+            cover_protocol: crate::tui::cover::CoverProtocol::Unsupported,
+            cover_cache: crate::tui::cover::CoverCache::new(16),
             track_content_cache: BTreeMap::new(),
             pending_runtime_action: None,
             pending_playlist_play: None,
@@ -749,6 +755,49 @@ impl App {
         content: crate::core::model::track_content::TrackContentSnapshot,
     ) {
         self.track_content_cache.insert(content.song_id, content);
+    }
+
+    /// 绑定当前播放歌曲到封面缓存焦点。
+    ///
+    /// # 参数
+    /// - `song_id`：当前歌曲 ID
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn set_cover_focus_song(&mut self, song_id: Option<i64>) {
+        self.cover_cache.set_active_song(song_id);
+    }
+
+    /// 应用后台封面加载结果。
+    ///
+    /// # 参数
+    /// - `result`：加载结果
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn apply_cover_load_result(&mut self, result: crate::tui::cover::CoverLoadResult) {
+        self.cover_cache.apply_load_result(result);
+    }
+
+    /// 返回当前封面状态摘要（含加载/失败）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `String`：摘要文案
+    pub fn current_cover_status_summary(&self) -> String {
+        let source_summary = self
+            .current_track_song_id
+            .and_then(|song_id| self.track_content_cache.get(&song_id))
+            .and_then(|content| content.artwork.as_ref())
+            .map(|artwork| artwork.terminal_summary.as_str())
+            .or(self.current_track_cover_summary.as_deref());
+        crate::tui::cover::cover_status_summary(
+            self.cover_cache.active_slot(),
+            self.cover_protocol,
+            source_summary,
+        )
     }
 
     /// 应用一份新的轻量播放运行时快照。

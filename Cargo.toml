@@ -73,6 +73,7 @@ unicode-width = "0.2.2"
 utoipa = { version = "5.4.0", features = ["axum_extras"] }
 utoipa-swagger-ui = { version = "9.0.2", features = ["axum"] }
 viuer = "0.10.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 toml = "0.8"
 sqlparser = "0.62"
 
