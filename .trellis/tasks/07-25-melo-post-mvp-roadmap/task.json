@@ -1,0 +1,47 @@
+{
+  "id": "melo-post-mvp-roadmap",
+  "name": "melo-post-mvp-roadmap",
+  "title": "Melo 后MVP能力路线图",
+  "description": "从一期设计§14.2非目标与后续能力中抽出 post-MVP 任务树；MVP 不阻塞，供后续版本规划",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-25",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-25-web-frontend",
+    "07-25-browser-local-playback",
+    "07-25-queue-persistence",
+    "07-25-online-lyrics-lrc",
+    "07-25-auto-tag-musicbrainz",
+    "07-25-beets-query-compat",
+    "07-25-beets-template-compat",
+    "07-25-cover-blob-storage",
+    "07-25-plugin-system-wasm",
+    "07-25-ws-library-playlist-broadcast",
+    "07-25-tui-cover-art",
+    "07-25-db-query-and-import-cli"
+  ],
+  "parent": null,
+  "relatedFiles": [
+    "docs/superpowers/specs/2026-04-09-melo-design.md",
+    "docs/superpowers/plans/2026-04-09-melo-phase-1.md",
+    "docs/superpowers/README.md"
+  ],
+  "notes": "",
+  "meta": {
+    "source": "docs/superpowers/specs/2026-04-09-melo-design.md",
+    "horizon": "post-mvp",
+    "created_from": "2026-04-09-melo-phase-1.md"
+  }
+}
