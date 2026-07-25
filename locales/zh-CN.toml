@@ -192,10 +192,12 @@ about = "删除过期临时歌单"
 
 [cli.db]
 about = "检查与维护 Melo 数据库"
-long_about = "检查与维护 Melo 数据库，包括路径发现、健康检查、备份与底层维护。"
+long_about = "检查与维护 Melo 数据库，包括路径发现、健康检查、备份、只读查询与底层维护。"
 after_help = """示例:
   melo db doctor
-  melo db backup ./backup/melo.db"""
+  melo db backup ./backup/melo.db
+  melo db query \"SELECT id, title FROM songs\" --limit 20
+  melo db import-beets --src ./beets.db"""
 
 [cli.db.path]
 about = "打印当前 SQLite 数据库路径"
@@ -214,6 +216,12 @@ about = "执行 SQLite VACUUM"
 
 [cli.db.backup]
 about = "在目标路径创建数据库备份"
+
+[cli.db.query]
+about = "对 Melo 数据库执行只读 SELECT"
+
+[cli.db.import-beets]
+about = "通过 scripts/beets_to_melo.py 导入 beets 库"
 
 [cli.config]
 about = "查看、编辑或校验生效配置"

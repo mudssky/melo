@@ -53,6 +53,18 @@ about = "一時プレイリストと static/smart を管理"
 
 [cli.db]
 about = "Melo データベースの点検と保守"
+long_about = "パス確認、ヘルスチェック、バックアップ、読み取り専用クエリ、低レベル保守を含む Melo データベース管理。"
+after_help = """例:
+  melo db doctor
+  melo db backup ./backup/melo.db
+  melo db query \"SELECT id, title FROM songs\" --limit 20
+  melo db import-beets --src ./beets.db"""
+
+[cli.db.query]
+about = "Melo データベースに対して読み取り専用 SELECT を実行"
+
+[cli.db.import-beets]
+about = "scripts/beets_to_melo.py 経由で beets ライブラリを取り込み"
 
 [cli.config]
 about = "設定の表示・編集・検証"

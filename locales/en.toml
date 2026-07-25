@@ -192,10 +192,12 @@ about = "Delete expired ephemeral playlists"
 
 [cli.db]
 about = "Inspect and maintain the Melo database"
-long_about = "Inspect and maintain the Melo database, including path discovery, health checks, backups, and low-level maintenance tasks."
+long_about = "Inspect and maintain the Melo database, including path discovery, health checks, backups, read-only queries, and low-level maintenance tasks."
 after_help = """Examples:
   melo db doctor
-  melo db backup ./backup/melo.db"""
+  melo db backup ./backup/melo.db
+  melo db query \"SELECT id, title FROM songs\" --limit 20
+  melo db import-beets --src ./beets.db"""
 
 [cli.db.path]
 about = "Print the current SQLite database path"
@@ -214,6 +216,12 @@ about = "Run SQLite VACUUM"
 
 [cli.db.backup]
 about = "Create a database backup at the given destination"
+
+[cli.db.query]
+about = "Run a read-only SELECT against the Melo database"
+
+[cli.db.import-beets]
+about = "Import a beets SQLite library via scripts/beets_to_melo.py"
 
 [cli.config]
 about = "Inspect, edit, or validate effective configuration"

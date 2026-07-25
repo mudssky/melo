@@ -336,8 +336,8 @@ pub enum Command {
     },
     #[command(
         about = "Inspect and maintain the Melo database",
-        long_about = "Inspect and maintain the Melo database, including path discovery, health checks, backups, and low-level maintenance tasks.",
-        after_help = "Examples:\n  melo db doctor\n  melo db backup ./backup/melo.db"
+        long_about = "Inspect and maintain the Melo database, including path discovery, health checks, backups, read-only queries, and low-level maintenance tasks.",
+        after_help = "Examples:\n  melo db doctor\n  melo db backup ./backup/melo.db\n  melo db query \"SELECT id, title FROM songs\" --limit 20\n  melo db import-beets --src ./beets.db"
     )]
     Db {
         #[command(subcommand)]
@@ -379,4 +379,29 @@ pub enum DbCommand {
     Vacuum,
     #[command(about = "Create a database backup at the given destination")]
     Backup { dest: Option<String> },
+    /// 只读 SQL 查询，解析器拒绝非 SELECT / DDL / DML。
+    #[command(about = "Run a read-only SELECT against the Melo database")]
+    Query {
+        /// 仅允许单条 SELECT 语句。
+        sql: String,
+        /// 最大返回行数（默认 100，硬上限 10000）。
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+    },
+    /// 包装 `scripts/beets_to_melo.py` 导入 beets 库。
+    #[command(
+        name = "import-beets",
+        about = "Import a beets SQLite library via scripts/beets_to_melo.py"
+    )]
+    ImportBeets {
+        /// beets SQLite 数据库路径。
+        #[arg(long)]
+        src: String,
+        /// 目标 Melo 数据库；默认使用生效配置中的路径。
+        #[arg(long)]
+        dest: Option<String>,
+        /// 仅打印计划，不执行迁移。
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+    },
 }

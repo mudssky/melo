@@ -532,6 +532,16 @@ async fn run_clap(
             )?;
             println!("{dest}");
         }
+        Some(Command::Db {
+            command: DbCommand::Query { sql, limit },
+        }) => {
+            crate::cli::db_query::run_db_query(&sql, limit).await?;
+        }
+        Some(Command::Db {
+            command: DbCommand::ImportBeets { src, dest, dry_run },
+        }) => {
+            crate::cli::import_beets::run_import_beets(&src, dest.as_deref(), dry_run).await?;
+        }
         Some(Command::Config { command }) => {
             crate::cli::config::run_config_command(command).await?;
         }
