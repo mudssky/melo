@@ -1,14 +1,16 @@
-# WebUI 脚手架与 API 客户端 — 设计
+# WebUI 脚手架 — 设计
 
-## 状态
-可在 start 前继续细化；伞形 design 已定栈与目录约定。
+## 必须落地
+1. `web/` 包 + Vite React-TS
+2. 全局 CSS 变量：完整复制 `design-system.md` §5 token
+3. AppShell 布局骨架（TopBar / Sidebar / Main / **空 PlayerBar 占位高度**）
+4. 暗色默认主题 class `theme-dark`
+5. Lucide 图标依赖
+6. API client + proxy
+7. 路由空页
 
-## 要点
-- 归属 `web/src/features/...` 见伞形 design  
-- API 契约以 OpenAPI 为准  
-- 依赖：无硬依赖；建议最先做
+## 占位高度
+PlayerBar 预留 `72–88px`，避免后续布局 CLS。
 
-## 待决（start 前关闭）
-1. 路由库（react-router）版本  
-2. 服务端状态库选型  
-3. UI 组件：轻量自研 vs 小组件库（保持 KISS）
+## 参考
+- 伞形 design / design-system

@@ -20,7 +20,7 @@
 ## 活跃任务地图
 
 ### A. WebUI 伞形（重点 · P1）
-父：`07-25-web-frontend`（React + Vite + TypeScript + Vitest + Biome）
+父：`07-25-web-frontend`（React + Vite + TypeScript + Vitest + Biome；**体验仿 APlayer**）
 
 | 子任务 | 职责 |
 |---|---|

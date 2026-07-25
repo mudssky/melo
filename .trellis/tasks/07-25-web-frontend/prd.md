@@ -8,6 +8,11 @@
 用 **React + Vite + TypeScript** 做浏览器 **遥控客户端**：浏览库/歌单、管理队列、控制 **daemon 本机播放**。  
 **不做** 浏览器内解码播放（见 `07-25-browser-local-playback`）。
 
+## 体验方向
+- **仿 APlayer**：底部播放器壳（封面、进度、控件、可展开列表、粉强调色）
+- 上方为库/歌单工作区（暗色 OLED）
+- 详见 `design-system.md`
+
 ## 技术栈（约定）
 - React + TypeScript + Vite
 - pnpm workspace 子包（路径在 scaffold design 敲定，建议 `web/`）
@@ -34,7 +39,8 @@
 ## 验收（伞形）
 - [ ] 五子任务全部完成或明确裁剪  
 - [ ] `pnpm qa`（含 web 包）通过  
-- [ ] 局域网可访问（开发 proxy 或静态托管说明）  
+- [ ] 局域网可访问（开发 proxy 或静态托管说明）
+- [ ] 播放器壳在布局/交互上可识别为 APlayer 取向（对照 design-system 清单）  
 - [ ] 文档：如何 `daemon start` + 打开 WebUI  
 
 ## 非目标
