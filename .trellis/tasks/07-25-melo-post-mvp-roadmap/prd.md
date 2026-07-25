@@ -1,88 +1,81 @@
 # Melo 后MVP能力路线图
 
 ## 状态
-**planning** — 仅规划占位，**不阻塞 MVP**。实现须单独 `task.py start` 并补齐 design/implement。
+**planning** — 不阻塞 MVP。实现须 `task.py start` 并补齐可执行 design/implement。
 
-创建日期：2026-07-25
+更新：2026-07-25（砍掉 auto-tag / beets 完整兼容；WebUI 升为 P1 并拆 5 子任务）
 
 ## 背景
+一期 MVP：`library + playlist + organize + playback + TUI`（设计 §14.1）。
+本树跟踪 **post-MVP** 能力；来源主要是 §14.2 非目标中「后续版本仍需要」的项，以及用户指定的重点 **WebUI（React）**。
 
-一期（MVP）目标见 `docs/superpowers/specs/2026-04-09-melo-design.md`：
-`library + playlist + organize + playback + TUI` 闭环。
+## 明确不做（本路线图内取消/归档）
+| 项 | 处理 |
+|---|---|
+| Auto-tag / MusicBrainz | 已 `cancelled` 归档，暂不需要 |
+| Beets 查询语法完整兼容 | 已归档 |
+| Beets 模板语法完整兼容 | 已归档 |
+| `melo db reset` | 永不默认纳入 |
 
-一期 **§14.2 明确不做** 与「后续能力」在 MVP 中刻意延后；本父任务把它们收成可追踪的 post-MVP 任务树，避免遗忘。
+## 活跃任务地图
 
-历史实现计划：`docs/superpowers/plans/2026-04-09-melo-phase-1.md`（任务勾选有历史偏差；以代码与已归档 Trellis 任务为准）。
+### A. WebUI 伞形（重点 · P1）
+父：`07-25-web-frontend`（React + Vite + TypeScript + Vitest + Biome）
 
-## MVP 已收敛（不在本父任务实现）
+| 子任务 | 职责 |
+|---|---|
+| `07-25-web-scaffold` | 包脚手架、路由壳、typed API client、CORS/baseURL |
+| `07-25-web-library` | 库浏览/搜索 UI |
+| `07-25-web-playlist-queue` | 歌单 + 队列管理 UI |
+| `07-25-web-player-shell` | 播放器壳 + 播放态 WS（**遥控 daemon 出声**） |
+| `07-25-web-settings-i18n` | 设置、连接、界面 i18n |
 
-已归档 superpowers 迁移 + 一期缺口（library/playlist/control/tui/help-i18n 等）。本路线图 **不重复** 这些能力。
+> **浏览器内解码播放** 不在 WebUI 一期切片：见 `07-25-browser-local-playback`（可后置）。
 
-## 任务地图（12 子任务）
+### B. 平台能力
+| 子任务 | 优先级 | 说明 |
+|---|---|---|
+| `07-25-queue-persistence` | P1 | 重启恢复 queue/会话 |
+| `07-25-ws-library-playlist-broadcast` | P2 | 库/歌单变更推送（Web 多标签友好） |
+| `07-25-browser-local-playback` | P2 | daemon/browser 双输出中的 browser 端 |
+| `07-25-online-lyrics-lrc` | P2 | 在线歌词 + LRC 结构化 |
+| `07-25-cover-blob-storage` | P3 | 封面 BLOB |
+| `07-25-tui-cover-art` | P3 | TUI 封面 |
+| `07-25-plugin-system-wasm` | P3 | Wasm 插件 |
+| `07-25-db-query-and-import-cli` | P3 | 安全 query / import 包装 |
 
-| 子任务 | 来源 | 建议优先级 | 说明 |
-|---|---|---|---|
-| `07-25-web-frontend` | §14.2 / §2 web | P2 | 浏览器遥控 UI，对接 daemon |
-| `07-25-browser-local-playback` | §14.2 / §2 双输出 | P2 | 浏览器内解码播放（非仅遥控本机 mpv） |
-| `07-25-queue-persistence` | §14.2 | P1 | queue/会话持久化恢复 |
-| `07-25-online-lyrics-lrc` | §14.2 / 歌词章 | P2 | 在线抓取 + LRC 时间轴入库 |
-| `07-25-auto-tag-musicbrainz` | §14.2 / 定位 | P3 | auto-tag / MusicBrainz |
-| `07-25-beets-query-compat` | §14.2 | P3 | beets 查询语法完整兼容 |
-| `07-25-beets-template-compat` | §14.2 | P3 | beets 模板语法完整兼容 |
-| `07-25-cover-blob-storage` | §14.2 | P3 | 封面原始 BLOB 存储 |
-| `07-25-plugin-system-wasm` | §14.2 / §15 | P3 | 对外插件（Wasm 优先） |
-| `07-25-ws-library-playlist-broadcast` | §11 限制解除 | P2 | 库/歌单变更 WS 广播 |
-| `07-25-tui-cover-art` | §12 增强项 | P3 | TUI 封面显示 |
-| `07-25-db-query-and-import-cli` | §4 内建不做项的后续评估 | P3 | 安全 query / import 包装 |
+## 建议分期
+### Phase 2a — Web 遥控可用 + 恢复
+1. queue-persistence（可与 Web 并行）
+2. web-scaffold → web-library → web-playlist-queue → web-player-shell → web-settings-i18n
+3. ws-library-playlist-broadcast（Web 实时性）
 
-## 建议分期（仅规划，非承诺）
-
-### Phase 2a — 体验与恢复（优先）
-1. queue-persistence  
-2. web-frontend（遥控本机 daemon）  
-3. ws-library-playlist-broadcast  
-4. tui-cover-art（可并行）
-
-### Phase 2b — 浏览器播放
-5. browser-local-playback（依赖/并行 web-frontend 的播放端抽象）
+### Phase 2b — 浏览器出声
+4. browser-local-playback
 
 ### Phase 2c — 内容增强
-6. online-lyrics-lrc  
-7. cover-blob-storage  
+5. online-lyrics-lrc / cover-blob-storage / tui-cover-art
 
-### Phase 3 — beets 深度 / 生态
-8. beets-query-compat  
-9. beets-template-compat  
-10. auto-tag-musicbrainz  
-11. plugin-system-wasm  
-12. db-query-and-import-cli（谨慎，避免高风险 reset）
+### Phase 3 — 生态
+6. plugin-system-wasm / db-query-and-import-cli
 
-## 依赖关系（硬依赖极少）
-
+## 依赖
 ```
-queue-persistence          ─┐
-ws-library-playlist-broadcast ─┼─ 可独立
-tui-cover-art              ─┘
-web-frontend  ──(soft)──► browser-local-playback
-online-lyrics-lrc ──(soft)──► cover/lyrics API 扩展
-beets-* / auto-tag / plugin / db-cli ── 相互独立
+web-scaffold ──► web-library
+             ├─► web-playlist-queue
+             └─► web-player-shell ──► web-settings-i18n（可并行于后半）
+queue-persistence ── 独立
+ws-library-playlist-broadcast ── soft：web 多标签更香
+browser-local-playback ── soft after web-player-shell（共享播放 UI 抽象）
 ```
 
 ## 父任务职责
+- 地图 / 分期 / 跨任务契约
+- 不写业务代码
+- 子任务 start 前须有可执行 design
 
-- 只维护任务地图、分期与跨任务契约  
-- **不写业务实现代码**  
-- 子任务 start 前须各自有可执行 design/implement  
-
-## 验收（父任务）
-
-- [x] 12 个子任务已创建且挂在本父任务下  
-- [x] 每个子任务有 PRD（来源、范围、非目标、验收草案）  
-- [x] 明确 **MVP 不实现** 本树能力  
-- [ ] （可选）与 `docs/superpowers/README.md` 交叉链接  
-
-## 非目标（本父任务本身）
-
-- 不在本任务内实现任一子能力  
-- 不把 MVP 回归债塞进本树（另开 fix 任务）  
-- 不把 `melo db reset` 高风险能力默认纳入  
+## 验收（规划层）
+- [x] 取消项已归档
+- [x] WebUI 拆为 5 子任务并挂在 web-frontend
+- [x] 其余活跃任务 PRD 补强
+- [x] React 技术栈写入 Web 契约

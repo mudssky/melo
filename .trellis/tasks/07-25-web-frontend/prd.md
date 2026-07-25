@@ -1,42 +1,47 @@
-# Web 前端遥控客户端
+# WebUI 遥控端（React）
 
 ## 状态
-**planning / post-MVP** — 不进入当前 MVP 实现。启动前须补 design.md + implement.md 并经确认。
-
-## 来源
-设计 §2、§14.2、§16.5  
-父任务：`07-25-melo-post-mvp-roadmap`
-
-## 优先级
-P2
+**planning / post-MVP · 重点**  
+伞形任务：本身不写业务页面，由 5 个子任务交付。
 
 ## 目标
-提供浏览器端遥控 UI：浏览库/歌单/队列、控制本机 daemon 播放。
+用 **React + Vite + TypeScript** 做浏览器 **遥控客户端**：浏览库/歌单、管理队列、控制 **daemon 本机播放**。  
+**不做** 浏览器内解码播放（见 `07-25-browser-local-playback`）。
 
-## 范围
+## 技术栈（约定）
+- React + TypeScript + Vite
+- pnpm workspace 子包（路径在 scaffold design 敲定，建议 `web/`）
+- Vitest + Testing Library；Biome + tsc
+- 数据：OpenAPI typed client；播放态 WebSocket
 
-### In scope
-- SPA（建议 Vite + 现有 Vitest 基线）
-- 对接既有 HTTP API 与播放态 WS
-- CORS/鉴权策略（至少局域网可用）
-- 与 help-i18n 或前端 i18n 的语言切换
+## 子任务拆分
 
-### Out of scope
-- 浏览器内解码播放（见 browser-local-playback）
-- 替代 TUI
-- 完整 redesign 后端 API
+| ID | 交付 |
+|---|---|
+| `07-25-web-scaffold` | 工程骨架 + API client + 布局壳 |
+| `07-25-web-library` | 库与搜索 |
+| `07-25-web-playlist-queue` | 歌单与队列 |
+| `07-25-web-player-shell` | 播放器底栏 + WS |
+| `07-25-web-settings-i18n` | 设置与 i18n |
 
-## 验收草案
-- [ ] 浏览器可完成 scan 结果浏览、playlist load、play/pause/next
-- [ ] 播放实际发生在 daemon 本机后端（mpv/rodio）
-- [ ] 基础 E2E 或组件测试（Vitest）
+## 用户故事（整体）
+1. 打开 WebUI，配置 daemon 地址，看到连接状态  
+2. 浏览 Songs/Artists/Albums，搜索曲目  
+3. 管理歌单并 load 到队列  
+4. 底栏 play/pause/next/prev/seek（遥控）  
+5. 界面中/英（与 `cli.locale` 或独立 web locale）
 
-## 可能涉及文件
-- `（新前端包，路径待 design 定）`
-- `src/daemon/server.rs CORS`
-- `docs/openapi`
+## 验收（伞形）
+- [ ] 五子任务全部完成或明确裁剪  
+- [ ] `pnpm qa`（含 web 包）通过  
+- [ ] 局域网可访问（开发 proxy 或静态托管说明）  
+- [ ] 文档：如何 `daemon start` + 打开 WebUI  
 
-## 备注
-- MVP 验收**不依赖**本任务。  
-- 实现时保持与现有 `ApiResponse` / daemon 边界兼容，除非 PRD 修订 breaking。  
-- 创建日：2026-07-25
+## 非目标
+- 浏览器本地播放  
+- auto-tag / beets 完整兼容  
+- 替换 TUI  
+
+## 来源
+设计 §2 web 后续、§14.2 Web 前端、§16.5 Vitest；用户指定 React 栈与拆分。  
+更新：2026-07-25

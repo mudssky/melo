@@ -1,13 +1,13 @@
 {
   "id": "web-frontend",
   "name": "web-frontend",
-  "title": "Web 前端遥控客户端",
-  "description": "一期§14.2不做：浏览器 Web 前端，对接 daemon HTTP/WS，Vitest 基线。非浏览器本地解码播放。",
+  "title": "WebUI 遥控端（React）",
+  "description": "post-MVP Web 遥控客户端伞形任务：React/Vite/TS；子任务拆脚手架/库/歌单队列/播放器/设置。不含浏览器本地解码播放。",
   "status": "planning",
   "dev_type": null,
   "scope": null,
   "package": null,
-  "priority": "P2",
+  "priority": "P1",
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-25",
@@ -18,7 +18,13 @@
   "commit": null,
   "pr_url": null,
   "subtasks": [],
-  "children": [],
+  "children": [
+    "07-25-web-scaffold",
+    "07-25-web-library",
+    "07-25-web-playlist-queue",
+    "07-25-web-player-shell",
+    "07-25-web-settings-i18n"
+  ],
   "parent": "07-25-melo-post-mvp-roadmap",
   "relatedFiles": [
     "docs/superpowers/specs/2026-04-09-melo-design.md",
@@ -28,6 +34,8 @@
   "notes": "",
   "meta": {
     "horizon": "post-mvp",
-    "source": "docs/superpowers/specs/2026-04-09-melo-design.md"
+    "source": "docs/superpowers/specs/2026-04-09-melo-design.md",
+    "stack": "react-vite-typescript",
+    "role": "umbrella"
   }
 }

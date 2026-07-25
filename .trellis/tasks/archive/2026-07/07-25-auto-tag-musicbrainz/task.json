@@ -1,9 +1,9 @@
 {
-  "id": "beets-query-compat",
-  "name": "beets-query-compat",
-  "title": "Beets 查询语法完整兼容",
-  "description": "一期§14.2不做：完整兼容 beets 查询语法；扩展 smart playlist / library search。",
-  "status": "planning",
+  "id": "auto-tag-musicbrainz",
+  "name": "auto-tag-musicbrainz",
+  "title": "Auto-tag 与 MusicBrainz 匹配",
+  "description": "一期§14.2不做：auto tag / MusicBrainz 匹配；对齐 beets autotag 方向但独立实现。",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-25",
-  "completedAt": null,
+  "completedAt": "2026-07-25",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
@@ -19,13 +19,13 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "07-25-melo-post-mvp-roadmap",
+  "parent": null,
   "relatedFiles": [
     "docs/superpowers/specs/2026-04-09-melo-design.md",
     "docs/superpowers/plans/2026-04-09-melo-phase-1.md",
     ".trellis/tasks/07-25-melo-post-mvp-roadmap/prd.md"
   ],
-  "notes": "",
+  "notes": "\n用户决定暂不需要（2026-07-25）：从 post-MVP 活跃树移除。",
   "meta": {
     "horizon": "post-mvp",
     "source": "docs/superpowers/specs/2026-04-09-melo-design.md"

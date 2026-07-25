@@ -23,9 +23,6 @@
     "07-25-browser-local-playback",
     "07-25-queue-persistence",
     "07-25-online-lyrics-lrc",
-    "07-25-auto-tag-musicbrainz",
-    "07-25-beets-query-compat",
-    "07-25-beets-template-compat",
     "07-25-cover-blob-storage",
     "07-25-plugin-system-wasm",
     "07-25-ws-library-playlist-broadcast",
@@ -36,9 +33,10 @@
   "relatedFiles": [
     "docs/superpowers/specs/2026-04-09-melo-design.md",
     "docs/superpowers/plans/2026-04-09-melo-phase-1.md",
-    "docs/superpowers/README.md"
+    ".trellis/tasks/07-25-web-frontend/prd.md",
+    "docs/openapi/melo.openapi.json"
   ],
-  "notes": "",
+  "notes": "\n2026-07-25: 取消 auto-tag/beets兼容；WebUI 拆5子任务 React 栈。",
   "meta": {
     "source": "docs/superpowers/specs/2026-04-09-melo-design.md",
     "horizon": "post-mvp",

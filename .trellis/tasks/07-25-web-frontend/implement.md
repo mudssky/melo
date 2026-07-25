@@ -1,14 +1,10 @@
-# Web 前端遥控客户端 — 执行计划占位
+# WebUI 伞形 — 执行顺序
 
-## 状态
-待 design 批准后拆解。
+1. start `07-25-web-scaffold` 并合并  
+2. `web-library`  
+3. `web-playlist-queue`  
+4. `web-player-shell`  
+5. `web-settings-i18n`  
+6. 伞形验收：README 一节 + qa  
 
-## 启动前
-- [ ] design.md 完成  
-- [ ] 用户确认可实现  
-- [ ] `task.py start 07-25-web-frontend`  
-
-## 验证（占位）
-```bash
-pnpm qa
-```
+并行：后端 `queue-persistence` / `ws-library-playlist-broadcast` 不阻塞 scaffold。

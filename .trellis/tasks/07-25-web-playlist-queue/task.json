@@ -1,0 +1,35 @@
+{
+  "id": "web-playlist-queue",
+  "name": "web-playlist-queue",
+  "title": "WebUI 歌单与队列管理",
+  "description": "playlist CRUD/load 与 queue 展示/操作，对接 /api/playlists/* 与 /api/queue/*。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-25",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-25-web-frontend",
+  "relatedFiles": [
+    ".trellis/tasks/07-25-web-frontend/prd.md",
+    ".trellis/tasks/07-25-web-frontend/design.md",
+    "docs/openapi/melo.openapi.json",
+    "docs/superpowers/specs/2026-04-09-melo-design.md"
+  ],
+  "notes": "",
+  "meta": {
+    "horizon": "post-mvp",
+    "stack": "react-vite",
+    "source": "docs/superpowers/specs/2026-04-09-melo-design.md"
+  }
+}

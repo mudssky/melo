@@ -1,0 +1,35 @@
+{
+  "id": "web-player-shell",
+  "name": "web-player-shell",
+  "title": "WebUI 播放器壳与实时状态",
+  "description": "底栏播放控制、进度/模式、订阅播放 WS；遥控 daemon 本机出声，不做浏览器解码。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-25",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-25-web-frontend",
+  "relatedFiles": [
+    ".trellis/tasks/07-25-web-frontend/prd.md",
+    ".trellis/tasks/07-25-web-frontend/design.md",
+    "docs/openapi/melo.openapi.json",
+    "docs/superpowers/specs/2026-04-09-melo-design.md"
+  ],
+  "notes": "",
+  "meta": {
+    "horizon": "post-mvp",
+    "stack": "react-vite",
+    "source": "docs/superpowers/specs/2026-04-09-melo-design.md"
+  }
+}

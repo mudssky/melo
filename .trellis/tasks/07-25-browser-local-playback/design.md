@@ -1,13 +1,8 @@
-# 浏览器本地播放输出 — 设计占位
+# 设计补充
 
-## 状态
-待 start 前填充。
+见 PRD。start 前补充：
+1. schema/API 变更列表  
+2. 兼容与迁移  
+3. 测试计划  
 
-## 必须回答
-1. 与 MVP API/数据模型的兼容策略  
-2. 主要模块边界与文件归属  
-3. 测试策略  
-4. 风险与回滚  
-
-## 来源
-设计 §2「daemon/browser 双输出」、§14.2
+关联：后MVP 父契约 `.trellis/tasks/07-25-melo-post-mvp-roadmap/design.md`
