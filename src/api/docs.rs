@@ -42,6 +42,8 @@ use utoipa::OpenApi;
         crate::api::tui::home,
         crate::api::ws::player_updates,
         crate::api::ws::tui_updates,
+        crate::api::ws::library_updates,
+        crate::api::ws::playlist_updates,
         crate::api::library::scan,
         crate::api::library::list_songs,
         crate::api::library::show_song,

@@ -4,6 +4,7 @@ use crate::core::config::settings::Settings;
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
 use crate::core::model::track_content::{ArtworkSummary, TrackContentSnapshot};
+use crate::domain::events::{EventBus, LibraryEvent};
 use crate::domain::library::lofty_reader::LoftyMetadataReader;
 use crate::domain::library::lyrics::parse_lyrics_timeline;
 use crate::domain::library::metadata::{LyricsSourceKind, MetadataReader, NullMetadataReader};
@@ -18,6 +19,8 @@ pub struct LibraryService {
     settings: Settings,
     reader: Arc<dyn MetadataReader>,
     repository: LibraryRepository,
+    /// 可选事件总线；未注入时关键写不广播。
+    events: Option<EventBus>,
 }
 
 impl LibraryService {
@@ -35,6 +38,32 @@ impl LibraryService {
             settings,
             reader,
             repository,
+            events: None,
+        }
+    }
+
+    /// 挂载领域事件总线，使关键写操作可广播。
+    ///
+    /// # 参数
+    /// - `events`：共享事件总线
+    ///
+    /// # 返回值
+    /// - `Self`：挂载后的服务
+    pub fn with_events(mut self, events: EventBus) -> Self {
+        self.events = Some(events);
+        self
+    }
+
+    /// 发布媒体库事件；未挂载总线时为 no-op。
+    ///
+    /// # 参数
+    /// - `event`：媒体库事件
+    ///
+    /// # 返回值
+    /// - 无
+    fn publish(&self, event: LibraryEvent) {
+        if let Some(events) = &self.events {
+            events.publish_library(event);
         }
     }
 
@@ -71,6 +100,7 @@ impl LibraryService {
         let _ = &self.settings;
 
         for root in roots {
+            let mut queued_count = 0usize;
             for entry in walkdir::WalkDir::new(root)
                 .into_iter()
                 .filter_map(Result::ok)
@@ -82,7 +112,14 @@ impl LibraryService {
                 }
 
                 self.ensure_song_id_for_path(path).await?;
+                queued_count += 1;
             }
+
+            // 按 root 广播扫描完成，便于订阅方按来源刷新。
+            self.publish(LibraryEvent::ScanCompleted {
+                queued_count,
+                source_label: root.to_string_lossy().into_owned(),
+            });
         }
 
         Ok(())

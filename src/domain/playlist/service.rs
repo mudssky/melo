@@ -1,6 +1,7 @@
 use crate::core::config::settings::Settings;
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
+use crate::domain::events::{EventBus, PlaylistEvent, PlaylistMutationAction};
 use crate::domain::library::repository::{ArtworkRefRecord, LibraryRepository, SongRecord};
 use crate::domain::playlist::query::SmartQuery;
 use crate::domain::playlist::repository::{PlaylistRepository, StoredPlaylist};
@@ -44,6 +45,8 @@ pub struct PlaylistService {
     settings: Settings,
     repository: PlaylistRepository,
     library_repository: LibraryRepository,
+    /// 可选事件总线；未注入时关键写不广播。
+    events: Option<EventBus>,
 }
 
 impl PlaylistService {
@@ -61,6 +64,38 @@ impl PlaylistService {
             settings,
             repository,
             library_repository,
+            events: None,
+        }
+    }
+
+    /// 挂载领域事件总线，使关键写操作可广播。
+    ///
+    /// # 参数
+    /// - `events`：共享事件总线
+    ///
+    /// # 返回值
+    /// - `Self`：挂载后的服务
+    pub fn with_events(mut self, events: EventBus) -> Self {
+        self.events = Some(events);
+        self
+    }
+
+    /// 发布歌单变更事件；未挂载总线时为 no-op。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `kind`：歌单类型
+    /// - `action`：变更动作
+    ///
+    /// # 返回值
+    /// - 无
+    fn publish_mutated(&self, name: &str, kind: &str, action: PlaylistMutationAction) {
+        if let Some(events) = &self.events {
+            events.publish_playlist(PlaylistEvent::PlaylistMutated {
+                name: name.to_string(),
+                kind: kind.to_string(),
+                action,
+            });
         }
     }
 
@@ -80,7 +115,9 @@ impl PlaylistService {
     /// # 返回
     /// - `MeloResult<()>`：创建结果
     pub async fn create_static(&self, name: &str, description: Option<&str>) -> MeloResult<()> {
-        self.repository.create_static(name, description).await
+        self.repository.create_static(name, description).await?;
+        self.publish_mutated(name, "static", PlaylistMutationAction::Created);
+        Ok(())
     }
 
     /// 向静态歌单添加歌曲。
@@ -92,7 +129,9 @@ impl PlaylistService {
     /// # 返回
     /// - `MeloResult<()>`：写入结果
     pub async fn add_songs(&self, name: &str, song_ids: &[i64]) -> MeloResult<()> {
-        self.repository.add_songs(name, song_ids).await
+        self.repository.add_songs(name, song_ids).await?;
+        self.publish_mutated(name, "static", PlaylistMutationAction::Added);
+        Ok(())
     }
 
     /// 删除静态歌单。
@@ -103,7 +142,11 @@ impl PlaylistService {
     /// # 返回值
     /// - `MeloResult<u64>`：删除的歌单行数
     pub async fn delete(&self, name: &str) -> MeloResult<u64> {
-        self.repository.delete_static(name).await
+        let affected = self.repository.delete_static(name).await?;
+        if affected > 0 {
+            self.publish_mutated(name, "static", PlaylistMutationAction::Deleted);
+        }
+        Ok(affected)
     }
 
     /// 重命名静态歌单。
@@ -115,7 +158,9 @@ impl PlaylistService {
     /// # 返回值
     /// - `MeloResult<()>`：重命名结果
     pub async fn rename(&self, old: &str, new: &str) -> MeloResult<()> {
-        self.repository.rename_static(old, new).await
+        self.repository.rename_static(old, new).await?;
+        self.publish_mutated(new, "static", PlaylistMutationAction::Renamed);
+        Ok(())
     }
 
     /// 从静态歌单移除歌曲。
@@ -127,7 +172,11 @@ impl PlaylistService {
     /// # 返回值
     /// - `MeloResult<u64>`：实际移除条数
     pub async fn remove_songs(&self, name: &str, song_ids: &[i64]) -> MeloResult<u64> {
-        self.repository.remove_songs(name, song_ids).await
+        let affected = self.repository.remove_songs(name, song_ids).await?;
+        if affected > 0 {
+            self.publish_mutated(name, "static", PlaylistMutationAction::Removed);
+        }
+        Ok(affected)
     }
 
     /// 将歌单载入播放队列。

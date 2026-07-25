@@ -9,6 +9,8 @@ use uuid::Uuid;
 use crate::core::config::settings::Settings;
 use crate::core::error::MeloResult;
 use crate::core::model::playback_runtime::ClientBootstrapSnapshot;
+use crate::domain::events::EventBus;
+
 use crate::domain::library::service::LibraryService;
 use crate::domain::player::backend::{NoopBackend, PlaybackBackend};
 use crate::domain::player::factory;
@@ -166,6 +168,8 @@ pub struct AppState {
     pub playlists: PlaylistService,
     /// 直接打开服务。
     pub open: Arc<crate::domain::open::service::OpenService>,
+    /// 库/歌单领域事件总线。
+    pub events: EventBus,
     /// 当前活动运行时任务存储。
     runtime_tasks: Arc<crate::daemon::tasks::RuntimeTaskStore>,
     /// 当前播放来源存储。
@@ -252,8 +256,9 @@ impl AppState {
         let player = Arc::new(PlayerService::new_with_notice(backend, backend_notice));
         player.start_runtime_event_loop();
         player.start_progress_loop();
-        let library = library_factory(settings.clone());
-        let playlists = PlaylistService::new(settings.clone());
+        let events = EventBus::new();
+        let library = library_factory(settings.clone()).with_events(events.clone());
+        let playlists = PlaylistService::new(settings.clone()).with_events(events.clone());
         let runtime_tasks = Arc::new(crate::daemon::tasks::RuntimeTaskStore::new());
         let playback_context =
             Arc::new(crate::daemon::playback_context::PlayingPlaylistStore::default());
@@ -271,6 +276,7 @@ impl AppState {
             library: library.clone(),
             playlists,
             open,
+            events,
             runtime_tasks,
             playback_context,
             runtime: Arc::new(runtime),

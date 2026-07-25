@@ -222,6 +222,14 @@ pub fn router(state: AppState) -> Router {
             "/api/ws/tui",
             axum::routing::get(crate::api::ws::tui_updates),
         )
+        .route(
+            "/api/ws/library",
+            axum::routing::get(crate::api::ws::library_updates),
+        )
+        .route(
+            "/api/ws/playlists",
+            axum::routing::get(crate::api::ws::playlist_updates),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
 

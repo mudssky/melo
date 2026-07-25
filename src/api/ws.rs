@@ -2,8 +2,10 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use serde::Serialize;
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::daemon::app::AppState;
+use crate::domain::events::{LibraryEvent, PlaylistEvent};
 
 /// 升级为播放器快照 WebSocket 连接。
 ///
@@ -56,6 +58,44 @@ pub async fn playback_runtime_updates(
     State(state): State<AppState>,
 ) -> Response {
     socket.on_upgrade(move |websocket| stream_playback_runtime(websocket, state))
+}
+
+/// 升级为媒体库变更 WebSocket 连接。
+///
+/// # 参数
+/// - `socket`：WebSocket 升级请求
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Response`：升级响应
+#[utoipa::path(
+    get,
+    path = "/api/ws/library",
+    responses(
+        (status = 101, description = "升级为媒体库变更事件 WebSocket 流")
+    )
+)]
+pub async fn library_updates(socket: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+    socket.on_upgrade(move |websocket| stream_library_events(websocket, state))
+}
+
+/// 升级为歌单变更 WebSocket 连接。
+///
+/// # 参数
+/// - `socket`：WebSocket 升级请求
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Response`：升级响应
+#[utoipa::path(
+    get,
+    path = "/api/ws/playlists",
+    responses(
+        (status = 101, description = "升级为歌单变更事件 WebSocket 流")
+    )
+)]
+pub async fn playlist_updates(socket: WebSocketUpgrade, State(state): State<AppState>) -> Response {
+    socket.on_upgrade(move |websocket| stream_playlist_events(websocket, state))
 }
 
 /// 持续向客户端发送播放器快照。
@@ -144,6 +184,82 @@ async fn stream_playback_runtime(mut socket: WebSocket, state: AppState) {
             break;
         }
     }
+}
+
+/// 持续向客户端推送媒体库变更事件。
+///
+/// # 参数
+/// - `socket`：WebSocket 连接
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - 无
+async fn stream_library_events(mut socket: WebSocket, state: AppState) {
+    let mut receiver = state.events.subscribe_library();
+    loop {
+        match receiver.recv().await {
+            Ok(event) => {
+                if send_library_event(&mut socket, &event).await.is_err() {
+                    break;
+                }
+            }
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => break,
+        }
+    }
+}
+
+/// 持续向客户端推送歌单变更事件。
+///
+/// # 参数
+/// - `socket`：WebSocket 连接
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - 无
+async fn stream_playlist_events(mut socket: WebSocket, state: AppState) {
+    let mut receiver = state.events.subscribe_playlist();
+    loop {
+        match receiver.recv().await {
+            Ok(event) => {
+                if send_playlist_event(&mut socket, &event).await.is_err() {
+                    break;
+                }
+            }
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => break,
+        }
+    }
+}
+
+/// 发送媒体库事件 JSON。
+///
+/// # 参数
+/// - `socket`：WebSocket 连接
+/// - `event`：媒体库事件
+///
+/// # 返回值
+/// - `Result<(), axum::Error>`：发送结果
+async fn send_library_event(
+    socket: &mut WebSocket,
+    event: &LibraryEvent,
+) -> Result<(), axum::Error> {
+    send_payload(socket, event).await
+}
+
+/// 发送歌单事件 JSON。
+///
+/// # 参数
+/// - `socket`：WebSocket 连接
+/// - `event`：歌单事件
+///
+/// # 返回值
+/// - `Result<(), axum::Error>`：发送结果
+async fn send_playlist_event(
+    socket: &mut WebSocket,
+    event: &PlaylistEvent,
+) -> Result<(), axum::Error> {
+    send_payload(socket, event).await
 }
 
 /// 序列化并发送单条 JSON 负载。
