@@ -420,6 +420,8 @@ async fn restore_persisted_playing_session_downgrades_to_stopped() {
             playback_state: PlaybackState::Playing,
             queue_index: Some(0),
             position_seconds: Some(48.0),
+            repeat_mode: RepeatMode::All,
+            shuffle_enabled: true,
             queue: vec![item(1, "One")],
         })
         .await
@@ -428,6 +430,8 @@ async fn restore_persisted_playing_session_downgrades_to_stopped() {
     assert_eq!(snapshot.playback_state, PlaybackState::Stopped.as_str());
     assert_eq!(snapshot.queue_index, Some(0));
     assert_eq!(snapshot.position_seconds, Some(48.0));
+    assert_eq!(snapshot.repeat_mode, "all");
+    assert!(snapshot.shuffle_enabled);
 }
 
 #[tokio::test]

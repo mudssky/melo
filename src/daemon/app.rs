@@ -172,6 +172,8 @@ pub struct AppState {
     playback_context: Arc<crate::daemon::playback_context::PlayingPlaylistStore>,
     /// daemon 运行时元数据。
     runtime: Arc<DaemonRuntimeMeta>,
+    /// 可选的播放会话持久化仓储。
+    session_store: Option<Arc<PlayerSessionStore>>,
     /// daemon 关闭通知器。
     shutdown_notify: Arc<Notify>,
     /// daemon 是否已收到关闭请求。
@@ -194,13 +196,19 @@ impl AppState {
         let built = factory::build_backend(&settings)?;
         let backend_name = built.backend.backend_name().to_string();
         let runtime = DaemonRuntimeMeta::live(&backend_name)?;
-        Ok(Self::with_backend_and_runtime(
+        let mut state = Self::with_backend_and_runtime(
             built.backend,
-            settings,
+            settings.clone(),
             runtime,
             built.notice,
             LibraryService::with_lofty,
-        ))
+        );
+        let db = crate::core::db::connection::connect(&settings).await?;
+        let session_store = Arc::new(PlayerSessionStore::new(db));
+        state
+            .install_session_store(session_store, settings.player.restore_last_session)
+            .await?;
+        Ok(state)
     }
 
     /// 使用指定后端构造应用状态。
@@ -266,60 +274,59 @@ impl AppState {
             runtime_tasks,
             playback_context,
             runtime: Arc::new(runtime),
+            session_store: None,
             shutdown_notify: Arc::new(Notify::new()),
             shutdown_requested: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    /// 使用指定后端与会话仓储构造应用状态，并在启动时恢复会话。
+    /// 使用指定后端与会话仓储构造应用状态，并按配置决定是否恢复会话。
     ///
     /// # 参数
     /// - `backend`：播放后端
     /// - `session_store`：播放器会话仓储
+    /// - `settings`：全局配置（使用其中的 `restore_last_session`）
     ///
     /// # 返回值
     /// - `MeloResult<Self>`：应用状态
     pub async fn with_backend_and_session_store(
         backend: Arc<dyn PlaybackBackend>,
         session_store: Arc<PlayerSessionStore>,
+        settings: Settings,
     ) -> MeloResult<Self> {
-        let settings = Settings::default();
         let backend_name = backend.backend_name().to_string();
-        let player = Arc::new(PlayerService::new(backend));
-        player.start_runtime_event_loop();
-        player.start_progress_loop();
-
-        if let Some(persisted) = session_store.load().await? {
-            let _ = player.restore_persisted_session(persisted).await?;
-        }
-
-        let library = LibraryService::for_test(settings.clone());
-        let playlists = PlaylistService::new(settings.clone());
-        let runtime_tasks = Arc::new(crate::daemon::tasks::RuntimeTaskStore::new());
-        let playback_context =
-            Arc::new(crate::daemon::playback_context::PlayingPlaylistStore::default());
-        let open = Arc::new(crate::domain::open::service::OpenService::new(
+        let mut state = Self::with_backend_and_runtime(
+            backend,
             settings.clone(),
-            library.clone(),
-            playlists.clone(),
-            Arc::clone(&player),
-            Arc::clone(&runtime_tasks),
-            Arc::clone(&playback_context),
-        ));
-        let state = Self {
-            player: Arc::clone(&player),
-            settings,
-            library: library.clone(),
-            playlists,
-            open,
-            runtime_tasks,
-            playback_context,
-            runtime: Arc::new(DaemonRuntimeMeta::for_test(&backend_name)),
-            shutdown_notify: Arc::new(Notify::new()),
-            shutdown_requested: Arc::new(AtomicBool::new(false)),
-        };
-        state.spawn_session_save_loop(session_store);
+            DaemonRuntimeMeta::for_test(&backend_name),
+            None,
+            LibraryService::for_test,
+        );
+        state
+            .install_session_store(session_store, settings.player.restore_last_session)
+            .await?;
         Ok(state)
+    }
+
+    /// 安装会话仓储：按需恢复并启动自动保存循环。
+    ///
+    /// # 参数
+    /// - `session_store`：播放器会话仓储
+    /// - `restore`：是否在启动时恢复上次会话
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：安装结果
+    async fn install_session_store(
+        &mut self,
+        session_store: Arc<PlayerSessionStore>,
+        restore: bool,
+    ) -> MeloResult<()> {
+        if restore && let Some(persisted) = session_store.load().await? {
+            let _ = self.player.restore_persisted_session(persisted).await?;
+        }
+        self.session_store = Some(Arc::clone(&session_store));
+        self.spawn_session_save_loop(session_store);
+        Ok(())
     }
 
     /// 构造测试用应用状态。
@@ -345,7 +352,18 @@ impl AppState {
     ///
     /// # 返回值
     /// - `Self`：测试用状态
-    pub async fn for_test_with_settings(settings: Settings) -> Self {
+    pub async fn for_test_with_settings(mut settings: Settings) -> Self {
+        // 避免 Settings::default() 指向真实用户库：测试并发迁移会互相踩。
+        let default_db = crate::core::config::paths::default_database_path();
+        if settings.database.path.as_std_path() == default_db.as_path() {
+            settings.database.path = camino::Utf8PathBuf::from_path_buf(
+                std::env::temp_dir()
+                    .join("melo-tests")
+                    .join(format!("app-state-{}.db", Uuid::new_v4())),
+            )
+            .expect("测试数据库路径必须是 UTF-8");
+        }
+
         crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
             .init()
             .await
@@ -388,22 +406,56 @@ impl AppState {
     /// - 无
     fn spawn_session_save_loop(&self, session_store: Arc<PlayerSessionStore>) {
         let player = Arc::clone(&self.player);
+        let shutdown_notify = Arc::clone(&self.shutdown_notify);
+        let shutdown_requested = Arc::clone(&self.shutdown_requested);
         tokio::spawn(async move {
             let mut receiver = player.subscribe();
             let mut last_saved = None;
             loop {
-                if receiver.changed().await.is_err() {
+                if shutdown_requested.load(Ordering::SeqCst) {
+                    let current = player.export_persisted_session().await;
+                    let _ = session_store.save(&current).await;
                     break;
                 }
 
-                let current = player.export_persisted_session().await;
-                if session_store.should_persist(last_saved.as_ref(), &current)
-                    && session_store.save(&current).await.is_ok()
-                {
-                    last_saved = Some(current);
+                tokio::select! {
+                    changed = receiver.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+
+                        let current = player.export_persisted_session().await;
+                        if session_store.should_persist(last_saved.as_ref(), &current)
+                            && session_store.save(&current).await.is_ok()
+                        {
+                            last_saved = Some(current);
+                        }
+                    }
+                    _ = shutdown_notify.notified() => {}
                 }
             }
         });
+    }
+
+    /// 在关闭路径强制刷新一次会话快照。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - 无
+    pub async fn flush_persisted_session(&self) {
+        let Some(session_store) = self.session_store.as_ref() else {
+            return;
+        };
+        let current = self.player.export_persisted_session().await;
+        if let Err(err) = session_store.save(&current).await {
+            tracing::warn!(
+                target: "melo::player::session",
+                error = %err,
+                "failed to flush player session on shutdown"
+            );
+        }
     }
 
     /// 通过共享的直接打开服务处理一个打开请求。

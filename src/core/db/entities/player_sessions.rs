@@ -9,6 +9,10 @@ pub struct Model {
     pub playback_state: String,
     pub queue_index: Option<i64>,
     pub position_seconds: Option<f64>,
+    /// 循环模式：`off` / `one` / `all`。
+    pub repeat_mode: String,
+    /// 是否启用随机播放。
+    pub shuffle_enabled: bool,
     pub updated_at: String,
 }
 
