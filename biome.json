@@ -6,7 +6,28 @@
     "useIgnoreFile": true
   },
   "files": {
-    "ignoreUnknown": false
+    "ignoreUnknown": false,
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/target",
+      "!**/bin",
+      "!**/local",
+      "!**/.pi",
+      "!**/.omp",
+      "!**/.agents",
+      "!**/.trellis",
+      "!**/.codex",
+      "!**/.claude",
+      "!**/.zcode",
+      "!**/.husky",
+      "!**/.cargo",
+      "!**/.rumdl_cache",
+      "!**/.superpowers",
+      "!**/.vscode",
+      "!**/docs/openapi",
+      "!**/patched-crates"
+    ]
   },
   "formatter": {
     "enabled": true,
