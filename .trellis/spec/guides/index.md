@@ -1,97 +1,100 @@
-# Thinking Guides
+# 思考指南
 
-> **Purpose**: Expand your thinking to catch things you might not have considered.
-
----
-
-## Why Thinking Guides?
-
-**Most bugs and tech debt come from "didn't think of that"**, not from lack of skill:
-
-- Didn't think about what happens at layer boundaries → cross-layer bugs
-- Didn't think about code patterns repeating → duplicated code everywhere
-- Didn't think about edge cases → runtime errors
-- Didn't think about future maintainers → unreadable code
-
-These guides help you **ask the right questions before coding**.
+> **目的**：扩展思考范围，补上容易漏掉的点。
 
 ---
 
-## Available Guides
+## 为什么需要思考指南？
 
-| Guide | Purpose | When to Use |
-|-------|---------|-------------|
-| [Code Reuse Thinking Guide](./code-reuse-thinking-guide.md) | Identify patterns and reduce duplication | When you notice repeated patterns |
-| [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md) | Think through data flow across layers | Features spanning multiple layers |
+**多数 bug 和技术债来自「没想到」，而不是能力不足**：
 
----
+- 没想过层边界会发生什么 → 跨层 bug
+- 没想过模式在重复 → 到处复制代码
+- 没想过边界情况 → 运行时错误
+- 没想过后续维护者 → 难读代码
 
-## Quick Reference: Thinking Triggers
-
-### When to Think About Cross-Layer Issues
-
-- [ ] Feature touches 3+ layers (API, Service, Component, Database)
-- [ ] Data format changes between layers
-- [ ] Multiple consumers need the same data
-- [ ] You're not sure where to put some logic
-- [ ] You are adding an event kind, JSONL record, RPC payload, or config field
-- [ ] UI / command code starts casting raw payload fields directly
-
-→ Read [Cross-Layer Thinking Guide](./cross-layer-thinking-guide.md)
-
-### When to Think About Code Reuse
-
-- [ ] You're writing similar code to something that exists
-- [ ] You see the same pattern repeated 3+ times
-- [ ] You're adding a new field to multiple places
-- [ ] **You're modifying any constant or config**
-- [ ] **You're creating a new utility/helper function** ← Search first!
-- [ ] Two files read the same untyped payload field with local casts
-- [ ] Multiple branches update the same derived state from `kind` / `action`
-
-→ Read [Code Reuse Thinking Guide](./code-reuse-thinking-guide.md)
-
-### When Verifying AI Cross-Review Results
-
-- [ ] Reviewer claims "user input can be malicious" → Check the actual data source (internal manifest? user config? external API?)
-- [ ] Reviewer flags "missing validation" → Is the data from a trusted internal source?
-- [ ] Reviewer says "behavior change" → Read the code comments — is it intentional design?
-- [ ] Reviewer identifies a "bug" in test → Mentally delete the feature being tested — does the test still pass? If yes → tautological test
-
-**Common AI reviewer false-positive patterns**:
-1. **Trust boundary confusion**: Treating internal data (bundled JSON manifests) as untrusted external input
-2. **Ignoring design comments**: Flagging intentional behavior documented in code comments as bugs
-3. **Variable misreading**: Not tracing a variable to its actual definition (e.g., Map keyed by path vs name)
-
-**Verification rule**: Every CRITICAL/WARNING finding must be verified against the actual code before prioritizing. Budget ~35% false-positive rate for AI reviews.
+这些指南帮助你在**写代码前问对问题**。
 
 ---
 
-## Pre-Modification Rule (CRITICAL)
+## 可用指南
 
-> **Before changing ANY value, ALWAYS search first!**
+| 指南 | 目的 | 何时使用 |
+|------|------|----------|
+| [代码复用思考指南](./code-reuse-thinking-guide.md) | 识别模式、减少重复 | 发现重复模式时 |
+| [跨层思考指南](./cross-layer-thinking-guide.md) | 梳理跨层数据流 | 功能横跨多层时 |
+
+---
+
+## 速查：思考触发条件
+
+### 何时考虑跨层问题
+
+- [ ] 功能触及 3+ 层（API、Service、Component、Database）
+- [ ] 层之间数据格式会变化
+- [ ] 多个消费者需要同一份数据
+- [ ] 不确定逻辑该放哪一层
+- [ ] 正在新增 event kind、JSONL 记录、RPC payload 或配置字段
+- [ ] UI / 命令代码开始直接 cast 原始 payload 字段
+
+→ 阅读 [跨层思考指南](./cross-layer-thinking-guide.md)
+
+### 何时考虑代码复用
+
+- [ ] 你在写和已有代码很像的东西
+- [ ] 同一模式重复出现 3 次以上
+- [ ] 你在多个地方加同一个字段
+- [ ] **你在修改任何常量或配置**
+- [ ] **你在新建 utility/helper** ← 先搜索！
+- [ ] 两个文件用本地 cast 读同一个未类型化 payload 字段
+- [ ] 多个分支根据 `kind` / `action` 更新同一份派生状态
+
+→ 阅读 [代码复用思考指南](./code-reuse-thinking-guide.md)
+
+### 核验 AI 交叉评审结果时
+
+- [ ] 评审说「用户输入可能恶意」→ 先核对真实数据源（内部 manifest？用户配置？外部 API？）
+- [ ] 评审标「缺少校验」→ 数据是否来自可信内部源？
+- [ ] 评审说「行为变化」→ 读代码注释，是否是有意设计？
+- [ ] 评审在测试里发现「bug」→ 在脑中删掉被测功能，测试是否仍通过？若是 → 套套逻辑测试
+
+**常见 AI 评审误报模式**：
+
+1. **信任边界混淆**：把内部数据（打包的 JSON manifest）当成不可信外部输入
+2. **忽略设计注释**：把注释里写明的有意行为标成 bug
+3. **变量误读**：没有追到变量真实定义（例如按 path 索引的 Map 被当成 name）
+
+**核验规则**：每条 CRITICAL/WARNING 在排期前都必须对照真实代码核实。AI 评审可按约 35% 误报率做预算。
+
+---
+
+## 修改前规则（关键）
+
+> **改任何值之前，必须先搜索！**
 
 ```bash
-# Search for the value you're about to change
+# 搜索你即将修改的值
 grep -r "value_to_change" .
 ```
 
-This single habit prevents most "forgot to update X" bugs.
+这个习惯能挡住大多数「忘了改 X」类 bug。
 
 ---
 
-## How to Use This Directory
+## 如何使用本目录
 
-1. **Before coding**: Skim the relevant thinking guide
-2. **During coding**: If something feels repetitive or complex, check the guides
-3. **After bugs**: Add new insights to the relevant guide (learn from mistakes)
-
----
-
-## Contributing
-
-Found a new "didn't think of that" moment? Add it to the relevant guide.
+1. **写代码前**：扫一眼相关思考指南
+2. **写代码中**：若感觉重复或复杂，回来查指南
+3. **出 bug 后**：把新洞见写回对应指南（从错误里学习）
 
 ---
 
-**Core Principle**: 30 minutes of thinking saves 3 hours of debugging.
+## 贡献
+
+遇到新的「没想到」时刻？加进对应指南。
+
+---
+
+**核心原则**：多想 30 分钟，少调 3 小时。
+
+**语言**：`.trellis/spec/` 规范与指南正文使用**简体中文**。

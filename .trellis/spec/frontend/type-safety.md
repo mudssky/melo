@@ -1,69 +1,69 @@
-# Type Safety
+# 类型安全
 
-> Types across Rust UI/clients and the thin TypeScript tooling layer.
-
----
-
-## Overview
-
-| Layer | Language | Type strategy |
-|-------|----------|---------------|
-| Product UI/CLI/daemon | Rust | strong static types, Serde DTOs, utoipa schemas |
-| Dev tooling | TypeScript (NodeNext) | strict `tsconfig.json`, Vitest tests |
-| Config | TOML → typed `Settings` | `src/core/config/settings.rs` |
+> 跨 Rust UI/客户端 与 薄 TypeScript 工具层的类型约定。
 
 ---
 
-## Rust conventions (UI-facing)
+## 概述
 
-- Shared snapshots live in `src/core/model/` (e.g. `PlayerSnapshot`, TUI browser snapshots) and are reused by API + TUI.
-- API envelope is generic `ApiResponse<T>` with utoipa `ToSchema` (`src/api/response.rs`).
-- Prefer enums for UI modes (`ActiveView`, `FocusArea`, playback mode) over stringly UI state.
-- Public functions: document 参数/返回值 in Chinese per `AGENTS.md`.
-
-### Serialization boundary
-
-- HTTP JSON via Serde
-- OpenAPI generated from rust types (`src/api/docs.rs` → `export_openapi`)
-- Avoid hand-maintaining parallel TS types for product API (no product TS client)
+| 层级 | 语言 | 类型策略 |
+|------|------|----------|
+| 产品 UI/CLI/daemon | Rust | 强静态类型、Serde DTO、utoipa schema |
+| Dev 工具 | TypeScript（NodeNext） | 严格 `tsconfig.json`、Vitest |
+| 配置 | TOML → 类型化 `Settings` | `src/core/config/settings.rs` |
 
 ---
 
-## TypeScript conventions (tooling only)
+## Rust 约定（面向 UI）
 
-From `tsconfig.json` (actual flags):
+- 共享 snapshot 放在 `src/core/model/`（如 `PlayerSnapshot`、TUI browser snapshot），由 API 与 TUI 复用。
+- API 响应壳是泛型 `ApiResponse<T>`，带 utoipa `ToSchema`（`src/api/response.rs`）。
+- UI 模式优先枚举（`ActiveView`、`FocusArea`、playback mode），避免字符串 UI 状态。
+- 公共函数：按 `AGENTS.md` 用中文写 **参数/返回值** 文档注释。
+
+### 序列化边界
+
+- HTTP JSON 走 Serde
+- OpenAPI 由 Rust 类型生成（`src/api/docs.rs` → `export_openapi`）
+- 不为产品 API 手维护并行 TS 类型（没有产品级 TS 客户端）
+
+---
+
+## TypeScript 约定（仅 tooling）
+
+来自 `tsconfig.json` 的实际开关：
 
 - `strict: true`
 - `noUncheckedIndexedAccess: true`
 - `exactOptionalPropertyTypes: true`
-- `module` / `moduleResolution`: NodeNext
+- `module` / `moduleResolution`：NodeNext
 - `types: ["node"]`
 
-Scripts use `.cjs` with injectable options for tests (`platform`, `spawnSyncImpl`, …). Test files: `tests/dev-cli/*.test.ts`.
+脚本多用 `.cjs`，测试可注入选项（`platform`、`spawnSyncImpl` 等）。测试文件：`tests/dev-cli/*.test.ts`。
 
-Do **not** expand TS into a second application layer without an explicit decision.
-
----
-
-## Cross-platform typing pitfalls
-
-- `PathBuf::is_absolute` is host-specific — tests must build host absolute paths (`src/core/config/paths/tests.rs`).
-- Node `path.join` / `path.delimiter` are host-specific — tests should assert with host semantics when code uses host `path`.
+在没有明确决策前，**不要**把 TS 扩成第二应用层。
 
 ---
 
-## Anti-patterns
+## 跨平台类型陷阱
 
-- `any` in new TS tooling without boundary justification
-- Duplicating API models in ad-hoc TS interfaces
-- Using `unwrap()` in new API handlers for expected domain errors (map to `ApiError`)
+- `PathBuf::is_absolute` 依赖宿主 —— 测试必须构造宿主绝对路径（`src/core/config/paths/tests.rs`）。
+- Node 的 `path.join` / `path.delimiter` 依赖宿主 —— 实现用宿主 `path` 时，断言也按宿主语义。
 
 ---
 
-## Real anchors
+## 反模式
+
+- 新 TS 工具代码无边界理由地使用 `any`
+- 用临时 TS interface 复制 API 模型
+- 在新 API handler 里对预期 domain 错误 `unwrap()`（应映射到 `ApiError`）
+
+---
+
+## 真实锚点
 
 - `src/core/model/`
-- `src/api/response.rs`, `src/api/docs.rs`
+- `src/api/response.rs`、`src/api/docs.rs`
 - `tsconfig.json`
 - `tests/dev-cli/package-json.test.ts`
 - `src/core/config/paths/tests.rs`

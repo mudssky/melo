@@ -1,91 +1,91 @@
-# Directory Structure
+# 目录结构
 
-> How backend / runtime code is organized in Melo.
-
----
-
-## Overview
-
-Melo is a **single-crate Rust application** (`Cargo.toml` package `melo`, edition 2024). There is no multi-crate workspace and no React web app.
-
-Primary layers under `src/`:
-
-| Layer | Path | Responsibility |
-|-------|------|----------------|
-| Crate root | `src/lib.rs`, `src/main.rs` | Module exports; CLI entry + tracing init |
-| Core | `src/core/` | Config, SQLite/DB, shared models, logging, `MeloError` |
-| Domain | `src/domain/` | Business services: library / playlist / open / player |
-| API | `src/api/` | Axum handlers, `ApiResponse` envelope, OpenAPI |
-| Daemon | `src/daemon/` | Process lifecycle, `AppState`, HTTP router, registry |
-| CLI | `src/cli/` | clap args, dispatch, HTTP client, daemon management |
-| TUI | `src/tui/` | ratatui UI (see frontend guidelines) |
-| Test support | `src/test_support.rs` | Shared harness for integration tests |
-| Bins | `src/bin/` | Extra binaries (e.g. `export_openapi`) |
+> Melo 后端 / 运行时代码的组织方式。
 
 ---
 
-## Directory Layout
+## 概述
+
+Melo 是**单 crate 的 Rust 应用**（`Cargo.toml` 中 package 名为 `melo`，edition 2024）。没有 multi-crate workspace，也没有 React Web 应用。
+
+`src/` 下的主要分层：
+
+| 层级 | 路径 | 职责 |
+|------|------|------|
+| Crate 根 | `src/lib.rs`、`src/main.rs` | 模块导出；CLI 入口与 tracing 初始化 |
+| Core | `src/core/` | 配置、SQLite/DB、共享模型、日志、`MeloError` |
+| Domain | `src/domain/` | 业务服务：library / playlist / open / player |
+| API | `src/api/` | Axum handler、`ApiResponse` 响应壳、OpenAPI |
+| Daemon | `src/daemon/` | 进程生命周期、`AppState`、HTTP 路由、注册表 |
+| CLI | `src/cli/` | clap 参数、分发、HTTP 客户端、daemon 管理 |
+| TUI | `src/tui/` | ratatui 界面（见 frontend 规范） |
+| 测试支持 | `src/test_support.rs` | 集成测试共享 harness |
+| 二进制 | `src/bin/` | 额外 binary（如 `export_openapi`） |
+
+---
+
+## 目录布局
 
 ```text
 src/
 ├── main.rs                 # prepare_args → init_tracing → cli::run
 ├── lib.rs                  # pub mod api/cli/core/daemon/domain/tui/test_support
 ├── bin/
-│   └── export_openapi.rs   # OpenAPI JSON exporter for docs:api
+│   └── export_openapi.rs   # OpenAPI JSON 导出，供 docs:api 使用
 ├── core/
-│   ├── config/             # Settings load + path resolution
-│   ├── db/                 # connection, bootstrap, entities, migrations
+│   ├── config/             # Settings 加载与路径解析
+│   ├── db/                 # connection、bootstrap、entities、migrations
 │   ├── error.rs            # MeloError / MeloResult
-│   ├── logging.rs          # tracing setup + StructuredLogLayer
-│   ├── model/              # shared DTOs / snapshots
-│   └── runtime_templates/  # scan message templates
+│   ├── logging.rs          # tracing 初始化 + StructuredLogLayer
+│   ├── model/              # 共享 DTO / snapshot
+│   └── runtime_templates/  # 扫描文案模板
 ├── domain/
 │   ├── library/            # repository + lyrics + scan
-│   ├── open/               # direct-open formats + service
-│   ├── player/             # backends, queue, session, factory
+│   ├── open/               # direct-open 格式与 service
+│   ├── player/             # backend、queue、session、factory
 │   └── playlist/           # playlist service + repository
-├── api/                    # HTTP surface only (thin over domain)
-├── daemon/                 # AppState, server router, manager, registry
-├── cli/                    # user-facing commands (HTTP client of daemon)
-└── tui/                    # terminal UI client of daemon
-tests/                      # integration tests (public APIs)
-scripts/                    # Node/Python tooling (not business runtime)
+├── api/                    # 仅 HTTP 面（薄封装 domain）
+├── daemon/                 # AppState、server 路由、manager、registry
+├── cli/                    # 面向用户的命令（通常作为 daemon 的 HTTP 客户端）
+└── tui/                    # 终端 UI（daemon 客户端）
+tests/                      # 集成测试（公开 API）
+scripts/                    # Node/Python 工具（非业务运行时）
 ```
 
 ---
 
-## Module Organization
+## 模块组织
 
-### Layering rules (as the code does today)
+### 分层规则（与当前代码一致）
 
-1. **`domain` owns business rules** — e.g. `src/domain/player/service.rs`, `src/domain/library/repository.rs`.
-2. **`api` is thin** — handlers map HTTP ↔ domain, wrap results in `ApiResponse` / `ApiError` (`src/api/player.rs`, `src/api/error.rs`).
-3. **`daemon` wires runtime** — `AppState` constructs DB + services (`src/daemon/app.rs`); `server.rs` mounts routes.
-4. **`cli` / `tui` are clients** — both use `src/cli/client.rs` (`ApiClient`) against a running daemon when possible.
-5. **`core` is shared infrastructure** — no feature-specific HTTP or TUI logic.
+1. **`domain` 持有业务规则** — 例如 `src/domain/player/service.rs`、`src/domain/library/repository.rs`。
+2. **`api` 保持轻薄** — handler 负责 HTTP ↔ domain，用 `ApiResponse` / `ApiError` 包装（`src/api/player.rs`、`src/api/error.rs`）。
+3. **`daemon` 负责运行时装配** — `AppState` 构造 DB 与服务（`src/daemon/app.rs`）；`server.rs` 挂载路由。
+4. **`cli` / `tui` 是客户端** — 尽可能通过 `src/cli/client.rs`（`ApiClient`）访问已运行的 daemon。
+5. **`core` 是共享基础设施** — 不含具体功能的 HTTP 或 TUI 逻辑。
 
-### Adding a new feature
+### 新增功能时的落点
 
-Typical placement for a new business capability:
+典型业务能力建议按下列顺序落位：
 
-1. Models / DTOs → `src/core/model/` (if shared across API/TUI)
-2. Persistence → `src/core/db/entities/` + migration under `src/core/db/migrations/`
-3. Logic → `src/domain/<feature>/`
-4. HTTP → `src/api/<feature>.rs` + register in `src/daemon/server.rs`
-5. CLI surface (optional) → `src/cli/args.rs` + dispatch in `src/cli/run.rs`
-6. Tests → co-located `tests.rs` for units; `tests/*.rs` for integration
+1. 模型 / DTO → `src/core/model/`（若 API/TUI 共享）
+2. 持久化 → `src/core/db/entities/` + `src/core/db/migrations/` 下 migration
+3. 逻辑 → `src/domain/<feature>/`
+4. HTTP → `src/api/<feature>.rs`，并在 `src/daemon/server.rs` 注册
+5. CLI 面（可选）→ `src/cli/args.rs` + `src/cli/run.rs` 分发
+6. 测试 → 单元测试用同目录 `tests.rs`；集成测试放 `tests/*.rs`
 
-### Anti-patterns (not used / avoided)
+### 反模式（当前不采用 / 应避免）
 
-- Putting business rules only inside Axum handlers
-- Adding a second package/crate without an explicit monorepo decision
-- Embedding unit tests at the bottom of large `*.rs` sources (see quality guidelines)
+- 把业务规则只写在 Axum handler 里
+- 在没有明确 monorepo 决策时再拆第二个 package/crate
+- 在大型 `*.rs` 源文件底部堆叠单元测试（见质量规范）
 
 ---
 
-## Real anchors
+## 真实锚点
 
-- Module map: `src/lib.rs`
-- Router: `src/daemon/server.rs`
-- App composition: `src/daemon/app.rs`
-- Domain roots: `src/domain/mod.rs`
+- 模块图：`src/lib.rs`
+- 路由：`src/daemon/server.rs`
+- 应用装配：`src/daemon/app.rs`
+- Domain 根：`src/domain/mod.rs`

@@ -1,51 +1,51 @@
-# Database Guidelines
+# 数据库规范
 
-> SQLite + SeaORM conventions as implemented in Melo.
-
----
-
-## Overview
-
-| Topic | Actual choice |
-|-------|----------------|
-| Engine | SQLite (file path from config) |
-| ORM | SeaORM `1.1` with `sqlx-sqlite` runtime |
-| Connection | `src/core/db/connection.rs` → `sqlite://{path}?mode=rwc` |
-| Bootstrap | `DatabaseBootstrap` ensures parent dir + migrations before services use DB |
-| Entities | Hand-written SeaORM models under `src/core/db/entities/` (not sea-orm-cli codegen in-tree) |
-| Migrations | Hand-written Rust migrations under `src/core/db/migrations/` |
-
-Config path resolution lives in `src/core/config/paths.rs` / `Settings.database.path`.
+> Melo 中实际使用的 SQLite + SeaORM 约定。
 
 ---
 
-## Query Patterns
+## 概述
 
-- **Repository style** in domain packages, e.g. `src/domain/library/repository.rs`:
-  - open connection via core helpers
-  - use `Entity::find` / `ActiveModel` insert/update
-  - map failures into `MeloError::Message(...)`
-- **Services** compose repositories + settings (e.g. `src/domain/playlist/service.rs`).
-- Prefer **async SeaORM APIs** with Tokio (daemon/app already multi-thread).
-- Shared timestamp helper: `src/core/db/mod.rs` → `now_text()` (Unix seconds as string) for text columns.
+| 主题 | 实际选择 |
+|------|----------|
+| 引擎 | SQLite（路径来自配置） |
+| ORM | SeaORM `1.1`，`sqlx-sqlite` runtime |
+| 连接 | `src/core/db/connection.rs` → `sqlite://{path}?mode=rwc` |
+| Bootstrap | `DatabaseBootstrap` 在服务使用 DB 前确保父目录与 migration |
+| Entity | 手写 SeaORM 模型，位于 `src/core/db/entities/`（仓库内未使用 sea-orm-cli 生成） |
+| Migration | 手写 Rust migration，位于 `src/core/db/migrations/` |
 
-### Naming (current tables)
-
-Examples from initial migration:
-
-- Tables: `artists`, `albums`, `songs`, `playlists`, `playlist_entries`, `artwork_refs`, `player_sessions`, `player_session_items`
-- Indexes: `idx_*` (e.g. `idx_player_session_items_session_position`)
-- Entity files: snake_case module names matching tables (`src/core/db/entities/songs.rs`)
+配置路径解析见 `src/core/config/paths.rs` / `Settings.database.path`。
 
 ---
 
-## Migrations
+## 查询模式
 
-### Layout
+- Domain 包采用 **repository 风格**，例如 `src/domain/library/repository.rs`：
+  - 通过 core 辅助函数打开连接
+  - 使用 `Entity::find` / `ActiveModel` 插入与更新
+  - 失败映射为 `MeloError::Message(...)`
+- **Service** 组合 repository 与 settings（如 `src/domain/playlist/service.rs`）。
+- 优先使用 **SeaORM 异步 API** 与 Tokio（daemon/app 已是 multi-thread）。
+- 共享时间戳辅助：`src/core/db/mod.rs` 的 `now_text()`（Unix 秒的字符串形式）用于文本列。
+
+### 命名（当前表）
+
+来自初始 migration 的示例：
+
+- 表：`artists`、`albums`、`songs`、`playlists`、`playlist_entries`、`artwork_refs`、`player_sessions`、`player_session_items`
+- 索引：`idx_*`（如 `idx_player_session_items_session_position`）
+- Entity 文件：与表对应的 snake_case 模块名（`src/core/db/entities/songs.rs`）
+
+---
+
+## Migration
+
+### 布局
 
 ```text
 src/core/db/
-├── migrator.rs                 # MigratorTrait + ordered list
+├── migrator.rs                 # MigratorTrait + 有序列表
 ├── bootstrap.rs                # create_dir + connect + Migrator::up
 └── migrations/
     ├── mod.rs
@@ -54,39 +54,39 @@ src/core/db/
     └── m20260411_000003_ephemeral_playlists.rs
 ```
 
-### Rules observed in code
+### 代码中已体现的规则
 
-1. **Filename + module name** use `mYYYYMMDD_NNNNNN_slug` style.
-2. Register every migration in `src/core/db/migrator.rs` in apply order.
-3. **Daemon start path** must call bootstrap before services touch DB (`DatabaseBootstrap::init` / `prepare_runtime_database` in `src/core/db/bootstrap.rs`).
-4. Migrations are **imperative SeaORM migration Rust**, not external SQL files.
-5. Integration coverage: `tests/db_bootstrap.rs` checks tables/columns after bootstrap.
+1. **文件名 + 模块名** 使用 `mYYYYMMDD_NNNNNN_slug` 风格。
+2. 每个 migration 按应用顺序注册到 `src/core/db/migrator.rs`。
+3. **Daemon 启动路径** 必须在服务触碰 DB 前调用 bootstrap（`DatabaseBootstrap::init` / `prepare_runtime_database`，见 `src/core/db/bootstrap.rs`）。
+4. Migration 是 **命令式 SeaORM Rust migration**，不是外部独立 SQL 文件。
+5. 集成覆盖：`tests/db_bootstrap.rs` 在 bootstrap 后检查表/列。
 
-### How to add a migration
+### 如何新增 migration
 
-1. Add `src/core/db/migrations/mYYYYMMDD_NNNNNN_name.rs`
-2. Export in `migrations/mod.rs`
-3. Append to migrator list
-4. Update entities if schema changes
-5. Add/adjust `tests/db_bootstrap.rs` or domain tests
-
----
-
-## Transactions
-
-No project-wide transaction helper is standardized yet. Current code typically issues sequential SeaORM operations. When multi-step writes must be atomic, use SeaORM transaction APIs at the repository/service boundary and keep handlers free of transaction details.
+1. 新增 `src/core/db/migrations/mYYYYMMDD_NNNNNN_name.rs`
+2. 在 `migrations/mod.rs` 导出
+3. 追加到 migrator 列表
+4. 若 schema 变化则更新 entities
+5. 补充/调整 `tests/db_bootstrap.rs` 或 domain 测试
 
 ---
 
-## Anti-patterns
+## 事务
 
-- Connecting to SQLite ad-hoc outside `core::db::connection`
-- Skipping bootstrap on new daemon entrypoints (causes `unable to open database file`)
-- Encoding Windows-only invalid path characters in tests (`<>` is valid on macOS APFS) — use “file-as-parent-dir” unusable paths instead (`tests/cli_remote.rs`)
+目前没有项目级统一的事务 helper。现有代码多为顺序 SeaORM 操作。若多步写入必须原子，应在 repository/service 边界使用 SeaORM 事务 API，handler 不直接管理事务细节。
 
 ---
 
-## Real anchors
+## 反模式
+
+- 绕过 `core::db::connection` 随意连接 SQLite
+- 新的 daemon 入口跳过 bootstrap（会触发 `unable to open database file`）
+- 在测试里依赖仅 Windows 非法的路径字符（`<>` 在 macOS APFS 上合法）——应改用「文件当父目录」这类跨平台不可用路径（见 `tests/cli_remote.rs`）
+
+---
+
+## 真实锚点
 
 - `src/core/db/bootstrap.rs`
 - `src/core/db/migrator.rs`

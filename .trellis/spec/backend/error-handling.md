@@ -1,19 +1,19 @@
-# Error Handling
+# 错误处理
 
-> How Melo maps internal failures to CLI / HTTP clients.
+> Melo 如何把内部失败映射到 CLI / HTTP 客户端。
 
 ---
 
-## Overview
+## 概述
 
-Two layers:
+两层结构：
 
-| Layer | Type | Location |
-|-------|------|----------|
+| 层级 | 类型 | 位置 |
+|------|------|------|
 | Domain / core | `MeloError` + `MeloResult<T>` | `src/core/error.rs` |
-| HTTP API | `ApiError` → `ApiResponse` envelope | `src/api/error.rs`, `src/api/response.rs` |
+| HTTP API | `ApiError` → `ApiResponse` 响应壳 | `src/api/error.rs`、`src/api/response.rs` |
 
-Today `MeloError` is intentionally thin:
+当前 `MeloError` 有意保持精简：
 
 ```rust
 // src/core/error.rs
@@ -23,16 +23,16 @@ pub enum MeloError {
 pub type MeloResult<T> = Result<T, MeloError>;
 ```
 
-Most domain failures are still stringly typed. HTTP mapping special-cases known messages into stable business codes.
+多数 domain 失败仍是字符串形态。HTTP 映射会把已知消息特判成稳定业务码。
 
 ---
 
-## Error Types
+## 错误类型
 
 ### Core
 
-- **`MeloError::Message`**: catch-all; used across repository/service boundaries.
-- Prefer returning `MeloResult` rather than panicking in libraries (handlers historically removed unwraps when envelope was introduced).
+- **`MeloError::Message`**：兜底类型；在 repository/service 边界广泛使用。
+- 库代码优先返回 `MeloResult`，避免 panic（引入响应壳时已尽量去掉 handler 中的 unwrap）。
 
 ### HTTP
 
@@ -40,75 +40,75 @@ Most domain failures are still stringly typed. HTTP mapping special-cases known 
 // src/api/error.rs
 pub struct ApiError {
     pub status: StatusCode,
-    pub code: i32,   // stable business code
-    pub msg: String, // stable client-facing token/message
+    pub code: i32,   // 稳定业务码
+    pub msg: String, // 对调用方稳定的文案/令牌
 }
 ```
 
-Constructors in real code:
+代码中的构造方式：
 
 - `invalid_request` → 400 / code `1001`
 - `unsupported_target` → 400 / code `1302`
 - `internal` → 500 / code `1599`
-- Plus ad-hoc mappings in `From<MeloError>` for known messages (`unsupported_open_format`, `open_target_empty`, `queue index out of range`, …)
+- 以及 `From<MeloError>` 中对已知消息的特判（`unsupported_open_format`、`open_target_empty`、`queue index out of range` 等）
 
-### Envelope
+### 响应壳
 
 ```rust
 // src/api/response.rs
 pub struct ApiResponse<T> {
-    pub code: i32,          // 0 = success
-    pub msg: String,        // "ok" on success
+    pub code: i32,          // 0 = 成功
+    pub msg: String,        // 成功时为 "ok"
     pub data: Option<T>,
 }
 ```
 
-- Success: `ApiResponse::ok(data)` or `ok_empty()`
-- Error: `ApiError` implements `IntoResponse` and still returns the same envelope shape
+- 成功：`ApiResponse::ok(data)` 或 `ok_empty()`
+- 失败：`ApiError` 实现 `IntoResponse`，仍返回同一 envelope 形状
 
 ---
 
-## Error Handling Patterns
+## 错误处理模式
 
-1. **Domain** returns `MeloResult` / `MeloError::Message("stable_or_debug_text")`.
-2. **API handlers** convert with `?` / `ApiError::from` and return `Result<Json<ApiResponse<_>>, ApiError>` style flows.
-3. **CLI client** (`src/cli/client.rs`) decodes the envelope and surfaces `msg` / codes to the user.
-4. **Friendly observe commands** (`src/cli/observe.rs`) hide raw transport noise when daemon is down — prefer hints like “start daemon” over `api_error` dumps (see `tests/cli_remote.rs`).
+1. **Domain** 返回 `MeloResult` / `MeloError::Message("stable_or_debug_text")`。
+2. **API handler** 通过 `?` / `ApiError::from` 转换，返回 `Result<Json<ApiResponse<_>>, ApiError>` 一类流程。
+3. **CLI 客户端**（`src/cli/client.rs`）解包 envelope，把 `msg` / code 展示给用户。
+4. **只读观察类命令**（`src/cli/observe.rs`）在 daemon 不可用时隐藏原始传输噪声——优先提示「启动 daemon」之类，而不是直接 dump `api_error`（见 `tests/cli_remote.rs`）。
 
-### Logging errors
+### 记录错误
 
-- Use `tracing` events with component context (see logging guidelines).
-- Do not log secrets or full user libraries paths unnecessarily in info logs.
-
----
-
-## API Error Responses
-
-Contract for clients (CLI/TUI/OpenAPI):
-
-| Field | Success | Failure |
-|-------|---------|---------|
-| `code` | `0` | non-zero business code |
-| `msg` | `"ok"` | stable token / message |
-| `data` | `Some(T)` or `None` | typically `None` |
-
-Coverage examples:
-
-- `tests/api_server.rs` — envelope + codes
-- `tests/cli_remote.rs` — CLI unwraps / friendly failures
-- OpenAPI schemas in `src/api/docs.rs`
+- 使用带组件上下文的 `tracing` 事件（见日志规范）。
+- 不要在 info 日志中记录密钥，也不要无必要地打印完整用户曲库路径。
 
 ---
 
-## Anti-patterns
+## API 错误响应
 
-- Returning bare Axum JSON without `ApiResponse` on new endpoints
-- Using free-form English sentences as `msg` when a stable token already exists
-- Growing `From<MeloError>` with fragile exact-string matches without tests (add `tests/api_server.rs` cases)
+对 CLI/TUI/OpenAPI 客户端的契约：
+
+| 字段 | 成功 | 失败 |
+|------|------|------|
+| `code` | `0` | 非零业务码 |
+| `msg` | `"ok"` | 稳定 token / 消息 |
+| `data` | `Some(T)` 或 `None` | 通常为 `None` |
+
+覆盖示例：
+
+- `tests/api_server.rs` — envelope 与错误码
+- `tests/cli_remote.rs` — CLI 解包 / 友好失败
+- OpenAPI schema：`src/api/docs.rs`
 
 ---
 
-## Real anchors
+## 反模式
+
+- 新接口返回不带 `ApiResponse` 的裸 Axum JSON
+- 已有稳定 token 时仍把 `msg` 写成自由发挥的英文句子
+- 在 `From<MeloError>` 中堆脆弱的精确字符串匹配却不写测试（应补 `tests/api_server.rs` 用例）
+
+---
+
+## 真实锚点
 
 - `src/core/error.rs`
 - `src/api/error.rs`

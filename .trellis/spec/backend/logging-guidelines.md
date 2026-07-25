@@ -1,96 +1,96 @@
-# Logging Guidelines
+# 日志规范
 
-> tracing-based logging as implemented in Melo.
-
----
-
-## Overview
-
-| Topic | Actual choice |
-|-------|----------------|
-| Library | `tracing` + `tracing-subscriber` |
-| App layer | Custom `StructuredLogLayer` in `src/core/logging.rs` |
-| Components | `LogComponent::Cli` / `LogComponent::Daemon` |
-| Config | `Settings.logging*` in `src/core/config/settings.rs` |
-| CLI overrides | `--verbose`, `--log-level`, `--no-log-prefix`, `--daemon-log-level` via `src/cli/global_flags.rs` |
-
-Entry: `src/main.rs` selects component (daemon run → Daemon; otherwise CLI) and calls `init_tracing`.
+> Melo 中基于 tracing 的日志实现约定。
 
 ---
 
-## Log Levels
+## 概述
 
-Configured as `LoggingLevel` in settings (defaults lean toward quieter terminal: warning-ish defaults in settings comments/tests).
+| 主题 | 实际选择 |
+|------|----------|
+| 库 | `tracing` + `tracing-subscriber` |
+| 应用层 | 自定义 `StructuredLogLayer`，见 `src/core/logging.rs` |
+| 组件 | `LogComponent::Cli` / `LogComponent::Daemon` |
+| 配置 | `Settings.logging*`，见 `src/core/config/settings.rs` |
+| CLI 覆盖 | `--verbose`、`--log-level`、`--no-log-prefix`、`--daemon-log-level`，经 `src/cli/global_flags.rs` 解析 |
 
-Resolution order (real code in `resolve_logging_options`):
-
-1. Explicit CLI override for the component
-2. Else component-specific config (`logging.cli` / `logging.daemon`)
-3. Else global `logging.level`
-4. `--verbose` raises CLI effective level at least to Info
-
-Use:
-
-| Level | When (project practice) |
-|-------|-------------------------|
-| error | Command/daemon hard failures |
-| warn | Recoverable degradation / fallbacks |
-| info | Lifecycle milestones (daemon start, scan stages) when verbose/config allows |
-| debug/trace | Deep diagnostics; prefer behind verbose or file logs |
+入口：`src/main.rs` 选择组件（`daemon run` → Daemon，否则 CLI）并调用 `init_tracing`。
 
 ---
 
-## Structured Logging
+## 日志级别
 
-### Terminal
+配置类型为 settings 中的 `LoggingLevel`（默认偏安静终端，settings/测试中偏 warning 一类默认）。
 
-- Optional **prefix** (`[cli]` / `[daemon]` text from settings) controlled by `prefix_enabled` / `--no-log-prefix`.
-- Pretty human-oriented lines for interactive use.
+解析顺序（真实逻辑在 `resolve_logging_options`）：
 
-### File
+1. 组件对应的显式 CLI 覆盖
+2. 否则组件配置（`logging.cli` / `logging.daemon`）
+3. 否则全局 `logging.level`
+4. `--verbose` 至少把 CLI 有效级别抬到 Info
 
-- Daemon can enable JSON file logs (`logging.daemon.file_enabled` + `file_path`).
-- Integration expectation: JSON lines include `"component": "daemon"` (`tests/cli_remote.rs` `daemon_run_writes_json_logs_to_daemon_file`).
+使用建议（与项目实践一致）：
 
-### Runtime context
-
-- `RuntimeLogContext { session_id, command_id }` can be attached for correlating a CLI invocation.
-- Env helpers such as `MELO_COMMAND_ID` appear around main/run paths.
-
----
-
-## What to log / not log
-
-**Do log**
-
-- Daemon lifecycle and prepare failures (with stable excerpts for verbose CLI)
-- Scan / open stage markers when verbose
-- Unexpected domain mapping failures at error level
-
-**Do not log**
-
-- Secrets, tokens, cookie-like values (none should appear in settings dumps)
-- Entire library path walks at info on every poll
-- High-frequency playback tick logs at info (use debug or local clock in TUI)
+| 级别 | 何时使用 |
+|------|----------|
+| error | 命令/daemon 硬失败 |
+| warn | 可恢复降级 / fallback |
+| info | 生命周期里程碑（daemon 启动、扫描阶段等；受 verbose/配置控制） |
+| debug/trace | 深度诊断；优先依赖 verbose 或文件日志 |
 
 ---
 
-## Init pattern
+## 结构化日志
 
-1. Parse global flags **before** full clap dispatch (`src/cli/global_flags.rs`).
-2. Load settings.
-3. `resolve_logging_options(settings, component, overrides)`.
-4. `init_tracing(...)` once per process.
+### 终端
 
-Unit coverage: `src/core/logging/tests.rs`.
+- 可选 **前缀**（settings 中的 `[cli]` / `[daemon]` 文案），由 `prefix_enabled` / `--no-log-prefix` 控制。
+- 交互使用时以人类可读 pretty 输出为主。
+
+### 文件
+
+- Daemon 可启用 JSON 文件日志（`logging.daemon.file_enabled` + `file_path`）。
+- 集成测试期望：JSON 行包含 `"component": "daemon"`（`tests/cli_remote.rs` 中 `daemon_run_writes_json_logs_to_daemon_file`）。
+
+### 运行时上下文
+
+- 可用 `RuntimeLogContext { session_id, command_id }` 关联一次 CLI 调用。
+- `main`/run 路径附近会使用 `MELO_COMMAND_ID` 等环境辅助。
 
 ---
 
-## Real anchors
+## 该记 / 不该记
+
+**应该记录**
+
+- Daemon 生命周期与 prepare 失败（verbose CLI 需要稳定摘录）
+- verbose 下的扫描 / open 阶段标记
+- 意外 domain 映射失败（error 级别）
+
+**不要记录**
+
+- 密钥、token、类 cookie 值（settings dump 中也不应出现）
+- 每次轮询都在 info 打完整曲库路径遍历
+- 高频播放进度 tick 打到 info（用 debug，或交给 TUI 本地 clock）
+
+---
+
+## 初始化模式
+
+1. 在完整 clap 分发前解析全局 flag（`src/cli/global_flags.rs`）。
+2. 加载 settings。
+3. `resolve_logging_options(settings, component, overrides)`。
+4. 每个进程只调用一次 `init_tracing(...)`。
+
+单元覆盖：`src/core/logging/tests.rs`。
+
+---
+
+## 真实锚点
 
 - `src/core/logging.rs`
 - `src/core/logging/tests.rs`
 - `src/main.rs`
 - `src/cli/global_flags.rs`
-- `src/core/config/settings.rs` (logging section)
-- `tests/cli_remote.rs` (JSON file log assertion)
+- `src/core/config/settings.rs`（logging 段）
+- `tests/cli_remote.rs`（JSON 文件日志断言）

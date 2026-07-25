@@ -1,110 +1,110 @@
-# Quality Guidelines
+# 质量规范
 
-> Code review, testing, and QA gates for Melo.
-
----
-
-## Overview
-
-Melo quality bar is enforced by:
-
-1. **AGENTS.md** Rust unit-test layout rules
-2. **package.json scripts**: only-read `pnpm qa`, heavier `pnpm verify`
-3. **pre-commit**: husky → lint-staged (Biome / rumdl / rustfmt on staged files only)
-4. Integration tests under `tests/` + unit tests co-located as `tests.rs`
+> Melo 的代码评审、测试与 QA 门禁。
 
 ---
 
-## Rust unit tests (mandatory layout)
+## 概述
 
-From `AGENTS.md` — do **not** append large `#[cfg(test)]` modules at the bottom of production files.
+质量门槛由以下部分共同保证：
+
+1. **AGENTS.md** 的 Rust 单元测试布局规则
+2. **package.json 脚本**：只读 `pnpm qa`，更重的 `pnpm verify`
+3. **pre-commit**：husky → lint-staged（仅对 staged 文件跑 Biome / rumdl / rustfmt）
+4. `tests/` 集成测试 + 并置的 `tests.rs` 单元测试
+
+---
+
+## Rust 单元测试（强制布局）
+
+来自 `AGENTS.md`——**不要**在生产文件底部追加大块 `#[cfg(test)]` 模块。
 
 ```text
 src/core/logging.rs
-src/core/logging/tests.rs   # units that can touch private items via parent module
+src/core/logging/tests.rs   # 可通过父模块访问私有项
 
-// in logging.rs:
+// 在 logging.rs 中：
 #[cfg(test)]
 mod tests;
 ```
 
-- **Unit** (`src/**/tests.rs`): internal logic / private helpers
-- **Integration** (`tests/*.rs`): public crate API, CLI bins, HTTP router
+- **单元测试**（`src/**/tests.rs`）：内部逻辑 / 私有 helper
+- **集成测试**（`tests/*.rs`）：公开 crate API、CLI binary、HTTP router
 
-Examples: `src/core/logging/tests.rs`, `src/core/config/paths/tests.rs`, `tests/api_server.rs`, `tests/cli_remote.rs`.
-
----
-
-## TypeScript / Node tooling tests
-
-- Vitest under `tests/dev-cli/*.test.ts`
-- Cover scripts that install/link the global CLI and OpenAPI package scripts
-- Prefer injectable `platform` / `spawnSyncImpl` / `env` for cross-platform assertions
-- Assert with host `path.delimiter` / `path.resolve` when implementation uses host `path` (do not hard-fail macOS CI on Windows path literals)
+示例：`src/core/logging/tests.rs`、`src/core/config/paths/tests.rs`、`tests/api_server.rs`、`tests/cli_remote.rs`。
 
 ---
 
-## QA commands (actual)
+## TypeScript / Node 工具测试
 
-| Script | Meaning |
-|--------|---------|
-| `pnpm format:ts:check` / `pnpm format:rs:check` | read-only format |
-| `pnpm lint:ts` / `pnpm lint:rs` | read-only lint (`clippy -D warnings`, no deps by default) |
+- Vitest 位于 `tests/dev-cli/*.test.ts`
+- 覆盖全局 CLI 安装/链接脚本与 OpenAPI 相关 package scripts
+- 跨平台断言优先注入 `platform` / `spawnSyncImpl` / `env`
+- 当实现使用宿主 `path` 时，用宿主 `path.delimiter` / `path.resolve` 断言（不要在 macOS 上因 Windows 路径字面量硬失败）
+
+---
+
+## QA 命令（现状）
+
+| 脚本 | 含义 |
+|------|------|
+| `pnpm format:ts:check` / `pnpm format:rs:check` | 只读 format |
+| `pnpm lint:ts` / `pnpm lint:rs` | 只读 lint（默认 `clippy -D warnings`，`--no-deps`） |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm test:ts` / `pnpm test:rs` | vitest / cargo test |
-| `pnpm qa` | parallel `qa:ts` ∥ `qa:rs` (read-only) |
+| `pnpm qa` | 并行 `qa:ts` ∥ `qa:rs`（只读） |
 | `pnpm verify` | `qa` + `docs:api:check` |
-| `pnpm lint:rs:ci` / `lint:rs:full` | heavier clippy variants |
+| `pnpm lint:rs:ci` / `lint:rs:full` | 更重的 clippy 变体 |
 
-Write fixes locally with `format:*` / `lint:*:fix` — **not** inside `qa`.
+本地自动修复用 `format:*` / `lint:*:fix`——**不要**放进 `qa`。
 
-OpenAPI:
+OpenAPI：
 
-- Export: `pnpm docs:api` → `src/bin/export_openapi.rs`
-- Drift check: `pnpm docs:api:check`
-- Contract file tracked: `docs/openapi/melo.openapi.json`
-
----
-
-## Code standards observed
-
-- Public / complex functions: Chinese doc comments with **参数 / 返回值** sections (project AGENTS rule)
-- Prefer `thiserror` for typed errors (core currently thin; extend carefully)
-- HTTP endpoints documented in `src/api/docs.rs` (utoipa) when added
-- Cross-platform tests: avoid Windows-only path assumptions in default suite
+- 导出：`pnpm docs:api` → `src/bin/export_openapi.rs`
+- 漂移检查：`pnpm docs:api:check`
+- 契约文件入库：`docs/openapi/melo.openapi.json`
 
 ---
 
-## Forbidden / discouraged patterns
+## 已观察到的代码标准
 
-| Pattern | Why |
-|---------|-----|
-| Unit tests only at EOF of huge modules | Breaks AGENTS layout + noisy git history |
-| `qa` that writes files (`biome --write`, `cargo fmt` without check) | Breaks read-only gate contract |
-| Shipping new `/api/*` without envelope | Breaks CLI/TUI clients |
-| Ignoring `libmpv` link needs on macOS | `cargo test` fails to link without Homebrew mpv + `.cargo/config.toml` rustflags |
-| Leaving daemon processes running after failed tests | Port conflicts / hung suite |
+- 公共 / 复杂函数：中文文档注释，含 **参数 / 返回值** 段（AGENTS 规则）
+- 类型化错误优先 `thiserror`（core 目前较薄，扩展时要克制）
+- 新增 HTTP 端点应在 `src/api/docs.rs`（utoipa）中文档化
+- 跨平台测试：默认套件避免仅 Windows 成立的路径假设
 
 ---
 
-## Pre-commit scope
+## 禁止 / 不鼓励的模式
 
-`lint-staged.config.mjs`:
-
-- Biome on staged JS/TS/JSON/CSS
-- `rumdl fmt` on staged Markdown
-- `rustfmt` on staged `.rs` only
-- Explicit ignores: `.agents`, `.trellis`, `.pi`, `.omp`, `target`, …
-
-No clippy/typecheck/tests in pre-commit (those belong to `pnpm qa`).
+| 模式 | 原因 |
+|------|------|
+| 只在巨大模块 EOF 写单元测试 | 违反 AGENTS 布局，污染 git 历史 |
+| 会写文件的 `qa`（`biome --write`、无 check 的 `cargo fmt`） | 破坏只读门禁契约 |
+| 新 `/api/*` 不走响应壳 | 破坏 CLI/TUI 客户端 |
+| 忽略 macOS 上 `libmpv` 链接需求 | 未装 Homebrew mpv + `.cargo/config.toml` rustflags 时 `cargo test` 链接失败 |
+| 测试失败后残留 daemon 进程 | 端口冲突 / 套件挂起 |
 
 ---
 
-## Real anchors
+## pre-commit 范围
+
+`lint-staged.config.mjs`：
+
+- staged 的 JS/TS/JSON/CSS → Biome
+- staged 的 Markdown → `rumdl fmt`
+- staged 的 `.rs` → 仅 `rustfmt`
+- 显式忽略：`.agents`、`.trellis`、`.pi`、`.omp`、`target` 等
+
+pre-commit **不**跑 clippy / typecheck / tests（留给 `pnpm qa`）。
+
+---
+
+## 真实锚点
 
 - `AGENTS.md`
 - `package.json` scripts
 - `lint-staged.config.mjs`
-- `.cargo/config.toml` (Homebrew lib search)
+- `.cargo/config.toml`（Homebrew lib 搜索路径）
 - `src/bin/export_openapi.rs`
 - `tests/dev-cli/`
