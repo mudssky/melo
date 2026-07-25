@@ -1,0 +1,31 @@
+{
+  "id": "frontend-desktop-spec-refresh",
+  "name": "frontend-desktop-spec-refresh",
+  "title": "对齐前端/桌面 Trellis 规范",
+  "description": "将 .trellis/spec 从「仅 TUI」刷新为 apps/web + src-tauri 主线，并保留 TUI/CLI；同步修正 backend 目录声明。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    ".trellis/spec/frontend/",
+    ".trellis/spec/backend/directory-structure.md",
+    "apps/web/",
+    "src-tauri/"
+  ],
+  "notes": "",
+  "meta": {}
+}

@@ -1,59 +1,73 @@
 # Hook 规范
 
-> Melo 没有 React hooks。本指南把该意图映射到 **TUI/CLI 组合式 helper**。
+> Web 使用 **React hooks** 与 **TanStack Query**。TUI 无 hooks，见附录。
 
 ---
 
 ## 概述
 
-| React 概念 | Melo 等价物 |
-|------------|-------------|
-| `useEffect` 拉数 | `TuiClient` bootstrap + WS 流 + `src/tui/run.rs` 中约 750ms 的 home 刷新 |
-| `useState` | `App` 字段（`src/tui/app.rs`） |
-| `useRef` 可变计时器 | `playback_clock`、click tracker、pending 动作结构体 |
-| 自定义 hooks | `src/tui/` 下的小模块（`lyrics`、`cover`、`keymap`、`mouse`） |
+| 类别 | 位置 / 示例 | 职责 |
+|------|-------------|------|
+| 播放同步 | `features/player/usePlaybackSync.ts` | WS/轮询 → `playbackStore.applySnapshot` |
+| 本地出声 | `features/player/useLocalAudio.ts`、`localAudio.ts` | browser `HTMLAudioElement` 路径 |
+| 健康检查 | `api/useHealth.ts` | daemon 可达性 |
+| 服务端数据 | React Query（`main.tsx` 的 `QueryClient`） | 曲库/歌单等缓存与失效 |
+| 组合逻辑 | feature 内 `use*` | 只服务本域 UI |
 
-Node 测试可能使用 Vitest，但产品 UI 不是 React。
-
----
-
-## 命名 / 模块模式
-
-- 功能模块：短名词文件（`lyrics.rs`、`cover.rs`、`playback_clock.rs`）
-- 逻辑非平凡时并置单元测试：`src/tui/<feature>/tests.rs`
-- 避免 `useX` 命名——会暗示 React，误导 agent
+命名：**允许且鼓励** `useX` 前缀（React 约定）。
 
 ---
 
-## 应保持模块化的模式
+## 模式（Web）
 
-1. **PlaybackClock** — 在 runtime snapshot 之间外推进度（`src/tui/playback_clock.rs`）
-2. **LyricFollowState** — 跟随当前歌词行（`src/tui/lyrics.rs`）
-3. **Keymap 解析** — 多键序列与超时（`src/tui/keymap.rs`）
-4. **ClickTracker** — 鼠标意图（`src/tui/mouse.rs`）
+### 1. 数据获取
 
-新增类似行为时，优先独立模块 + 测试，而不是继续膨胀 `App`。
+- 列表/详情类：**React Query**（`useQuery` / `useMutation`），queryKey 按资源稳定命名。
+- 默认 `refetchOnWindowFocus: false`（见 `main.tsx`），避免抢焦点刷爆 daemon。
+- 传输与 envelope 解析集中在 `api/client.ts`；hooks 调用 `api/*` 模块函数，不复制 fetch 样板。
+
+### 2. 播放与实时性
+
+- 权威播放快照：WS / HTTP → `applySnapshot`，**不要**在 hook 里另造第二套「真相」队列模型。
+- `usePlaybackSync` 负责通道（`transport` / `wsConnected`）与快照合并。
+- local 模式出声与 remote 共控语义以 player feature 与 store 的 `PlaybackMode` 为准。
+
+### 3. 副作用边界
+
+- 订阅 WS、定时器、`HTMLAudioElement` 的生命周期在 hook 的 `useEffect` 中成对清理。
+- 不要在 render 相位发命令或写 localStorage（设置表单的保存动作放事件处理）。
+
+### 4. 可测试性
+
+- hooks 依赖的 `fetch` / 客户端在测试中 mock（见 `AppShell.test.tsx`、feature 测试）。
+- 纯函数（如 `formatTime`）与 hook 解耦，便于 `*.test.ts` 单测。
 
 ---
 
-## CLI 侧可复用 helper
+## 反模式（Web）
 
-- `ApiClient`（`src/cli/client.rs`）— CLI 与 TUI 共享 HTTP
-- `observe` 辅助 — daemon 离线时的友好提示，避免 dump 传输错误
-
----
-
-## 反模式
-
-- 为了「补全 frontend 规范」而引入 React hooks 包
-- 把本该独立模块的大型状态机堆进 `run.rs`
-- 在绘制代码里拉数
+- 在每个组件里 `useEffect` + 裸 `fetch` 复制 envelope 解析
+- hook 内直接 `new WebSocket` 却不复用 `api/ws.ts` 约定
+- 用 hook 缓存「曲库全表」且永不失效，与 daemon 扫描结果长期不一致
+- 因「旧规范」避免 `use` 前缀而改用含糊命名
 
 ---
 
-## 真实锚点
+## 真实锚点（Web）
 
-- `src/tui/playback_clock.rs`
-- `src/tui/lyrics.rs`
-- `src/tui/keymap.rs`
-- `src/cli/client.rs`
+- `apps/web/src/features/player/usePlaybackSync.ts`
+- `apps/web/src/features/player/useLocalAudio.ts`
+- `apps/web/src/api/useHealth.ts`
+- `apps/web/src/main.tsx`（`QueryClient` 默认项）
+
+---
+
+## 附录：TUI「组合 helper」（非 React）
+
+| React 概念 | TUI 等价 |
+|------------|----------|
+| effect 拉数 | `TuiClient` bootstrap + WS + `run.rs` 周期刷新 |
+| state | `App` 字段（`src/tui/app.rs`） |
+| 自定义 hooks | `lyrics` / `cover` / `keymap` / `mouse` 等模块 |
+
+TUI 侧**不要**为了对齐 Web 而引入 React；保持 Rust 模块边界。

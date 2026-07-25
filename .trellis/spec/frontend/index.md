@@ -1,18 +1,22 @@
 # 前端开发规范
 
-> Melo 的客户端面：**TUI + CLI**（没有 Web SPA）。
+> Melo 的产品客户端面：**Web SPA（`apps/web`）+ Tauri 桌面壳（`src-tauri`）**；TUI/CLI 为并列终端客户端。
 
 ---
 
 ## 概述
 
-Melo 的用户界面是：
+| 客户端 | 路径 | 技术栈 | 角色 |
+|--------|------|--------|------|
+| Web SPA | `apps/web`（`@melo/web`） | React 19、Vite 7、React Router 7、TanStack Query、Zustand、CSS Modules | 浏览器与桌面 WebView 共用的主 UI |
+| Desktop shell | `src-tauri/` | Tauri v2 + sidecar `melo` | 托管 WebView 与本地 daemon |
+| TUI | `src/tui/` | ratatui + crossterm | 终端 UI（daemon 客户端） |
+| CLI | `src/cli/` | clap + `ApiClient` | 命令行控制面 |
+| Dev wrapper | `bin/melo-dev.cjs`、`scripts/dev-cli/` | Node | 仅开发者体验 |
 
-1. **TUI** — `src/tui/`（ratatui）
-2. **CLI** — `src/cli/`（clap + HTTP 客户端）
-3. **Node dev wrapper** — `bin/melo-dev.cjs`、`scripts/dev-cli/`（仅开发者体验）
+**不变量：** 曲库 / 队列 / 播放权威在 **daemon**（HTTP `/api/*` + WebSocket）。Web / TUI / CLI 都是薄客户端，不直接打开 SQLite。
 
-如果预期是 React/Next 规范：它们**不适用于**当前仓库。应记录 TUI/CLI 模式，而不是虚构 Web 技术栈。
+这些指南描述的是**仓库现状**，不是理想 clean-room 设计。
 
 ---
 
@@ -20,33 +24,42 @@ Melo 的用户界面是：
 
 | 指南 | 说明 | 状态 |
 |------|------|------|
-| [目录结构](./directory-structure.md) | TUI/CLI/工具布局 | 已填充 |
-| [组件规范](./component-guidelines.md) | ratatui 面板与 draw/state 分离 | 已填充 |
-| [Hook 规范](./hook-guidelines.md) | 模块化 TUI helper（非 React） | 已填充 |
-| [状态管理](./state-management.md) | daemon 为真相源 | 已填充 |
-| [类型安全](./type-safety.md) | Rust DTO + 严格 TS 工具 | 已填充 |
-| [质量规范](./quality-guidelines.md) | 测试、qa、TUI UX | 已填充 |
+| [目录结构](./directory-structure.md) | monorepo、`apps/web`、`src-tauri`、TUI/CLI | 已对齐现状 |
+| [组件规范](./component-guidelines.md) | React feature/components + TUI 附录 | 已对齐现状 |
+| [Hook 规范](./hook-guidelines.md) | React hooks / Query + TUI helper 附录 | 已对齐现状 |
+| [状态管理](./state-management.md) | daemon 真相 + Query + Zustand + TUI App | 已对齐现状 |
+| [类型安全](./type-safety.md) | Web TS + Rust DTO + 工具 TS | 已对齐现状 |
+| [质量规范](./quality-guidelines.md) | Vitest/RTL、qa、desktop check、TUI 测试 | 已对齐现状 |
 
 ---
 
 ## 开发前检查清单
 
-做 UI/客户端改动前：
+### 改 Web / Desktop UI 前
 
 1. [目录结构](./directory-structure.md)
 2. [状态管理](./state-management.md) — 永不绕过 daemon 所有权
-3. [组件规范](./component-guidelines.md) — 若绘制 TUI
-4. [类型安全](./type-safety.md) — 若改 snapshot/API
-5. [质量规范](./quality-guidelines.md)
-6. 共享指南：`../guides/index.md`
-7. 触及 API 契约时阅读后端 [错误处理](../backend/error-handling.md)
+3. [组件规范](./component-guidelines.md)
+4. [Hook 规范](./hook-guidelines.md)
+5. [类型安全](./type-safety.md) — 若改 API 类型 / envelope
+6. [质量规范](./quality-guidelines.md)
+7. 触及 API 契约时读后端 [错误处理](../backend/error-handling.md)
+8. 共享指南：`../guides/index.md`
+
+### 改 TUI / CLI 前
+
+1. [目录结构](./directory-structure.md) 中 TUI/CLI 节
+2. [状态管理](./state-management.md) 中 TUI 附录
+3. [组件规范](./component-guidelines.md) TUI 附录（若绘制）
+4. 后端 [错误处理](../backend/error-handling.md)（若改 API 客户端）
 
 ---
 
 ## 如何更新
 
-- 优先引用 `src/tui` 与 `src/cli` 的真实路径
-- 若未来引入真正的 Web UI，应拆新 package 并重写本目录指南 —— 不要假装它已经存在
+- 优先引用 `apps/web/src`、`src-tauri`、`src/tui`、`src/cli` 的**真实路径**
+- Web 与 Desktop 共用 `apps/web` 产物；Desktop 专属逻辑写在 `src-tauri` 与 frontend 目录文档的 Desktop 节
+- 规范变更应随客户端架构变更同步，避免再出现「规范说没有 React、仓库已有 SPA」的漂移
 
 ---
 

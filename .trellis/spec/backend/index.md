@@ -1,12 +1,14 @@
 # 后端开发规范
 
-> Melo Rust daemon / CLI / domain 层的约定。
+> Melo Rust daemon / domain / API 层约定（根 package `melo`）。
 
 ---
 
 ## 概述
 
-Melo 后端是**单个 Rust crate**，按 `core` / `domain` / `api` / `daemon` / `cli` 分层。持久化使用 SQLite + SeaORM；Axum 暴露命令型 HTTP API，统一 `code/msg/data` 响应壳。
+Melo **后端运行时**是仓库根上的 **单个 Rust package `melo`**，按 `core` / `domain` / `api` / `daemon` 分层；`cli` / `tui` 同 crate 内作为客户端。持久化使用 SQLite + SeaORM；Axum 暴露命令型 HTTP API，统一 `code/msg/data` 响应壳。
+
+仓库另有 **`apps/web`（React）** 与 **`src-tauri`（Tauri 壳）**——它们是客户端 / 壳，**不是** domain 实现处；UI 约定见 [frontend 规范](../frontend/index.md)。目录边界见 [目录结构](./directory-structure.md)。
 
 这些指南描述的是**仓库现状**，不是理想化 clean-room 设计。
 
