@@ -483,18 +483,13 @@ async fn run_loop(
             }
         }
 
+        // 进入视图时懒加载远端数据。
+        ensure_view_data_loaded(&mut app, &api_client).await?;
+
         terminal
             .draw(|frame| {
                 let layout = app.layout(frame.area());
                 let status_lines = crate::tui::ui::playlist::render_status_lines(&app).join("\n");
-                let detail_lines = crate::tui::ui::details::render_detail_lines(&app).join("\n");
-                let preview_lines = crate::tui::ui::playlist::render_preview_lines(&app).join("\n");
-                let preview_border_style =
-                    if app.focus == crate::tui::app::FocusArea::PlaylistPreview {
-                        theme.focused_border
-                    } else {
-                        theme.pane_border
-                    };
 
                 if let Some(task_area) = layout.task_bar
                     && let Some(text) =
@@ -503,39 +498,70 @@ async fn run_loop(
                     frame.render_widget(Paragraph::new(text), task_area);
                 }
 
-                crate::tui::ui::playlist::render_playlist_widget(
-                    frame,
-                    layout.sidebar,
-                    &mut app,
-                    theme,
-                );
-                frame.render_widget(
-                    Paragraph::new(status_lines).block(
-                        Block::default()
-                            .borders(Borders::ALL)
-                            .title("当前播放来源")
-                            .border_style(theme.pane_border),
-                    ),
-                    layout.content_header,
-                );
-                frame.render_widget(
-                    Paragraph::new(preview_lines).block(
-                        Block::default()
-                            .borders(Borders::ALL)
-                            .title("当前歌单")
-                            .border_style(preview_border_style),
-                    ),
-                    layout.content_tracks,
-                );
-                frame.render_widget(
-                    Paragraph::new(detail_lines).block(
-                        Block::default()
-                            .borders(Borders::ALL)
-                            .title("歌词 / 封面")
-                            .border_style(theme.pane_border),
-                    ),
-                    layout.content_detail,
-                );
+                match app.active_view {
+                    crate::tui::view::ViewKind::Playlists => {
+                        let detail_lines =
+                            crate::tui::ui::details::render_detail_lines(&app).join("\n");
+                        let preview_lines =
+                            crate::tui::ui::playlist::render_preview_lines(&app).join("\n");
+                        let preview_border_style =
+                            if app.focus == crate::tui::app::FocusArea::PlaylistPreview {
+                                theme.focused_border
+                            } else {
+                                theme.pane_border
+                            };
+
+                        crate::tui::ui::playlist::render_playlist_widget(
+                            frame,
+                            layout.sidebar,
+                            &mut app,
+                            theme,
+                        );
+                        frame.render_widget(
+                            Paragraph::new(status_lines).block(
+                                Block::default()
+                                    .borders(Borders::ALL)
+                                    .title("当前播放来源")
+                                    .border_style(theme.pane_border),
+                            ),
+                            layout.content_header,
+                        );
+                        frame.render_widget(
+                            Paragraph::new(preview_lines).block(
+                                Block::default()
+                                    .borders(Borders::ALL)
+                                    .title("当前歌单")
+                                    .border_style(preview_border_style),
+                            ),
+                            layout.content_tracks,
+                        );
+                        frame.render_widget(
+                            Paragraph::new(detail_lines).block(
+                                Block::default()
+                                    .borders(Borders::ALL)
+                                    .title("歌词 / 封面")
+                                    .border_style(theme.pane_border),
+                            ),
+                            layout.content_detail,
+                        );
+                    }
+                    other => {
+                        crate::tui::view::render_view_nav(frame, layout.sidebar, &app, theme);
+                        if other != crate::tui::view::ViewKind::Search {
+                            frame.render_widget(
+                                Paragraph::new(status_lines).block(
+                                    Block::default()
+                                        .borders(Borders::ALL)
+                                        .title(format!("View · {}", other.title()))
+                                        .border_style(theme.pane_border),
+                                ),
+                                layout.content_header,
+                            );
+                        }
+                        crate::tui::view::render_active_view(frame, &mut app, layout, theme);
+                    }
+                }
+
                 frame.render_widget(
                     Paragraph::new(format!(
                         "{} | {}",
@@ -549,7 +575,7 @@ async fn run_loop(
                     layout.playbar,
                 );
 
-                if app.show_help {
+                if app.show_help || app.active_view == crate::tui::view::ViewKind::Help {
                     let popup_area = crate::tui::ui::popup::centered_area(frame.area());
                     frame.render_widget(Clear, popup_area);
                     frame.render_widget(
@@ -568,6 +594,27 @@ async fn run_loop(
                 crossterm::event::read().map_err(|err| MeloError::Message(err.to_string()))?;
             match event {
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    // Search 输入态：字符直接进 query，不走 keymap。
+                    if app.active_view == crate::tui::view::ViewKind::Search
+                        && app.focus == crate::tui::app::FocusArea::SearchInput
+                        && !app.show_help
+                    {
+                        if let Some(action) = app.handle_key(key) {
+                            match action {
+                                crate::tui::event::Action::SubmitSearch => {
+                                    submit_search(&mut app, &api_client).await?;
+                                }
+                                crate::tui::event::Action::Quit => {
+                                    stop_playback_before_exit(&mut app, &api_client).await?;
+                                    break;
+                                }
+                                crate::tui::event::Action::OpenHelp => {}
+                                _ => {}
+                            }
+                        }
+                        continue;
+                    }
+
                     match keymap.resolve_key(key, std::time::Instant::now()) {
                         crate::tui::keymap::Resolution::Matched(action) => {
                             if handle_key_action(&mut app, action, &api_client, &command_tx).await?
@@ -576,7 +623,25 @@ async fn run_loop(
                             }
                         }
                         crate::tui::keymap::Resolution::Pending => {}
-                        crate::tui::keymap::Resolution::NoMatch => {}
+                        crate::tui::keymap::Resolution::NoMatch => {
+                            // 数字键切视图、/ 打开搜索：不改 keymap 核心，走旁路。
+                            if let Some(action) = app.handle_key(key) {
+                                match action {
+                                    crate::tui::event::Action::SelectView(_)
+                                    | crate::tui::event::Action::OpenSearch => {
+                                        ensure_view_data_loaded(&mut app, &api_client).await?;
+                                    }
+                                    crate::tui::event::Action::SubmitSearch => {
+                                        submit_search(&mut app, &api_client).await?;
+                                    }
+                                    crate::tui::event::Action::Quit => {
+                                        stop_playback_before_exit(&mut app, &api_client).await?;
+                                        break;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
                     }
                 }
                 Event::Mouse(mouse) if settings.tui.mouse_enabled && !app.show_help => {
@@ -631,6 +696,7 @@ async fn run_loop(
                                     crate::tui::app::FocusArea::PlaylistList => {
                                         crate::tui::event::Intent::ScrollPlaylist(-1)
                                     }
+                                    _ => crate::tui::event::Intent::ScrollPreview(-1),
                                 },
                             };
                             dispatch_intent(&mut app, intent, &api_client).await?;
@@ -656,6 +722,7 @@ async fn run_loop(
                                     crate::tui::app::FocusArea::PlaylistList => {
                                         crate::tui::event::Intent::ScrollPlaylist(1)
                                     }
+                                    _ => crate::tui::event::Intent::ScrollPreview(1),
                                 },
                             };
                             dispatch_intent(&mut app, intent, &api_client).await?;
@@ -692,6 +759,7 @@ async fn handle_key_action(
             crate::tui::event::ActionId::OpenHelp
                 | crate::tui::event::ActionId::Quit
                 | crate::tui::event::ActionId::FocusPrev
+                | crate::tui::event::ActionId::SelectView(_)
         )
     {
         return Ok(false);
@@ -700,6 +768,9 @@ async fn handle_key_action(
     match action {
         crate::tui::event::ActionId::OpenHelp => {
             app.show_help = !app.show_help;
+            if app.show_help {
+                app.active_view = crate::tui::view::ViewKind::Help;
+            }
             Ok(false)
         }
         crate::tui::event::ActionId::Quit => {
@@ -712,89 +783,73 @@ async fn handle_key_action(
             }
         }
         crate::tui::event::ActionId::MoveUp => {
-            match app.focus {
-                crate::tui::app::FocusArea::PlaylistList => {
-                    if let Some(intent) = move_playlist_selection(app, -1) {
-                        dispatch_intent(app, intent, api_client).await?;
-                    }
-                }
-                crate::tui::app::FocusArea::PlaylistPreview => move_preview_selection(app, -1),
-            }
+            handle_list_navigation(app, -1, api_client).await?;
             Ok(false)
         }
         crate::tui::event::ActionId::MoveDown => {
-            match app.focus {
-                crate::tui::app::FocusArea::PlaylistList => {
-                    if let Some(intent) = move_playlist_selection(app, 1) {
-                        dispatch_intent(app, intent, api_client).await?;
-                    }
-                }
-                crate::tui::app::FocusArea::PlaylistPreview => move_preview_selection(app, 1),
-            }
+            handle_list_navigation(app, 1, api_client).await?;
             Ok(false)
         }
         crate::tui::event::ActionId::JumpTop => {
-            match app.focus {
-                crate::tui::app::FocusArea::PlaylistList => {
-                    if let Some(intent) = jump_playlist_selection(app, 0) {
-                        dispatch_intent(app, intent, api_client).await?;
-                    }
-                }
-                crate::tui::app::FocusArea::PlaylistPreview => jump_preview_selection(app, 0),
+            if let Some(action) = app.jump_current_list_edge(false)
+                && action == crate::tui::event::Action::LoadSelectedPlaylistPreview
+            {
+                dispatch_intent(
+                    app,
+                    crate::tui::event::Intent::Action(crate::tui::event::ActionId::LoadPreview),
+                    api_client,
+                )
+                .await?;
             }
             Ok(false)
         }
         crate::tui::event::ActionId::JumpBottom => {
-            match app.focus {
-                crate::tui::app::FocusArea::PlaylistList => {
-                    if let Some(intent) = jump_playlist_selection(
-                        app,
-                        app.playlist_browser
-                            .visible_playlists
-                            .len()
-                            .saturating_sub(1),
-                    ) {
-                        dispatch_intent(app, intent, api_client).await?;
-                    }
-                }
-                crate::tui::app::FocusArea::PlaylistPreview => {
-                    jump_preview_selection(app, app.preview_titles.len().saturating_sub(1));
-                }
+            if let Some(action) = app.jump_current_list_edge(true)
+                && action == crate::tui::event::Action::LoadSelectedPlaylistPreview
+            {
+                dispatch_intent(
+                    app,
+                    crate::tui::event::Intent::Action(crate::tui::event::ActionId::LoadPreview),
+                    api_client,
+                )
+                .await?;
             }
             Ok(false)
         }
         crate::tui::event::ActionId::PageUp => {
-            match app.focus {
-                crate::tui::app::FocusArea::PlaylistList => {
-                    if let Some(intent) = move_playlist_selection(app, -PAGE_STEP) {
-                        dispatch_intent(app, intent, api_client).await?;
-                    }
-                }
-                crate::tui::app::FocusArea::PlaylistPreview => {
-                    move_preview_selection(app, -PAGE_STEP);
-                }
-            }
+            handle_list_navigation(app, -PAGE_STEP, api_client).await?;
             Ok(false)
         }
         crate::tui::event::ActionId::PageDown => {
-            match app.focus {
-                crate::tui::app::FocusArea::PlaylistList => {
-                    if let Some(intent) = move_playlist_selection(app, PAGE_STEP) {
-                        dispatch_intent(app, intent, api_client).await?;
-                    }
-                }
-                crate::tui::app::FocusArea::PlaylistPreview => {
-                    move_preview_selection(app, PAGE_STEP);
-                }
-            }
+            handle_list_navigation(app, PAGE_STEP, api_client).await?;
+            maybe_load_more_songs(app, api_client).await?;
             Ok(false)
         }
         crate::tui::event::ActionId::FocusNext
         | crate::tui::event::ActionId::FocusPrev
-        | crate::tui::event::ActionId::Activate => {
+        | crate::tui::event::ActionId::OpenSearch
+        | crate::tui::event::ActionId::SelectView(_) => {
+            let _ = app.handle_action(action);
+            ensure_view_data_loaded(app, api_client).await?;
+            Ok(false)
+        }
+        crate::tui::event::ActionId::Activate => {
             if let Some(intent) = app.handle_action(action) {
-                dispatch_intent(app, intent, api_client).await?;
+                match intent {
+                    crate::tui::event::Intent::Action(
+                        crate::tui::event::ActionId::SubmitSearch,
+                    ) => {
+                        submit_search(app, api_client).await?;
+                    }
+                    other => dispatch_intent(app, other, api_client).await?,
+                }
+            } else {
+                activate_current_view_item(app, api_client).await?;
             }
+            Ok(false)
+        }
+        crate::tui::event::ActionId::SubmitSearch => {
+            submit_search(app, api_client).await?;
             Ok(false)
         }
         crate::tui::event::ActionId::CycleRepeatMode
@@ -812,6 +867,50 @@ async fn handle_key_action(
             Ok(false)
         }
     }
+}
+
+/// 统一列表导航，并在 Artists/Albums 选择变化时拉联动歌曲。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `delta`：偏移
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：导航与联动结果
+async fn handle_list_navigation(
+    app: &mut crate::tui::app::App,
+    delta: isize,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    let before_artist = app.artists_state.selected;
+    let before_album = app.albums_state.selected;
+    if let Some(action) = app.navigate_current_list(delta)
+        && action == crate::tui::event::Action::LoadSelectedPlaylistPreview
+    {
+        dispatch_intent(
+            app,
+            crate::tui::event::Intent::Action(crate::tui::event::ActionId::LoadPreview),
+            api_client,
+        )
+        .await?;
+    }
+    if app.active_view == crate::tui::view::ViewKind::Artists
+        && app.focus == crate::tui::app::FocusArea::ViewPrimary
+        && app.artists_state.selected != before_artist
+    {
+        load_artist_songs(app, api_client).await?;
+    }
+    if app.active_view == crate::tui::view::ViewKind::Albums
+        && app.focus == crate::tui::app::FocusArea::ViewPrimary
+        && app.albums_state.selected != before_album
+    {
+        load_album_songs(app, api_client).await?;
+    }
+    if app.active_view == crate::tui::view::ViewKind::Songs {
+        maybe_load_more_songs(app, api_client).await?;
+    }
+    Ok(())
 }
 
 /// 按偏移量移动左侧歌单选择。
@@ -848,25 +947,6 @@ fn move_playlist_selection(
     app.select_playlist_index(next_index)
 }
 
-/// 跳转左侧歌单选择到指定索引。
-///
-/// # 参数
-/// - `app`：当前 TUI 状态
-/// - `index`：目标索引
-///
-/// # 返回值
-/// - `Option<crate::tui::event::Intent>`：选择变化时触发的后续意图
-fn jump_playlist_selection(
-    app: &mut crate::tui::app::App,
-    index: usize,
-) -> Option<crate::tui::event::Intent> {
-    if app.playlist_browser.visible_playlists.is_empty() {
-        return None;
-    }
-
-    app.select_playlist_index(index.min(app.playlist_browser.visible_playlists.len() - 1))
-}
-
 /// 按偏移量移动右侧预览选择。
 ///
 /// # 参数
@@ -887,22 +967,6 @@ fn move_preview_selection(app: &mut crate::tui::app::App, delta: isize) {
         (current + delta as usize).min(app.preview_titles.len() - 1)
     };
     app.select_preview_index(next);
-}
-
-/// 跳转右侧预览选择到指定索引。
-///
-/// # 参数
-/// - `app`：当前 TUI 状态
-/// - `index`：目标索引
-///
-/// # 返回值
-/// - 无
-fn jump_preview_selection(app: &mut crate::tui::app::App, index: usize) {
-    if app.preview_titles.is_empty() {
-        return;
-    }
-
-    app.select_preview_index(index.min(app.preview_titles.len() - 1));
 }
 
 /// 执行一个归一化后的输入意图。
@@ -1086,6 +1150,317 @@ fn rect_contains(area: ratatui::layout::Rect, column: u16, row: u16) -> bool {
         && column < area.x.saturating_add(area.width)
         && row >= area.y
         && row < area.y.saturating_add(area.height)
+}
+
+/// 确保当前视图所需数据已懒加载。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：加载结果
+async fn ensure_view_data_loaded(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    match app.active_view {
+        crate::tui::view::ViewKind::Songs if app.songs_state.needs_initial_load() => {
+            load_songs_page(app, api_client, false).await?;
+        }
+        crate::tui::view::ViewKind::Artists if app.artists_state.needs_initial_load() => {
+            load_artists(app, api_client).await?;
+        }
+        crate::tui::view::ViewKind::Albums if app.albums_state.needs_initial_load() => {
+            load_albums(app, api_client).await?;
+        }
+        crate::tui::view::ViewKind::Settings if app.settings_state.needs_initial_load() => {
+            load_settings(app, api_client).await?;
+        }
+        crate::tui::view::ViewKind::Queue => {
+            app.queue_state.clamp_to_len(app.queue_titles.len());
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// 拉取 Songs 分页（首屏或追加）。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+/// - `append`：是否追加下一页
+///
+/// # 返回值
+/// - `MeloResult<()>`：加载结果
+async fn load_songs_page(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+    append: bool,
+) -> MeloResult<()> {
+    if app.songs_state.loading {
+        return Ok(());
+    }
+    let offset = if append { app.songs_state.offset } else { 0 };
+    let limit = app.songs_state.limit;
+    app.songs_state.mark_loading();
+    match crate::tui::view::fetch::fetch_songs(api_client.base_url(), limit, offset).await {
+        Ok(page) => {
+            let rows = crate::tui::view::fetch::song_rows(page.items);
+            app.songs_state
+                .apply_page(rows, page.total, page.offset, append);
+        }
+        Err(err) => app.songs_state.mark_error(err.to_string()),
+    }
+    Ok(())
+}
+
+/// 接近末尾时自动加载下一页 Songs。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：加载结果
+async fn maybe_load_more_songs(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    if app.songs_state.should_load_more() {
+        load_songs_page(app, api_client, true).await?;
+    }
+    Ok(())
+}
+
+/// 拉取 Artists 列表并加载首个联动歌曲。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：加载结果
+async fn load_artists(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    app.artists_state.mark_loading();
+    match crate::tui::view::fetch::fetch_artists(api_client.base_url()).await {
+        Ok(items) => {
+            app.artists_state.apply_items(items);
+            load_artist_songs(app, api_client).await?;
+        }
+        Err(err) => app.artists_state.mark_error(err.to_string()),
+    }
+    Ok(())
+}
+
+/// 拉取当前选中艺术家的歌曲。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：加载结果
+async fn load_artist_songs(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    let Some(artist) = app
+        .artists_state
+        .selected_artist()
+        .map(|item| item.name.clone())
+    else {
+        return Ok(());
+    };
+    app.artists_state.mark_songs_loading();
+    let query = format!("artist:{artist}");
+    match crate::tui::view::fetch::fetch_search(api_client.base_url(), &query, 100, 0).await {
+        Ok(page) => {
+            app.artists_state
+                .apply_songs(crate::tui::view::fetch::song_rows(page.items));
+        }
+        Err(err) => {
+            app.artists_state.songs_loading = false;
+            app.artists_state.error = Some(err.to_string());
+        }
+    }
+    Ok(())
+}
+
+/// 拉取 Albums 列表并加载首个联动歌曲。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：加载结果
+async fn load_albums(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    app.albums_state.mark_loading();
+    match crate::tui::view::fetch::fetch_albums(api_client.base_url()).await {
+        Ok(items) => {
+            app.albums_state.apply_items(items);
+            load_album_songs(app, api_client).await?;
+        }
+        Err(err) => app.albums_state.mark_error(err.to_string()),
+    }
+    Ok(())
+}
+
+/// 拉取当前选中专辑的歌曲。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：加载结果
+async fn load_album_songs(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    let Some(album) = app
+        .albums_state
+        .selected_album()
+        .map(|item| item.title.clone())
+    else {
+        return Ok(());
+    };
+    app.albums_state.mark_songs_loading();
+    let query = format!("album:{album}");
+    match crate::tui::view::fetch::fetch_search(api_client.base_url(), &query, 100, 0).await {
+        Ok(page) => {
+            app.albums_state
+                .apply_songs(crate::tui::view::fetch::song_rows(page.items));
+        }
+        Err(err) => {
+            app.albums_state.songs_loading = false;
+            app.albums_state.error = Some(err.to_string());
+        }
+    }
+    Ok(())
+}
+
+/// 拉取 Settings 只读配置。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：加载结果
+async fn load_settings(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    app.settings_state.mark_loading();
+    match crate::tui::view::fetch::fetch_config(api_client.base_url()).await {
+        Ok(value) => {
+            let lines = crate::tui::view::fetch::flatten_config_lines(&value);
+            app.settings_state.apply_lines(lines);
+        }
+        Err(err) => app.settings_state.mark_error(err.to_string()),
+    }
+    Ok(())
+}
+
+/// 提交 Search 查询。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：搜索结果
+async fn submit_search(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    let query = app.search_state.query.trim().to_string();
+    if query.is_empty() {
+        app.search_state.mark_error("empty_query");
+        return Ok(());
+    }
+    app.search_state.mark_loading();
+    app.focus = crate::tui::app::FocusArea::ViewPrimary;
+    match crate::tui::view::fetch::fetch_search(api_client.base_url(), &query, 50, 0).await {
+        Ok(page) => {
+            app.search_state
+                .apply_results(query, crate::tui::view::fetch::song_rows(page.items));
+        }
+        Err(err) => app.search_state.mark_error(err.to_string()),
+    }
+    Ok(())
+}
+
+/// 激活当前视图选中项（入队 / 播放队列项）。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `api_client`：API 客户端
+///
+/// # 返回值
+/// - `MeloResult<()>`：副作用结果
+async fn activate_current_view_item(
+    app: &mut crate::tui::app::App,
+    api_client: &crate::cli::client::ApiClient,
+) -> MeloResult<()> {
+    match app.active_view {
+        crate::tui::view::ViewKind::Queue => {
+            if app.queue_titles.is_empty() {
+                return Ok(());
+            }
+            let index = app.queue_state.selected;
+            match api_client.queue_play_index(index).await {
+                Ok(snapshot) => app.apply_snapshot(snapshot),
+                Err(err) => {
+                    app.player.last_error = Some(crate::core::model::player::PlayerErrorInfo {
+                        code: "queue_play_failed".into(),
+                        message: err.to_string(),
+                    });
+                }
+            }
+        }
+        crate::tui::view::ViewKind::Artists
+            if app.focus == crate::tui::app::FocusArea::ViewPrimary =>
+        {
+            load_artist_songs(app, api_client).await?;
+            app.focus = crate::tui::app::FocusArea::ViewSecondary;
+        }
+        crate::tui::view::ViewKind::Albums
+            if app.focus == crate::tui::app::FocusArea::ViewPrimary =>
+        {
+            load_album_songs(app, api_client).await?;
+            app.focus = crate::tui::app::FocusArea::ViewSecondary;
+        }
+        _ => {
+            if let Some((song_id, title)) = app.selected_queueable_song() {
+                match crate::tui::view::fetch::queue_add_song(
+                    api_client.base_url(),
+                    song_id,
+                    &title,
+                )
+                .await
+                {
+                    Ok(snapshot) => app.apply_snapshot(snapshot),
+                    Err(err) => {
+                        app.player.last_error = Some(crate::core::model::player::PlayerErrorInfo {
+                            code: "queue_add_failed".into(),
+                            message: err.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

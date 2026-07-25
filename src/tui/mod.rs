@@ -9,5 +9,6 @@ pub mod playback_clock;
 pub mod run;
 pub mod theme;
 pub mod ui;
+pub mod view;
 pub mod viewports;
 pub mod ws_client;
