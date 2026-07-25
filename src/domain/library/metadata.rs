@@ -8,6 +8,8 @@ pub enum LyricsSourceKind {
     None,
     Embedded,
     Sidecar,
+    /// 在线 provider（如 lrclib）。
+    Provider,
 }
 
 impl LyricsSourceKind {
@@ -23,6 +25,7 @@ impl LyricsSourceKind {
             Self::None => "none",
             Self::Embedded => "embedded",
             Self::Sidecar => "sidecar",
+            Self::Provider => "provider",
         }
     }
 }

@@ -170,7 +170,10 @@ async fn library_scan_list_show_search_stats_lyrics_and_artwork() {
         .unwrap();
     let lyrics_data = data_from_body(&lyrics_body);
     assert_eq!(lyrics_data["lyrics"], "sidecar words");
+    assert_eq!(lyrics_data["plain"], "sidecar words");
     assert_eq!(lyrics_data["lyrics_source_kind"], "sidecar");
+    assert_eq!(lyrics_data["timed"][0]["text"], "sidecar words");
+    assert_eq!(lyrics_data["timed"][0]["timestamp_seconds"], 1.0);
 
     let artwork_response = app
         .clone()

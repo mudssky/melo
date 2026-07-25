@@ -19,6 +19,8 @@ pub struct Model {
     pub lyrics_source_path: Option<String>,
     pub lyrics_format: Option<String>,
     pub lyrics_updated_at: Option<String>,
+    /// 解析后的 LRC 时间轴 JSON 缓存。
+    pub timed_lines_json: Option<String>,
     pub format: Option<String>,
     pub bitrate: Option<i64>,
     pub sample_rate: Option<i64>,

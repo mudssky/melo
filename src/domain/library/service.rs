@@ -3,14 +3,30 @@ use std::sync::Arc;
 use crate::core::config::settings::Settings;
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
-use crate::core::model::track_content::{ArtworkSummary, TrackContentSnapshot};
+use crate::core::model::track_content::{ArtworkSummary, LyricLine, TrackContentSnapshot};
 use crate::domain::library::lofty_reader::LoftyMetadataReader;
-use crate::domain::library::lyrics::parse_lyrics_timeline;
+use crate::domain::library::lyrics::provider::fetch_from_enabled_providers;
+use crate::domain::library::lyrics::{
+    plain_lyrics_from_raw, resolve_timed_lines, timed_lines_to_json,
+};
 use crate::domain::library::metadata::{LyricsSourceKind, MetadataReader, NullMetadataReader};
 use crate::domain::library::organize::OrganizePreviewRow;
 use crate::domain::library::repository::{
     ArtworkRefRecord, LibraryRepository, SongRecord, TrackContentRecord,
 };
+
+/// 歌曲歌词查询结果（plain + timed）。
+#[derive(Debug, Clone)]
+pub struct SongLyricsView {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 纯文本歌词（兼容展示）。
+    pub plain: Option<String>,
+    /// 时间轴歌词。
+    pub timed: Vec<LyricLine>,
+    /// 歌词来源类型。
+    pub lyrics_source_kind: String,
+}
 
 /// 媒体库服务，负责目录扫描与数据查询。
 #[derive(Clone)]
@@ -205,6 +221,78 @@ impl LibraryService {
         self.build_track_content_snapshot(record).await
     }
 
+    /// 返回歌曲 plain + timed 歌词；本地缺失且开启在线时尝试 provider。
+    ///
+    /// # 参数
+    /// - `song_id`：歌曲 ID
+    ///
+    /// # 返回值
+    /// - `MeloResult<SongLyricsView>`：歌词视图
+    pub async fn song_lyrics(&self, song_id: i64) -> MeloResult<SongLyricsView> {
+        let mut record = self
+            .repository
+            .track_content(song_id)
+            .await?
+            .ok_or_else(|| MeloError::Message(format!("song_not_found:{song_id}")))?;
+
+        let has_local = record
+            .lyrics
+            .as_ref()
+            .is_some_and(|text| !text.trim().is_empty());
+
+        if !has_local
+            && let Some(fetched) = fetch_from_enabled_providers(
+                &self.settings,
+                record.artist.as_deref().unwrap_or(""),
+                &record.title,
+                record.duration_seconds,
+            )
+            .await?
+        {
+            let raw = fetched.preferred_raw_text();
+            let timed = resolve_timed_lines(raw.as_deref(), None);
+            let timed_json = if timed.is_empty() {
+                None
+            } else {
+                timed_lines_to_json(&timed).ok()
+            };
+            let format = fetched.format();
+            self.repository
+                .update_song_lyrics(
+                    song_id,
+                    raw.clone(),
+                    fetched.source_kind.as_str(),
+                    Some(fetched.source_name.clone()),
+                    Some(format.clone()),
+                    timed_json.clone(),
+                )
+                .await?;
+
+            record.lyrics = raw;
+            record.lyrics_source_kind = fetched.source_kind.as_str().to_string();
+            record.lyrics_format = Some(format);
+            record.timed_lines_json = timed_json;
+        }
+
+        let timed =
+            resolve_timed_lines(record.lyrics.as_deref(), record.timed_lines_json.as_deref());
+        let plain = record.lyrics.as_ref().map(|raw| {
+            let stripped = plain_lyrics_from_raw(raw);
+            if stripped.is_empty() {
+                raw.clone()
+            } else {
+                stripped
+            }
+        });
+
+        Ok(SongLyricsView {
+            song_id: record.song_id,
+            plain,
+            timed,
+            lyrics_source_kind: record.lyrics_source_kind,
+        })
+    }
+
     /// 刷新并返回指定歌曲的低频内容快照。
     ///
     /// # 参数
@@ -347,11 +435,10 @@ impl LibraryService {
             title: record.title,
             duration_seconds: record.duration_seconds,
             artwork,
-            lyrics: record
-                .lyrics
-                .as_deref()
-                .map(parse_lyrics_timeline)
-                .unwrap_or_default(),
+            lyrics: resolve_timed_lines(
+                record.lyrics.as_deref(),
+                record.timed_lines_json.as_deref(),
+            ),
             refresh_token,
         })
     }

@@ -73,7 +73,7 @@ async fn scan_prefers_sidecar_lyrics_and_cover_over_embedded_metadata() {
     let songs = service.list_songs().await.unwrap();
     assert_eq!(songs.len(), 1);
     assert_eq!(songs[0].title, "Blue Bird");
-    assert_eq!(songs[0].lyrics.as_deref(), Some("sidecar words"));
+    assert_eq!(songs[0].lyrics.as_deref(), Some("[00:01.00]sidecar words"));
     assert_eq!(songs[0].lyrics_source_kind, "sidecar");
 
     let artwork = service

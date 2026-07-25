@@ -52,15 +52,11 @@ pub fn find_sidecar_lyrics_with_extension(
     }
 
     let raw = std::fs::read_to_string(&candidate).ok()?;
-    let lyrics = if extension == "lrc" {
-        raw.lines()
-            .map(|line| line.rsplit(']').next().unwrap_or(line).trim())
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n")
-    } else {
-        raw.trim().to_string()
-    };
+    // LRC 保留原始时间戳，供时间轴解析与入库；plain 由 API 层再剥离。
+    let lyrics = raw.trim().to_string();
+    if lyrics.is_empty() {
+        return None;
+    }
 
     Some((
         candidate.to_string_lossy().into_owned(),
