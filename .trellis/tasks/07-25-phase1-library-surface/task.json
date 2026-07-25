@@ -3,7 +3,7 @@
   "name": "phase1-library-surface",
   "title": "Library 管理面补齐",
   "description": "补齐 melo library CLI 与 /api/library/* HTTP，覆盖 scan/list/search/show/stats/organize 与歌词封面读取接口",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "feature",
   "scope": "backend",
   "package": null,
@@ -32,5 +32,6 @@
     "tests/cli_library.rs"
   ],
   "notes": "",
-  "meta": {}
+  "meta": {},
+  "completed_at": "2026-07-25T13:12:13.195555+00:00"
 }

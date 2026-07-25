@@ -3,7 +3,7 @@
   "name": "phase1-control-plane-gaps",
   "title": "控制面残留补齐",
   "description": "补齐 queue add、config show/edit/validate、db init/migrate/doctor、player seek、system config API",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "feature",
   "scope": "backend",
   "package": null,
@@ -33,5 +33,6 @@
     "tests/api_seek.rs"
   ],
   "notes": "",
-  "meta": {}
+  "meta": {},
+  "completed_at": "2026-07-25T13:12:13.199226+00:00"
 }
