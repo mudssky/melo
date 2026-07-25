@@ -3,7 +3,7 @@
   "name": "cover-blob-storage",
   "title": "封面原始 BLOB 存储",
   "description": "一期§14.2不做：封面原始 BLOB 入库；当前仅路径/引用。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

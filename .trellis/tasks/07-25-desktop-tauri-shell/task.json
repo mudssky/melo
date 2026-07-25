@@ -3,7 +3,7 @@
   "name": "desktop-tauri-shell",
   "title": "桌面端 Tauri 壳（Sidecar daemon）",
   "description": "Tauri v2 桌面壳：externalBin 内嵌 melo daemon，启动拉起、退出收尾；加载 apps/web/dist。前端 100% 共享。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
