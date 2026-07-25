@@ -114,13 +114,23 @@ impl LibraryService {
 
     /// 确保单个音频路径已经扫描入库，并返回对应歌曲 ID。
     ///
+    /// 元数据读取可能阻塞（磁盘 I/O / 测试替身 sleep），放到 `spawn_blocking`
+    /// 以免饿死 tokio worker，导致后台补扫在 suite 压力下假死。
+    ///
     /// # 参数
     /// - `path`：音频文件路径
     ///
     /// # 返回值
     /// - `MeloResult<i64>`：对应歌曲 ID
     pub async fn ensure_song_id_for_path(&self, path: &std::path::Path) -> MeloResult<i64> {
-        let mut metadata = self.reader.read(path)?;
+        let path_buf = path.to_path_buf();
+        let reader = Arc::clone(&self.reader);
+        let mut metadata = tokio::task::spawn_blocking(move || reader.read(&path_buf))
+            .await
+            .map_err(|err| {
+                MeloError::Message(format!("metadata reader task join failed: {err}"))
+            })??;
+
         let mut lyrics_source_path = None;
         if let Some(resolved_lyrics) =
             crate::domain::library::assets::resolve_lyrics(path, &metadata)
