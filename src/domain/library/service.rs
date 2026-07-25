@@ -15,6 +15,8 @@ use crate::domain::library::organize::OrganizePreviewRow;
 use crate::domain::library::repository::{
     ArtworkRefRecord, LibraryRepository, SongRecord, TrackContentRecord,
 };
+use crate::domain::plugin::PluginRegistry;
+use crate::domain::plugin::hooks::OrganizeMatchInput;
 
 /// 歌曲歌词查询结果（plain + timed）。
 #[derive(Debug, Clone)]
@@ -37,6 +39,8 @@ pub struct LibraryService {
     repository: LibraryRepository,
     /// 可选事件总线；未注入时关键写不广播。
     events: Option<EventBus>,
+    /// 可选 Wasm 插件注册表；未注入时 organize 仅走内置规则。
+    plugins: Option<Arc<PluginRegistry>>,
 }
 
 impl LibraryService {
@@ -55,6 +59,7 @@ impl LibraryService {
             reader,
             repository,
             events: None,
+            plugins: None,
         }
     }
 
@@ -67,6 +72,18 @@ impl LibraryService {
     /// - `Self`：挂载后的服务
     pub fn with_events(mut self, events: EventBus) -> Self {
         self.events = Some(events);
+        self
+    }
+
+    /// 挂载 Wasm 插件注册表，使 organize 等路径可调用 hook。
+    ///
+    /// # 参数
+    /// - `plugins`：共享插件注册表
+    ///
+    /// # 返回值
+    /// - `Self`：挂载后的服务
+    pub fn with_plugins(mut self, plugins: Arc<PluginRegistry>) -> Self {
+        self.plugins = Some(plugins);
         self
     }
 
@@ -380,6 +397,44 @@ impl LibraryService {
         let mut rows = Vec::new();
 
         for candidate in candidates {
+            // 优先走 Wasm organize_match；插件 trap 已被注册表隔离。
+            if let Some(plugins) = &self.plugins {
+                let input = OrganizeMatchInput {
+                    song_id: candidate.song_id,
+                    source_path: candidate.source_path.clone(),
+                    title: candidate.title.clone(),
+                    artist: candidate.artist.clone(),
+                    static_playlists: candidate.static_playlists.clone(),
+                };
+                if let Some((plugin_name, output)) = plugins.call_organize_match(&input) {
+                    let base = settings
+                        .library
+                        .organize
+                        .base_dir
+                        .clone()
+                        .unwrap_or_else(|| ".".to_string());
+                    let target_path = {
+                        let raw = output.target_path;
+                        let path = std::path::Path::new(&raw);
+                        if path.is_absolute() {
+                            raw
+                        } else {
+                            std::path::Path::new(&base)
+                                .join(path)
+                                .to_string_lossy()
+                                .replace('\\', "/")
+                        }
+                    };
+                    rows.push(OrganizePreviewRow {
+                        song_id: candidate.song_id,
+                        rule_name: format!("plugin:{plugin_name}"),
+                        source_path: candidate.source_path,
+                        target_path,
+                    });
+                    continue;
+                }
+            }
+
             let Some(rule) = crate::domain::library::organize::choose_rule(
                 &settings.library.organize.rules,
                 &candidate,

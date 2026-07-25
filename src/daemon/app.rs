@@ -17,6 +17,7 @@ use crate::domain::player::factory;
 use crate::domain::player::service::PlayerService;
 use crate::domain::player::session_store::PlayerSessionStore;
 use crate::domain::playlist::service::PlaylistService;
+use crate::domain::plugin::PluginRegistry;
 
 /// daemon 运行时元数据。
 #[derive(Debug, Clone)]
@@ -170,6 +171,8 @@ pub struct AppState {
     pub open: Arc<crate::domain::open::service::OpenService>,
     /// 库/歌单领域事件总线。
     pub events: EventBus,
+    /// Wasm 插件注册表（启动时加载，hook 崩溃隔离）。
+    pub plugins: Arc<PluginRegistry>,
     /// 当前活动运行时任务存储。
     runtime_tasks: Arc<crate::daemon::tasks::RuntimeTaskStore>,
     /// 当前播放来源存储。
@@ -257,7 +260,11 @@ impl AppState {
         player.start_runtime_event_loop();
         player.start_progress_loop();
         let events = EventBus::new();
-        let library = library_factory(settings.clone()).with_events(events.clone());
+        // daemon 启动时加载 Wasm 插件；单插件失败不影响进程。
+        let plugins = Arc::new(PluginRegistry::load_from_settings(&settings));
+        let library = library_factory(settings.clone())
+            .with_events(events.clone())
+            .with_plugins(Arc::clone(&plugins));
         let playlists = PlaylistService::new(settings.clone()).with_events(events.clone());
         let runtime_tasks = Arc::new(crate::daemon::tasks::RuntimeTaskStore::new());
         let playback_context =
@@ -277,6 +284,7 @@ impl AppState {
             playlists,
             open,
             events,
+            plugins,
             runtime_tasks,
             playback_context,
             runtime: Arc::new(runtime),
