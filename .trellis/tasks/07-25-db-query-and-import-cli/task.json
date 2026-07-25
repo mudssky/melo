@@ -3,7 +3,7 @@
   "name": "db-query-and-import-cli",
   "title": "db query 与 import-beets CLI 包装",
   "description": "设计§4：一期不做内建 import-beets/query/reset；后续可评估安全版 query 与脚本包装命令。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
