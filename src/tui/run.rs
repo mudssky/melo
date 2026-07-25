@@ -289,6 +289,67 @@ async fn load_preview_for_selected(
     Ok(())
 }
 
+/// 根据当前曲目内容请求封面异步加载（不阻塞按键路径）。
+///
+/// # 参数
+/// - `app`：TUI 状态
+/// - `cover_tx`：后台加载任务发送端
+/// - `max_cols`：目标采样列数
+/// - `max_half_rows`：目标半块行数
+///
+/// # 返回值
+/// - 无
+fn request_cover_for_current_song(
+    app: &mut crate::tui::app::App,
+    cover_tx: &tokio::sync::mpsc::UnboundedSender<crate::tui::cover::CoverLoadResult>,
+    max_cols: u32,
+    max_half_rows: u32,
+) {
+    let Some(song_id) = app.current_track_song_id else {
+        app.set_cover_focus_song(None);
+        return;
+    };
+    app.set_cover_focus_song(Some(song_id));
+
+    if app.cover_cache.has_terminal_state(song_id) {
+        return;
+    }
+
+    let artwork = app
+        .track_content_cache
+        .get(&song_id)
+        .and_then(|content| content.artwork.clone());
+
+    let Some(artwork) = artwork else {
+        // track content 尚未就绪时保持 Idle，等待内容到达后再请求。
+        return;
+    };
+
+    let Some(path) = crate::tui::cover::resolvable_cover_path(
+        &artwork.source_kind,
+        artwork.source_path.as_deref(),
+    ) else {
+        app.cover_cache.mark_missing(song_id);
+        return;
+    };
+
+    app.cover_cache.mark_loading(song_id);
+    let tx = cover_tx.clone();
+    tokio::task::spawn_blocking(move || {
+        let result = crate::tui::cover::load_cover_from_path(
+            song_id,
+            std::path::Path::new(&path),
+            max_cols,
+            max_half_rows,
+        );
+        let _ = tx.send(crate::tui::cover::CoverLoadResult {
+            song_id,
+            source_path: path,
+            result,
+        });
+    });
+}
+
 /// 在当前歌曲发生变化或缓存缺失时拉取低频内容。
 ///
 /// # 参数
@@ -300,16 +361,22 @@ async fn load_preview_for_selected(
 async fn refresh_track_content_for_current_song(
     app: &mut crate::tui::app::App,
     api_client: &crate::cli::client::ApiClient,
+    cover_tx: Option<&tokio::sync::mpsc::UnboundedSender<crate::tui::cover::CoverLoadResult>>,
 ) -> MeloResult<()> {
     let Some(song_id) = app.current_track_song_id else {
+        app.set_cover_focus_song(None);
         return Ok(());
     };
+    app.set_cover_focus_song(Some(song_id));
 
     if let Some(content) = app.track_content_cache.get(&song_id) {
         app.current_track_cover_summary = content
             .artwork
             .as_ref()
             .map(|artwork| artwork.terminal_summary.clone());
+        if let Some(tx) = cover_tx {
+            request_cover_for_current_song(app, tx, 24, 12);
+        }
         return Ok(());
     }
 
@@ -320,9 +387,13 @@ async fn refresh_track_content_for_current_song(
                 .as_ref()
                 .map(|artwork| artwork.terminal_summary.clone());
             app.cache_track_content(content);
+            if let Some(tx) = cover_tx {
+                request_cover_for_current_song(app, tx, 24, 12);
+            }
         }
         Err(err) => {
             app.current_track_cover_summary = Some(format!("封面信息不可用: {err}"));
+            app.cover_cache.mark_missing(song_id);
         }
     }
 
@@ -396,13 +467,16 @@ async fn run_loop(
     let api_client = crate::cli::client::ApiClient::new(base_url.clone());
     let client = crate::tui::client::TuiClient::new(base_url);
     let mut app = crate::tui::app::App::new_for_test();
+    app.cover_protocol = crate::tui::cover::detect_cover_protocol();
+    let (cover_tx, mut cover_rx) =
+        tokio::sync::mpsc::unbounded_channel::<crate::tui::cover::CoverLoadResult>();
     let bootstrap = client.bootstrap(&api_client).await?;
     app.apply_runtime_snapshot(bootstrap.runtime);
     let home = api_client.tui_home().await?;
     app.apply_snapshot(home.player.clone());
     apply_home_snapshot(&mut app, home);
     load_preview_for_selected(&mut app, &api_client).await?;
-    refresh_track_content_for_current_song(&mut app, &api_client).await?;
+    refresh_track_content_for_current_song(&mut app, &api_client, Some(&cover_tx)).await?;
     app.footer_hints_enabled = context.footer_hints_enabled;
     app.startup_notice = context.startup_notice;
     if let Some(launch_cwd) = context.launch_cwd {
@@ -467,7 +541,8 @@ async fn run_loop(
             let previous_song_id = app.current_track_song_id;
             apply_runtime_delta(&mut app, runtime);
             if previous_song_id != app.current_track_song_id {
-                refresh_track_content_for_current_song(&mut app, &api_client).await?;
+                refresh_track_content_for_current_song(&mut app, &api_client, Some(&cover_tx))
+                    .await?;
             }
         }
         while let Ok(result) = result_rx.try_recv() {
@@ -482,10 +557,22 @@ async fn run_loop(
                 }
             }
         }
+        // 封面后台解码结果：只 try_recv，不阻塞输入。
+        while let Ok(cover_result) = cover_rx.try_recv() {
+            app.apply_cover_load_result(cover_result);
+        }
+        // 若 track content 已到但封面仍 Idle，补一次请求。
+        request_cover_for_current_song(&mut app, &cover_tx, 24, 12);
 
         // 进入视图时懒加载远端数据。
         ensure_view_data_loaded(&mut app, &api_client).await?;
 
+        let mut cover_graphics_area = None;
+        let cover_protocol = app.cover_protocol;
+        let cover_image = match app.cover_cache.active_slot() {
+            crate::tui::cover::CoverSlot::Ready(raster) => raster.image.clone(),
+            _ => None,
+        };
         terminal
             .draw(|frame| {
                 let layout = app.layout(frame.area());
@@ -500,8 +587,6 @@ async fn run_loop(
 
                 match app.active_view {
                     crate::tui::view::ViewKind::Playlists => {
-                        let detail_lines =
-                            crate::tui::ui::details::render_detail_lines(&app).join("\n");
                         let preview_lines =
                             crate::tui::ui::playlist::render_preview_lines(&app).join("\n");
                         let preview_border_style =
@@ -535,14 +620,11 @@ async fn run_loop(
                             ),
                             layout.content_tracks,
                         );
-                        frame.render_widget(
-                            Paragraph::new(detail_lines).block(
-                                Block::default()
-                                    .borders(Borders::ALL)
-                                    .title("歌词 / 封面")
-                                    .border_style(theme.pane_border),
-                            ),
+                        cover_graphics_area = crate::tui::ui::details::render_detail_panel(
+                            frame,
+                            &app,
                             layout.content_detail,
+                            theme,
                         );
                     }
                     other => {
@@ -592,6 +674,18 @@ async fn run_loop(
                 }
             })
             .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        // 图形协议叠加：在 ratatui 帧提交后再画，失败则保留帧内 ASCII 色块。
+        if let (Some(area), Some(image)) = (cover_graphics_area, cover_image.as_ref()) {
+            let _ = crate::tui::cover::paint_cover_graphics(
+                cover_protocol,
+                image,
+                area.x,
+                area.y.saturating_add(1),
+                area.width,
+                area.height.saturating_sub(1),
+            );
+        }
 
         if crossterm::event::poll(Duration::from_millis(50))
             .map_err(|err| MeloError::Message(err.to_string()))?

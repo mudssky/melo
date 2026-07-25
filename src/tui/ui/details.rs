@@ -1,3 +1,8 @@
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::text::{Line, Text};
+use ratatui::widgets::{Block, Borders, Paragraph};
+
 /// 生成右侧详情区要展示的文本行。
 ///
 /// # 参数
@@ -63,14 +68,83 @@ pub fn render_detail_lines_at(app: &crate::tui::app::App, now: std::time::Instan
     }
 
     lines.push(String::new());
-    let cover_summary = app
-        .current_track_song_id
-        .and_then(|song_id| app.track_content_cache.get(&song_id))
-        .and_then(|content| content.artwork.as_ref())
-        .map(|artwork| artwork.terminal_summary.clone())
-        .or_else(|| app.current_track_cover_summary.clone())
-        .unwrap_or_else(|| "No cover available".to_string());
+    // 兼容旧摘要字段；优先展示带加载态的封面状态。
+    let cover_summary = app.current_cover_status_summary();
     lines.push(cover_summary);
 
     lines
+}
+
+/// 拆分详情区内的歌词区与封面区。
+///
+/// # 参数
+/// - `area`：详情区内边矩形
+/// - `cover_rows`：封面区期望高度
+///
+/// # 返回值
+/// - `(Rect, Rect)`：`(歌词区, 封面区)`
+pub fn split_lyrics_and_cover(area: Rect, cover_rows: u16) -> (Rect, Rect) {
+    let cover_rows = cover_rows.clamp(3, area.height.saturating_sub(2).max(3));
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(cover_rows)])
+        .split(area);
+    (chunks[0], chunks[1])
+}
+
+/// 渲染“歌词 / 封面”详情面板（含 ASCII 色块或占位）。
+///
+/// # 参数
+/// - `frame`：当前帧
+/// - `app`：TUI 状态
+/// - `area`：面板外框区域
+/// - `theme`：主题
+///
+/// # 返回值
+/// - `Option<Rect>`：若存在可叠加图形协议的封面内区则返回
+pub fn render_detail_panel(
+    frame: &mut Frame,
+    app: &crate::tui::app::App,
+    area: Rect,
+    theme: crate::tui::theme::Theme,
+) -> Option<Rect> {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title("歌词 / 封面")
+        .border_style(theme.pane_border);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    // 封面高度随宽度收敛，避免挤掉歌词。
+    let cover_rows = ((inner.width / 2).clamp(4, 12)).min(inner.height.saturating_sub(2).max(4));
+    let (lyrics_area, cover_area) = split_lyrics_and_cover(inner, cover_rows);
+
+    let lyric_text = render_detail_lines(app)
+        .into_iter()
+        // 摘要行会在封面区单独展示，这里去掉末尾封面摘要避免重复。
+        .rev()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("\n");
+    frame.render_widget(Paragraph::new(lyric_text), lyrics_area);
+
+    let cover_lines = crate::tui::cover::render_cover_lines(
+        app.cover_cache.active_slot(),
+        app.cover_protocol,
+        cover_area.width,
+        cover_area.height,
+    );
+    let summary = Line::from(app.current_cover_status_summary());
+    let mut text_lines = vec![summary];
+    text_lines.extend(cover_lines);
+    frame.render_widget(Paragraph::new(Text::from(text_lines)), cover_area);
+
+    // 仅在 Ready + 有原始图像时，允许 draw 后尝试图形协议叠加。
+    match app.cover_cache.active_slot() {
+        crate::tui::cover::CoverSlot::Ready(raster) if raster.image.is_some() => Some(cover_area),
+        _ => None,
+    }
 }
