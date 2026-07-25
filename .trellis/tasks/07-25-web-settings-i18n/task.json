@@ -3,7 +3,7 @@
   "name": "web-settings-i18n",
   "title": "WebUI 设置与界面 i18n",
   "description": "系统配置只读/可编辑子集、locale、主题与连接 daemon 地址。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

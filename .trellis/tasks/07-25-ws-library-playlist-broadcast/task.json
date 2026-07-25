@@ -3,7 +3,7 @@
   "name": "ws-library-playlist-broadcast",
   "title": "库与歌单变更 WebSocket 广播",
   "description": "设计§11：一期 WS 只推播放状态；后续广播 library/playlist 变更供多客户端同步。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
