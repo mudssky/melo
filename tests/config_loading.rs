@@ -1,8 +1,16 @@
 use std::fs;
+use std::sync::{Mutex, OnceLock};
 
 use melo::core::config::settings::Settings;
 use tempfile::tempdir;
 
+/// 保护会改动进程环境变量的配置测试，避免并行 suite 下互相污染。
+fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 #[test]
 fn settings_load_new_player_open_and_ephemeral_fields() {
     let temp = tempdir().unwrap();
@@ -119,6 +127,11 @@ show_footer_hints = false
 
 #[test]
 fn settings_resolve_database_path_relative_to_config_file_directory() {
+    let _guard = env_lock();
+    // 确保不被其他测试残留的 MELO_DB_PATH 覆盖。
+    unsafe {
+        std::env::remove_var("MELO_DB_PATH");
+    }
     let temp = tempdir().unwrap();
     let config_dir = temp.path().join("melo-root");
     fs::create_dir_all(&config_dir).unwrap();
@@ -142,6 +155,7 @@ path = "melo.db"
 
 #[test]
 fn settings_allow_database_path_override_from_env() {
+    let _guard = env_lock();
     let temp = tempdir().unwrap();
     let config_path = temp.path().join("config.toml");
     let db_path = temp.path().join("override.db");

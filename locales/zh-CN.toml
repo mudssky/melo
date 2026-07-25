@@ -1,0 +1,238 @@
+# Simplified Chinese help resources
+
+[cli]
+about = "基于 daemon 的本地音乐库管理器"
+long_about = "基于 daemon 的本地音乐库管理器，用于扫描、整理、查询，以及远程控制本机播放。"
+after_help = """示例:
+  melo
+  melo D:/Music
+  melo daemon
+  melo status
+  melo playlist cleanup"""
+
+[cli.play]
+about = "请求 daemon 开始播放"
+
+[cli.pause]
+about = "请求 daemon 暂停播放"
+
+[cli.toggle]
+about = "切换当前播放/暂停状态"
+
+[cli.next]
+about = "跳到队列下一首"
+
+[cli.prev]
+about = "返回队列上一首"
+
+[cli.stop]
+about = "停止当前播放会话"
+
+[cli.status]
+about = "从 daemon 获取当前播放器快照"
+
+[cli.tui]
+about = "启动终端 UI 客户端"
+
+[cli.daemon]
+about = "运行或管理 Melo daemon"
+long_about = "运行或管理 Melo daemon。"
+after_help = """示例:
+  melo daemon start
+  melo daemon status --json
+  melo daemon status --verbose
+  melo daemon doctor --json
+  melo daemon logs --tail 50
+  melo daemon logs --snapshot --tail 50
+  melo daemon docs --print"""
+
+[cli.daemon.start]
+about = "启动受管的 Melo daemon"
+
+[cli.daemon.status]
+about = "打印 daemon 状态"
+
+[cli.daemon.stop]
+about = "优雅停止正在运行的 Melo daemon"
+
+[cli.daemon.restart]
+about = "重启受管的 Melo daemon"
+
+[cli.daemon.logs]
+about = "读取 daemon 日志尾部"
+
+[cli.daemon.docs]
+about = "打开或打印 daemon API 文档"
+
+[cli.daemon.doctor]
+about = "诊断受管 daemon"
+
+[cli.daemon.ps]
+about = "对比注册信息与真实进程状态"
+
+[cli.player]
+about = "查看或控制高级播放器状态"
+long_about = "查看或控制音量、静音、循环与随机等高级播放器状态。"
+
+[cli.player.volume]
+about = "设置播放器音量百分比"
+
+[cli.player.mute]
+about = "静音"
+
+[cli.player.unmute]
+about = "取消静音"
+
+[cli.player.seek]
+about = "跳转到绝对或相对位置"
+
+[cli.player.mode]
+about = "查看或更新循环/随机模式"
+
+[cli.player.mode.show]
+about = "打印当前循环/随机模式快照"
+
+[cli.player.mode.repeat]
+about = "设置循环模式为 off/one/all"
+
+[cli.player.mode.shuffle]
+about = "用 true/false 或 on/off 开关随机播放"
+
+[cli.library]
+about = "扫描、查看与整理媒体库内容"
+long_about = "扫描、查看与整理媒体库内容；入库扫描与文件整理预览分开。"
+after_help = """示例:
+  melo library scan D:/Music
+  melo library organize --preview"""
+
+[cli.library.scan]
+about = "扫描目录并入库"
+
+[cli.library.list]
+about = "列出媒体库中的歌曲"
+
+[cli.library.search]
+about = "用 smart query 搜索媒体库"
+
+[cli.library.show]
+about = "按 id 显示单曲详情"
+
+[cli.library.stats]
+about = "打印媒体库统计"
+
+[cli.library.organize]
+about = "预览或执行库整理规则"
+
+[cli.queue]
+about = "查看或操作内存中的播放队列"
+long_about = "查看或操作 daemon 暴露的内存播放队列。"
+
+[cli.queue.add]
+about = "按歌曲 id 追加到队列末尾"
+
+[cli.queue.show]
+about = "打印当前队列快照"
+
+[cli.queue.remove]
+about = "按索引移除队列项"
+
+[cli.queue.move]
+about = "将队列项移动到新索引"
+
+[cli.queue.clear]
+about = "清空整个队列"
+
+[cli.queue.play]
+about = "播放指定索引的队列项"
+
+[cli.playlist]
+about = "维护直开临时歌单并管理 static/smart 歌单"
+long_about = "维护直开临时歌单（提升为可见静态歌单、清理过期临时记录），并管理 static/smart 歌单：创建、删除、重命名、增删曲目、载入队列与同步。"
+after_help = """示例:
+  melo playlist create Favorites
+  melo playlist load Favorites --play
+  melo playlist promote D:/Music/blue-bird.mp3 Favorites
+  melo playlist cleanup"""
+
+[cli.playlist.list]
+about = "列出 static、smart 与可见临时歌单"
+
+[cli.playlist.show]
+about = "显示歌单详情与曲目预览"
+
+[cli.playlist.create]
+about = "创建静态歌单"
+
+[cli.playlist.delete]
+about = "删除静态歌单"
+
+[cli.playlist.rename]
+about = "重命名静态歌单"
+
+[cli.playlist.add]
+about = "向静态歌单添加歌曲"
+
+[cli.playlist.remove]
+about = "从静态歌单移除歌曲"
+
+[cli.playlist.load]
+about = "将歌单载入播放队列"
+
+[cli.playlist.preview]
+about = "预览歌单曲目"
+
+[cli.playlist.sync]
+about = "同步 smart 歌单（一期 no-op）"
+
+[cli.playlist.promote]
+about = "将临时歌单提升为可见静态歌单"
+
+[cli.playlist.cleanup]
+about = "删除过期临时歌单"
+
+[cli.db]
+about = "检查与维护 Melo 数据库"
+long_about = "检查与维护 Melo 数据库，包括路径发现、健康检查、备份与底层维护。"
+after_help = """示例:
+  melo db doctor
+  melo db backup ./backup/melo.db"""
+
+[cli.db.path]
+about = "打印当前 SQLite 数据库路径"
+
+[cli.db.init]
+about = "初始化数据库 schema"
+
+[cli.db.migrate]
+about = "应用待执行的数据库迁移"
+
+[cli.db.doctor]
+about = "运行数据库健康检查"
+
+[cli.db.vacuum]
+about = "执行 SQLite VACUUM"
+
+[cli.db.backup]
+about = "在目标路径创建数据库备份"
+
+[cli.config]
+about = "查看、编辑或校验生效配置"
+long_about = "查看、编辑或校验生效配置。`melo config show` 打印脱敏后的运行时配置。"
+
+[cli.config.show]
+about = "打印脱敏后的生效配置"
+
+[cli.config.edit]
+about = "用 $EDITOR 打开配置文件"
+
+[cli.config.validate]
+about = "校验配置文件"
+
+[tui.help]
+focus_next = "切换焦点"
+activate = "播放当前选择"
+cycle_repeat = "切换循环模式"
+toggle_shuffle = "切换随机播放"
+toggle_playback = "播放/暂停"
+open_help = "打开帮助"
+quit = "退出"

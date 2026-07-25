@@ -85,6 +85,10 @@ path_dir = true
 # 当前目录临时歌单是否出现在常规列表中。
 cwd_dir = true
 
+[cli]
+# 帮助文案语言覆盖：zh-CN / en / ja。留空则跟随 LC_ALL / LANG。
+# locale = "zh-CN"
+
 [tui]
 # 是否显示底部快捷键提示。
 show_footer_hints = true

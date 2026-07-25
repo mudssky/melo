@@ -4,6 +4,7 @@ pub mod config;
 pub mod daemon;
 pub mod dispatch;
 pub mod global_flags;
+pub mod help;
 pub mod launch;
 pub mod library;
 pub mod observe;

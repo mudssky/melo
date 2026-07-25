@@ -3,7 +3,7 @@
   "name": "superpowers-migration",
   "title": "Superpowers 迁移到 Trellis",
   "description": "将 docs/superpowers 的历史 specs/plans 收敛为 Trellis 父子任务与 PRD，并标记已完成能力",
-  "status": "planning",
+  "status": "completed",
   "dev_type": "docs",
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-25",
-  "completedAt": null,
+  "completedAt": "2026-07-25",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
@@ -36,7 +36,7 @@
     "docs/superpowers/plans/",
     "docs/superpowers/README.md"
   ],
-  "notes": "",
+  "notes": "\nhelp-i18n 已落地 (2026-07-25)",
   "meta": {
     "migration_date": "2026-07-25",
     "source": "docs/superpowers"

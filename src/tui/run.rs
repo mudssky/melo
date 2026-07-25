@@ -578,9 +578,15 @@ async fn run_loop(
                 if app.show_help || app.active_view == crate::tui::view::ViewKind::Help {
                     let popup_area = crate::tui::ui::popup::centered_area(frame.area());
                     frame.render_widget(Clear, popup_area);
+                    let config_locale = crate::core::config::settings::Settings::load()
+                        .ok()
+                        .and_then(|settings| settings.cli.locale);
+                    let catalog = crate::core::i18n::catalog_from_config(config_locale.as_deref());
                     frame.render_widget(
-                        Paragraph::new(crate::tui::ui::popup::help_lines_for(&keymap).join("\n"))
-                            .block(Block::default().borders(Borders::ALL).title("Help")),
+                        Paragraph::new(
+                            crate::tui::ui::popup::help_lines_for(&keymap, &catalog).join("\n"),
+                        )
+                        .block(Block::default().borders(Borders::ALL).title("Help")),
                         popup_area,
                     );
                 }

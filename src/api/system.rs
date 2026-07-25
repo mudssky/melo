@@ -159,10 +159,11 @@ pub fn public_settings_value(
             "prewarm_limit": settings.open.prewarm_limit,
             "background_jobs": settings.open.background_jobs,
         },
+        "cli": {
+            "locale": settings.cli.locale,
+        },
         "tui": {
             "show_footer_hints": settings.tui.show_footer_hints,
-            "mouse_enabled": settings.tui.mouse_enabled,
-            "lyrics_resume_delay_ms": settings.tui.lyrics_resume_delay_ms,
         },
         "playlists": {
             "ephemeral": {

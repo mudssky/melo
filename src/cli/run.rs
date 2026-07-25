@@ -1,5 +1,3 @@
-use clap::Parser;
-
 use crate::cli::args::{
     CliArgs, Command, DaemonCommand, DbCommand, LibraryCommand, PlayerCommand, PlayerModeCommand,
     PlaylistCommand, QueueCommand,
@@ -169,7 +167,7 @@ pub async fn run_prepared(prepared: crate::cli::global_flags::PreparedArgs) -> M
         crate::cli::dispatch::Dispatch::Clap => {}
     }
 
-    let args = CliArgs::parse_from(raw_args);
+    let args = crate::cli::help::parse_cli_args(raw_args)?;
     run_clap(args, &prepared.logging).await
 }
 

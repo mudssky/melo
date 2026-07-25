@@ -321,6 +321,14 @@ pub enum TuiBindingSpec {
     Sequence(Vec<String>),
 }
 
+/// CLI 相关配置。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct CliSettings {
+    /// 帮助文案 locale 覆盖（如 `zh-CN` / `en` / `ja`）；空则跟随环境变量。
+    pub locale: Option<String>,
+}
+
 /// TUI 相关配置。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -518,6 +526,9 @@ pub struct Settings {
     /// 播放列表配置。
     #[serde(default)]
     pub playlists: PlaylistSettings,
+    /// CLI 配置。
+    #[serde(default)]
+    pub cli: CliSettings,
     /// TUI 配置。
     #[serde(default)]
     pub tui: TuiSettings,
