@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import path from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -197,41 +198,43 @@ describe('link dev helper', () => {
     )
   })
 
-  it.skipIf(process.platform !== 'win32')(
-    'adds pnpm home to both PATH spellings before linking',
-    () => {
-      const spawnSyncImpl = vi
-        .fn()
-        .mockReturnValueOnce({
-          status: 0,
-          stdout: 'C:/Users/dev/AppData/Local/pnpm\r\n',
-          stderr: '',
-        })
-        .mockReturnValueOnce({ status: 0, stdout: '', stderr: '' })
-
-      const exitCode = linkDev.run({
-        cwd: 'D:/coding/Projects/rust/melo',
-        env: {
-          PNPM_HOME: 'C:/Users/dev/AppData/Local/pnpm',
-          PATH: 'C:/Windows/System32',
-        },
-        homeDir: 'C:/Users/dev',
-        platform: 'win32',
-        spawnSyncImpl,
+  it('adds pnpm home to both PATH spellings before linking', () => {
+    const spawnSyncImpl = vi
+      .fn()
+      .mockReturnValueOnce({
+        status: 0,
+        stdout: 'C:/Users/dev/AppData/Local/pnpm\r\n',
+        stderr: '',
       })
+      .mockReturnValueOnce({ status: 0, stdout: '', stderr: '' })
 
-      expect(exitCode).toBe(0)
-      expect(spawnSyncImpl).toHaveBeenNthCalledWith(
-        2,
-        'pnpm',
-        ['link', '--global'],
-        expect.objectContaining({
-          env: expect.objectContaining({
-            PATH: 'C:/Users/dev/AppData/Local/pnpm;C:/Windows/System32',
-            Path: 'C:/Users/dev/AppData/Local/pnpm;C:/Windows/System32',
-          }),
+    const pnpmHome = 'C:/Users/dev/AppData/Local/pnpm'
+    const existingPath = 'C:/Windows/System32'
+    // 实现用宿主 path.delimiter 拼接；macOS/Linux 上仍校验 PATH/Path 双写
+    const expectedPath = `${pnpmHome}${path.delimiter}${existingPath}`
+
+    const exitCode = linkDev.run({
+      cwd: 'D:/coding/Projects/rust/melo',
+      env: {
+        PNPM_HOME: pnpmHome,
+        PATH: existingPath,
+      },
+      homeDir: 'C:/Users/dev',
+      platform: 'win32',
+      spawnSyncImpl,
+    })
+
+    expect(exitCode).toBe(0)
+    expect(spawnSyncImpl).toHaveBeenNthCalledWith(
+      2,
+      'pnpm',
+      ['link', '--global'],
+      expect.objectContaining({
+        env: expect.objectContaining({
+          PATH: expectedPath,
+          Path: expectedPath,
         }),
-      )
-    },
-  )
+      }),
+    )
+  })
 })
