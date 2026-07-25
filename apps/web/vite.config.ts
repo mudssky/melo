@@ -12,13 +12,19 @@ const rootDir = path.dirname(fileURLToPath(import.meta.url))
  * @returns Vite/Vitest 配置对象
  */
 export default defineConfig({
+  // 桌面打包走相对资源路径，避免 asset 协议下绝对 / 失效
+  base: process.env.TAURI_ENV_PLATFORM ? './' : '/',
   plugins: [react()],
+  clearScreen: false,
+  envPrefix: ['VITE_', 'TAURI_'],
   resolve: {
     alias: {
       '@': path.resolve(rootDir, 'src'),
     },
   },
   server: {
+    port: 5173,
+    strictPort: true,
     proxy: {
       // 开发态把 /api 转到 daemon，避免浏览器 CORS；含 WS 升级
       '/api': {
