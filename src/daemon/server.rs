@@ -116,6 +116,51 @@ pub fn router(state: AppState) -> Router {
             "/api/playlists/play-command",
             axum::routing::post(crate::api::playlist::play_command),
         )
+        // /api/library/* — owned by phase1-library-surface
+        .route(
+            "/api/library/scan",
+            axum::routing::post(crate::api::library::scan),
+        )
+        .route(
+            "/api/library/songs",
+            axum::routing::get(crate::api::library::list_songs),
+        )
+        .route(
+            "/api/library/songs/{id}",
+            axum::routing::get(crate::api::library::show_song),
+        )
+        .route(
+            "/api/library/songs/{id}/lyrics",
+            axum::routing::get(crate::api::library::song_lyrics),
+        )
+        .route(
+            "/api/library/artists",
+            axum::routing::get(crate::api::library::list_artists),
+        )
+        .route(
+            "/api/library/albums",
+            axum::routing::get(crate::api::library::list_albums),
+        )
+        .route(
+            "/api/library/search",
+            axum::routing::get(crate::api::library::search),
+        )
+        .route(
+            "/api/library/stats",
+            axum::routing::get(crate::api::library::stats),
+        )
+        .route(
+            "/api/library/organize/preview",
+            axum::routing::post(crate::api::library::organize_preview),
+        )
+        .route(
+            "/api/library/organize/apply",
+            axum::routing::post(crate::api::library::organize_apply),
+        )
+        .route(
+            "/api/library/artwork/{owner_kind}/{owner_id}",
+            axum::routing::get(crate::api::library::artwork),
+        )
         .route("/api/sources", axum::routing::get(crate::api::source::list))
         .route(
             "/api/sources/tracks",
