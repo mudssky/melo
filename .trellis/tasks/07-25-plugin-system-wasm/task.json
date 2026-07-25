@@ -3,7 +3,7 @@
   "name": "plugin-system-wasm",
   "title": "对外插件系统（Wasm 边界）",
   "description": "一期§14.2/§15不做对外插件；未来优先 Wasm 边界，非原生 ABI 动态库。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
