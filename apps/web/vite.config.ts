@@ -20,10 +20,11 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      // 开发态把 /api 转到 daemon，避免浏览器 CORS
+      // 开发态把 /api 转到 daemon，避免浏览器 CORS；含 WS 升级
       '/api': {
         target: 'http://127.0.0.1:38123',
         changeOrigin: true,
+        ws: true,
       },
     },
   },

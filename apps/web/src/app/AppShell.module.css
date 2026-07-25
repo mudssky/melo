@@ -97,24 +97,6 @@
   background: var(--bg);
 }
 
-.playerBar {
-  grid-area: player;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(var(--space) * 2);
-  height: var(--player-bar-height);
-  padding: 0 calc(var(--space) * 2);
-  background: var(--surface);
-  border-top: 1px solid var(--border-soft);
-  box-shadow: var(--elevation);
-}
-
-.playerPlaceholder {
-  color: var(--fg-muted);
-  font-size: 0.875rem;
-}
-
 .page {
   display: flex;
   flex-direction: column;

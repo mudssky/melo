@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 
 import { useHealth } from '@/api/useHealth'
+import { PlayerBar } from '@/features/player'
 
 import styles from './AppShell.module.css'
 
@@ -82,28 +83,13 @@ function Sidebar() {
   )
 }
 
-/**
- * 底部播放器壳占位（高度 80px），不实现真实播放逻辑。
- *
- * @returns PlayerBar 占位节点
- */
-function PlayerBarPlaceholder() {
-  return (
-    <footer className={styles.playerBar} data-testid="player-bar-placeholder">
-      <span className={styles.playerPlaceholder}>
-        PlayerBar 占位 · 高度 80px · 后续任务实现
-      </span>
-    </footer>
-  )
-}
-
 type AppShellProps = {
   /** 主内容区（通常是路由出口）。 */
   children: ReactNode
 }
 
 /**
- * 应用壳：TopBar / Sidebar / Main / PlayerBar 占位布局。
+ * 应用壳：TopBar / Sidebar / Main / PlayerBar。
  *
  * @param props 组件属性
  * @param props.children 主内容区
@@ -115,7 +101,7 @@ export function AppShell({ children }: AppShellProps) {
       <TopBar />
       <Sidebar />
       <main className={styles.main}>{children}</main>
-      <PlayerBarPlaceholder />
+      <PlayerBar />
     </div>
   )
 }
