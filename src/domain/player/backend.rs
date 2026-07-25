@@ -84,6 +84,20 @@ pub trait PlaybackSessionHandle: Send + Sync {
     /// # 返回
     /// - `MeloResult<()>`：执行结果
     fn set_volume(&self, factor: f32) -> crate::core::error::MeloResult<()>;
+
+    /// 跳转到指定播放位置。
+    ///
+    /// 默认实现只表示“会话句柄可接受 seek 请求”；真实后端可覆盖以驱动解码器。
+    ///
+    /// # 参数
+    /// - `position`：目标播放位置
+    ///
+    /// # 返回
+    /// - `MeloResult<()>`：执行结果
+    fn seek(&self, position: Duration) -> crate::core::error::MeloResult<()> {
+        let _ = position;
+        Ok(())
+    }
 }
 
 /// 播放后端抽象，便于测试替身与真实音频输出解耦。
