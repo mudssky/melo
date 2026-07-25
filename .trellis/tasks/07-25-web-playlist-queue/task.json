@@ -3,7 +3,7 @@
   "name": "web-playlist-queue",
   "title": "WebUI 歌单与队列管理",
   "description": "playlist CRUD/load 与 queue 展示/操作，对接 /api/playlists/* 与 /api/queue/*。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
