@@ -3,7 +3,7 @@
   "name": "web-library",
   "title": "WebUI 媒体库浏览与搜索",
   "description": "Songs/Artists/Albums/Search 列表与详情，对接 /api/library/*，分页与空态。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

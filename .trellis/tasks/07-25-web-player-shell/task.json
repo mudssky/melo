@@ -3,7 +3,7 @@
   "name": "web-player-shell",
   "title": "WebUI 播放器壳与实时状态",
   "description": "底栏播放控制、进度/模式、订阅播放 WS；遥控 daemon 本机出声，不做浏览器解码。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
