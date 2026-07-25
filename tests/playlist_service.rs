@@ -106,3 +106,82 @@ async fn playlist_service_list_visible_hides_invisible_ephemeral_playlists() {
             .any(|playlist| playlist.name == "Hidden File")
     );
 }
+
+#[tokio::test]
+async fn playlist_service_delete_rename_remove_and_load() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let playlist_service = harness.playlist_service();
+    harness
+        .seed_song("Brave Shine", "Aimer", "Brave Shine", 2015)
+        .await;
+    harness
+        .seed_song("I beg you", "Aimer", "Penny Rain", 2019)
+        .await;
+
+    let one_path = harness.write_song_file("audio/one.flac").await;
+    let two_path = harness.write_song_file("audio/two.flac").await;
+    let conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path()).unwrap();
+    conn.execute(
+        "UPDATE songs SET path = ?1 WHERE id = 1",
+        [one_path.to_string_lossy().to_string()],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE songs SET path = ?1 WHERE id = 2",
+        [two_path.to_string_lossy().to_string()],
+    )
+    .unwrap();
+    drop(conn);
+
+    playlist_service
+        .create_static("Favorites", Some("top"))
+        .await
+        .unwrap();
+    playlist_service
+        .add_songs("Favorites", &[1, 2])
+        .await
+        .unwrap();
+
+    let removed = playlist_service
+        .remove_songs("Favorites", &[2])
+        .await
+        .unwrap();
+    assert_eq!(removed, 1);
+    let preview = playlist_service.preview("Favorites").await.unwrap();
+    assert_eq!(preview.len(), 1);
+    assert_eq!(preview[0].id, 1);
+
+    playlist_service.rename("Favorites", "Loved").await.unwrap();
+    let kind = playlist_service.resolve_kind("Loved").await.unwrap();
+    assert_eq!(kind.as_deref(), Some("static"));
+
+    let conflict = playlist_service.create_static("Loved", None).await;
+    assert!(matches!(
+        conflict,
+        Err(melo::core::error::MeloError::Message(message)) if message == "playlist_conflict"
+    ));
+
+    // 与 harness 共用同一 settings/db，复用 AppState 中的 noop player。
+    let state = melo::daemon::app::AppState::for_test_with_settings(harness.settings.clone()).await;
+    let loaded = playlist_service
+        .load_to_queue(
+            "Loved",
+            melo::domain::playlist::service::LoadMode::Replace,
+            true,
+            &state.player,
+        )
+        .await
+        .unwrap();
+    assert_eq!(loaded.count, 1);
+    assert!(loaded.played);
+    let snapshot = state.player.snapshot().await;
+    assert_eq!(snapshot.queue_preview.len(), 1);
+
+    let deleted = playlist_service.delete("Loved").await.unwrap();
+    assert_eq!(deleted, 1);
+    let missing = playlist_service.delete("Loved").await;
+    assert!(matches!(
+        missing,
+        Err(melo::core::error::MeloError::Message(message)) if message == "playlist_not_found"
+    ));
+}

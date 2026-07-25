@@ -128,14 +128,91 @@ pub enum DaemonCommand {
     Run,
 }
 
-/// 播放列表维护子命令。
+/// 播放列表管理子命令。
 #[derive(Debug, Subcommand)]
 pub enum PlaylistCommand {
+    /// 列出 static + smart + visible ephemeral 歌单。
+    #[command(about = "List static, smart, and visible ephemeral playlists")]
+    List,
+    /// 显示歌单详情与曲目预览。
+    #[command(about = "Show playlist detail and song preview")]
+    Show {
+        /// 歌单名。
+        name: String,
+    },
+    /// 创建静态歌单。
+    #[command(about = "Create a static playlist")]
+    Create {
+        /// 歌单名。
+        name: String,
+        /// 可选描述。
+        #[arg(long)]
+        desc: Option<String>,
+    },
+    /// 删除静态歌单。
+    #[command(about = "Delete a static playlist")]
+    Delete {
+        /// 歌单名。
+        name: String,
+    },
+    /// 重命名静态歌单。
+    #[command(about = "Rename a static playlist")]
+    Rename {
+        /// 原名称。
+        old: String,
+        /// 新名称。
+        new: String,
+    },
+    /// 向静态歌单添加歌曲。
+    #[command(about = "Add songs to a static playlist")]
+    Add {
+        /// 歌单名。
+        name: String,
+        /// 歌曲 ID 列表。
+        song_ids: Vec<i64>,
+    },
+    /// 从静态歌单移除歌曲。
+    #[command(about = "Remove songs from a static playlist")]
+    Remove {
+        /// 歌单名。
+        name: String,
+        /// 歌曲 ID 列表。
+        song_ids: Vec<i64>,
+    },
+    /// 将歌单载入播放队列。
+    #[command(about = "Load a playlist into the playback queue")]
+    Load {
+        /// 歌单名。
+        name: String,
+        /// 追加到队尾。
+        #[arg(long, conflicts_with = "replace")]
+        append: bool,
+        /// 替换整个队列（默认）。
+        #[arg(long, conflicts_with = "append")]
+        replace: bool,
+        /// 载入后立即播放。
+        #[arg(long)]
+        play: bool,
+    },
+    /// 预览歌单曲目。
+    #[command(about = "Preview songs in a playlist")]
+    Preview {
+        /// 歌单名。
+        name: String,
+    },
+    /// 同步 smart 歌单（一期 no-op）。
+    #[command(about = "Sync smart playlists (phase-1 no-op)")]
+    Sync {
+        /// 可选歌单名。
+        name: Option<String>,
+    },
+    /// 将临时歌单提升为可见静态歌单。
     #[command(about = "Promote an ephemeral playlist into a visible static playlist")]
     Promote {
         source_key: String,
         new_name: String,
     },
+    /// 清理过期临时歌单。
     #[command(about = "Delete expired ephemeral playlists")]
     Cleanup {
         #[arg(long, default_value_t = true)]
@@ -249,9 +326,9 @@ pub enum Command {
         command: QueueCommand,
     },
     #[command(
-        about = "Maintain direct-open ephemeral playlists",
-        long_about = "Maintain direct-open ephemeral playlists, including promotion into visible static playlists and cleanup of expired ephemeral records.",
-        after_help = "Examples:\n  melo playlist promote D:/Music/blue-bird.mp3 Favorites\n  melo playlist cleanup"
+        about = "Maintain direct-open ephemeral playlists and manage static/smart playlists",
+        long_about = "Maintain direct-open ephemeral playlists, including promotion into visible static playlists and cleanup of expired ephemeral records. Also manage static and smart playlists: create, delete, rename, add/remove songs, load into the queue, and sync.",
+        after_help = "Examples:\n  melo playlist create Favorites\n  melo playlist load Favorites --play\n  melo playlist promote D:/Music/blue-bird.mp3 Favorites\n  melo playlist cleanup"
     )]
     Playlist {
         #[command(subcommand)]

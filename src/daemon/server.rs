@@ -113,6 +113,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/open", axum::routing::post(crate::api::open::open))
         .route("/api/tui/home", axum::routing::get(crate::api::tui::home))
         .route(
+            "/api/playlists",
+            axum::routing::get(crate::api::playlist::list).post(crate::api::playlist::create),
+        )
+        .route(
             "/api/playlists/preview",
             axum::routing::get(crate::api::playlist::preview),
         )
@@ -123,6 +127,30 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/playlists/play-command",
             axum::routing::post(crate::api::playlist::play_command),
+        )
+        .route(
+            "/api/playlists/sync",
+            axum::routing::post(crate::api::playlist::sync),
+        )
+        .route(
+            "/api/playlists/{name}",
+            axum::routing::get(crate::api::playlist::show).delete(crate::api::playlist::delete),
+        )
+        .route(
+            "/api/playlists/{name}/rename",
+            axum::routing::post(crate::api::playlist::rename),
+        )
+        .route(
+            "/api/playlists/{name}/add",
+            axum::routing::post(crate::api::playlist::add_songs),
+        )
+        .route(
+            "/api/playlists/{name}/remove",
+            axum::routing::post(crate::api::playlist::remove_songs),
+        )
+        .route(
+            "/api/playlists/{name}/load",
+            axum::routing::post(crate::api::playlist::load),
         )
         // /api/library/* — owned by phase1-library-surface
         .route(

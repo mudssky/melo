@@ -394,31 +394,28 @@ async fn run_clap(
             };
             crate::cli::library::run_library_command(command, &client).await?;
         }
-        Some(Command::Playlist {
-            command:
-                PlaylistCommand::Promote {
-                    source_key,
-                    new_name,
+        Some(Command::Playlist { command }) => {
+            let client = match &command {
+                PlaylistCommand::Promote { .. } | PlaylistCommand::Cleanup { .. } => None,
+                PlaylistCommand::List
+                | PlaylistCommand::Show { .. }
+                | PlaylistCommand::Preview { .. } => match observe_read_only_daemon().await? {
+                    ObservedDaemon::Running { client, .. } => Some(client),
+                    ObservedDaemon::Unavailable { reason, hint } => {
+                        return Err(print_unavailable_and_error(&reason, &hint));
+                    }
                 },
-        }) => {
-            let settings = crate::core::config::settings::Settings::load()?;
-            crate::domain::playlist::service::PlaylistService::new(settings)
-                .promote_ephemeral(&source_key, &new_name)
-                .await?;
-            println!("{new_name}");
-        }
-        Some(Command::Playlist {
-            command: PlaylistCommand::Cleanup { expired },
-        }) => {
-            if expired {
-                let settings = crate::core::config::settings::Settings::load()?;
-                let deleted = crate::domain::playlist::service::PlaylistService::new(settings)
-                    .cleanup_expired(&crate::core::db::now_text())
-                    .await?;
-                println!("{deleted}");
-            } else {
-                println!("0");
-            }
+                PlaylistCommand::Create { .. }
+                | PlaylistCommand::Delete { .. }
+                | PlaylistCommand::Rename { .. }
+                | PlaylistCommand::Add { .. }
+                | PlaylistCommand::Remove { .. }
+                | PlaylistCommand::Load { .. }
+                | PlaylistCommand::Sync { .. } => {
+                    Some(daemon_client_with_autostart(logging).await?)
+                }
+            };
+            crate::cli::playlist::run_playlist_command(command, client.as_ref()).await?;
         }
         Some(Command::Db {
             command: DbCommand::Path,

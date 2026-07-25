@@ -1,5 +1,5 @@
 use crate::core::config::settings::Settings;
-use crate::core::error::MeloResult;
+use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
 use crate::domain::library::repository::{ArtworkRefRecord, LibraryRepository, SongRecord};
 use crate::domain::playlist::query::SmartQuery;
@@ -14,6 +14,28 @@ pub struct PlaylistSummary {
     pub kind: String,
     /// 歌曲数。
     pub count: usize,
+}
+
+/// 歌单载入队列模式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadMode {
+    /// 追加到队尾。
+    Append,
+    /// 清空后替换整个队列。
+    Replace,
+}
+
+/// 歌单载入队列结果。
+#[derive(Debug, Clone)]
+pub struct PlaylistLoadResult {
+    /// 歌单名。
+    pub name: String,
+    /// 载入模式。
+    pub mode: LoadMode,
+    /// 载入曲目数。
+    pub count: usize,
+    /// 是否触发了播放。
+    pub played: bool,
 }
 
 /// 歌单服务，统一处理 static 与 smart 两种来源。
@@ -71,6 +93,112 @@ impl PlaylistService {
     /// - `MeloResult<()>`：写入结果
     pub async fn add_songs(&self, name: &str, song_ids: &[i64]) -> MeloResult<()> {
         self.repository.add_songs(name, song_ids).await
+    }
+
+    /// 删除静态歌单。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    ///
+    /// # 返回值
+    /// - `MeloResult<u64>`：删除的歌单行数
+    pub async fn delete(&self, name: &str) -> MeloResult<u64> {
+        self.repository.delete_static(name).await
+    }
+
+    /// 重命名静态歌单。
+    ///
+    /// # 参数
+    /// - `old`：原名称
+    /// - `new`：新名称
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：重命名结果
+    pub async fn rename(&self, old: &str, new: &str) -> MeloResult<()> {
+        self.repository.rename_static(old, new).await
+    }
+
+    /// 从静态歌单移除歌曲。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `song_ids`：歌曲 ID 列表
+    ///
+    /// # 返回值
+    /// - `MeloResult<u64>`：实际移除条数
+    pub async fn remove_songs(&self, name: &str, song_ids: &[i64]) -> MeloResult<u64> {
+        self.repository.remove_songs(name, song_ids).await
+    }
+
+    /// 将歌单载入播放队列。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `mode`：追加或替换
+    /// - `play`：是否立即起播
+    /// - `player`：播放器服务
+    ///
+    /// # 返回值
+    /// - `MeloResult<PlaylistLoadResult>`：载入结果
+    pub async fn load_to_queue(
+        &self,
+        name: &str,
+        mode: LoadMode,
+        play: bool,
+        player: &crate::domain::player::service::PlayerService,
+    ) -> MeloResult<PlaylistLoadResult> {
+        let items = self.queue_items(name).await?;
+        if items.is_empty() {
+            return Err(MeloError::Message("playlist_empty".to_string()));
+        }
+
+        let count = items.len();
+        match mode {
+            LoadMode::Replace => {
+                // clear + append 保证不强制起播；play=true 时再显式 play_index(0)。
+                player.clear().await?;
+                for item in items {
+                    player.append(item).await?;
+                }
+            }
+            LoadMode::Append => {
+                for item in items {
+                    player.append(item).await?;
+                }
+            }
+        }
+
+        if play {
+            // Replace 从 0 起播；Append 也按设计统一从队首起播。
+            player.play_index(0).await?;
+        }
+
+        Ok(PlaylistLoadResult {
+            name: name.to_string(),
+            mode,
+            count,
+            played: play,
+        })
+    }
+
+    /// 解析歌单类型（static / smart / ephemeral）。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<String>>`：命中时的 kind
+    pub async fn resolve_kind(&self, name: &str) -> MeloResult<Option<String>> {
+        let settings = self.current_settings()?;
+        if settings.playlists.smart.contains_key(name) {
+            return Ok(Some("smart".to_string()));
+        }
+
+        Ok(self
+            .repository
+            .find_by_name(name)
+            .await?
+            .map(|playlist| playlist.kind))
     }
 
     /// 复用或创建临时歌单。
