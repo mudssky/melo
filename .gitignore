@@ -12,3 +12,7 @@ __pycache__/
 
 # OpenAPI 导出临时文件；契约正文 docs/openapi/*.json 需纳入版本库
 docs/openapi/*.tmp
+
+# WebUI 构建产物
+apps/web/dist
+**/dist

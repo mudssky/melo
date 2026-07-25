@@ -340,6 +340,32 @@ pnpm docs:api
 - 本地自动修复用 `pnpm format:ts` / `pnpm format:rs` / `pnpm lint:ts:fix` / `pnpm lint:rs:fix`
 - 仓库约定提交前先跑 `pnpm qa`；发版或契约相关改动再跑 `pnpm verify`
 
+## WebUI（apps/web）
+
+仓库通过 pnpm workspace 接入 React/Vite 前端壳（包名 `@melo/web`）：
+
+```bash
+# 安装依赖（根仓 + workspace）
+pnpm install
+
+# 启动 WebUI 开发服务器（默认代理 /api → http://127.0.0.1:38123）
+pnpm --filter @melo/web dev
+# 或
+pnpm web:dev
+
+# 冒烟测试 / 类型检查 / 构建
+pnpm --filter @melo/web test
+pnpm --filter @melo/web typecheck
+pnpm --filter @melo/web build
+```
+
+说明：
+
+- 样式使用 CSS Variables + CSS Modules（不引入 Tailwind）
+- daemon baseURL 读 `VITE_MELO_BASE_URL`，默认 `http://127.0.0.1:38123`
+- 开发时也可把 `VITE_MELO_BASE_URL` 设为空字符串，走 Vite `/api` proxy
+- 当前仅 AppShell + 占位路由（`/library` `/playlists` `/settings`），业务页后续任务接入
+
 ## 项目文档
 
 设计与计划文档主要放在：
