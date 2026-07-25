@@ -234,6 +234,12 @@
   color: var(--fg-muted);
 }
 
+.queueHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space);
+}
+
 .queueList {
   margin: 0;
   padding: var(--space) 0;
@@ -243,11 +249,11 @@
 
 .queueItem {
   display: grid;
-  grid-template-columns: 2rem 1fr;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space);
-  min-height: 40px;
-  padding: 0 calc(var(--space) * 2);
+  min-height: 44px;
+  padding: 0 calc(var(--space) * 1.5);
   color: var(--fg-muted);
 }
 
@@ -263,10 +269,103 @@
   font-size: 0.75rem;
 }
 
+.queueTitleButton {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.queueTitleButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
 .queueTitle {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.queueItemActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.queueIconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.queueIconButton:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.queueIconButton:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.queueDangerButton {
+  min-height: 32px;
+  padding: 0 calc(var(--space) * 1.25);
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--danger);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.queueDangerButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.queueConfirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space);
+  padding: var(--space) calc(var(--space) * 2);
+  border-bottom: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+
+.queueConfirmText {
+  margin: 0;
+  color: var(--fg);
+  font-size: 0.8125rem;
+}
+
+.queueConfirmActions {
+  display: inline-flex;
+  gap: var(--space);
+}
+
+.queueError {
+  margin: 0;
+  padding: var(--space) calc(var(--space) * 2);
+  color: var(--danger);
+  font-size: 0.8125rem;
 }
 
 .queueEmpty {
