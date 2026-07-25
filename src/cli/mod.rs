@@ -7,6 +7,7 @@ pub mod global_flags;
 pub mod launch;
 pub mod library;
 pub mod observe;
+pub mod playlist;
 pub mod run;
 
 pub use run::run;

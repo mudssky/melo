@@ -70,6 +70,15 @@ impl PlaylistRepository {
     /// - `MeloResult<()>`：创建结果
     pub async fn create_static(&self, name: &str, description: Option<&str>) -> MeloResult<()> {
         let connection = connect(&self.settings).await?;
+        let existing = playlists::Entity::find()
+            .filter(playlists::Column::Name.eq(name))
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        if existing.is_some() {
+            return Err(MeloError::Message("playlist_conflict".to_string()));
+        }
+
         let now = crate::core::db::now_text();
         playlists::ActiveModel {
             name: Set(name.to_string()),
@@ -128,6 +137,154 @@ impl PlaylistRepository {
         }
 
         Ok(())
+    }
+
+    /// 删除静态歌单及其条目。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    ///
+    /// # 返回值
+    /// - `MeloResult<u64>`：删除的歌单行数
+    pub async fn delete_static(&self, name: &str) -> MeloResult<u64> {
+        let connection = connect(&self.settings).await?;
+        let playlist = playlists::Entity::find()
+            .filter(playlists::Column::Name.eq(name))
+            .filter(playlists::Column::Kind.eq("static"))
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .ok_or_else(|| MeloError::Message("playlist_not_found".to_string()))?;
+
+        // entries 有 cascade，但显式删除可避免不同后端差异。
+        playlist_entries::Entity::delete_many()
+            .filter(playlist_entries::Column::PlaylistId.eq(playlist.id))
+            .exec(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        playlists::Entity::delete_by_id(playlist.id)
+            .exec(&connection)
+            .await
+            .map(|result| result.rows_affected)
+            .map_err(|err| MeloError::Message(err.to_string()))
+    }
+
+    /// 重命名静态歌单，新名称冲突时返回 `playlist_conflict`。
+    ///
+    /// # 参数
+    /// - `old`：原歌单名
+    /// - `new`：新歌单名
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：重命名结果
+    pub async fn rename_static(&self, old: &str, new: &str) -> MeloResult<()> {
+        if old == new {
+            return Ok(());
+        }
+
+        let connection = connect(&self.settings).await?;
+        let playlist = playlists::Entity::find()
+            .filter(playlists::Column::Name.eq(old))
+            .filter(playlists::Column::Kind.eq("static"))
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .ok_or_else(|| MeloError::Message("playlist_not_found".to_string()))?;
+
+        let conflict = playlists::Entity::find()
+            .filter(playlists::Column::Name.eq(new))
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        if conflict.is_some() {
+            return Err(MeloError::Message("playlist_conflict".to_string()));
+        }
+
+        let mut model: playlists::ActiveModel = playlist.into_active_model();
+        model.name = Set(new.to_string());
+        model.updated_at = Set(crate::core::db::now_text());
+        model
+            .update(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(())
+    }
+
+    /// 从静态歌单中移除指定歌曲。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `song_ids`：待移除的歌曲 ID
+    ///
+    /// # 返回值
+    /// - `MeloResult<u64>`：实际删除的条目数
+    pub async fn remove_songs(&self, name: &str, song_ids: &[i64]) -> MeloResult<u64> {
+        if song_ids.is_empty() {
+            return Ok(0);
+        }
+
+        let connection = connect(&self.settings).await?;
+        let playlist = playlists::Entity::find()
+            .filter(playlists::Column::Name.eq(name))
+            .filter(playlists::Column::Kind.eq("static"))
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .ok_or_else(|| MeloError::Message("playlist_not_found".to_string()))?;
+
+        let result = playlist_entries::Entity::delete_many()
+            .filter(playlist_entries::Column::PlaylistId.eq(playlist.id))
+            .filter(playlist_entries::Column::SongId.is_in(song_ids.to_vec()))
+            .exec(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        // 删除后重排 position，保证后续 add 的序号连续。
+        let remaining = playlist_entries::Entity::find()
+            .filter(playlist_entries::Column::PlaylistId.eq(playlist.id))
+            .all(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let mut ordered = remaining;
+        ordered.sort_by_key(|entry| entry.position);
+        for (index, entry) in ordered.into_iter().enumerate() {
+            if entry.position == index as i64 {
+                continue;
+            }
+            let mut model: playlist_entries::ActiveModel = entry.into_active_model();
+            model.position = Set(index as i64);
+            model
+                .update(&connection)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+        }
+
+        Ok(result.rows_affected)
+    }
+
+    /// 按名称查找已持久化歌单。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<StoredPlaylist>>`：命中的歌单
+    pub async fn find_by_name(&self, name: &str) -> MeloResult<Option<StoredPlaylist>> {
+        let connection = connect(&self.settings).await?;
+        let playlist = playlists::Entity::find()
+            .filter(playlists::Column::Name.eq(name))
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        Ok(playlist.map(|model| StoredPlaylist {
+            id: model.id,
+            name: model.name,
+            kind: model.kind,
+            visible: model.visible,
+        }))
     }
 
     /// 列出静态歌单摘要。

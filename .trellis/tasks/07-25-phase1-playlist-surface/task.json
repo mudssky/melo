@@ -3,7 +3,7 @@
   "name": "phase1-playlist-surface",
   "title": "Playlist 管理面补齐",
   "description": "补齐 static/smart 歌单完整 CLI 与 HTTP CRUD/load/preview/sync，对齐一期设计 §7/§10.5",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": "feature",
   "scope": "backend",
   "package": null,
