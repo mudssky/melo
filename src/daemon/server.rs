@@ -170,6 +170,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::library::song_lyrics),
         )
         .route(
+            "/api/library/songs/{id}/stream",
+            axum::routing::get(crate::api::library_stream::stream_song),
+        )
+        .route(
             "/api/library/artists",
             axum::routing::get(crate::api::library::list_artists),
         )

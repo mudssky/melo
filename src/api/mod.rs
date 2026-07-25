@@ -2,6 +2,7 @@ pub mod bootstrap;
 pub mod docs;
 pub mod error;
 pub mod library;
+pub mod library_stream;
 pub mod open;
 pub mod player;
 pub mod playlist;

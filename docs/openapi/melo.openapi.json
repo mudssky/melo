@@ -9,6 +9,431 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/library/albums": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "列出专辑。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<Vec<LibraryAlbumItem>>>, ApiError>`：专辑列表",
+        "operationId": "list_albums",
+        "responses": {
+          "200": {
+            "description": "专辑列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_LibraryAlbumItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/artists": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "列出艺术家。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<Vec<LibraryArtistItem>>>, ApiError>`：艺术家列表",
+        "operationId": "list_artists",
+        "responses": {
+          "200": {
+            "description": "艺术家列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_LibraryArtistItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/artwork/{owner_kind}/{owner_id}": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "返回封面引用。",
+        "description": "# 参数\n- `state`：应用状态\n- `owner_kind`：归属类型\n- `owner_id`：归属 ID\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryArtworkResponse>>, ApiError>`：封面引用",
+        "operationId": "artwork",
+        "parameters": [
+          {
+            "name": "owner_kind",
+            "in": "path",
+            "description": "归属类型：song 或 album",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "owner_id",
+            "in": "path",
+            "description": "归属 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "封面引用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryArtworkResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/organize/apply": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "执行 organize。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：organize 请求\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryOrganizeApplyResponse>>, ApiError>`：执行结果",
+        "operationId": "organize_apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryOrganizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "organize 已执行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryOrganizeApplyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/organize/preview": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "预览 organize 结果。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：organize 请求\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryOrganizePreviewResponse>>, ApiError>`：预览结果",
+        "operationId": "organize_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryOrganizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "organize 预览",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryOrganizePreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/scan": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "触发媒体库扫描。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：扫描请求\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryScanResponse>>, ApiError>`：扫描结果",
+        "operationId": "scan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "扫描完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryScanResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/search": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "SmartQuery 搜索歌曲。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：搜索参数\n\n# 返回值\n- `Result<Json<ApiResponse<LibrarySongPage>>, ApiError>`：搜索分页结果",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "description": "SmartQuery 自由文本 / 字段过滤。",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "返回条数上限。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "跳过条数。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "搜索结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibrarySongPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/songs": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "分页列出歌曲。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：分页参数\n\n# 返回值\n- `Result<Json<ApiResponse<LibrarySongPage>>, ApiError>`：歌曲分页",
+        "operationId": "list_songs",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "返回条数上限。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "跳过条数。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "歌曲分页列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibrarySongPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/songs/{id}": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询单曲详情。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n\n# 返回值\n- `Result<Json<ApiResponse<LibrarySongDetail>>, ApiError>`：歌曲详情",
+        "operationId": "show_song",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "歌曲详情",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibrarySongDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/songs/{id}/lyrics": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "返回歌曲歌词。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryLyricsResponse>>, ApiError>`：歌词结果",
+        "operationId": "song_lyrics",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "歌曲歌词",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryLyricsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/songs/{id}/stream": {
+      "get": {
+        "tags": [
+          "crate::api::library_stream"
+        ],
+        "summary": "流式返回歌曲音频，支持 HTTP Range。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n- `headers`：请求头（读取 Range）\n\n# 返回值\n- `Ok(Response)`：200/206 音频流\n- `Err(ApiError)`：不存在、路径非法、Range 非法",
+        "operationId": "stream_song",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "完整音频流"
+          },
+          "206": {
+            "description": "Range 局部音频流"
+          },
+          "403": {
+            "description": "路径穿越被拒绝"
+          },
+          "404": {
+            "description": "歌曲或文件不存在"
+          },
+          "416": {
+            "description": "Range 无法满足"
+          }
+        }
+      }
+    },
+    "/api/library/stats": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "返回库统计。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryStatsResponse>>, ApiError>`：统计结果",
+        "operationId": "stats",
+        "responses": {
+          "200": {
+            "description": "库统计",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryStatsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/open": {
       "post": {
         "tags": [
@@ -303,6 +728,68 @@
         }
       }
     },
+    "/api/player/seek": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 跳转到指定播放位置。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：seek 请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：更新后的最新快照",
+        "operationId": "seek",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeekRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "跳转后的播放器快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "目标位置无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "当前无可跳转曲目",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "跳转失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/player/status": {
       "get": {
         "tags": [
@@ -483,6 +970,68 @@
         }
       }
     },
+    "/api/playlists": {
+      "get": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "列出所有可见歌单（static + smart + visible ephemeral）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<Vec<PlaylistSummaryResponse>>>, ApiError>`：统一列表",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_PlaylistSummaryResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "创建静态歌单。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：创建请求\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistMutationResponse>>, ApiError>`：创建结果",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistMutationResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/playlists/play": {
       "post": {
         "tags": [
@@ -573,6 +1122,329 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_PlaylistPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/sync": {
+      "post": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "同步 smart 歌单（一期为配置驱动 no-op）。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：可选 name\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistSyncResponse>>, ApiError>`：同步结果",
+        "operationId": "sync",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "可选歌单名",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistSyncResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/{name}": {
+      "get": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "查询单个歌单详情。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistDetailResponse>>, ApiError>`：详情",
+        "operationId": "show",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "删除静态歌单。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistMutationResponse>>, ApiError>`：删除结果",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistMutationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/{name}/add": {
+      "post": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "向静态歌单添加歌曲。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n- `request`：歌曲 ID 列表\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistMutationResponse>>, ApiError>`：写入结果",
+        "operationId": "add_songs",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistSongsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/{name}/load": {
+      "post": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "将歌单载入播放队列。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n- `query`：mode/play 参数\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistLoadResponse>>, ApiError>`：载入结果",
+        "operationId": "load",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "description": "载入模式：`append` 或 `replace`（默认 replace）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "play",
+            "in": "query",
+            "description": "是否立即播放。",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistLoadResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/{name}/remove": {
+      "post": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "从静态歌单移除歌曲。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n- `request`：歌曲 ID 列表\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistMutationResponse>>, ApiError>`：移除结果",
+        "operationId": "remove_songs",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistSongsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistMutationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/{name}/rename": {
+      "post": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "重命名静态歌单。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：原歌单名\n- `request`：新名称\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistMutationResponse>>, ApiError>`：重命名结果",
+        "operationId": "rename",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "原歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistRenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistMutationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
                 }
               }
             }
@@ -872,6 +1744,28 @@
         }
       }
     },
+    "/api/system/config": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "返回脱敏后的生效配置。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<ApiResponse<serde_json::Value>>`：脱敏配置",
+        "operationId": "config",
+        "responses": {
+          "200": {
+            "description": "脱敏后的生效配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/system/health": {
       "get": {
         "tags": [
@@ -970,6 +1864,21 @@
         }
       }
     },
+    "/api/ws/library": {
+      "get": {
+        "tags": [
+          "crate::api::ws"
+        ],
+        "summary": "升级为媒体库变更 WebSocket 连接。",
+        "description": "# 参数\n- `socket`：WebSocket 升级请求\n- `state`：应用状态\n\n# 返回值\n- `Response`：升级响应",
+        "operationId": "library_updates",
+        "responses": {
+          "101": {
+            "description": "升级为媒体库变更事件 WebSocket 流"
+          }
+        }
+      }
+    },
     "/api/ws/player": {
       "get": {
         "tags": [
@@ -981,6 +1890,21 @@
         "responses": {
           "101": {
             "description": "升级为播放器快照 WebSocket 流"
+          }
+        }
+      }
+    },
+    "/api/ws/playlists": {
+      "get": {
+        "tags": [
+          "crate::api::ws"
+        ],
+        "summary": "升级为歌单变更 WebSocket 连接。",
+        "description": "# 参数\n- `socket`：WebSocket 升级请求\n- `state`：应用状态\n\n# 返回值\n- `Response`：升级响应",
+        "operationId": "playlist_updates",
+        "responses": {
+          "101": {
+            "description": "升级为歌单变更事件 WebSocket 流"
           }
         }
       }
@@ -1095,6 +2019,373 @@
               "status": {
                 "type": "string",
                 "description": "服务状态。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryArtworkResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "封面引用响应。",
+            "required": [
+              "owner_kind",
+              "owner_id",
+              "source_kind"
+            ],
+            "properties": {
+              "owner_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "归属 ID。"
+              },
+              "owner_kind": {
+                "type": "string",
+                "description": "归属类型（song / album）。"
+              },
+              "source_kind": {
+                "type": "string",
+                "description": "封面来源类型。"
+              },
+              "source_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "封面路径（sidecar 时有值）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryLyricsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "歌词响应。",
+            "required": [
+              "song_id",
+              "lyrics_source_kind"
+            ],
+            "properties": {
+              "lyrics": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌词原文。"
+              },
+              "lyrics_source_kind": {
+                "type": "string",
+                "description": "歌词来源类型。"
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲 ID。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryOrganizeApplyResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "organize 执行响应。",
+            "required": [
+              "applied"
+            ],
+            "properties": {
+              "applied": {
+                "type": "integer",
+                "description": "实际移动的文件数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryOrganizePreviewResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "organize 预览响应。",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LibraryOrganizePreviewItem"
+                },
+                "description": "预览行列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryScanResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扫描响应。",
+            "required": [
+              "path",
+              "song_count"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "实际扫描的根路径。"
+              },
+              "song_count": {
+                "type": "integer",
+                "description": "扫描后库中的歌曲总数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibrarySongDetail": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "歌曲详情。",
+            "required": [
+              "id",
+              "title",
+              "path",
+              "lyrics_source_kind"
+            ],
+            "properties": {
+              "duration_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "时长（秒）。"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲 ID。"
+              },
+              "lyrics": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌词原文。"
+              },
+              "lyrics_source_kind": {
+                "type": "string",
+                "description": "歌词来源类型。"
+              },
+              "path": {
+                "type": "string",
+                "description": "文件路径。"
+              },
+              "title": {
+                "type": "string",
+                "description": "标题。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibrarySongPage": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "分页歌曲列表。",
+            "required": [
+              "items",
+              "total",
+              "limit",
+              "offset"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LibrarySongSummary"
+                },
+                "description": "当前页条目。"
+              },
+              "limit": {
+                "type": "integer",
+                "format": "int32",
+                "description": "实际 limit。",
+                "minimum": 0
+              },
+              "offset": {
+                "type": "integer",
+                "format": "int32",
+                "description": "实际 offset。",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "description": "命中总数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryStatsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "库统计。",
+            "required": [
+              "songs",
+              "artists",
+              "albums"
+            ],
+            "properties": {
+              "albums": {
+                "type": "integer",
+                "format": "int64",
+                "description": "专辑数。",
+                "minimum": 0
+              },
+              "artists": {
+                "type": "integer",
+                "format": "int64",
+                "description": "艺术家数。",
+                "minimum": 0
+              },
+              "songs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲数。",
+                "minimum": 0
               }
             }
           },
@@ -1289,6 +2580,153 @@
           }
         }
       },
+      "ApiResponse_PlaylistDetailResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "歌单详情响应。",
+            "required": [
+              "name",
+              "kind",
+              "count",
+              "songs"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "description": "歌曲数。",
+                "minimum": 0
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选描述。"
+              },
+              "kind": {
+                "type": "string",
+                "description": "歌单类型。"
+              },
+              "name": {
+                "type": "string",
+                "description": "歌单名。"
+              },
+              "songs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlaylistPreviewSong"
+                },
+                "description": "歌曲预览列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PlaylistLoadResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "歌单载入响应。",
+            "required": [
+              "name",
+              "mode",
+              "count",
+              "played"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "description": "载入曲目数。",
+                "minimum": 0
+              },
+              "mode": {
+                "type": "string",
+                "description": "载入模式。"
+              },
+              "name": {
+                "type": "string",
+                "description": "歌单名。"
+              },
+              "played": {
+                "type": "boolean",
+                "description": "是否触发了播放。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PlaylistMutationResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "变更结果响应。",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "affected": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "影响行数（可选）。",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string",
+                "description": "歌单名。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_PlaylistPlayCommandResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -1385,6 +2823,50 @@
           }
         }
       },
+      "ApiResponse_PlaylistSyncResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "同步响应（一期 smart 为配置驱动 no-op）。",
+            "required": [
+              "noop",
+              "message"
+            ],
+            "properties": {
+              "message": {
+                "type": "string",
+                "description": "对调用方的说明。"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "同步目标；空表示全部。"
+              },
+              "noop": {
+                "type": "boolean",
+                "description": "是否为 no-op。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_TuiSnapshot": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -1452,6 +2934,149 @@
             "description": "业务错误码，`0` 表示成功。"
           },
           "data": {},
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_Vec_LibraryAlbumItem": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "专辑摘要。",
+              "required": [
+                "id",
+                "title"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "专辑 ID。"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "标题。"
+                },
+                "year": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "description": "年份。"
+                }
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_Vec_LibraryArtistItem": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "艺术家摘要。",
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "艺术家 ID。"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "名称。"
+                }
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_Vec_PlaylistSummaryResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "统一歌单摘要（static / smart / ephemeral）。",
+              "required": [
+                "name",
+                "kind",
+                "count"
+              ],
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "description": "歌曲数。",
+                  "minimum": 0
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "可选描述。"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "歌单类型。"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "歌单名。"
+                }
+              }
+            }
+          },
           "msg": {
             "type": "string",
             "description": "对调用方稳定的文本消息。"
@@ -1584,6 +3209,409 @@
           "status": {
             "type": "string",
             "description": "服务状态。"
+          }
+        }
+      },
+      "LibraryAlbumItem": {
+        "type": "object",
+        "description": "专辑摘要。",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "专辑 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "年份。"
+          }
+        }
+      },
+      "LibraryArtistItem": {
+        "type": "object",
+        "description": "艺术家摘要。",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "艺术家 ID。"
+          },
+          "name": {
+            "type": "string",
+            "description": "名称。"
+          }
+        }
+      },
+      "LibraryArtworkResponse": {
+        "type": "object",
+        "description": "封面引用响应。",
+        "required": [
+          "owner_kind",
+          "owner_id",
+          "source_kind"
+        ],
+        "properties": {
+          "owner_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "归属 ID。"
+          },
+          "owner_kind": {
+            "type": "string",
+            "description": "归属类型（song / album）。"
+          },
+          "source_kind": {
+            "type": "string",
+            "description": "封面来源类型。"
+          },
+          "source_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面路径（sidecar 时有值）。"
+          }
+        }
+      },
+      "LibraryLyricsResponse": {
+        "type": "object",
+        "description": "歌词响应。",
+        "required": [
+          "song_id",
+          "lyrics_source_kind"
+        ],
+        "properties": {
+          "lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词原文。"
+          },
+          "lyrics_source_kind": {
+            "type": "string",
+            "description": "歌词来源类型。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          }
+        }
+      },
+      "LibraryOrganizeApplyResponse": {
+        "type": "object",
+        "description": "organize 执行响应。",
+        "required": [
+          "applied"
+        ],
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "description": "实际移动的文件数。",
+            "minimum": 0
+          }
+        }
+      },
+      "LibraryOrganizePreviewItem": {
+        "type": "object",
+        "description": "organize 预览行。",
+        "required": [
+          "song_id",
+          "rule_name",
+          "source_path",
+          "target_path"
+        ],
+        "properties": {
+          "rule_name": {
+            "type": "string",
+            "description": "命中规则名。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "source_path": {
+            "type": "string",
+            "description": "原始路径。"
+          },
+          "target_path": {
+            "type": "string",
+            "description": "目标路径。"
+          }
+        }
+      },
+      "LibraryOrganizePreviewResponse": {
+        "type": "object",
+        "description": "organize 预览响应。",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryOrganizePreviewItem"
+            },
+            "description": "预览行列表。"
+          }
+        }
+      },
+      "LibraryOrganizeRequest": {
+        "type": "object",
+        "description": "organize 请求体。",
+        "properties": {
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选：仅保留命中该规则名的预览行。"
+          },
+          "song_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选：仅处理指定歌曲。"
+          }
+        }
+      },
+      "LibraryPageQuery": {
+        "type": "object",
+        "description": "分页查询参数。",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "返回条数上限。",
+            "minimum": 0
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "跳过条数。",
+            "minimum": 0
+          }
+        }
+      },
+      "LibraryScanRequest": {
+        "type": "object",
+        "description": "扫描请求体。",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "待扫描的根路径。"
+          }
+        }
+      },
+      "LibraryScanResponse": {
+        "type": "object",
+        "description": "扫描响应。",
+        "required": [
+          "path",
+          "song_count"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "实际扫描的根路径。"
+          },
+          "song_count": {
+            "type": "integer",
+            "description": "扫描后库中的歌曲总数。",
+            "minimum": 0
+          }
+        }
+      },
+      "LibrarySearchQuery": {
+        "type": "object",
+        "description": "搜索查询参数。",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "返回条数上限。",
+            "minimum": 0
+          },
+          "offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "跳过条数。",
+            "minimum": 0
+          },
+          "query": {
+            "type": "string",
+            "description": "SmartQuery 自由文本 / 字段过滤。"
+          }
+        }
+      },
+      "LibrarySongDetail": {
+        "type": "object",
+        "description": "歌曲详情。",
+        "required": [
+          "id",
+          "title",
+          "path",
+          "lyrics_source_kind"
+        ],
+        "properties": {
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长（秒）。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词原文。"
+          },
+          "lyrics_source_kind": {
+            "type": "string",
+            "description": "歌词来源类型。"
+          },
+          "path": {
+            "type": "string",
+            "description": "文件路径。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          }
+        }
+      },
+      "LibrarySongPage": {
+        "type": "object",
+        "description": "分页歌曲列表。",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySongSummary"
+            },
+            "description": "当前页条目。"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "description": "实际 limit。",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "description": "实际 offset。",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "description": "命中总数。",
+            "minimum": 0
+          }
+        }
+      },
+      "LibrarySongSummary": {
+        "type": "object",
+        "description": "歌曲摘要。",
+        "required": [
+          "id",
+          "title",
+          "lyrics_source_kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "lyrics_source_kind": {
+            "type": "string",
+            "description": "歌词来源类型。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          }
+        }
+      },
+      "LibraryStatsResponse": {
+        "type": "object",
+        "description": "库统计。",
+        "required": [
+          "songs",
+          "artists",
+          "albums"
+        ],
+        "properties": {
+          "albums": {
+            "type": "integer",
+            "format": "int64",
+            "description": "专辑数。",
+            "minimum": 0
+          },
+          "artists": {
+            "type": "integer",
+            "format": "int64",
+            "description": "艺术家数。",
+            "minimum": 0
+          },
+          "songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲数。",
+            "minimum": 0
           }
         }
       },
@@ -1871,6 +3899,65 @@
           }
         }
       },
+      "PlaylistCreateRequest": {
+        "type": "object",
+        "description": "创建歌单请求。",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选描述。"
+          },
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
+          }
+        }
+      },
+      "PlaylistDetailResponse": {
+        "type": "object",
+        "description": "歌单详情响应。",
+        "required": [
+          "name",
+          "kind",
+          "count",
+          "songs"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "歌曲数。",
+            "minimum": 0
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选描述。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "歌单类型。"
+          },
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
+          },
+          "songs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistPreviewSong"
+            },
+            "description": "歌曲预览列表。"
+          }
+        }
+      },
       "PlaylistListItem": {
         "type": "object",
         "description": "歌单列表项快照。",
@@ -1902,6 +3989,77 @@
           "name": {
             "type": "string",
             "description": "歌单名称。"
+          }
+        }
+      },
+      "PlaylistLoadQuery": {
+        "type": "object",
+        "description": "歌单载入查询参数。",
+        "properties": {
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "载入模式：`append` 或 `replace`（默认 replace）。"
+          },
+          "play": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否立即播放。"
+          }
+        }
+      },
+      "PlaylistLoadResponse": {
+        "type": "object",
+        "description": "歌单载入响应。",
+        "required": [
+          "name",
+          "mode",
+          "count",
+          "played"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "载入曲目数。",
+            "minimum": 0
+          },
+          "mode": {
+            "type": "string",
+            "description": "载入模式。"
+          },
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
+          },
+          "played": {
+            "type": "boolean",
+            "description": "是否触发了播放。"
+          }
+        }
+      },
+      "PlaylistMutationResponse": {
+        "type": "object",
+        "description": "变更结果响应。",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "affected": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "影响行数（可选）。",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
           }
         }
       },
@@ -2011,6 +4169,105 @@
           "title": {
             "type": "string",
             "description": "歌曲标题。"
+          }
+        }
+      },
+      "PlaylistRenameRequest": {
+        "type": "object",
+        "description": "重命名请求。",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "新名称。"
+          }
+        }
+      },
+      "PlaylistSongsRequest": {
+        "type": "object",
+        "description": "增删歌曲请求。",
+        "required": [
+          "song_ids"
+        ],
+        "properties": {
+          "song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "歌曲 ID 列表。"
+          }
+        }
+      },
+      "PlaylistSummaryResponse": {
+        "type": "object",
+        "description": "统一歌单摘要（static / smart / ephemeral）。",
+        "required": [
+          "name",
+          "kind",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "歌曲数。",
+            "minimum": 0
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选描述。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "歌单类型。"
+          },
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
+          }
+        }
+      },
+      "PlaylistSyncQuery": {
+        "type": "object",
+        "description": "sync 查询参数。",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选歌单名。"
+          }
+        }
+      },
+      "PlaylistSyncResponse": {
+        "type": "object",
+        "description": "同步响应（一期 smart 为配置驱动 no-op）。",
+        "required": [
+          "noop",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "对调用方的说明。"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "同步目标；空表示全部。"
+          },
+          "noop": {
+            "type": "boolean",
+            "description": "是否为 no-op。"
           }
         }
       },
@@ -2204,6 +4461,19 @@
           "task_id": {
             "type": "string",
             "description": "任务 ID。"
+          }
+        }
+      },
+      "SeekRequest": {
+        "type": "object",
+        "description": "调整播放位置的请求体。",
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "目标位置：纯数字表示绝对秒，`+N`/`-N` 表示相对偏移，支持 `s`/`m` 后缀。"
           }
         }
       },

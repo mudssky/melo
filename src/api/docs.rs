@@ -54,6 +54,7 @@ use utoipa::OpenApi;
         crate::api::library::organize_preview,
         crate::api::library::organize_apply,
         crate::api::library::song_lyrics,
+        crate::api::library_stream::stream_song,
         crate::api::library::artwork
     ),
     components(

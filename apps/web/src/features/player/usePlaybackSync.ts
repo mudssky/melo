@@ -16,6 +16,7 @@ import {
 import type { PlayerSnapshot } from '@/api/types'
 import { connectPlayerWs } from '@/api/ws'
 import { usePlaybackStore } from '@/stores/playbackStore'
+import { localAudioController } from './localAudio'
 
 /** WS 断开后的 HTTP 轮询间隔（毫秒）。 */
 export const POLL_INTERVAL_MS = 3_000
@@ -67,78 +68,158 @@ export async function runPlayerCommand(
 }
 
 /**
- * 切换播放/暂停（remote 模式）。
+ * 当前是否为浏览器 local 出声模式。
  *
- * @returns 命令结果快照
+ * @returns 是否 local
  */
-export function commandToggle() {
+function isLocalMode(): boolean {
+  return usePlaybackStore.getState().mode === 'local'
+}
+
+/**
+ * 切换播放/暂停；local 模式驱动 HTMLAudioElement。
+ *
+ * @returns 命令结果快照；local 模式返回当前快照
+ */
+export async function commandToggle(): Promise<PlayerSnapshot | null> {
+  if (isLocalMode()) {
+    try {
+      const songId = usePlaybackStore.getState().snapshot.current_song?.song_id
+      if (songId != null) {
+        localAudioController.loadSong(songId, false)
+      }
+      await localAudioController.toggle()
+      usePlaybackStore.getState().setLastCommandError(null)
+      return usePlaybackStore.getState().snapshot
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '本地播放失败'
+      usePlaybackStore.getState().setLastCommandError(message)
+      return null
+    }
+  }
   return runPlayerCommand(() => togglePlayer())
 }
 
 /**
- * 播放。
+ * 播放；local 模式驱动 HTMLAudioElement。
  *
  * @returns 命令结果快照
  */
-export function commandPlay() {
+export async function commandPlay(): Promise<PlayerSnapshot | null> {
+  if (isLocalMode()) {
+    try {
+      const songId = usePlaybackStore.getState().snapshot.current_song?.song_id
+      if (songId != null) {
+        localAudioController.loadSong(songId, false)
+      }
+      await localAudioController.play()
+      usePlaybackStore.getState().setLastCommandError(null)
+      return usePlaybackStore.getState().snapshot
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '本地播放失败'
+      usePlaybackStore.getState().setLastCommandError(message)
+      return null
+    }
+  }
   return runPlayerCommand(() => playPlayer())
 }
 
 /**
- * 暂停。
+ * 暂停；local 模式驱动 HTMLAudioElement。
  *
  * @returns 命令结果快照
  */
-export function commandPause() {
+export async function commandPause(): Promise<PlayerSnapshot | null> {
+  if (isLocalMode()) {
+    localAudioController.pause()
+    usePlaybackStore.getState().setLastCommandError(null)
+    return usePlaybackStore.getState().snapshot
+  }
   return runPlayerCommand(() => pausePlayer())
 }
 
 /**
- * 下一首。
+ * 下一首：队列权威仍在 daemon；local 模式随后暂停 daemon 出声。
  *
  * @returns 命令结果快照
  */
-export function commandNext() {
-  return runPlayerCommand(() => nextTrack())
+export async function commandNext(): Promise<PlayerSnapshot | null> {
+  const snapshot = await runPlayerCommand(() => nextTrack())
+  if (snapshot && isLocalMode()) {
+    // 让出 daemon 出声权，曲目切换由 useLocalAudio 根据 current_song 加载 stream
+    void pausePlayer().catch(() => {
+      // ignore
+    })
+    if (snapshot.current_song?.song_id != null) {
+      localAudioController.loadSong(snapshot.current_song.song_id, true)
+    }
+  }
+  return snapshot
 }
 
 /**
- * 上一首。
+ * 上一首：队列权威仍在 daemon；local 模式随后暂停 daemon 出声。
  *
  * @returns 命令结果快照
  */
-export function commandPrev() {
-  return runPlayerCommand(() => prevTrack())
+export async function commandPrev(): Promise<PlayerSnapshot | null> {
+  const snapshot = await runPlayerCommand(() => prevTrack())
+  if (snapshot && isLocalMode()) {
+    void pausePlayer().catch(() => {
+      // ignore
+    })
+    if (snapshot.current_song?.song_id != null) {
+      localAudioController.loadSong(snapshot.current_song.song_id, true)
+    }
+  }
+  return snapshot
 }
 
 /**
- * Seek 到绝对秒。
+ * Seek 到绝对秒；local 模式写 HTMLAudioElement.currentTime。
  *
  * @param seconds 目标秒数
  * @returns 命令结果快照
  */
-export function commandSeek(seconds: number) {
+export async function commandSeek(
+  seconds: number,
+): Promise<PlayerSnapshot | null> {
   const target = Math.max(0, seconds)
+  if (isLocalMode()) {
+    localAudioController.seek(target)
+    usePlaybackStore.getState().setLastCommandError(null)
+    return usePlaybackStore.getState().snapshot
+  }
   return runPlayerCommand(() => seekPlayer(target.toFixed(3)))
 }
 
 /**
- * 设置音量。
+ * 设置音量；local 模式同步 audio.volume，同时写 daemon 以保持快照一致。
  *
  * @param volumePercent 0–100
  * @returns 命令结果快照
  */
-export function commandVolume(volumePercent: number) {
+export async function commandVolume(
+  volumePercent: number,
+): Promise<PlayerSnapshot | null> {
+  if (isLocalMode()) {
+    localAudioController.setVolume(volumePercent)
+  }
   return runPlayerCommand(() => setVolume(volumePercent))
 }
 
 /**
- * 切换静音。
+ * 切换静音；local 模式同步 audio.muted，同时写 daemon。
  *
  * @param muted 当前是否静音
  * @returns 命令结果快照
  */
-export function commandToggleMute(muted: boolean) {
+export async function commandToggleMute(
+  muted: boolean,
+): Promise<PlayerSnapshot | null> {
+  if (isLocalMode()) {
+    localAudioController.setMuted(!muted)
+  }
   return runPlayerCommand(() => (muted ? unmutePlayer() : mutePlayer()))
 }
 

@@ -7,7 +7,7 @@ import {
   useQuery,
 } from '@tanstack/react-query'
 
-import { apiGet, apiPost } from './client'
+import { apiGet, apiPost, resolveUrl } from './client'
 import type { PlayerSnapshot, QueueItem } from './types'
 
 /** 默认分页大小，与 daemon library API 对齐。 */
@@ -145,6 +145,16 @@ export async function fetchSongDetail(
   songId: number,
 ): Promise<LibrarySongDetail> {
   return apiGet<LibrarySongDetail>(`/api/library/songs/${songId}`)
+}
+
+/**
+ * 构造歌曲音频 stream URL（供 HTMLAudioElement 使用）。
+ *
+ * @param songId 歌曲 ID
+ * @returns 可请求的绝对或同源相对 URL
+ */
+export function songStreamUrl(songId: number): string {
+  return resolveUrl(`/api/library/songs/${songId}/stream`)
 }
 
 /**
