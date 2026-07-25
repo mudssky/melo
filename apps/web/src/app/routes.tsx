@@ -7,14 +7,16 @@ import {
   SearchPage,
   SongsPage,
 } from '@/features/library'
+import { PlaylistDetailPage, PlaylistsPage } from '@/features/playlists'
 
 import { AppShell } from './AppShell'
-import { PlaylistsPage, SettingsPage } from './pages'
+import { SettingsPage } from './pages'
 
 /**
  * 应用路由表。
  *
  * Library 使用 nested routes：songs / artists / albums / search。
+ * Playlists：列表 + 详情。
  *
  * @returns 路由树
  */
@@ -48,6 +50,14 @@ export function AppRoutes() {
         element={
           <AppShell>
             <PlaylistsPage />
+          </AppShell>
+        }
+      />
+      <Route
+        path="/playlists/:id"
+        element={
+          <AppShell>
+            <PlaylistDetailPage />
           </AppShell>
         }
       />

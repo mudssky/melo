@@ -1,19 +1,3 @@
-import styles from './AppShell.module.css'
-
-/**
- * 歌单占位页。
- *
- * @returns 页面节点
- */
-export function PlaylistsPage() {
-  return (
-    <section className={styles.page}>
-      <h1 className={styles.pageTitle}>Playlists</h1>
-      <p className={styles.pageHint}>歌单页面占位，后续接入 playlist API。</p>
-    </section>
-  )
-}
-
 // Library 业务页已迁至 features/library；保留 re-export 以防旧引用。
 export {
   AlbumsPage,
@@ -22,4 +6,11 @@ export {
   SearchPage,
   SongsPage,
 } from '@/features/library'
+
+// 歌单页由 features/playlists 提供；保留 re-export 供路由与旧引用。
+export {
+  PlaylistDetailPage,
+  PlaylistsPage,
+} from '@/features/playlists'
+
 export { SettingsPage } from '@/features/settings'

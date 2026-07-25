@@ -167,3 +167,31 @@ export async function apiPost<T>(
   const envelope = (await response.json()) as ApiResponse<T>
   return unwrapApiResponse(envelope)
 }
+
+/**
+ * 发送 JSON DELETE 请求并解包统一响应壳。
+ *
+ * @param path API 路径
+ * @param init 可选 fetch 配置
+ * @returns 解包后的业务数据
+ */
+export async function apiDelete<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  const response = await fetch(resolveUrl(path), {
+    ...init,
+    method: 'DELETE',
+    headers: {
+      Accept: 'application/json',
+      ...init?.headers,
+    },
+  })
+
+  if (!response.ok) {
+    throw new ApiClientError(response.status, `HTTP ${response.status}`)
+  }
+
+  const body = (await response.json()) as ApiResponse<T>
+  return unwrapApiResponse(body)
+}
