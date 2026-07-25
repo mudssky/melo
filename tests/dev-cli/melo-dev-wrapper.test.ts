@@ -50,15 +50,18 @@ describe('melo dev wrapper', () => {
     expect(env.MELO_CONFIG).toBe('D:/tmp/custom-melo-config.toml')
   })
 
-  it('resolves the cargo-installed binary from CARGO_HOME on Windows', () => {
-    const binary = wrapper.resolveBinaryPath(
-      { CARGO_HOME: 'D:/tools/cargo-home' },
-      'win32',
-      'C:/Users/dev',
-    )
+  it.skipIf(process.platform !== 'win32')(
+    'resolves the cargo-installed binary from CARGO_HOME on Windows',
+    () => {
+      const binary = wrapper.resolveBinaryPath(
+        { CARGO_HOME: 'D:/tools/cargo-home' },
+        'win32',
+        'C:/Users/dev',
+      )
 
-    expect(binary).toBe(path.join('D:/tools/cargo-home', 'bin', 'melo.exe'))
-  })
+      expect(binary).toBe(path.join('D:/tools/cargo-home', 'bin', 'melo.exe'))
+    },
+  )
 
   it('spawns the installed binary from the caller cwd with forwarded args', () => {
     const spawnSyncImpl = vi.fn(() => ({ status: 0 }))
