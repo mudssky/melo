@@ -326,6 +326,7 @@ pnpm setup:dev
 
 ```bash
 pnpm qa
+pnpm verify
 pnpm qa:rs
 pnpm qa:ts
 pnpm lint:rs:fix
@@ -334,9 +335,10 @@ pnpm docs:api
 
 说明：
 
-- `pnpm qa` 会同时跑 TS 与 Rust 检查
-- Rust 侧包含 `cargo fmt`、`clippy -D warnings`、`cargo test -q`
-- 仓库当前约定在提交代码前先跑一次 `pnpm qa`
+- `pnpm qa` 并行跑只读的 TS/Rust format check、lint、typecheck/test（不写回文件）
+- `pnpm verify` = `qa` + `docs:api:check`（OpenAPI 契约校验）
+- 本地自动修复用 `pnpm format:ts` / `pnpm format:rs` / `pnpm lint:ts:fix` / `pnpm lint:rs:fix`
+- 仓库约定提交前先跑 `pnpm qa`；发版或契约相关改动再跑 `pnpm verify`
 
 ## 项目文档
 
