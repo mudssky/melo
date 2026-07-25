@@ -12,6 +12,7 @@ use crate::core::db::connection::connect;
 use crate::core::db::entities::{albums, artists, artwork_refs, songs};
 use crate::daemon::app::AppState;
 use crate::domain::library::repository::LibraryRepository;
+use crate::domain::library::service::LibraryService;
 use crate::domain::playlist::query::SmartQuery;
 
 /// 默认分页大小。
@@ -161,13 +162,26 @@ pub struct LibraryOrganizeApplyResponse {
     pub applied: usize,
 }
 
+/// 时间轴歌词行。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct TimedLyricLineResponse {
+    /// 时间戳（秒）。
+    pub timestamp_seconds: f64,
+    /// 歌词文本。
+    pub text: String,
+}
+
 /// 歌词响应。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct LibraryLyricsResponse {
     /// 歌曲 ID。
     pub song_id: i64,
-    /// 歌词原文。
+    /// 纯文本歌词（兼容字段，等同 plain）。
     pub lyrics: Option<String>,
+    /// 纯文本歌词。
+    pub plain: Option<String>,
+    /// 时间轴歌词。
+    pub timed: Vec<TimedLyricLineResponse>,
     /// 歌词来源类型。
     pub lyrics_source_kind: String,
 }
@@ -608,21 +622,33 @@ pub async fn song_lyrics(
     State(state): State<AppState>,
     Path(song_id): Path<i64>,
 ) -> Result<Json<ApiResponse<LibraryLyricsResponse>>, ApiError> {
-    let repo = LibraryRepository::new(state.settings.clone());
-    let record = repo
-        .track_content(song_id)
-        .await
-        .map_err(ApiError::from)?
-        .ok_or_else(|| ApiError {
-            status: axum::http::StatusCode::NOT_FOUND,
-            code: 1404,
-            msg: format!("song_not_found:{song_id}"),
-        })?;
+    let service = LibraryService::with_lofty(state.settings.clone());
+    let view = service.song_lyrics(song_id).await.map_err(|err| {
+        let msg = err.to_string();
+        if msg.starts_with("song_not_found:") {
+            ApiError {
+                status: axum::http::StatusCode::NOT_FOUND,
+                code: 1404,
+                msg,
+            }
+        } else {
+            ApiError::from(err)
+        }
+    })?;
 
     Ok(Json(ApiResponse::ok(LibraryLyricsResponse {
-        song_id: record.song_id,
-        lyrics: record.lyrics,
-        lyrics_source_kind: record.lyrics_source_kind,
+        song_id: view.song_id,
+        lyrics: view.plain.clone(),
+        plain: view.plain,
+        timed: view
+            .timed
+            .into_iter()
+            .map(|line| TimedLyricLineResponse {
+                timestamp_seconds: line.timestamp_seconds,
+                text: line.text,
+            })
+            .collect(),
+        lyrics_source_kind: view.lyrics_source_kind,
     })))
 }
 

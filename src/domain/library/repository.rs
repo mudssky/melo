@@ -9,6 +9,7 @@ use crate::core::db::connection::connect;
 use crate::core::db::entities::{albums, artists, artwork_refs, songs};
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
+use crate::domain::library::lyrics::{parse_lyrics_timeline, timed_lines_to_json};
 use crate::domain::library::metadata::SongMetadata;
 use crate::domain::playlist::query::SmartQuery;
 
@@ -34,12 +35,20 @@ pub struct TrackContentRecord {
     pub path: String,
     /// 标题。
     pub title: String,
+    /// 艺术家名。
+    pub artist: Option<String>,
+    /// 专辑名。
+    pub album: Option<String>,
     /// 时长秒数。
     pub duration_seconds: Option<f64>,
     /// 原始歌词文本。
     pub lyrics: Option<String>,
     /// 歌词来源类型。
     pub lyrics_source_kind: String,
+    /// 歌词格式。
+    pub lyrics_format: Option<String>,
+    /// 时间轴 JSON 缓存。
+    pub timed_lines_json: Option<String>,
     /// 文件修改时间戳。
     pub file_mtime: i64,
     /// 数据库更新时间文本。
@@ -283,6 +292,14 @@ impl LibraryRepository {
         let path_text = path.to_string_lossy().into_owned();
         let now = crate::core::db::now_text();
         let lyrics_updated_at = metadata.lyrics.as_ref().map(|_| now.clone());
+        let timed_lines_json = metadata.lyrics.as_ref().and_then(|raw| {
+            let lines = parse_lyrics_timeline(raw);
+            if lines.is_empty() {
+                None
+            } else {
+                timed_lines_to_json(&lines).ok()
+            }
+        });
 
         let existing = songs::Entity::find()
             .filter(songs::Column::Path.eq(path_text.clone()))
@@ -304,6 +321,7 @@ impl LibraryRepository {
             active_model.lyrics_source_path = Set(lyrics_source_path.map(ToString::to_string));
             active_model.lyrics_format = Set(metadata.lyrics_format.clone());
             active_model.lyrics_updated_at = Set(lyrics_updated_at.clone());
+            active_model.timed_lines_json = Set(timed_lines_json.clone());
             active_model.format = Set(metadata.format.clone());
             active_model.bitrate = Set(metadata.bitrate.map(i64::from));
             active_model.sample_rate = Set(metadata.sample_rate.map(i64::from));
@@ -333,6 +351,7 @@ impl LibraryRepository {
                 lyrics_source_path: Set(lyrics_source_path.map(ToString::to_string)),
                 lyrics_format: Set(metadata.lyrics_format.clone()),
                 lyrics_updated_at: Set(lyrics_updated_at),
+                timed_lines_json: Set(timed_lines_json),
                 format: Set(metadata.format.clone()),
                 bitrate: Set(metadata.bitrate.map(i64::from)),
                 sample_rate: Set(metadata.sample_rate.map(i64::from)),
@@ -475,16 +494,85 @@ impl LibraryRepository {
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
-        Ok(song.map(|model| TrackContentRecord {
+        let Some(model) = song else {
+            return Ok(None);
+        };
+
+        let artist = match model.artist_id {
+            Some(artist_id) => artists::Entity::find_by_id(artist_id)
+                .one(&connection)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?
+                .map(|artist| artist.name),
+            None => None,
+        };
+        let album = match model.album_id {
+            Some(album_id) => albums::Entity::find_by_id(album_id)
+                .one(&connection)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?
+                .map(|album| album.title),
+            None => None,
+        };
+
+        Ok(Some(TrackContentRecord {
             song_id: model.id,
             path: model.path,
             title: model.title,
+            artist,
+            album,
             duration_seconds: model.duration_seconds,
             lyrics: model.lyrics,
             lyrics_source_kind: model.lyrics_source_kind,
+            lyrics_format: model.lyrics_format,
+            timed_lines_json: model.timed_lines_json,
             file_mtime: model.file_mtime,
             updated_at: model.updated_at,
         }))
+    }
+
+    /// 更新歌曲歌词与时间轴缓存（在线抓取后回写）。
+    ///
+    /// # 参数
+    /// - `song_id`：歌曲 ID
+    /// - `lyrics`：原始歌词文本
+    /// - `lyrics_source_kind`：来源类型字符串
+    /// - `lyrics_source_path`：来源标识（如 provider 名）
+    /// - `lyrics_format`：歌词格式
+    /// - `timed_lines_json`：时间轴 JSON
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：更新结果
+    pub async fn update_song_lyrics(
+        &self,
+        song_id: i64,
+        lyrics: Option<String>,
+        lyrics_source_kind: &str,
+        lyrics_source_path: Option<String>,
+        lyrics_format: Option<String>,
+        timed_lines_json: Option<String>,
+    ) -> MeloResult<()> {
+        let connection = connect(&self.settings).await?;
+        let song = songs::Entity::find_by_id(song_id)
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .ok_or_else(|| MeloError::Message(format!("song_not_found:{song_id}")))?;
+
+        let now = crate::core::db::now_text();
+        let mut active_model: songs::ActiveModel = song.into_active_model();
+        active_model.lyrics = Set(lyrics.clone());
+        active_model.lyrics_source_kind = Set(lyrics_source_kind.to_string());
+        active_model.lyrics_source_path = Set(lyrics_source_path);
+        active_model.lyrics_format = Set(lyrics_format);
+        active_model.lyrics_updated_at = Set(lyrics.as_ref().map(|_| now.clone()));
+        active_model.timed_lines_json = Set(timed_lines_json);
+        active_model.updated_at = Set(now);
+        active_model
+            .update(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(())
     }
 
     /// 按 smart query 统计歌曲数量。

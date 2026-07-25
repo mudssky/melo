@@ -501,6 +501,84 @@ pub struct LibrarySettings {
     /// 文件组织配置。
     #[serde(default)]
     pub organize: OrganizeSettings,
+    /// 歌词与在线抓取配置。
+    #[serde(default)]
+    pub lyrics: LibraryLyricsSettings,
+}
+
+/// 歌词子系统配置。
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct LibraryLyricsSettings {
+    /// 是否允许在线抓取歌词（总开关，默认关闭）。
+    #[serde(default)]
+    pub online_enabled: bool,
+    /// 是否记录 provider 调用日志。
+    #[serde(default)]
+    pub log_provider_calls: bool,
+    /// 各 provider 细项配置。
+    #[serde(default)]
+    pub providers: LibraryLyricsProvidersSettings,
+}
+
+/// 在线歌词 provider 集合配置。
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct LibraryLyricsProvidersSettings {
+    /// lrclib.net provider。
+    #[serde(default)]
+    pub lrclib: LrclibProviderSettings,
+}
+
+/// lrclib provider 配置。
+#[derive(Debug, Clone, Deserialize)]
+pub struct LrclibProviderSettings {
+    /// 是否启用该 provider（默认关闭）。
+    #[serde(default)]
+    pub enabled: bool,
+    /// API 根地址。
+    #[serde(default = "default_lrclib_base_url")]
+    pub base_url: String,
+    /// 请求超时毫秒。
+    #[serde(default = "default_lrclib_timeout_ms")]
+    pub timeout_ms: u64,
+}
+
+impl Default for LrclibProviderSettings {
+    /// 返回默认关闭的 lrclib 配置。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：默认配置
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            base_url: default_lrclib_base_url(),
+            timeout_ms: default_lrclib_timeout_ms(),
+        }
+    }
+}
+
+/// lrclib 默认 API 根地址。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `String`：默认 base URL
+fn default_lrclib_base_url() -> String {
+    "https://lrclib.net".to_string()
+}
+
+/// lrclib 默认超时毫秒。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `u64`：超时毫秒
+fn default_lrclib_timeout_ms() -> u64 {
+    5_000
 }
 
 /// Melo 的全局配置。
@@ -623,6 +701,19 @@ impl Settings {
             .set_default("tui.mouse_enabled", true)
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("tui.lyrics_resume_delay_ms", 3000)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("library.lyrics.online_enabled", false)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("library.lyrics.log_provider_calls", false)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("library.lyrics.providers.lrclib.enabled", false)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default(
+                "library.lyrics.providers.lrclib.base_url",
+                "https://lrclib.net",
+            )
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("library.lyrics.providers.lrclib.timeout_ms", 5000)
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
         let mut settings: Self = builder

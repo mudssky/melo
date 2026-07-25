@@ -130,6 +130,7 @@ use utoipa::OpenApi;
             crate::api::library::LibraryOrganizePreviewItem,
             crate::api::library::LibraryOrganizePreviewResponse,
             crate::api::library::LibraryOrganizeApplyResponse,
+            crate::api::library::TimedLyricLineResponse,
             crate::api::library::LibraryLyricsResponse,
             crate::api::library::LibraryArtworkResponse
         )
