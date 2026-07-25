@@ -36,6 +36,20 @@ pub fn default_database_path() -> PathBuf {
     default_melo_root().join("melo.db")
 }
 
+/// 根据数据库路径推导封面缓存目录：`<data>/covers`。
+///
+/// # 参数
+/// - `database_path`：SQLite 数据库文件路径
+///
+/// # 返回值
+/// - `PathBuf`：封面缓存目录
+pub fn default_covers_dir(database_path: &Path) -> PathBuf {
+    database_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("covers")
+}
+
 /// 基于配置文件目录解析相对路径。
 ///
 /// # 参数

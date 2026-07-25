@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    default_config_path, default_database_path, default_melo_root, resolve_from_config_dir,
+    default_config_path, default_covers_dir, default_database_path, default_melo_root,
+    resolve_from_config_dir,
 };
 
 /// 构造当前宿主上的“绝对路径”样例，避免把 Windows 盘符硬编码进跨平台单测。
@@ -28,6 +29,15 @@ fn default_paths_are_nested_under_melo_root() {
     let root = default_melo_root();
     assert_eq!(default_config_path(), root.join("config.toml"));
     assert_eq!(default_database_path(), root.join("melo.db"));
+}
+
+#[test]
+fn default_covers_dir_sits_beside_database() {
+    let database = host_absolute(&["data", "melo", "melo.db"]);
+    assert_eq!(
+        default_covers_dir(&database),
+        host_absolute(&["data", "melo", "covers"])
+    );
 }
 
 #[test]

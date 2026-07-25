@@ -501,6 +501,49 @@ async fn run_clap(
                     }
                 }
             }
+            let covers = {
+                let cache =
+                    crate::domain::library::cover_cache::CoverCache::from_settings(&settings);
+                let stats = cache.stats();
+                let hashes =
+                    crate::domain::library::repository::LibraryRepository::new(settings.clone())
+                        .list_artwork_hashes()
+                        .await
+                        .unwrap_or_default();
+                let live: std::collections::HashSet<&str> =
+                    hashes.iter().map(String::as_str).collect();
+                let mut orphan_count = 0u64;
+                if let Ok(entries) = std::fs::read_dir(cache.root()) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if !path.is_file() {
+                            continue;
+                        }
+                        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                            continue;
+                        };
+                        let stem = name
+                            .strip_suffix("_thumb.webp")
+                            .or_else(|| {
+                                std::path::Path::new(name)
+                                    .file_stem()
+                                    .and_then(|stem| stem.to_str())
+                            })
+                            .unwrap_or(name);
+                        if !live.contains(stem) {
+                            orphan_count += 1;
+                        }
+                    }
+                }
+                serde_json::json!({
+                    "dir": stats.dir,
+                    "file_count": stats.file_count,
+                    "total_bytes": stats.total_bytes,
+                    "max_bytes": stats.max_bytes,
+                    "ref_count": hashes.len(),
+                    "orphan_count": orphan_count,
+                })
+            };
             println!(
                 "{}",
                 serde_json::to_string_pretty(&serde_json::json!({
@@ -508,6 +551,7 @@ async fn run_clap(
                     "path": settings.database.path.as_str(),
                     "detail": detail,
                     "session": session_report,
+                    "covers": covers,
                 }))
                 .unwrap()
             );
@@ -520,6 +564,15 @@ async fn run_clap(
         }) => {
             let settings = crate::core::config::settings::Settings::load()?;
             crate::core::db::maintenance::vacuum(settings.database.path.as_std_path()).await?;
+            // 可选：清理无 DB 引用的封面缓存文件
+            let cache = crate::domain::library::cover_cache::CoverCache::from_settings(&settings);
+            if let Ok(hashes) =
+                crate::domain::library::repository::LibraryRepository::new(settings.clone())
+                    .list_artwork_hashes()
+                    .await
+            {
+                let _ = cache.cleanup_orphans(&hashes);
+            }
         }
         Some(Command::Db {
             command: DbCommand::Backup { dest },

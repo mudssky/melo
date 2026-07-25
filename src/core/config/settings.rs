@@ -495,12 +495,40 @@ pub struct OrganizeSettings {
     pub rules: Vec<OrganizeRuleSettings>,
 }
 
+/// 封面缓存体积与路径策略。
+///
+/// - 默认目录：与数据库同级的 `covers/`
+/// - 默认上限：512 MiB；超限时按文件 mtime 做 LRU 清理
+/// - 原始图：`<covers>/<sha1>.{jpg,png,...}`
+/// - 缩略图：`<covers>/<sha1>_thumb.webp`（按需生成）
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct CoverSettings {
+    /// 可选覆盖缓存目录；相对路径相对配置文件目录解析。
+    pub path: Option<Utf8PathBuf>,
+    /// 缓存总字节上限。
+    pub max_bytes: u64,
+}
+
+impl Default for CoverSettings {
+    fn default() -> Self {
+        Self {
+            path: None,
+            // 512 MiB：单库封面缓存默认上限
+            max_bytes: 512 * 1024 * 1024,
+        }
+    }
+}
+
 /// 媒体库配置。
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct LibrarySettings {
     /// 文件组织配置。
     #[serde(default)]
     pub organize: OrganizeSettings,
+    /// 封面 BLOB 缓存配置。
+    #[serde(default)]
+    pub covers: CoverSettings,
 }
 
 /// Melo 的全局配置。
@@ -623,6 +651,8 @@ impl Settings {
             .set_default("tui.mouse_enabled", true)
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("tui.lyrics_resume_delay_ms", 3000)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("library.covers.max_bytes", 512u64 * 1024 * 1024)
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
         let mut settings: Self = builder
