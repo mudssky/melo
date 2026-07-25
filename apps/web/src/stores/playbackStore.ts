@@ -2,7 +2,7 @@ import { create } from 'zustand'
 
 import type { PlayerSnapshot } from '@/api/types'
 
-/** 播放控制模式：一期仅 remote（daemon 出声）。 */
+/** 播放控制模式：remote=daemon 出声；local=浏览器 HTMLAudioElement 出声。 */
 export type PlaybackMode = 'remote' | 'local'
 
 /** 状态来源通道。 */
@@ -24,7 +24,7 @@ export const EMPTY_SNAPSHOT: PlayerSnapshot = {
 }
 
 type PlaybackStoreState = {
-  /** remote | local；一期固定 remote。 */
+  /** remote | local。 */
   mode: PlaybackMode
   /** 权威播放快照（仅 WS/HTTP 写入）。 */
   snapshot: PlayerSnapshot
@@ -87,7 +87,7 @@ type PlaybackStoreActions = {
    */
   setLastCommandError: (message: string | null) => void
   /**
-   * 切换播放模式占位（local 一期不实现解码）。
+   * 切换播放出声模式。
    *
    * @param mode 目标模式
    * @returns 无

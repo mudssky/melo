@@ -1,4 +1,4 @@
-import { ListMusic } from 'lucide-react'
+import { ListMusic, MonitorSpeaker, Smartphone } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useHealth } from '@/api/useHealth'
@@ -12,6 +12,7 @@ import { CoverArt } from './CoverArt'
 import styles from './PlayerBar.module.css'
 import { QueueSheet } from './QueueSheet'
 import { SeekBar } from './SeekBar'
+import { useLocalAudio } from './useLocalAudio'
 import {
   commandCycleRepeat,
   commandNext,
@@ -61,17 +62,20 @@ function useIsMini(): boolean {
 }
 
 /**
- * APlayer 取向底部播放器壳（remote 模式）。
+ * APlayer 取向底部播放器壳；支持 remote（daemon 出声）与 local（浏览器出声）。
  *
  * @returns PlayerBar 节点
  */
 export function PlayerBar() {
   usePlaybackSync()
+  const localAudio = useLocalAudio()
 
   const health = useHealth()
   const online = health.isSuccess && health.data.status.length > 0
   const mini = useIsMini()
 
+  const mode = usePlaybackStore((s) => s.mode)
+  const setMode = usePlaybackStore((s) => s.setMode)
   const snapshot = usePlaybackStore((s) => s.snapshot)
   const seekPreviewSeconds = usePlaybackStore((s) => s.seekPreviewSeconds)
   const queueOpen = usePlaybackStore((s) => s.queueOpen)
@@ -87,14 +91,21 @@ export function PlayerBar() {
     () => getPositionSeconds(snapshot),
     [snapshot],
   )
+  const positionBase =
+    mode === 'local' ? localAudio.positionSeconds : authoritativePosition
   const displayPosition =
-    seekPreviewSeconds !== null ? seekPreviewSeconds : authoritativePosition
+    seekPreviewSeconds !== null ? seekPreviewSeconds : positionBase
+  const isPlaying =
+    mode === 'local'
+      ? localAudio.playing
+      : snapshot.playback_state === 'playing'
 
   const title = snapshot.current_song?.title ?? '未在播放'
+  const modeLabel = mode === 'local' ? '本机浏览器' : '远端 daemon'
   const meta =
     snapshot.queue_len > 0
-      ? `队列 ${snapshot.queue_len} · ${snapshot.repeat_mode}${snapshot.shuffle_enabled ? ' · 随机' : ''}`
-      : '队列为空'
+      ? `队列 ${snapshot.queue_len} · ${snapshot.repeat_mode}${snapshot.shuffle_enabled ? ' · 随机' : ''} · ${modeLabel}`
+      : `队列为空 · ${modeLabel}`
 
   /**
    * 提交 seek 并结束预览。
@@ -167,11 +178,7 @@ export function PlayerBar() {
       />
 
       <div className={styles.metaBlock}>
-        <CoverArt
-          title={title}
-          spinning={snapshot.playback_state === 'playing' && !disabled}
-          mini={mini}
-        />
+        <CoverArt title={title} spinning={isPlaying && !disabled} mini={mini} />
         <div className={styles.metaText}>
           <div className={styles.title} title={title}>
             {title}
@@ -187,7 +194,7 @@ export function PlayerBar() {
       <div className={styles.centerBlock}>
         {!mini ? (
           <Controls
-            playbackState={snapshot.playback_state}
+            playbackState={isPlaying ? 'playing' : snapshot.playback_state}
             disabled={disabled}
             hasPrev={snapshot.has_prev}
             hasNext={snapshot.has_next}
@@ -213,14 +220,14 @@ export function PlayerBar() {
           <button
             type="button"
             className={styles.playButton}
-            aria-label={snapshot.playback_state === 'playing' ? '暂停' : '播放'}
+            aria-label={isPlaying ? '暂停' : '播放'}
             disabled={disabled}
             data-testid="play-pause-button"
             onClick={() => {
               void commandToggle()
             }}
           >
-            {snapshot.playback_state === 'playing' ? '暂停' : '播放'}
+            {isPlaying ? '暂停' : '播放'}
           </button>
         )}
 
@@ -250,6 +257,24 @@ export function PlayerBar() {
           />
           <button
             type="button"
+            className={`${styles.iconButton} ${mode === 'local' ? styles.iconButtonActive : ''}`}
+            aria-label={
+              mode === 'local' ? '切换到远端播放' : '切换到浏览器本地播放'
+            }
+            data-testid="playback-mode-toggle"
+            disabled={disabled}
+            onClick={() => {
+              setMode(mode === 'local' ? 'remote' : 'local')
+            }}
+          >
+            {mode === 'local' ? (
+              <Smartphone size={18} aria-hidden />
+            ) : (
+              <MonitorSpeaker size={18} aria-hidden />
+            )}
+          </button>
+          <button
+            type="button"
             className={`${styles.iconButton} ${queueOpen ? styles.iconButtonActive : ''}`}
             aria-label={queueOpen ? '收起队列' : '展开队列'}
             aria-expanded={queueOpen}
@@ -272,6 +297,9 @@ export function PlayerBar() {
 
       <span className={styles.srOnly} data-testid="transport-mode">
         {transport}
+      </span>
+      <span className={styles.srOnly} data-testid="playback-mode">
+        {mode}
       </span>
     </section>
   )
