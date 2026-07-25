@@ -1,0 +1,59 @@
+{
+  "common": {
+    "appName": "Melo",
+    "online": "Online",
+    "offline": "Offline",
+    "loading": "Loading…",
+    "error": "Error",
+    "retry": "Retry",
+    "save": "Save",
+    "cancel": "Cancel",
+    "unknown": "Unknown"
+  },
+  "player": {
+    "play": "Play",
+    "pause": "Pause",
+    "next": "Next",
+    "prev": "Previous",
+    "queue": "Queue",
+    "volume": "Volume",
+    "placeholder": "Player shell — wired in a later task"
+  },
+  "library": {
+    "title": "Library",
+    "songs": "Songs",
+    "artists": "Artists",
+    "albums": "Albums",
+    "search": "Search",
+    "playlists": "Playlists",
+    "empty": "Library is empty",
+    "hint": "Library page placeholder; lists land in a later task."
+  },
+  "settings": {
+    "title": "Settings",
+    "connection": "Connection",
+    "baseUrl": "Daemon base URL",
+    "baseUrlHint": "Saved in this browser as melo.baseUrl. Leave empty only if you rely on Vite proxy.",
+    "baseUrlPlaceholder": "http://127.0.0.1:38123",
+    "testConnection": "Test connection",
+    "saveConnection": "Save",
+    "connectionOk": "Connected",
+    "connectionFailed": "Connection failed",
+    "testing": "Testing…",
+    "saved": "Saved",
+    "locale": "Language",
+    "localeHint": "Web UI language is independent from CLI locale.",
+    "localeZh": "中文",
+    "localeEn": "English",
+    "config": "Daemon config",
+    "configHint": "Read-only snapshot from /api/system/config.",
+    "configLoading": "Loading config…",
+    "configError": "Failed to load config",
+    "configEmpty": "No config available",
+    "theme": "Theme",
+    "themeDarkOnly": "Dark only (v1)",
+    "statusOk": "Connected",
+    "statusWarn": "Checking…",
+    "statusError": "Disconnected"
+  }
+}

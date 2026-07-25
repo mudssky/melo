@@ -14,20 +14,6 @@ export function PlaylistsPage() {
   )
 }
 
-/**
- * 设置占位页。
- *
- * @returns 页面节点
- */
-export function SettingsPage() {
-  return (
-    <section className={styles.page}>
-      <h1 className={styles.pageTitle}>Settings</h1>
-      <p className={styles.pageHint}>设置页面占位，连接与主题配置后续接入。</p>
-    </section>
-  )
-}
-
 // Library 业务页已迁至 features/library；保留 re-export 以防旧引用。
 export {
   AlbumsPage,
@@ -36,3 +22,4 @@ export {
   SearchPage,
   SongsPage,
 } from '@/features/library'
+export { SettingsPage } from '@/features/settings'
