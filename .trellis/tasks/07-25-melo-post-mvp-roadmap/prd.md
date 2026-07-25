@@ -29,6 +29,7 @@
 | `07-25-web-playlist-queue` | 歌单 + 队列管理 UI |
 | `07-25-web-player-shell` | 播放器壳 + 播放态 WS（**遥控 daemon 出声**） |
 | `07-25-web-settings-i18n` | 设置、连接、界面 i18n |
+| `07-25-desktop-tauri-shell` | Tauri 桌面壳（sidecar daemon） |
 
 > **浏览器内解码播放** 不在 WebUI 一期切片：见 `07-25-browser-local-playback`（可后置）。
 

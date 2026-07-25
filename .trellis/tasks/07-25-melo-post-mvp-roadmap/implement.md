@@ -17,6 +17,11 @@
 
 → 里程碑：**WebUI MVP（仿 APlayer 遥控）可演示**
 
+### Wave 1.5 — 桌面壳（Web MVP 后）
+7b. **`07-25-desktop-tauri-shell`**（依赖 web-scaffold + web-settings-i18n）
+
+→ 里程碑：**装一个 .app 就能用**
+
 ### Wave 2 — 内容与终端增强
 8. **`07-25-online-lyrics-lrc`**
 9. **`07-25-cover-blob-storage`**

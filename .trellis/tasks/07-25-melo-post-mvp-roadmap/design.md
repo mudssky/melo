@@ -26,3 +26,23 @@ WebUI MVP **只做遥控**，避免与「浏览器播放」混在一个 PR。
 
 ## 非 Web 任务
 见各子 PRD；实现时不破坏 MVP CLI/TUI 契约。
+
+
+## Tauri 桌面端（B 方案：Sidecar）
+- 前端 SoT：`apps/web/dist`（与 Web 部署共享）
+- Tauri 壳：`src-tauri/`，声明 daemon 为 `externalBin` sidecar
+- 生命周期：app 启动 spawn daemon，退出 kill
+- 任务：`07-25-desktop-tauri-shell`（挂在 web-frontend 伞下）
+- 一期打包目标：macOS；Windows/Linux 预留
+- 不走嵌入式（C 方案），不改 daemon 架构
+
+## Monorepo 布局
+```
+melo/
+├── apps/web/        # 前端 SoT（Vite+React）
+├── src-tauri/       # Tauri 桌面壳
+├── src/             # Rust daemon
+├── scripts/
+├── pnpm-workspace.yaml   # packages: ['apps/web']
+└── Cargo.toml
+```

@@ -23,7 +23,8 @@
     "07-25-web-library",
     "07-25-web-playlist-queue",
     "07-25-web-player-shell",
-    "07-25-web-settings-i18n"
+    "07-25-web-settings-i18n",
+    "07-25-desktop-tauri-shell"
   ],
   "parent": "07-25-melo-post-mvp-roadmap",
   "relatedFiles": [
