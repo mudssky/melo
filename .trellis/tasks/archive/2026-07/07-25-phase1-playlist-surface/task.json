@@ -3,7 +3,7 @@
   "name": "phase1-playlist-surface",
   "title": "Playlist 管理面补齐",
   "description": "补齐 static/smart 歌单完整 CLI 与 HTTP CRUD/load/preview/sync，对齐一期设计 §7/§10.5",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "feature",
   "scope": "backend",
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-25",
-  "completedAt": null,
+  "completedAt": "2026-07-25",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
@@ -32,5 +32,6 @@
     "tests/cli_playlist.rs"
   ],
   "notes": "",
-  "meta": {}
+  "meta": {},
+  "completed_at": "2026-07-25T13:57:51.582256+00:00"
 }
