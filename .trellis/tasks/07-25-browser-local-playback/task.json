@@ -3,7 +3,7 @@
   "name": "browser-local-playback",
   "title": "浏览器本地播放输出",
   "description": "一期§14.2不做：browser 播放端；设计§2 web 后续 daemon/browser 双输出。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
