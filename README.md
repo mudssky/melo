@@ -366,6 +366,28 @@ pnpm --filter @melo/web build
 - 开发时也可把 `VITE_MELO_BASE_URL` 设为空字符串，走 Vite `/api` proxy
 - 当前仅 AppShell + 占位路由（`/library` `/playlists` `/settings`），业务页后续任务接入
 
+## 桌面端（Tauri Sidecar）
+
+顶层 `src-tauri/` 使用 Tauri v2 打包同一套 `apps/web` 前端，并在 app 生命周期内托管 `melo` daemon sidecar。
+
+```bash
+# 构建并拷贝 sidecar 二进制（debug）后启动桌面开发
+pnpm desktop:dev
+
+# 仅编译检查桌面壳
+pnpm desktop:check
+
+# 准备 release sidecar + 打包
+pnpm desktop:build
+```
+
+说明：
+
+- 开发态 WebView 连 Vite `http://localhost:5173`；生产嵌入 `apps/web/dist`
+- sidecar 命令：`melo daemon run`，默认 `http://127.0.0.1:38123`
+- 退出 app 会先请求 daemon 优雅关闭，再 kill 子进程
+- 详细说明见 [src-tauri/README.md](./src-tauri/README.md)
+
 ## 项目文档
 
 设计与计划文档主要放在：

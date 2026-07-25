@@ -16,3 +16,6 @@ docs/openapi/*.tmp
 # WebUI 构建产物
 apps/web/dist
 **/dist
+
+# Tauri sidecar 二进制（由 desktop:prepare 生成）
+src-tauri/binaries/melo-*

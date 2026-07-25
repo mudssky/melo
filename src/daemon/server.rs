@@ -1,8 +1,9 @@
 use axum::Router;
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
@@ -238,6 +239,7 @@ pub fn router(state: AppState) -> Router {
             "/api/ws/playlists",
             axum::routing::get(crate::api::ws::playlist_updates),
         )
+        .layer(build_cors_layer())
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
 
@@ -252,6 +254,44 @@ pub fn router(state: AppState) -> Router {
     }
 
     router
+}
+
+/// 构建允许本地 Web / Tauri WebView 跨域访问的 CORS 层。
+///
+/// daemon 默认只绑 loopback，放宽 origin 便于 dev Vite 与桌面壳共用同一 API。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `CorsLayer`：已配置 methods/headers/origin 的中间件
+fn build_cors_layer() -> CorsLayer {
+    let allow_origin = AllowOrigin::predicate(|origin: &HeaderValue, _| {
+        let Ok(origin) = origin.to_str() else {
+            return false;
+        };
+        origin.starts_with("http://localhost")
+            || origin.starts_with("https://localhost")
+            || origin.starts_with("http://127.0.0.1")
+            || origin.starts_with("https://127.0.0.1")
+            || origin.starts_with("http://tauri.localhost")
+            || origin.starts_with("https://tauri.localhost")
+            || origin.starts_with("tauri://")
+            || origin.starts_with("asset://")
+            || origin == "null"
+    });
+
+    CorsLayer::new()
+        .allow_origin(allow_origin)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers(tower_http::cors::Any)
 }
 
 /// 为 docs 与 openapi 路由执行访问控制。
