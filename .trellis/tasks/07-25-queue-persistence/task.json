@@ -3,7 +3,7 @@
   "name": "queue-persistence",
   "title": "Queue 持久化与会话恢复",
   "description": "一期§14.2不做：queue 持久化恢复；进程重启后恢复队列与播放上下文。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
