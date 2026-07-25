@@ -650,6 +650,8 @@ impl PlayerService {
             playback_state: session.playback_state,
             queue_index: session.queue.current_index(),
             position_seconds: session.position_seconds,
+            repeat_mode: session.repeat_mode,
+            shuffle_enabled: session.shuffle_enabled,
             queue: session.queue.items().to_vec(),
         }
     }
@@ -672,6 +674,8 @@ impl PlayerService {
         } else {
             None
         };
+        session.repeat_mode = persisted.repeat_mode;
+        session.shuffle_enabled = persisted.shuffle_enabled;
         session.last_error = None;
         session.playback_state = match persisted.playback_state {
             PlaybackState::Playing | PlaybackState::Paused => PlaybackState::Stopped,

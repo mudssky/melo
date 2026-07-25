@@ -452,6 +452,7 @@ async fn run_clap(
             } else {
                 "database file missing".to_string()
             };
+            let mut session_report = serde_json::Value::Null;
             if exists {
                 match crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
                     .init()
@@ -459,6 +460,40 @@ async fn run_clap(
                 {
                     Ok(()) => {
                         detail = "database reachable and migrations applied".to_string();
+                        match crate::core::db::connection::connect(&settings).await {
+                            Ok(db) => {
+                                let store =
+                                    crate::domain::player::session_store::PlayerSessionStore::new(
+                                        db,
+                                    );
+                                match store.check_integrity().await {
+                                    Ok(report) => {
+                                        if !report.ok {
+                                            // 会话损坏不阻塞数据库本体可达，但在 detail 中提示。
+                                            detail = format!(
+                                                "{detail}; session integrity: {}",
+                                                report.detail
+                                            );
+                                        }
+                                        session_report = serde_json::to_value(report)
+                                            .unwrap_or(serde_json::Value::Null);
+                                    }
+                                    Err(err) => {
+                                        detail = format!(
+                                            "{detail}; session integrity check failed: {err}"
+                                        );
+                                        session_report = serde_json::json!({
+                                            "ok": false,
+                                            "detail": err.to_string(),
+                                        });
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                ok = false;
+                                detail = format!("database check failed: {err}");
+                            }
+                        }
                     }
                     Err(err) => {
                         ok = false;
@@ -472,6 +507,7 @@ async fn run_clap(
                     "ok": ok,
                     "path": settings.database.path.as_str(),
                     "detail": detail,
+                    "session": session_report,
                 }))
                 .unwrap()
             );
@@ -627,7 +663,9 @@ async fn run_daemon_server() -> MeloResult<()> {
             .into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
-        shutdown_state.wait_for_shutdown().await;
+        await_daemon_shutdown_signal(&shutdown_state).await;
+        shutdown_state.request_shutdown();
+        shutdown_state.flush_persisted_session().await;
     })
     .await
     .map_err(|err| crate::core::error::MeloError::Message(err.to_string()));
@@ -635,6 +673,73 @@ async fn run_daemon_server() -> MeloResult<()> {
     serve_result?;
     clear_result?;
     Ok(())
+}
+
+/// 等待 API 关闭请求或进程信号（SIGINT/SIGTERM）。
+///
+/// # 参数
+/// - `state`：daemon 应用状态
+///
+/// # 返回值
+/// - 无
+async fn await_daemon_shutdown_signal(state: &crate::daemon::app::AppState) {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+
+        let mut sigterm = match signal(SignalKind::terminate()) {
+            Ok(signal) => signal,
+            Err(err) => {
+                tracing::warn!(
+                    target: "melo::daemon",
+                    error = %err,
+                    "failed to install SIGTERM handler"
+                );
+                state.wait_for_shutdown().await;
+                return;
+            }
+        };
+        let mut sigint = match signal(SignalKind::interrupt()) {
+            Ok(signal) => signal,
+            Err(err) => {
+                tracing::warn!(
+                    target: "melo::daemon",
+                    error = %err,
+                    "failed to install SIGINT handler"
+                );
+                state.wait_for_shutdown().await;
+                return;
+            }
+        };
+
+        tokio::select! {
+            _ = state.wait_for_shutdown() => {}
+            _ = sigterm.recv() => {
+                tracing::info!(target: "melo::daemon", "received SIGTERM");
+            }
+            _ = sigint.recv() => {
+                tracing::info!(target: "melo::daemon", "received SIGINT");
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
+    {
+        tokio::select! {
+            _ = state.wait_for_shutdown() => {}
+            result = tokio::signal::ctrl_c() => {
+                if let Err(err) = result {
+                    tracing::warn!(
+                        target: "melo::daemon",
+                        error = %err,
+                        "failed while waiting for ctrl_c"
+                    );
+                } else {
+                    tracing::info!(target: "melo::daemon", "received ctrl_c");
+                }
+            }
+        }
+    }
 }
 
 /// 解析 CLI 中的布尔开关值。
