@@ -19,7 +19,7 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "07-25-melo-post-mvp-roadmap",
+  "parent": null,
   "relatedFiles": [
     "docs/superpowers/specs/2026-04-09-melo-design.md",
     "docs/superpowers/plans/2026-04-09-melo-phase-1.md",
