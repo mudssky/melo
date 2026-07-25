@@ -75,6 +75,8 @@ browser-local-playback ── soft after web-player-shell（共享播放 UI 抽�
 - 子任务 start 前须有可执行 design
 
 ## 验收（规划层）
+- [x] **全部活跃任务 prd/design/implement 齐全，可开工**
+- [x] 推荐开发顺序写入 `implement.md`
 - [x] 取消项已归档
 - [x] WebUI 拆为 5 子任务并挂在 web-frontend
 - [x] 其余活跃任务 PRD 补强

@@ -1,18 +1,25 @@
-# WebUI 脚手架与 API 客户端 — 执行计划
+# WebUI 脚手架 — 执行计划
 
-## 启动前
-- [ ] 上游 scaffold 已合并（若非 scaffold 自身）  
-- [ ] `task.py start 07-25-web-scaffold`  
-- [ ] 关闭 design 待决  
-
-## 步骤草案
-1. 按 PRD in-scope 建页面/模块  
-2. 接 API + 错误态  
-3. 测试  
-4. `pnpm qa`  
+## 步骤
+1. 加 `pnpm-workspace.yaml`（若无）含 `web`
+2. `pnpm create vite` 生成 React-TS 到 `web/`，清理模板
+3. 装依赖：react-router、@tanstack/react-query、zustand、lucide-react
+4. 写 `tokens.css`、`AppShell.tsx`、`routes.tsx`
+5. 写 `api/client.ts` + 类型；健康检查样例 hook `useHealth()`
+6. vite proxy `/api` → 127.0.0.1:38123
+7. 接入 lint-staged / biome 范围
+8. 写 1 个 Vitest 冒烟（AppShell 渲染不崩）
 
 ## 验证
 ```bash
+pnpm --filter web dev           # 打开壳页面
 pnpm --filter web test
-pnpm qa
+pnpm qa:ts
+curl http://127.0.0.1:38123/api/system/health  # daemon 起着时
 ```
+
+## 完成
+- [ ] 壳可访问
+- [ ] `useHealth()` 能取到 daemon ok
+- [ ] qa:ts 绿
+- [ ] PR 合并

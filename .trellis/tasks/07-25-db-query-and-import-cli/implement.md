@@ -1,14 +1,10 @@
-# db query 与 import-beets CLI 包装 — 执行计划占位
-
-## 状态
-待 design 批准后拆解。
-
-## 启动前
-- [ ] design.md 完成  
-- [ ] 用户确认可实现  
-- [ ] `task.py start 07-25-db-query-and-import-cli`  
-
-## 验证（占位）
+# db query/import — 执行计划
+1. SQL 白名单解析器（sqlparser-rs）
+2. CLI 子命令 + limit
+3. import-beets 包装
+4. 测试：注入拒绝、limit 生效、import 与脚本一致
+## 验证
 ```bash
+cargo test --test cli_db_query
 pnpm qa
 ```

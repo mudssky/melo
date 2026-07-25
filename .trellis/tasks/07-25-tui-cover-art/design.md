@@ -1,8 +1,19 @@
-# 设计补充
+# TUI 封面艺术显示 — 设计
 
-见 PRD。start 前补充：
-1. schema/API 变更列表  
-2. 兼容与迁移  
-3. 测试计划  
+## 目标
+TUI 显示当前/选中曲封面（终端能力内）。
 
-关联：后MVP 父契约 `.trellis/tasks/07-25-melo-post-mvp-roadmap/design.md`
+## 渲染
+- sixel / kitty 图形协议（终端支持时）；不支持降级为色块 ASCII
+- 消费 `cover-blob-storage` 的缩略图 API
+- 缓存在 TUI 进程内，避免重复拉
+
+## 性能
+- 异步加载，不阻塞按键
+- 失败优雅降级（占位框）
+
+## 依赖
+- soft：cover-blob-storage（无之则只能用外部路径）
+
+## 非目标
+- 高保真图形协议全集

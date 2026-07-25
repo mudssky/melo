@@ -1,14 +1,20 @@
-# WebUI 设置与界面 i18n — 设计
+# WebUI 设置与 i18n — 设计
 
-## 状态
-可在 start 前继续细化；伞形 design 已定栈与目录约定。
+## 页面
+- `/settings`：连接、locale、只读 config、主题占位
 
-## 要点
-- 归属 `web/src/features/...` 见伞形 design  
-- API 契约以 OpenAPI 为准  
-- 依赖：硬依赖 scaffold
+## 组件
+- `ConnectionForm`：daemon base URL（localStorage `melo.baseUrl`）；测试连接按钮
+- `LocaleSwitch`：zh-CN / en；存 localStorage；缺省跟 `navigator.language`
+- `ConfigReadonly`：拉 `/api/system/config`，按 section 展示
+- `ConnectionBadge`（TopBar 用）：ok/warn/error
 
-## 待决（start 前关闭）
-1. 路由库（react-router）版本  
-2. 服务端状态库选型  
-3. UI 组件：轻量自研 vs 小组件库（保持 KISS）
+## i18n
+- 轻量方案：react-i18next 或自建 JSON + Context（**先自建 Context**，文案量小）
+- 资源 `web/src/i18n/{en,zh-CN}.json`
+- 命名空间：`common.*` `player.*` `library.*` `settings.*`
+- 与 CLI `cli.locale` 解耦（Web 独立），但术语一致
+
+## 非目标
+- 完整 config.toml 编辑器
+- 多主题切换一期（暗色 only）

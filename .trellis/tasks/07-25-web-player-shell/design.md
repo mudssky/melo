@@ -1,35 +1,33 @@
 # WebUI 播放器壳 — 设计（APlayer 核心）
 
-## 体验 SoT
-见父级 [`../07-25-web-frontend/design-system.md`](../07-25-web-frontend/design-system.md)。
+## SoT
+父级 `design-system.md`（PlayerBar 全套 + 交互）。
 
-## 组件结构
+## 组件结构（已在父 design）
 ```
 PlayerBar
-├── CoverArt (64–80px, square)
-├── Meta (title, artist; 单行 ellipsis)
-├── SeekBar (range + buffered 可选)
-├── Time (elapsed / duration, tabular-nums)
-├── Controls
-│   ├── PlayModeToggle
-│   ├── Prev / PlayPause / Next
-│   ├── VolumeControl
-│   └── ListToggle → QueueSheet
-└── (mini collapse control)
+ CoverArt / Meta / SeekBar / Time / Controls / QueueSheet-toggle / mini-collapse
 ```
 
-## 交互细节
-- PlayPause：主色圆形/圆角方块，accent `#EA4C89`
-- Seek：拖动中显示预览时间；mouseup/touchend 才 `POST seek`
-- WS 更新 progress；拖动中忽略回写抖动
-- QueueSheet：自底向上展开，当前曲左侧 accent 竖条 + 字重 600
-- 快捷键（可选）：Space play/pause（焦点不在 input 时）
+## 实现要点
+- Zustand store `usePlaybackStore`：**只接受 WS/HTTP 权威**
+  - 字段：state, position_seconds, duration, queue_index, repeat, shuffle, volume, muted
+- WebSocket：连 `/api/ws/*`；自动重连指数退避
+- 拖 seek：本地预览时间，松手才 POST `/api/player/seek`
+- PlayPause aria-label 随 state 切换（`播放`/`暂停`）
+- 进度 range `aria-valuemin/max/now`，键盘 ←/→ 调 5s
+- 音量同 range；静音切换
+- 封面：旋转动画（playing 时），`prefers-reduced-motion` 关闭
+- mini 模式：宽度 <480 触发；只保留封面+播放+进度细条
 
-## 无障碍
-- 所有控件 button/range
-- aria-label 动态
-- 键盘调节音量与进度
+## 降级
+- WS 断 → 3s 轮询 `/api/player/status`
+- daemon 断连 → ConnectionBadge 红，PlayerBar disabled
+
+## 模式占位
+- `mode: 'remote' | 'local'`（一期实现 remote；local 留空壳组件接口）
 
 ## 非目标
 - HTMLAudioElement
-- 歌词滚动一期可 stub
+- 歌词滚动一期（可 stub 占位）
+- 频谱

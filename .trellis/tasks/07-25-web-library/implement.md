@@ -1,18 +1,16 @@
-# WebUI 媒体库浏览与搜索 — 执行计划
-
-## 启动前
-- [ ] 上游 scaffold 已合并（若非 scaffold 自身）  
-- [ ] `task.py start 07-25-web-library`  
-- [ ] 关闭 design 待决  
-
-## 步骤草案
-1. 按 PRD in-scope 建页面/模块  
-2. 接 API + 错误态  
-3. 测试  
-4. `pnpm qa`  
-
+# WebUI 媒体库 — 执行计划
+1. 建 features/library 目录与路由
+2. 写类型与 hooks
+3. TrackRow + VirtualList + EmptyState
+4. Search + debounce + 历史
+5. 加入队列动作 + toast
+6. 测试：列表渲染、空态、search 调用
 ## 验证
 ```bash
 pnpm --filter web test
-pnpm qa
+pnpm qa:ts
 ```
+## 完成标准
+- [ ] 三视图 + 搜索可用
+- [ ] 1000 曲不卡
+- [ ] 加入队列后 queue 反映

@@ -1,14 +1,13 @@
-# 对外插件系统（Wasm 边界） — 执行计划占位
-
-## 状态
-待 design 批准后拆解。
-
-## 启动前
-- [ ] design.md 完成  
-- [ ] 用户确认可实现  
-- [ ] `task.py start 07-25-plugin-system-wasm`  
-
-## 验证（占位）
+# Wasm 插件 — 执行计划
+1. 选 crate（wasmtime）
+2. 清单 + 加载器
+3. host ABI 最小集（先 metadata hook）
+4. 示例插件
+5. 崩溃隔离 + fuel
+6. 测试
+## 验证
 ```bash
-pnpm qa
+cargo test -p melo-plugins
 ```
+## 备注
+**Phase 3**，可与 Web 解耦推进。

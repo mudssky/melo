@@ -1,16 +1,35 @@
-# WebUI 脚手架 — 设计
+# WebUI 脚手架 — 设计（可开工）
+
+## 体验 SoT
+父级 `07-25-web-frontend/design-system.md`。
+
+## 决策（已拍板）
+- 包路径：`web/`（顶层，与 `src/` 同级）
+- 构建：Vite + React 19 + TypeScript
+- 路由：react-router v7（数据模式可选，先 HashRouter 兼容静态）
+- 状态：TanStack Query（REST）；播放态用轻量 store（自建 Context 或 Zustand，**先 Zustand**）
+- 样式：**CSS Variables + CSS Modules**（不引入 Tailwind，保持与 TUI 简洁一致的节奏；如后续需要再评估）
+- 图标：`lucide-react`
+- 测试：Vitest + @testing-library/react
+- 质量：Biome（已仓库级）+ tsc
 
 ## 必须落地
-1. `web/` 包 + Vite React-TS
-2. 全局 CSS 变量：完整复制 `design-system.md` §5 token
-3. AppShell 布局骨架（TopBar / Sidebar / Main / **空 PlayerBar 占位高度**）
-4. 暗色默认主题 class `theme-dark`
-5. Lucide 图标依赖
-6. API client + proxy
-7. 路由空页
+1. `web/package.json`、`web/vite.config.ts`、`web/tsconfig.json`
+2. `web/src/styles/tokens.css`：**逐字复制** design-system §5 的 CSS 变量
+3. `web/src/app/AppShell.tsx`：TopBar / Sidebar / Main 占位，预留 PlayerBar 高度 80px
+4. `web/src/app/routes.tsx`：空路由 `/library /playlists /settings`
+5. `web/src/api/client.ts`：baseURL 读 `import.meta.env.VITE_MELO_BASE_URL`（默认 `http://127.0.0.1:38123`），统一解包 `ApiResponse<T>`
+6. `web/src/api/types.ts`：从 `docs/openapi/melo.openapi.json` 至少手抄 health/status/queue/player 的响应类型
+7. `vite.config.ts` `server.proxy['/api']` → daemon，避免 CORS 调试
+8. 根 `package.json` workspace 接入（pnpm-workspace.yaml 增加 `web`）
+9. `pnpm qa:ts` 在 web 包可跑（空测试也算）
+10. README 一节：`pnpm --filter web dev`
 
-## 占位高度
-PlayerBar 预留 `72–88px`，避免后续布局 CLS。
+## 边界
+- 不做任何业务页面（占位组件即可）
+- 不做播放器逻辑（只占位高度）
+- 不接鉴权
 
-## 参考
-- 伞形 design / design-system
+## 风险
+- monorepo workspace 与 lint-staged 范围要更新
+- Vite 与 ESM/CJS 依赖兼容（lucide-react 是 ESM）

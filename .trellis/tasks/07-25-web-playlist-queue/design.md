@@ -1,14 +1,31 @@
-# WebUI 歌单与队列管理 — 设计
+# WebUI 歌单与队列 — 设计
 
-## 状态
-可在 start 前继续细化；伞形 design 已定栈与目录约定。
+## SoT
+父级 design-system（QueueSheet、TrackRow、危险操作）。
 
-## 要点
-- 归属 `web/src/features/...` 见伞形 design  
-- API 契约以 OpenAPI 为准  
-- 依赖：硬依赖 scaffold；软依赖 library（加歌）
+## 页面
+- `/playlists` 列表 + `/playlists/:id` 详情
+- 队列：PlayerBar 展开的 `QueueSheet`（也可独立 `/queue` 页）
 
-## 待决（start 前关闭）
-1. 路由库（react-router）版本  
-2. 服务端状态库选型  
-3. UI 组件：轻量自研 vs 小组件库（保持 KISS）
+## 歌单组件
+- `PlaylistList`：static/smart/ephemeral 用 chip 标记
+- `PlaylistForm`：创建/重命名（modal）
+- `SongPicker`：从库多选加入
+- 删除/移除：`ConfirmationDialog`，危险按钮单独区
+- Load：`load --replace | --append --play` → 对应 API
+
+## 队列组件
+- `QueueSheet`：当前曲高亮（accent 竖条 + 字重 600）
+- 行：拖拽 reorder（@dnd-kit/core）｜删除｜play index
+- 顶部：清空（危险确认）
+
+## 数据
+- playlist：`/api/playlists/*`
+- queue：`/api/queue` show/remove/move/clear/play
+
+## a11y
+- 拖拽有键盘替代（上移/下移按钮）
+- chip 颜色 + 文字
+
+## 非目标
+- smart playlist DSL 可视化编辑（后置）

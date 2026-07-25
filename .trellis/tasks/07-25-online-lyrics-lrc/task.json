@@ -28,6 +28,7 @@
   "notes": "",
   "meta": {
     "horizon": "post-mvp",
-    "source": "docs/superpowers/specs/2026-04-09-melo-design.md"
+    "source": "docs/superpowers/specs/2026-04-09-melo-design.md",
+    "ready_to_start": "true"
   }
 }
