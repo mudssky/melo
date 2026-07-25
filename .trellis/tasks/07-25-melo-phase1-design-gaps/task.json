@@ -3,7 +3,7 @@
   "name": "melo-phase1-design-gaps",
   "title": "一期设计缺口收敛",
   "description": "对照 docs/superpowers/specs/2026-04-09-melo-design.md，补齐尚未形成 Trellis 任务的一期能力缺口",
-  "status": "planning",
+  "status": "active",
   "dev_type": "feature",
   "scope": "backend",
   "package": null,
@@ -31,6 +31,6 @@
     "src/daemon/server.rs",
     "src/api/docs.rs"
   ],
-  "notes": "",
+  "notes": "已归档: library-surface, control-plane-gaps → archive/2026-07/ (2026-07-25)",
   "meta": {}
 }
