@@ -35,6 +35,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::system::shutdown),
         )
         .route(
+            "/api/system/config",
+            axum::routing::get(crate::api::system::config),
+        )
+        .route(
             "/api/player/status",
             axum::routing::get(crate::api::player::status),
         )
@@ -77,6 +81,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/player/mode",
             axum::routing::post(crate::api::player::set_mode),
+        )
+        .route(
+            "/api/player/seek",
+            axum::routing::post(crate::api::player::seek),
         )
         .route(
             "/api/queue/add",

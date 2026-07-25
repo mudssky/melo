@@ -38,6 +38,11 @@ pub struct CliArgs {
 /// 播放队列相关子命令。
 #[derive(Debug, Subcommand)]
 pub enum QueueCommand {
+    #[command(about = "Append songs to the end of the queue by song id")]
+    Add {
+        /// 待追加的歌曲 ID 列表。
+        song_ids: Vec<i64>,
+    },
     #[command(about = "Print the current queue snapshot")]
     Show,
     #[command(about = "Remove a queue item by index")]
@@ -70,6 +75,11 @@ pub enum PlayerCommand {
     Mute,
     #[command(about = "Unmute the player")]
     Unmute,
+    #[command(about = "Seek to an absolute or relative position")]
+    Seek {
+        /// 目标位置：纯数字为绝对秒，`+5s` / `-10s` / `+1m` 为相对偏移。
+        target: String,
+    },
     #[command(about = "Inspect or update repeat/shuffle mode")]
     Mode {
         #[command(subcommand)]
@@ -256,8 +266,25 @@ pub enum Command {
         #[command(subcommand)]
         command: DbCommand,
     },
-    #[command(about = "Print or inspect effective configuration")]
-    Config,
+    #[command(
+        about = "Inspect, edit, or validate effective configuration",
+        long_about = "Inspect, edit, or validate effective configuration. `melo config show` prints the redacted runtime config."
+    )]
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+}
+
+/// 配置维护子命令。
+#[derive(Debug, Subcommand)]
+pub enum ConfigCommand {
+    #[command(about = "Print the effective configuration with secrets redacted")]
+    Show,
+    #[command(about = "Open the configuration file in $EDITOR")]
+    Edit,
+    #[command(about = "Validate the configuration file")]
+    Validate,
 }
 
 /// 数据库维护子命令。

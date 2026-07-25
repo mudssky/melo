@@ -281,6 +281,15 @@ async fn run_clap(
             println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
         }
         Some(Command::Player {
+            command: PlayerCommand::Seek { target },
+        }) => {
+            let snapshot = daemon_client()
+                .await?
+                .post_json_with_body("/api/player/seek", serde_json::json!({ "target": target }))
+                .await?;
+            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+        }
+        Some(Command::Player {
             command:
                 PlayerCommand::Mode {
                     command: PlayerModeCommand::Show,
@@ -312,6 +321,24 @@ async fn run_clap(
             let snapshot = daemon_client()
                 .await?
                 .player_mode_shuffle(parse_bool_flag(&enabled))
+                .await?;
+            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+        }
+        Some(Command::Queue {
+            command: QueueCommand::Add { song_ids },
+        }) => {
+            if song_ids.is_empty() {
+                return Err(crate::core::error::MeloError::Message(
+                    "queue add requires at least one song id".to_string(),
+                ));
+            }
+            let settings = crate::core::config::settings::Settings::load()?;
+            let items = crate::domain::library::service::LibraryService::with_lofty(settings)
+                .queue_items_for_song_ids(&song_ids)
+                .await?;
+            let snapshot = daemon_client()
+                .await?
+                .post_json_with_body("/api/queue/add", serde_json::json!({ "items": items }))
                 .await?;
             println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
         }
@@ -400,6 +427,64 @@ async fn run_clap(
             println!("{}", settings.database.path);
         }
         Some(Command::Db {
+            command: DbCommand::Init,
+        }) => {
+            let settings = crate::core::config::settings::Settings::load()?;
+            crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
+                .init()
+                .await?;
+            println!("ok");
+        }
+        Some(Command::Db {
+            command: DbCommand::Migrate,
+        }) => {
+            // migrate 与 init 共享同一套 migration 入口，保持 CLI 语义对齐。
+            let settings = crate::core::config::settings::Settings::load()?;
+            crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
+                .init()
+                .await?;
+            println!("ok");
+        }
+        Some(Command::Db {
+            command: DbCommand::Doctor,
+        }) => {
+            let settings = crate::core::config::settings::Settings::load()?;
+            let path = settings.database.path.as_std_path();
+            let exists = path.exists();
+            let mut ok = exists;
+            let mut detail = if exists {
+                "database file exists".to_string()
+            } else {
+                "database file missing".to_string()
+            };
+            if exists {
+                match crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
+                    .init()
+                    .await
+                {
+                    Ok(()) => {
+                        detail = "database reachable and migrations applied".to_string();
+                    }
+                    Err(err) => {
+                        ok = false;
+                        detail = format!("database check failed: {err}");
+                    }
+                }
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "ok": ok,
+                    "path": settings.database.path.as_str(),
+                    "detail": detail,
+                }))
+                .unwrap()
+            );
+            if !ok {
+                return Err(crate::core::error::MeloError::Message(detail));
+            }
+        }
+        Some(Command::Db {
             command: DbCommand::Vacuum,
         }) => {
             let settings = crate::core::config::settings::Settings::load()?;
@@ -415,6 +500,9 @@ async fn run_clap(
                 std::path::Path::new(&dest),
             )?;
             println!("{dest}");
+        }
+        Some(Command::Config { command }) => {
+            crate::cli::config::run_config_command(command).await?;
         }
         _ => {}
     }

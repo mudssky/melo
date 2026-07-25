@@ -22,6 +22,13 @@ pub struct PlayerModeRequest {
     pub shuffle_enabled: Option<bool>,
 }
 
+/// 调整播放位置的请求体。
+#[derive(Debug, serde::Deserialize, ToSchema)]
+pub struct SeekRequest {
+    /// 目标位置：纯数字表示绝对秒，`+N`/`-N` 表示相对偏移，支持 `s`/`m` 后缀。
+    pub target: String,
+}
+
 /// 返回当前播放器状态快照。
 ///
 /// # 参数
@@ -273,6 +280,41 @@ pub async fn set_mode(
     Ok(Json(ApiResponse::ok(snapshot)))
 }
 
+/// 请求 daemon 跳转到指定播放位置。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `request`：seek 请求
+///
+/// # 返回值
+/// - `Json<PlayerSnapshot>`：更新后的最新快照
+#[utoipa::path(
+    post,
+    path = "/api/player/seek",
+    request_body = SeekRequest,
+    responses(
+        (status = 200, description = "跳转后的播放器快照", body = crate::api::response::ApiResponse<crate::core::model::player::PlayerSnapshot>),
+        (status = 400, description = "目标位置无效", body = crate::api::response::ApiResponse<serde_json::Value>),
+        (status = 409, description = "当前无可跳转曲目", body = crate::api::response::ApiResponse<serde_json::Value>),
+        (status = 500, description = "跳转失败", body = crate::api::response::ApiResponse<serde_json::Value>)
+    )
+)]
+pub async fn seek(
+    State(state): State<AppState>,
+    Json(request): Json<SeekRequest>,
+) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
+    let snapshot = state.player.snapshot().await;
+    let current = snapshot.position_seconds.unwrap_or(0.0);
+    let absolute = parse_seek_target(&request.target, current).map_err(ApiError::from)?;
+    state
+        .player
+        .seek(absolute)
+        .await
+        .map(ApiResponse::ok)
+        .map(Json)
+        .map_err(ApiError::from)
+}
+
 /// 解析对外传入的循环模式字符串。
 ///
 /// # 参数
@@ -286,4 +328,55 @@ fn parse_repeat_mode(value: &str) -> RepeatMode {
         "all" => RepeatMode::All,
         _ => RepeatMode::Off,
     }
+}
+
+/// 解析 seek 目标字符串为绝对秒数。
+///
+/// # 参数
+/// - `target`：`"30"` / `"+5s"` / `"-10s"` / `"+1m"` 等目标文本
+/// - `current`：当前播放位置秒数（相对偏移时使用）
+///
+/// # 返回值
+/// - `MeloResult<f64>`：解析后的绝对秒数
+pub fn parse_seek_target(target: &str, current: f64) -> crate::core::error::MeloResult<f64> {
+    use crate::core::error::MeloError;
+
+    let raw = target.trim();
+    if raw.is_empty() {
+        return Err(MeloError::Message(
+            "seek target must not be empty".to_string(),
+        ));
+    }
+
+    let (relative, body) = if let Some(rest) = raw.strip_prefix('+') {
+        (Some(1.0_f64), rest)
+    } else if let Some(rest) = raw.strip_prefix('-') {
+        (Some(-1.0_f64), rest)
+    } else {
+        (None, raw)
+    };
+
+    let (number_text, unit_scale) =
+        if let Some(rest) = body.strip_suffix('m').or_else(|| body.strip_suffix('M')) {
+            (rest, 60.0_f64)
+        } else if let Some(rest) = body.strip_suffix('s').or_else(|| body.strip_suffix('S')) {
+            (rest, 1.0_f64)
+        } else {
+            (body, 1.0_f64)
+        };
+
+    let magnitude: f64 = number_text
+        .trim()
+        .parse()
+        .map_err(|_| MeloError::Message(format!("invalid seek target: {target}")))?;
+    if !magnitude.is_finite() || magnitude < 0.0 {
+        return Err(MeloError::Message(format!("invalid seek target: {target}")));
+    }
+
+    let delta = magnitude * unit_scale;
+    let absolute = match relative {
+        Some(sign) => current + sign * delta,
+        None => delta,
+    };
+    Ok(absolute.max(0.0))
 }

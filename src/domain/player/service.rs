@@ -779,6 +779,39 @@ impl PlayerService {
         self.publish_locked(&mut session)
     }
 
+    /// 跳转到指定播放位置（绝对秒数）。
+    ///
+    /// # 参数
+    /// - `position_seconds`：目标绝对秒数；负数会被钳制为 0
+    ///
+    /// # 返回值
+    /// - `MeloResult<PlayerSnapshot>`：更新后的最新快照
+    pub async fn seek(&self, position_seconds: f64) -> MeloResult<PlayerSnapshot> {
+        let mut session = self.session.lock().await;
+        let Some(current) = session.queue.current().cloned() else {
+            return Err(MeloError::Message(
+                "cannot seek when no track is current".to_string(),
+            ));
+        };
+
+        let mut target = position_seconds.max(0.0);
+        if let Some(duration) = current.duration_seconds
+            && duration > 0.0
+        {
+            target = target.min(duration);
+        }
+
+        if let Some(active) = session.active_session.as_ref() {
+            active
+                .handle
+                .seek(std::time::Duration::from_secs_f64(target))?;
+        }
+
+        session.position_seconds = Some(target);
+        session.last_error = None;
+        self.publish_locked(&mut session)
+    }
+
     /// 读取一次后端播放进度，并在有意义变化时发布新快照。
     ///
     /// # 参数

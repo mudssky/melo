@@ -1,5 +1,6 @@
 pub mod args;
 pub mod client;
+pub mod config;
 pub mod daemon;
 pub mod dispatch;
 pub mod global_flags;

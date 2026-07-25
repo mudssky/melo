@@ -3,7 +3,7 @@
   "name": "phase1-control-plane-gaps",
   "title": "控制面残留补齐",
   "description": "补齐 queue add、config show/edit/validate、db init/migrate/doctor、player seek、system config API",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": "feature",
   "scope": "backend",
   "package": null,
