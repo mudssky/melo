@@ -73,6 +73,7 @@ utoipa = { version = "5.4.0", features = ["axum_extras"] }
 utoipa-swagger-ui = { version = "9.0.2", features = ["axum"] }
 viuer = "0.10.0"
 toml = "0.8"
+sqlparser = "0.62"
 
 [profile.dev]
 debug = true
