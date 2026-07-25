@@ -1,8 +1,8 @@
 use clap::Parser;
 
 use crate::cli::args::{
-    CliArgs, Command, DaemonCommand, DbCommand, PlayerCommand, PlayerModeCommand, PlaylistCommand,
-    QueueCommand,
+    CliArgs, Command, DaemonCommand, DbCommand, LibraryCommand, PlayerCommand, PlayerModeCommand,
+    PlaylistCommand, QueueCommand,
 };
 use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon, print_unavailable_and_error};
 use crate::core::error::MeloResult;
@@ -349,6 +349,23 @@ async fn run_clap(
         }) => {
             let snapshot = daemon_client().await?.queue_play_index(index).await?;
             println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+        }
+        Some(Command::Library { command }) => {
+            let client = match &command {
+                LibraryCommand::List { .. }
+                | LibraryCommand::Search { .. }
+                | LibraryCommand::Show { .. }
+                | LibraryCommand::Stats => match observe_read_only_daemon().await? {
+                    ObservedDaemon::Running { client, .. } => client,
+                    ObservedDaemon::Unavailable { reason, hint } => {
+                        return Err(print_unavailable_and_error(&reason, &hint));
+                    }
+                },
+                LibraryCommand::Scan { .. } | LibraryCommand::Organize { .. } => {
+                    daemon_client_with_autostart(logging).await?
+                }
+            };
+            crate::cli::library::run_library_command(command, &client).await?;
         }
         Some(Command::Playlist {
             command:

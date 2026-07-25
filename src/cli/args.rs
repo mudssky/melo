@@ -133,6 +133,58 @@ pub enum PlaylistCommand {
     },
 }
 
+/// 媒体库管理子命令。
+#[derive(Debug, Subcommand)]
+pub enum LibraryCommand {
+    /// 扫描指定目录并入库。
+    #[command(about = "Scan a directory into the library")]
+    Scan {
+        /// 待扫描根路径。
+        path: String,
+    },
+    /// 分页列出歌曲。
+    #[command(about = "List songs in the library")]
+    List {
+        /// 返回条数上限。
+        #[arg(long)]
+        limit: Option<u32>,
+        /// 跳过条数。
+        #[arg(long)]
+        offset: Option<u32>,
+    },
+    /// SmartQuery 搜索。
+    #[command(about = "Search the library with a smart query")]
+    Search {
+        /// 查询字符串。
+        query: String,
+    },
+    /// 查看单曲详情。
+    #[command(about = "Show a single song by id")]
+    Show {
+        /// 歌曲 ID。
+        id: i64,
+    },
+    /// 输出库统计。
+    #[command(about = "Print library statistics")]
+    Stats,
+    /// 预览或执行 organize。
+    #[command(about = "Preview or apply library organize rules")]
+    Organize {
+        /// 仅预览（默认行为）。
+        #[arg(long, conflicts_with = "apply")]
+        preview: bool,
+        /// 执行落盘移动。
+        #[arg(long)]
+        apply: bool,
+        /// 仅处理指定歌曲。
+        #[arg(long)]
+        song: Option<i64>,
+        /// 仅保留命中规则名。
+        #[arg(long)]
+        rule: Option<String>,
+    },
+}
+
 /// Melo 第一层命令定义。
 #[derive(Debug, Subcommand)]
 pub enum Command {
@@ -174,7 +226,10 @@ pub enum Command {
         long_about = "Scan, inspect, and organize library content without mixing one-off ingest operations with file organization previews.",
         after_help = "Examples:\n  melo library scan D:/Music\n  melo library organize --preview"
     )]
-    Library,
+    Library {
+        #[command(subcommand)]
+        command: LibraryCommand,
+    },
     #[command(
         about = "Inspect or manipulate the in-memory playback queue",
         long_about = "Inspect or manipulate the in-memory playback queue exposed by the daemon."
