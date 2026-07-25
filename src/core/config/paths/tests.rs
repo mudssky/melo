@@ -1,8 +1,27 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{
     default_config_path, default_database_path, default_melo_root, resolve_from_config_dir,
 };
+
+/// 构造当前宿主上的“绝对路径”样例，避免把 Windows 盘符硬编码进跨平台单测。
+///
+/// # 参数
+/// - `segments`：路径段
+///
+/// # 返回值
+/// - `PathBuf`：宿主绝对路径
+fn host_absolute(segments: &[&str]) -> PathBuf {
+    let mut path = if cfg!(windows) {
+        PathBuf::from(r"C:\")
+    } else {
+        PathBuf::from("/")
+    };
+    for segment in segments {
+        path.push(segment);
+    }
+    path
+}
 
 #[test]
 fn default_paths_are_nested_under_melo_root() {
@@ -13,19 +32,23 @@ fn default_paths_are_nested_under_melo_root() {
 
 #[test]
 fn resolve_from_config_dir_keeps_absolute_paths() {
-    let config_path = PathBuf::from("C:/temp/melo/config.toml");
-    let absolute = PathBuf::from("D:/data/melo.db");
+    let config_path = host_absolute(&["temp", "melo", "config.toml"]);
+    let absolute = host_absolute(&["data", "melo.db"]);
 
+    assert!(absolute.is_absolute());
     assert_eq!(resolve_from_config_dir(&config_path, &absolute), absolute);
 }
 
 #[test]
 fn resolve_from_config_dir_anchors_relative_paths_to_config_parent() {
-    let config_path = PathBuf::from("C:/temp/melo/config.toml");
+    let config_path = host_absolute(&["temp", "melo", "config.toml"]);
     let value = PathBuf::from("local/melo.db");
 
     assert_eq!(
         resolve_from_config_dir(&config_path, &value),
-        PathBuf::from("C:/temp/melo/local/melo.db")
+        config_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("local/melo.db")
     );
 }

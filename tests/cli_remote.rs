@@ -1,7 +1,35 @@
 use assert_cmd::Command;
 use predicates::prelude::*;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::net::TcpListener;
+
+/// 构造在当前宿主上一定无法作为数据库父目录的路径。
+///
+/// 用「普通文件当父目录」触发 prepare 失败；避免依赖 Windows 非法字符 `<>`，
+/// 因为 macOS/APFS 允许这些字符，会导致 daemon 意外启动并挂起。
+///
+/// # 参数
+/// - `temp`：测试临时目录
+///
+/// # 返回值
+/// - `PathBuf`：不可用的数据库路径
+fn unusable_database_path(temp: &Path) -> PathBuf {
+    let blocker = temp.join("not-a-directory");
+    std::fs::write(&blocker, b"block").expect("write path blocker");
+    blocker.join("melo.db")
+}
+
+/// 把路径写成 TOML 双引号字符串可用的形式。
+///
+/// # 参数
+/// - `path`：原始路径
+///
+/// # 返回值
+/// - `String`：TOML 友好路径（反斜杠转正斜杠）
+fn path_for_toml(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn status_command_prints_json_snapshot() {
@@ -166,17 +194,21 @@ fn daemon_run_reports_database_prepare_failure_when_path_is_invalid() {
     let temp = tempfile::tempdir().unwrap();
     let state_file = temp.path().join("daemon.json");
     let config_path = temp.path().join("config.toml");
+    let db_path = unusable_database_path(temp.path());
     std::fs::write(
         &config_path,
-        r#"
+        format!(
+            r#"
 [database]
-path = "bad<>/melo.db"
+path = "{}"
 
 [daemon]
 host = "127.0.0.1"
 base_port = 65529
 port_search_limit = 0
 "#,
+            path_for_toml(&db_path)
+        ),
     )
     .unwrap();
 
@@ -195,11 +227,14 @@ fn daemon_run_writes_json_logs_to_daemon_file() {
     let temp = tempfile::tempdir().unwrap();
     let state_file = temp.path().join("daemon.json");
     let config_path = temp.path().join("config.toml");
+    let db_path = unusable_database_path(temp.path());
+    let log_path = temp.path().join("daemon.log");
     std::fs::write(
         &config_path,
-        r#"
+        format!(
+            r#"
 [database]
-path = "bad<>/melo.db"
+path = "{db}"
 
 [logging]
 level = "info"
@@ -207,8 +242,11 @@ file_format = "json"
 
 [logging.daemon]
 file_enabled = true
-file_path = "daemon.log"
+file_path = "{log}"
 "#,
+            db = path_for_toml(&db_path),
+            log = path_for_toml(&log_path),
+        ),
     )
     .unwrap();
 
@@ -218,7 +256,7 @@ file_path = "daemon.log"
     cmd.arg("daemon").arg("run");
     cmd.assert().failure();
 
-    let contents = std::fs::read_to_string(temp.path().join("daemon.log")).unwrap();
+    let contents = std::fs::read_to_string(&log_path).unwrap();
     let line = contents.lines().last().unwrap();
     let json: serde_json::Value = serde_json::from_str(line).unwrap();
     assert_eq!(json["component"], "daemon");
@@ -321,11 +359,13 @@ fn verbose_default_launch_prints_daemon_prepare_failure_excerpt() {
     let temp = tempfile::tempdir().unwrap();
     let state_file = temp.path().join("daemon.json");
     let config_path = temp.path().join("config.toml");
+    let db_path = unusable_database_path(temp.path());
     std::fs::write(
         &config_path,
-        r#"
+        format!(
+            r#"
 [database]
-path = "bad<>/melo.db"
+path = "{db}"
 
 [daemon]
 host = "127.0.0.1"
@@ -335,6 +375,8 @@ port_search_limit = 0
 [open]
 scan_current_dir = false
 "#,
+            db = path_for_toml(&db_path),
+        ),
     )
     .unwrap();
 

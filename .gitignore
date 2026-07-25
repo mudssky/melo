@@ -1,9 +1,6 @@
 /target
 patched-crates
 
-
-docs/openapi
-
 /.superpowers/
 
 node_modules
@@ -11,4 +8,7 @@ local
 __pycache__/
 *.pyc
 
-bin/
+/bin/
+
+# OpenAPI 导出临时文件；契约正文 docs/openapi/*.json 需纳入版本库
+docs/openapi/*.tmp

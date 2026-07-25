@@ -1,0 +1,2253 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Melo API",
+    "description": "Melo daemon 的命令型 HTTP API",
+    "license": {
+      "name": ""
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/open": {
+      "post": {
+        "tags": [
+          "crate::api::open"
+        ],
+        "summary": "请求 daemon 直接打开一个目标路径。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：直接打开请求\n\n# 返回值\n- `Result<Json<ApiResponse<OpenResponse>>, ApiError>`：打开结果或错误响应",
+        "operationId": "open",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "直接打开目标成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OpenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "目标类型不支持或请求无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "目标可识别但没有可播放内容",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/mode": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 更新循环/随机模式。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：模式调整请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "set_mode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayerModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新模式后的快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "模式参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "更新模式失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/mute": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 进入静音状态。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "mute",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/next": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 切到下一首。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "next",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/pause": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 暂停播放。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "pause",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/play": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 开始播放。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<PlayerSnapshot>>, ApiError>`：最新播放器快照",
+        "operationId": "play",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/prev": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 切到上一首。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "prev",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/status": {
+      "get": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "返回当前播放器状态快照。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回\n- `Json<ApiResponse<PlayerSnapshot>>`：播放器快照",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "description": "当前播放器状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/stop": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 停止播放。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "stop",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/toggle": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 切换播放状态。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "toggle",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/unmute": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 取消静音。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "unmute",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/volume": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "请求 daemon 调整音量。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：音量调整请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "set_volume",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayerVolumeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新音量后的快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "音量参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "更新音量失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/play": {
+      "post": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "从指定歌单和起播索引开始播放。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：播放请求\n\n# 返回值\n- `Result<Json<ApiResponse<crate::core::model::tui::TuiSnapshot>>, ApiError>`：新的 TUI 聚合快照",
+        "operationId": "play",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistPlayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TuiSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/play-command": {
+      "post": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "轻量提交歌单播放命令，不返回整页 TUI 聚合快照。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：播放请求\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistPlayCommandResponse>>, ApiError>`：轻量播放命令结果",
+        "operationId": "play_command",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistPlayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistPlayCommandResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/preview": {
+      "get": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "预览歌单内容。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：查询参数\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistPreviewResponse>>, ApiError>`：歌单预览结果",
+        "operationId": "preview",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/queue/add": {
+      "post": {
+        "tags": [
+          "crate::api::queue"
+        ],
+        "summary": "批量向队列尾部追加歌曲。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：追加请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueAddRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/queue/clear": {
+      "post": {
+        "tags": [
+          "crate::api::queue"
+        ],
+        "summary": "清空整个播放队列。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "clear",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/queue/insert": {
+      "post": {
+        "tags": [
+          "crate::api::queue"
+        ],
+        "summary": "在指定位置插入歌曲。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：插入请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "insert",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueInsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/queue/move": {
+      "post": {
+        "tags": [
+          "crate::api::queue"
+        ],
+        "summary": "移动指定队列项。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：移动请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "move_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueMoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/queue/play": {
+      "post": {
+        "tags": [
+          "crate::api::queue"
+        ],
+        "summary": "选择指定队列索引并播放。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：播放请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "play_index",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueIndexRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/queue/remove": {
+      "post": {
+        "tags": [
+          "crate::api::queue"
+        ],
+        "summary": "删除指定队列项。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：删除请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "remove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/health": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "返回 daemon 健康状态。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<ApiResponse<HealthResponse>>`：健康检查响应",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "daemon 健康状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/shutdown": {
+      "post": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "请求 daemon 优雅退出。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `(StatusCode, Json<ApiResponse<serde_json::Value>>)`：接受关闭请求时返回统一成功响应",
+        "operationId": "shutdown",
+        "responses": {
+          "202": {
+            "description": "daemon 已收到关闭请求",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/status": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "返回 daemon 的系统身份与运行状态。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<ApiResponse<DaemonStatusResponse>>`：系统状态响应",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "description": "daemon 系统状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DaemonStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tui/home": {
+      "get": {
+        "tags": [
+          "crate::api::tui"
+        ],
+        "summary": "返回 TUI 首页聚合快照。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<crate::core::model::tui::TuiSnapshot>>, ApiError>`：TUI 首页快照",
+        "operationId": "home",
+        "responses": {
+          "200": {
+            "description": "TUI 首页聚合快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TuiSnapshot"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "快照聚合失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ws/player": {
+      "get": {
+        "tags": [
+          "crate::api::ws"
+        ],
+        "summary": "升级为播放器快照 WebSocket 连接。",
+        "description": "# 参数\n- `socket`：WebSocket 升级请求\n- `state`：应用状态\n\n# 返回值\n- `Response`：升级响应",
+        "operationId": "player_updates",
+        "responses": {
+          "101": {
+            "description": "升级为播放器快照 WebSocket 流"
+          }
+        }
+      }
+    },
+    "/api/ws/tui": {
+      "get": {
+        "tags": [
+          "crate::api::ws"
+        ],
+        "summary": "升级为 TUI 聚合快照 WebSocket 连接。",
+        "description": "# 参数\n- `socket`：WebSocket 升级请求\n- `state`：应用状态\n\n# 返回值\n- `Response`：升级响应",
+        "operationId": "tui_updates",
+        "responses": {
+          "101": {
+            "description": "升级为 TUI 聚合状态 WebSocket 流"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiResponse_DaemonStatusResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "daemon 系统状态响应。",
+            "required": [
+              "instance_id",
+              "pid",
+              "started_at",
+              "version",
+              "backend",
+              "log_path",
+              "shutdown_requested"
+            ],
+            "properties": {
+              "backend": {
+                "type": "string",
+                "description": "当前后端名。"
+              },
+              "instance_id": {
+                "type": "string",
+                "description": "当前实例 ID。"
+              },
+              "log_path": {
+                "type": "string",
+                "description": "固定日志文件路径。"
+              },
+              "pid": {
+                "type": "integer",
+                "format": "int32",
+                "description": "当前进程 ID。",
+                "minimum": 0
+              },
+              "shutdown_requested": {
+                "type": "boolean",
+                "description": "是否已收到关闭请求。"
+              },
+              "started_at": {
+                "type": "string",
+                "description": "daemon 启动时间。"
+              },
+              "version": {
+                "type": "string",
+                "description": "当前 Melo 版本。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_HealthResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "健康检查响应。",
+            "required": [
+              "status",
+              "instance_id"
+            ],
+            "properties": {
+              "instance_id": {
+                "type": "string",
+                "description": "当前实例 ID。"
+              },
+              "status": {
+                "type": "string",
+                "description": "服务状态。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_OpenResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "daemon 直接打开响应。",
+            "required": [
+              "snapshot",
+              "playlist_name",
+              "source_label"
+            ],
+            "properties": {
+              "playlist_name": {
+                "type": "string",
+                "description": "实际复用或创建的歌单名。"
+              },
+              "snapshot": {
+                "$ref": "#/components/schemas/PlayerSnapshot",
+                "description": "最新播放器快照。"
+              },
+              "source_label": {
+                "type": "string",
+                "description": "启动上下文标签。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PlayerSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "对外暴露的播放器状态快照。",
+            "required": [
+              "backend_name",
+              "playback_state",
+              "queue_preview",
+              "queue_len",
+              "has_next",
+              "has_prev",
+              "version",
+              "volume_percent",
+              "muted",
+              "repeat_mode",
+              "shuffle_enabled"
+            ],
+            "properties": {
+              "backend_name": {
+                "type": "string",
+                "description": "当前激活的播放后端名称。"
+              },
+              "backend_notice": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "后端自动回退等需要展示给用户的提示信息。"
+              },
+              "current_song": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NowPlayingSong",
+                    "description": "当前歌曲。"
+                  }
+                ]
+              },
+              "has_next": {
+                "type": "boolean",
+                "description": "是否存在下一首。"
+              },
+              "has_prev": {
+                "type": "boolean",
+                "description": "是否存在上一首。"
+              },
+              "last_error": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PlayerErrorInfo",
+                    "description": "最近一次对外可见错误。"
+                  }
+                ]
+              },
+              "muted": {
+                "type": "boolean",
+                "description": "当前是否静音。"
+              },
+              "playback_state": {
+                "type": "string",
+                "description": "播放状态。"
+              },
+              "position_fraction": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "当前播放进度占比，范围在 `0.0..=1.0`。"
+              },
+              "position_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "当前播放进度秒数。"
+              },
+              "queue_index": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "当前队列索引。",
+                "minimum": 0
+              },
+              "queue_len": {
+                "type": "integer",
+                "description": "队列总长度。",
+                "minimum": 0
+              },
+              "queue_preview": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "队列标题预览，按当前播放顺序排列。"
+              },
+              "repeat_mode": {
+                "type": "string",
+                "description": "当前循环模式。"
+              },
+              "shuffle_enabled": {
+                "type": "boolean",
+                "description": "当前是否开启随机播放。"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "description": "快照版本号，仅在有效状态变更后递增。",
+                "minimum": 0
+              },
+              "volume_percent": {
+                "type": "integer",
+                "format": "int32",
+                "description": "当前音量百分比。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PlaylistPlayCommandResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "轻量歌单播放命令响应。",
+            "required": [
+              "source_name",
+              "source_kind",
+              "target_song_id",
+              "target_index",
+              "accepted_generation"
+            ],
+            "properties": {
+              "accepted_generation": {
+                "type": "integer",
+                "format": "int64",
+                "description": "daemon 接收命令后的最新代次。",
+                "minimum": 0
+              },
+              "source_kind": {
+                "type": "string",
+                "description": "提交的来源类型。"
+              },
+              "source_name": {
+                "type": "string",
+                "description": "提交的来源名。"
+              },
+              "target_index": {
+                "type": "integer",
+                "description": "目标来源内索引。",
+                "minimum": 0
+              },
+              "target_song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "目标歌曲 ID。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PlaylistPreviewResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "歌单预览响应。",
+            "required": [
+              "name",
+              "songs"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "歌单名。"
+              },
+              "songs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlaylistPreviewSong"
+                },
+                "description": "预览歌曲列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_TuiSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "提供给 TUI 的聚合快照。",
+            "required": [
+              "player",
+              "playlist_browser",
+              "current_track"
+            ],
+            "properties": {
+              "active_task": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuntimeTaskSnapshot",
+                    "description": "当前活动运行时任务。"
+                  }
+                ]
+              },
+              "current_track": {
+                "$ref": "#/components/schemas/CurrentTrackSnapshot",
+                "description": "当前播放曲目的详情快照。"
+              },
+              "player": {
+                "$ref": "#/components/schemas/PlayerSnapshot",
+                "description": "当前播放器快照。"
+              },
+              "playlist_browser": {
+                "$ref": "#/components/schemas/PlaylistBrowserSnapshot",
+                "description": "歌单浏览区域快照。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_Value": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {},
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ArtworkRefSnapshot": {
+        "type": "object",
+        "description": "当前曲目封面引用快照。",
+        "required": [
+          "source_kind"
+        ],
+        "properties": {
+          "source_kind": {
+            "type": "string",
+            "description": "封面来源类型。"
+          },
+          "source_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面来源路径。"
+          }
+        }
+      },
+      "CurrentTrackSnapshot": {
+        "type": "object",
+        "description": "当前播放曲目的聚合详情快照。",
+        "properties": {
+          "artwork": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ArtworkRefSnapshot",
+                "description": "当前曲目封面引用。"
+              }
+            ]
+          },
+          "lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前曲目歌词文本。"
+          },
+          "lyrics_source_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词来源类型。"
+          },
+          "song_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "当前曲目 ID。"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前曲目标题。"
+          }
+        }
+      },
+      "DaemonStatusResponse": {
+        "type": "object",
+        "description": "daemon 系统状态响应。",
+        "required": [
+          "instance_id",
+          "pid",
+          "started_at",
+          "version",
+          "backend",
+          "log_path",
+          "shutdown_requested"
+        ],
+        "properties": {
+          "backend": {
+            "type": "string",
+            "description": "当前后端名。"
+          },
+          "instance_id": {
+            "type": "string",
+            "description": "当前实例 ID。"
+          },
+          "log_path": {
+            "type": "string",
+            "description": "固定日志文件路径。"
+          },
+          "pid": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前进程 ID。",
+            "minimum": 0
+          },
+          "shutdown_requested": {
+            "type": "boolean",
+            "description": "是否已收到关闭请求。"
+          },
+          "started_at": {
+            "type": "string",
+            "description": "daemon 启动时间。"
+          },
+          "version": {
+            "type": "string",
+            "description": "当前 Melo 版本。"
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "description": "健康检查响应。",
+        "required": [
+          "status",
+          "instance_id"
+        ],
+        "properties": {
+          "instance_id": {
+            "type": "string",
+            "description": "当前实例 ID。"
+          },
+          "status": {
+            "type": "string",
+            "description": "服务状态。"
+          }
+        }
+      },
+      "NowPlayingSong": {
+        "type": "object",
+        "description": "当前正在播放的歌曲摘要。",
+        "required": [
+          "song_id",
+          "title"
+        ],
+        "properties": {
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          }
+        }
+      },
+      "OpenRequest": {
+        "type": "object",
+        "description": "daemon 直接打开请求。",
+        "required": [
+          "target",
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "description": "触发模式，例如 `path_file` / `path_dir` / `cwd_dir`。"
+          },
+          "target": {
+            "type": "string",
+            "description": "用户传入的目标路径。"
+          }
+        }
+      },
+      "OpenResponse": {
+        "type": "object",
+        "description": "daemon 直接打开响应。",
+        "required": [
+          "snapshot",
+          "playlist_name",
+          "source_label"
+        ],
+        "properties": {
+          "playlist_name": {
+            "type": "string",
+            "description": "实际复用或创建的歌单名。"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/PlayerSnapshot",
+            "description": "最新播放器快照。"
+          },
+          "source_label": {
+            "type": "string",
+            "description": "启动上下文标签。"
+          }
+        }
+      },
+      "PlayerErrorInfo": {
+        "type": "object",
+        "description": "对外暴露的播放器错误信息。",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "稳定错误码，供 CLI / TUI / API 统一解释。"
+          },
+          "message": {
+            "type": "string",
+            "description": "面向用户或调用方的错误说明。"
+          }
+        }
+      },
+      "PlayerModeRequest": {
+        "type": "object",
+        "description": "调整播放器模式的请求体。",
+        "properties": {
+          "repeat_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "目标循环模式。"
+          },
+          "shuffle_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否启用随机播放。"
+          }
+        }
+      },
+      "PlayerSnapshot": {
+        "type": "object",
+        "description": "对外暴露的播放器状态快照。",
+        "required": [
+          "backend_name",
+          "playback_state",
+          "queue_preview",
+          "queue_len",
+          "has_next",
+          "has_prev",
+          "version",
+          "volume_percent",
+          "muted",
+          "repeat_mode",
+          "shuffle_enabled"
+        ],
+        "properties": {
+          "backend_name": {
+            "type": "string",
+            "description": "当前激活的播放后端名称。"
+          },
+          "backend_notice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "后端自动回退等需要展示给用户的提示信息。"
+          },
+          "current_song": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/NowPlayingSong",
+                "description": "当前歌曲。"
+              }
+            ]
+          },
+          "has_next": {
+            "type": "boolean",
+            "description": "是否存在下一首。"
+          },
+          "has_prev": {
+            "type": "boolean",
+            "description": "是否存在上一首。"
+          },
+          "last_error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlayerErrorInfo",
+                "description": "最近一次对外可见错误。"
+              }
+            ]
+          },
+          "muted": {
+            "type": "boolean",
+            "description": "当前是否静音。"
+          },
+          "playback_state": {
+            "type": "string",
+            "description": "播放状态。"
+          },
+          "position_fraction": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "当前播放进度占比，范围在 `0.0..=1.0`。"
+          },
+          "position_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "当前播放进度秒数。"
+          },
+          "queue_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "当前队列索引。",
+            "minimum": 0
+          },
+          "queue_len": {
+            "type": "integer",
+            "description": "队列总长度。",
+            "minimum": 0
+          },
+          "queue_preview": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "队列标题预览，按当前播放顺序排列。"
+          },
+          "repeat_mode": {
+            "type": "string",
+            "description": "当前循环模式。"
+          },
+          "shuffle_enabled": {
+            "type": "boolean",
+            "description": "当前是否开启随机播放。"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "快照版本号，仅在有效状态变更后递增。",
+            "minimum": 0
+          },
+          "volume_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前音量百分比。",
+            "minimum": 0
+          }
+        }
+      },
+      "PlayerVolumeRequest": {
+        "type": "object",
+        "description": "调整播放器音量的请求体。",
+        "required": [
+          "volume_percent"
+        ],
+        "properties": {
+          "volume_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "目标音量百分比。",
+            "minimum": 0
+          }
+        }
+      },
+      "PlaylistBrowserSnapshot": {
+        "type": "object",
+        "description": "TUI 歌单浏览区域快照。",
+        "required": [
+          "default_view",
+          "visible_playlists"
+        ],
+        "properties": {
+          "current_playing_playlist": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PlaylistListItem",
+                "description": "当前播放来源歌单。"
+              }
+            ]
+          },
+          "default_selected_playlist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "默认选中的歌单名称。"
+          },
+          "default_view": {
+            "$ref": "#/components/schemas/TuiViewKind",
+            "description": "默认打开的视图。"
+          },
+          "visible_playlists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistListItem"
+            },
+            "description": "当前可见的歌单列表。"
+          }
+        }
+      },
+      "PlaylistListItem": {
+        "type": "object",
+        "description": "歌单列表项快照。",
+        "required": [
+          "name",
+          "kind",
+          "count",
+          "is_current_playing_source",
+          "is_ephemeral"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "歌曲数量。",
+            "minimum": 0
+          },
+          "is_current_playing_source": {
+            "type": "boolean",
+            "description": "是否为当前播放来源。"
+          },
+          "is_ephemeral": {
+            "type": "boolean",
+            "description": "是否为临时歌单。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "歌单类型。"
+          },
+          "name": {
+            "type": "string",
+            "description": "歌单名称。"
+          }
+        }
+      },
+      "PlaylistPlayCommandResponse": {
+        "type": "object",
+        "description": "轻量歌单播放命令响应。",
+        "required": [
+          "source_name",
+          "source_kind",
+          "target_song_id",
+          "target_index",
+          "accepted_generation"
+        ],
+        "properties": {
+          "accepted_generation": {
+            "type": "integer",
+            "format": "int64",
+            "description": "daemon 接收命令后的最新代次。",
+            "minimum": 0
+          },
+          "source_kind": {
+            "type": "string",
+            "description": "提交的来源类型。"
+          },
+          "source_name": {
+            "type": "string",
+            "description": "提交的来源名。"
+          },
+          "target_index": {
+            "type": "integer",
+            "description": "目标来源内索引。",
+            "minimum": 0
+          },
+          "target_song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "目标歌曲 ID。"
+          }
+        }
+      },
+      "PlaylistPlayRequest": {
+        "type": "object",
+        "description": "歌单播放请求。",
+        "required": [
+          "name",
+          "start_index"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
+          },
+          "start_index": {
+            "type": "integer",
+            "description": "起播索引。",
+            "minimum": 0
+          }
+        }
+      },
+      "PlaylistPreviewQuery": {
+        "type": "object",
+        "description": "歌单预览查询参数。",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
+          }
+        }
+      },
+      "PlaylistPreviewResponse": {
+        "type": "object",
+        "description": "歌单预览响应。",
+        "required": [
+          "name",
+          "songs"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
+          },
+          "songs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistPreviewSong"
+            },
+            "description": "预览歌曲列表。"
+          }
+        }
+      },
+      "PlaylistPreviewSong": {
+        "type": "object",
+        "description": "预览歌曲摘要。",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          }
+        }
+      },
+      "QueueAddRequest": {
+        "type": "object",
+        "description": "队列批量追加请求。",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            },
+            "description": "待追加的队列项列表。"
+          }
+        }
+      },
+      "QueueIndexRequest": {
+        "type": "object",
+        "description": "基于单索引的队列请求。",
+        "required": [
+          "index"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "目标索引。",
+            "minimum": 0
+          }
+        }
+      },
+      "QueueInsertRequest": {
+        "type": "object",
+        "description": "队列插入请求。",
+        "required": [
+          "index",
+          "item"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "插入位置。",
+            "minimum": 0
+          },
+          "item": {
+            "$ref": "#/components/schemas/QueueItem",
+            "description": "待插入队列项。"
+          }
+        }
+      },
+      "QueueItem": {
+        "type": "object",
+        "description": "播放队列中的单项。",
+        "required": [
+          "song_id",
+          "path",
+          "title"
+        ],
+        "properties": {
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长。"
+          },
+          "path": {
+            "type": "string",
+            "description": "文件路径。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          }
+        }
+      },
+      "QueueMoveRequest": {
+        "type": "object",
+        "description": "队列移动请求。",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "description": "源索引。",
+            "minimum": 0
+          },
+          "to": {
+            "type": "integer",
+            "description": "目标索引。",
+            "minimum": 0
+          }
+        }
+      },
+      "QueueRemoveRequest": {
+        "type": "object",
+        "description": "队列删除请求。",
+        "required": [
+          "index"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "description": "待删除索引。",
+            "minimum": 0
+          }
+        }
+      },
+      "RuntimeTaskKind": {
+        "type": "string",
+        "description": "运行时任务种类。",
+        "enum": [
+          "library_scan"
+        ]
+      },
+      "RuntimeTaskPhase": {
+        "type": "string",
+        "description": "运行时任务阶段。",
+        "enum": [
+          "discovering",
+          "prewarming",
+          "indexing",
+          "completed",
+          "failed"
+        ]
+      },
+      "RuntimeTaskSnapshot": {
+        "type": "object",
+        "description": "提供给 CLI / TUI / WebSocket 的运行时任务快照。",
+        "required": [
+          "task_id",
+          "kind",
+          "phase",
+          "source_label",
+          "discovered_count",
+          "indexed_count",
+          "queued_count"
+        ],
+        "properties": {
+          "current_item_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前处理项目名。"
+          },
+          "discovered_count": {
+            "type": "integer",
+            "description": "已发现项目数。",
+            "minimum": 0
+          },
+          "indexed_count": {
+            "type": "integer",
+            "description": "已索引项目数。",
+            "minimum": 0
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RuntimeTaskKind",
+            "description": "任务种类。"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近一次错误信息。"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/RuntimeTaskPhase",
+            "description": "当前阶段。"
+          },
+          "queued_count": {
+            "type": "integer",
+            "description": "已入队项目数。",
+            "minimum": 0
+          },
+          "source_label": {
+            "type": "string",
+            "description": "当前任务来源标签。"
+          },
+          "task_id": {
+            "type": "string",
+            "description": "任务 ID。"
+          }
+        }
+      },
+      "TuiSnapshot": {
+        "type": "object",
+        "description": "提供给 TUI 的聚合快照。",
+        "required": [
+          "player",
+          "playlist_browser",
+          "current_track"
+        ],
+        "properties": {
+          "active_task": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RuntimeTaskSnapshot",
+                "description": "当前活动运行时任务。"
+              }
+            ]
+          },
+          "current_track": {
+            "$ref": "#/components/schemas/CurrentTrackSnapshot",
+            "description": "当前播放曲目的详情快照。"
+          },
+          "player": {
+            "$ref": "#/components/schemas/PlayerSnapshot",
+            "description": "当前播放器快照。"
+          },
+          "playlist_browser": {
+            "$ref": "#/components/schemas/PlaylistBrowserSnapshot",
+            "description": "歌单浏览区域快照。"
+          }
+        }
+      },
+      "TuiViewKind": {
+        "type": "string",
+        "description": "TUI 首页默认视图类型。",
+        "enum": [
+          "playlist"
+        ]
+      }
+    }
+  }
+}
