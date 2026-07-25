@@ -3,7 +3,7 @@
   "name": "phase1-tui-multi-view",
   "title": "TUI 多视图浏览",
   "description": "在现有 playlist-first TUI 之上补齐 Songs/Artists/Albums/Search/Settings 等一期设计视图",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": "feature",
   "scope": "frontend",
   "package": null,

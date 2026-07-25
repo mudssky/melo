@@ -7,18 +7,25 @@ use ratatui::widgets::ListState;
 use crate::core::model::player::PlayerSnapshot;
 use crate::tui::event::Action;
 
-/// TUI 当前视图。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ActiveView {
-    Playlist,
-    Songs,
-}
+/// TUI 当前视图（与 `ViewKind` 同义，保留旧名兼容）。
+pub type ActiveView = crate::tui::view::ViewKind;
+
+/// 重新导出视图枚举，便于调用方使用。
+pub use crate::tui::view::ViewKind;
 
 /// TUI 当前焦点区域。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusArea {
+    /// 歌单列表（Playlists 视图）。
     PlaylistList,
+    /// 歌单预览（Playlists 视图）。
     PlaylistPreview,
+    /// 当前视图主列表（Songs/Queue/Settings/Search 结果等）。
+    ViewPrimary,
+    /// 联动副列表（Artists/Albums 歌曲）。
+    ViewSecondary,
+    /// Search 输入框。
+    SearchInput,
 }
 
 /// 歌单预览区域的歌曲行。
@@ -51,6 +58,18 @@ pub struct App {
     pub active_view: ActiveView,
     /// 当前焦点区域。
     pub focus: FocusArea,
+    /// Songs 视图状态。
+    pub songs_state: crate::tui::view::SongsState,
+    /// Search 视图状态。
+    pub search_state: crate::tui::view::SearchState,
+    /// Artists 视图状态。
+    pub artists_state: crate::tui::view::ArtistsState,
+    /// Albums 视图状态。
+    pub albums_state: crate::tui::view::AlbumsState,
+    /// Queue 视图选择状态。
+    pub queue_state: crate::tui::view::QueueState,
+    /// Settings 视图状态。
+    pub settings_state: crate::tui::view::SettingsState,
     /// 调用方 shell 的当前目录。
     pub launch_cwd: Option<String>,
     /// 启动来源标签。
@@ -134,8 +153,14 @@ impl App {
                 last_error_code: None,
             },
             active_task: None,
-            active_view: ActiveView::Playlist,
+            active_view: ActiveView::Playlists,
             focus: FocusArea::PlaylistList,
+            songs_state: crate::tui::view::SongsState::default(),
+            search_state: crate::tui::view::SearchState::default(),
+            artists_state: crate::tui::view::ArtistsState::default(),
+            albums_state: crate::tui::view::AlbumsState::default(),
+            queue_state: crate::tui::view::QueueState::default(),
+            settings_state: crate::tui::view::SettingsState::default(),
             launch_cwd: None,
             source_label: None,
             startup_notice: None,
@@ -175,33 +200,79 @@ impl App {
     /// # 返回值
     /// - `Option<Action>`：命中的动作
     pub fn handle_key(&mut self, key: crossterm::event::KeyEvent) -> Option<Action> {
+        // Search 输入焦点下优先吃字符，避免与全局快捷键冲突。
+        if self.focus == FocusArea::SearchInput
+            && self.active_view == ActiveView::Search
+            && !self.show_help
+        {
+            match key.code {
+                crossterm::event::KeyCode::Char(ch)
+                    if !key
+                        .modifiers
+                        .contains(crossterm::event::KeyModifiers::CONTROL) =>
+                {
+                    if ch == '/' && self.search_state.query.is_empty() {
+                        return Some(Action::OpenSearch);
+                    }
+                    self.search_state.push_char(ch);
+                    return None;
+                }
+                crossterm::event::KeyCode::Backspace => {
+                    self.search_state.backspace();
+                    return None;
+                }
+                crossterm::event::KeyCode::Enter => return Some(Action::SubmitSearch),
+                crossterm::event::KeyCode::Esc => {
+                    self.focus = FocusArea::ViewPrimary;
+                    return None;
+                }
+                crossterm::event::KeyCode::Tab => {
+                    self.cycle_focus_forward();
+                    return None;
+                }
+                _ => {}
+            }
+        }
+
         match key.code {
             crossterm::event::KeyCode::Up => self.handle_up_key(),
             crossterm::event::KeyCode::Down => self.handle_down_key(),
             crossterm::event::KeyCode::Tab => {
-                self.focus = match self.focus {
-                    FocusArea::PlaylistList => FocusArea::PlaylistPreview,
-                    FocusArea::PlaylistPreview => FocusArea::PlaylistList,
-                };
+                self.cycle_focus_forward();
                 None
             }
-            crossterm::event::KeyCode::Enter => match self.focus {
-                FocusArea::PlaylistList => Some(Action::PlaySelectedPlaylistFromStart),
-                FocusArea::PlaylistPreview => Some(Action::PlaySelectedPreviewSong),
-            },
+            crossterm::event::KeyCode::Enter => self.handle_enter_key(),
             crossterm::event::KeyCode::Char(' ') => Some(Action::TogglePlayback),
             crossterm::event::KeyCode::Char('>') => Some(Action::Next),
             crossterm::event::KeyCode::Char('<') => Some(Action::Prev),
-            crossterm::event::KeyCode::Char('/') => Some(Action::OpenSearch),
+            crossterm::event::KeyCode::Char('/') => {
+                self.select_view(ActiveView::Search);
+                Some(Action::OpenSearch)
+            }
             crossterm::event::KeyCode::Char('r') => Some(Action::CycleRepeatMode),
             crossterm::event::KeyCode::Char('s') => Some(Action::ToggleShuffle),
+            crossterm::event::KeyCode::Char(digit @ '1'..='8') => {
+                let n = digit.to_digit(10).unwrap_or(0) as u8;
+                if let Some(view) = ActiveView::from_digit(n) {
+                    self.select_view(view);
+                    Some(Action::SelectView(n))
+                } else {
+                    None
+                }
+            }
             crossterm::event::KeyCode::Char('?') => {
                 self.show_help = !self.show_help;
+                if self.show_help {
+                    self.active_view = ActiveView::Help;
+                }
                 Some(Action::OpenHelp)
             }
             crossterm::event::KeyCode::Esc => {
                 if self.show_help {
                     self.show_help = false;
+                    if self.active_view == ActiveView::Help {
+                        self.select_view(ActiveView::Playlists);
+                    }
                     None
                 } else {
                     None
@@ -232,24 +303,47 @@ impl App {
     ) -> Option<crate::tui::event::Intent> {
         match action {
             crate::tui::event::ActionId::FocusNext => {
-                self.focus = FocusArea::PlaylistPreview;
+                self.cycle_focus_forward();
                 None
             }
             crate::tui::event::ActionId::FocusPrev => {
                 if self.show_help {
                     self.show_help = false;
+                    if self.active_view == ActiveView::Help {
+                        self.select_view(ActiveView::Playlists);
+                    }
                 } else {
-                    self.focus = FocusArea::PlaylistList;
+                    self.cycle_focus_backward();
                 }
                 None
             }
-            crate::tui::event::ActionId::Activate => match self.focus {
-                FocusArea::PlaylistList => Some(crate::tui::event::Intent::Action(
-                    crate::tui::event::ActionId::PlaySelection,
-                )),
-                FocusArea::PlaylistPreview => Some(crate::tui::event::Intent::Action(
-                    crate::tui::event::ActionId::PlayPreviewSelection,
-                )),
+            crate::tui::event::ActionId::OpenSearch => {
+                self.select_view(ActiveView::Search);
+                None
+            }
+            crate::tui::event::ActionId::SelectView(n) => {
+                if let Some(view) = ActiveView::from_digit(n) {
+                    self.select_view(view);
+                }
+                None
+            }
+            crate::tui::event::ActionId::SubmitSearch => Some(crate::tui::event::Intent::Action(
+                crate::tui::event::ActionId::SubmitSearch,
+            )),
+            crate::tui::event::ActionId::Activate => match (self.active_view, self.focus) {
+                (ActiveView::Playlists, FocusArea::PlaylistList) => Some(
+                    crate::tui::event::Intent::Action(crate::tui::event::ActionId::PlaySelection),
+                ),
+                (ActiveView::Playlists, FocusArea::PlaylistPreview) => {
+                    Some(crate::tui::event::Intent::Action(
+                        crate::tui::event::ActionId::PlayPreviewSelection,
+                    ))
+                }
+                (ActiveView::Search, FocusArea::SearchInput) => Some(
+                    crate::tui::event::Intent::Action(crate::tui::event::ActionId::SubmitSearch),
+                ),
+                // 其余视图的 Activate 由 run 层 activate_current_view_item 处理。
+                _ => None,
             },
             _ => None,
         }
@@ -263,15 +357,7 @@ impl App {
     /// # 返回值
     /// - `Option<Action>`：是否需要触发新动作
     fn handle_up_key(&mut self) -> Option<Action> {
-        match self.focus {
-            FocusArea::PlaylistList => self.move_selected_playlist(-1),
-            FocusArea::PlaylistPreview => {
-                if self.selected_preview_index > 0 {
-                    self.selected_preview_index -= 1;
-                }
-                None
-            }
-        }
+        self.navigate_current_list(-1)
     }
 
     /// 处理向下移动键。
@@ -282,14 +368,26 @@ impl App {
     /// # 返回值
     /// - `Option<Action>`：是否需要触发新动作
     fn handle_down_key(&mut self) -> Option<Action> {
-        match self.focus {
-            FocusArea::PlaylistList => self.move_selected_playlist(1),
-            FocusArea::PlaylistPreview => {
-                if self.selected_preview_index + 1 < self.preview_titles.len() {
-                    self.selected_preview_index += 1;
-                }
-                None
+        self.navigate_current_list(1)
+    }
+
+    /// 处理 Enter：按当前视图/焦点分发动作。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Option<Action>`：需要副作用时返回动作
+    fn handle_enter_key(&mut self) -> Option<Action> {
+        match (self.active_view, self.focus) {
+            (ActiveView::Playlists, FocusArea::PlaylistList) => {
+                Some(Action::PlaySelectedPlaylistFromStart)
             }
+            (ActiveView::Playlists, FocusArea::PlaylistPreview) => {
+                Some(Action::PlaySelectedPreviewSong)
+            }
+            (ActiveView::Search, FocusArea::SearchInput) => Some(Action::SubmitSearch),
+            _ => None,
         }
     }
 
@@ -333,6 +431,279 @@ impl App {
         }
     }
 
+    /// 切换到目标视图并设置默认焦点。
+    ///
+    /// # 参数
+    /// - `view`：目标视图
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn select_view(&mut self, view: ActiveView) {
+        self.active_view = view;
+        self.show_help = matches!(view, ActiveView::Help);
+        self.focus = match view {
+            ActiveView::Playlists => FocusArea::PlaylistList,
+            ActiveView::Search => FocusArea::SearchInput,
+            ActiveView::Help => FocusArea::ViewPrimary,
+            ActiveView::Artists | ActiveView::Albums => FocusArea::ViewPrimary,
+            ActiveView::Songs | ActiveView::Queue | ActiveView::Settings => FocusArea::ViewPrimary,
+        };
+        if matches!(view, ActiveView::Queue) {
+            self.queue_state.clamp_to_len(self.queue_titles.len());
+        }
+    }
+
+    /// 向前循环当前视图内焦点。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn cycle_focus_forward(&mut self) {
+        self.focus = match self.active_view {
+            ActiveView::Playlists => match self.focus {
+                FocusArea::PlaylistList => FocusArea::PlaylistPreview,
+                _ => FocusArea::PlaylistList,
+            },
+            ActiveView::Search => match self.focus {
+                FocusArea::SearchInput => FocusArea::ViewPrimary,
+                _ => FocusArea::SearchInput,
+            },
+            ActiveView::Artists | ActiveView::Albums => match self.focus {
+                FocusArea::ViewPrimary => FocusArea::ViewSecondary,
+                _ => FocusArea::ViewPrimary,
+            },
+            _ => FocusArea::ViewPrimary,
+        };
+    }
+
+    /// 向后循环当前视图内焦点。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn cycle_focus_backward(&mut self) {
+        self.focus = match self.active_view {
+            ActiveView::Playlists => match self.focus {
+                FocusArea::PlaylistPreview => FocusArea::PlaylistList,
+                _ => FocusArea::PlaylistPreview,
+            },
+            ActiveView::Search => match self.focus {
+                FocusArea::ViewPrimary => FocusArea::SearchInput,
+                _ => FocusArea::ViewPrimary,
+            },
+            ActiveView::Artists | ActiveView::Albums => match self.focus {
+                FocusArea::ViewSecondary => FocusArea::ViewPrimary,
+                _ => FocusArea::ViewSecondary,
+            },
+            _ => FocusArea::ViewPrimary,
+        };
+    }
+
+    /// 按当前视图与焦点移动列表选择。
+    ///
+    /// # 参数
+    /// - `delta`：偏移量
+    ///
+    /// # 返回值
+    /// - `Option<Action>`：Playlists 列表变化时可能返回预览加载
+    pub fn navigate_current_list(&mut self, delta: isize) -> Option<Action> {
+        match (self.active_view, self.focus) {
+            (ActiveView::Playlists, FocusArea::PlaylistList) => self.move_selected_playlist(delta),
+            (ActiveView::Playlists, FocusArea::PlaylistPreview) => {
+                if self.preview_titles.is_empty() {
+                    return None;
+                }
+                let next = if delta.is_negative() {
+                    self.selected_preview_index
+                        .saturating_sub(delta.unsigned_abs())
+                } else {
+                    (self.selected_preview_index + delta as usize)
+                        .min(self.preview_titles.len() - 1)
+                };
+                self.selected_preview_index = next;
+                self.preview_state.select(Some(next));
+                None
+            }
+            (ActiveView::Songs, FocusArea::ViewPrimary) => {
+                self.songs_state.move_selection(delta);
+                None
+            }
+            (ActiveView::Search, FocusArea::ViewPrimary) => {
+                self.search_state.move_selection(delta);
+                None
+            }
+            (ActiveView::Artists, FocusArea::ViewPrimary) => {
+                let _ = self.artists_state.move_selection(delta);
+                None
+            }
+            (ActiveView::Artists, FocusArea::ViewSecondary) => {
+                self.artists_state.move_song_selection(delta);
+                None
+            }
+            (ActiveView::Albums, FocusArea::ViewPrimary) => {
+                let _ = self.albums_state.move_selection(delta);
+                None
+            }
+            (ActiveView::Albums, FocusArea::ViewSecondary) => {
+                self.albums_state.move_song_selection(delta);
+                None
+            }
+            (ActiveView::Queue, FocusArea::ViewPrimary) => {
+                self.queue_state
+                    .move_selection(delta, self.queue_titles.len());
+                None
+            }
+            (ActiveView::Settings, FocusArea::ViewPrimary) => {
+                self.settings_state.move_selection(delta);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// 跳转到当前列表顶部/底部。
+    ///
+    /// # 参数
+    /// - `to_end`：true 到底部，false 到顶部
+    ///
+    /// # 返回值
+    /// - `Option<Action>`：Playlists 变化时可能返回预览加载
+    pub fn jump_current_list_edge(&mut self, to_end: bool) -> Option<Action> {
+        match (self.active_view, self.focus) {
+            (ActiveView::Playlists, FocusArea::PlaylistList) => {
+                let index = if to_end {
+                    self.playlist_browser
+                        .visible_playlists
+                        .len()
+                        .saturating_sub(1)
+                } else {
+                    0
+                };
+                match self.select_playlist_index(index) {
+                    Some(crate::tui::event::Intent::Action(
+                        crate::tui::event::ActionId::LoadPreview,
+                    )) => Some(Action::LoadSelectedPlaylistPreview),
+                    _ => None,
+                }
+            }
+            (ActiveView::Playlists, FocusArea::PlaylistPreview) => {
+                let index = if to_end {
+                    self.preview_titles.len().saturating_sub(1)
+                } else {
+                    0
+                };
+                self.select_preview_index(index);
+                None
+            }
+            (ActiveView::Songs, FocusArea::ViewPrimary) => {
+                let index = if to_end {
+                    self.songs_state.items.len().saturating_sub(1)
+                } else {
+                    0
+                };
+                self.songs_state.jump_selection(index);
+                None
+            }
+            (ActiveView::Search, FocusArea::ViewPrimary) => {
+                let index = if to_end {
+                    self.search_state.results.len().saturating_sub(1)
+                } else {
+                    0
+                };
+                self.search_state.jump_selection(index);
+                None
+            }
+            (ActiveView::Artists, FocusArea::ViewPrimary) => {
+                let index = if to_end {
+                    self.artists_state.items.len().saturating_sub(1)
+                } else {
+                    0
+                };
+                let _ = self.artists_state.jump_selection(index);
+                None
+            }
+            (ActiveView::Albums, FocusArea::ViewPrimary) => {
+                let index = if to_end {
+                    self.albums_state.items.len().saturating_sub(1)
+                } else {
+                    0
+                };
+                let _ = self.albums_state.jump_selection(index);
+                None
+            }
+            (ActiveView::Queue, FocusArea::ViewPrimary) => {
+                let index = if to_end {
+                    self.queue_titles.len().saturating_sub(1)
+                } else {
+                    0
+                };
+                self.queue_state
+                    .jump_selection(index, self.queue_titles.len());
+                None
+            }
+            (ActiveView::Settings, FocusArea::ViewPrimary) => {
+                let index = if to_end {
+                    self.settings_state.lines.len().saturating_sub(1)
+                } else {
+                    0
+                };
+                self.settings_state.jump_selection(index);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// 返回当前视图是否需要远端懒加载。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `bool`：需要加载时为 true
+    pub fn view_needs_load(&self) -> bool {
+        match self.active_view {
+            ActiveView::Songs => self.songs_state.needs_initial_load(),
+            ActiveView::Artists => self.artists_state.needs_initial_load(),
+            ActiveView::Albums => self.albums_state.needs_initial_load(),
+            ActiveView::Settings => self.settings_state.needs_initial_load(),
+            _ => false,
+        }
+    }
+
+    /// 当前选中、可用于入队的歌曲。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Option<(i64, String)>`：song_id + title
+    pub fn selected_queueable_song(&self) -> Option<(i64, String)> {
+        match (self.active_view, self.focus) {
+            (ActiveView::Songs, _) => self
+                .songs_state
+                .selected_song()
+                .map(|song| (song.id, song.title.clone())),
+            (ActiveView::Search, FocusArea::ViewPrimary) => self
+                .search_state
+                .selected_song()
+                .map(|song| (song.id, song.title.clone())),
+            (ActiveView::Artists, FocusArea::ViewSecondary) => self
+                .artists_state
+                .selected_song()
+                .map(|song| (song.id, song.title.clone())),
+            (ActiveView::Albums, FocusArea::ViewSecondary) => self
+                .albums_state
+                .selected_song()
+                .map(|song| (song.id, song.title.clone())),
+            _ => None,
+        }
+    }
+
     /// 用远端快照刷新本地状态。
     ///
     /// # 参数
@@ -344,6 +715,7 @@ impl App {
         let current_song = snapshot.current_song.clone();
         self.current_track_song_id = current_song.as_ref().map(|song| song.song_id);
         self.queue_titles = snapshot.queue_preview.clone();
+        self.queue_state.clamp_to_len(self.queue_titles.len());
         self.runtime.generation = snapshot.version;
         self.runtime.playback_state = snapshot.playback_state.clone();
         self.runtime.current_song_id = current_song.as_ref().map(|song| song.song_id);
@@ -705,7 +1077,7 @@ impl App {
         self.apply_snapshot(player);
         self.active_task = active_task;
         self.apply_playlist_browser_snapshot(playlist_browser);
-        self.active_view = ActiveView::Playlist;
+        // 不强制重置 active_view：多视图切换应在用户操作下保留。
 
         let selected_still_exists = self
             .selected_playlist_name
