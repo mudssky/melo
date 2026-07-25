@@ -3,7 +3,7 @@
   "name": "tui-cover-art",
   "title": "TUI 封面艺术显示",
   "description": "设计§12：TUI 封面为增强项非一期核心；接入 daemon 封面 API。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
