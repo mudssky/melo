@@ -376,7 +376,7 @@ pnpm --filter @melo/web build
 # 构建并拷贝 sidecar 二进制（debug）后启动桌面开发
 pnpm desktop:dev
 
-# 仅编译检查桌面壳
+# 确保 triple 二进制存在后 cargo check 壳 crate
 pnpm desktop:check
 
 # 准备 release sidecar + 打包
@@ -385,9 +385,10 @@ pnpm desktop:build
 
 说明：
 
-- 开发态 WebView 连 Vite `http://localhost:5173`；生产嵌入 `apps/web/dist`
-- sidecar 命令：`melo daemon run`，默认 `http://127.0.0.1:38123`
-- 退出 app 会先请求 daemon 优雅关闭，再 kill 子进程
+- 开发态 WebView 连 Vite **`http://localhost:5174`**；生产嵌入 `apps/web/dist`（`base: ./`）
+- sidecar：`melo daemon run` @ `http://127.0.0.1:38123`；端口已占用则**复用**、不二次 spawn
+- 纯 Web 仍用 `pnpm --filter @melo/web dev`（不强制桌面脚本）
+- **未签名** macOS/Windows 分发限制见 [src-tauri/README.md](./src-tauri/README.md)
 - 详细说明见 [src-tauri/README.md](./src-tauri/README.md)
 
 ## 项目文档

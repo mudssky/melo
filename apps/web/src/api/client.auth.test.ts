@@ -8,7 +8,10 @@ import {
   buildAuthHeaders,
   clearStoredApiToken,
   clearUnauthorizedFlag,
+  DEFAULT_MELO_BASE_URL,
+  getBaseUrl,
   getStoredApiToken,
+  isTauriRuntime,
   isUnauthorizedError,
   isUnauthorizedFlagSet,
   setStoredApiToken,
@@ -115,5 +118,25 @@ describe('api token storage', () => {
       'http://127.0.0.1:38123',
     )
     expect(localStorage.getItem(API_TOKEN_STORAGE_KEY)).toBe('x')
+  })
+})
+
+describe('Tauri desktop baseURL', () => {
+  afterEach(() => {
+    localStorage.clear()
+    Reflect.deleteProperty(window, '__TAURI_INTERNALS__')
+  })
+
+  it('isTauriRuntime 检测内部标记', () => {
+    expect(isTauriRuntime()).toBe(false)
+    ;(window as Window & { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ =
+      {}
+    expect(isTauriRuntime()).toBe(true)
+  })
+
+  it('桌面壳默认 baseURL 为 38123（无 localStorage）', () => {
+    ;(window as Window & { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ =
+      {}
+    expect(getBaseUrl()).toBe(DEFAULT_MELO_BASE_URL)
   })
 })
