@@ -67,4 +67,6 @@ Wave3：Web/库稳后再做
 
 ## 相关
 
+- **一键 HTTP 冒烟**：`scripts/acceptance/README.md`（`./scripts/acceptance/smoke-playback.sh`）
+
 - 远端多设备：`docs/roadmap-remote-multi-device.md`（`07-26-remote-multi-device`）
