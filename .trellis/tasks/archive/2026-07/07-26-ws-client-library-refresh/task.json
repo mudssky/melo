@@ -3,7 +3,7 @@
   "name": "ws-client-library-refresh",
   "title": "Web 订阅库/歌单变更自动刷新",
   "description": "接 EventBus 已有 Library/Playlist 事件，列表与详情免 F5。Wave1。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "fullstack",
   "scope": [
     "apps/web",
@@ -15,7 +15,7 @@
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-26",
-  "completedAt": null,
+  "completedAt": "2026-07-26",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
