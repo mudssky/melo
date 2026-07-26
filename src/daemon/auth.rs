@@ -44,10 +44,23 @@ impl AuthRole {
 }
 
 /// 插入 request extensions 的当前主体。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthPrincipal {
     /// 解析到的角色。
     pub role: AuthRole,
+    /// 分享链主体（若以 share token 认证）。
+    pub share: Option<SharePrincipal>,
+}
+
+/// 分享链注入的 scope 信息。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharePrincipal {
+    /// 分享公开 id。
+    pub id: String,
+    /// `library` 或 `playlist`。
+    pub scope_kind: String,
+    /// playlist 名。
+    pub scope_ref: Option<String>,
 }
 
 /// 非 loopback 绑定前的鉴权硬校验。
@@ -291,22 +304,77 @@ pub async fn auth_middleware(
     }
 
     let query_token = extract_query_token(request.uri());
-    let role = resolve_role_from_request(
-        &state.settings.auth,
-        request.headers(),
-        query_token.as_deref(),
-    );
+    let presented = extract_bearer_token(request.headers())
+        .map(|s| s.to_string())
+        .or(query_token);
 
-    let Some(role) = role else {
-        return ApiError::unauthorized().into_response();
+    let principal = match resolve_principal(&state, presented.as_deref()).await {
+        Ok(Some(p)) => p,
+        Ok(None) => return ApiError::unauthorized().into_response(),
+        Err(_) => return ApiError::unauthorized().into_response(),
     };
 
-    if requires_admin(request.method(), request.uri().path()) && !is_admin(role) {
+    if requires_admin(request.method(), request.uri().path()) && !is_admin(principal.role) {
         return ApiError::forbidden().into_response();
     }
 
-    request.extensions_mut().insert(AuthPrincipal { role });
+    if let Some(share) = principal.share.as_ref()
+        && let Err(err) = crate::daemon::authz::enforce_share_scope(
+            share,
+            request.method(),
+            request.uri().path(),
+        )
+    {
+        return err.into_response();
+    }
+
+    // playlist scope 的 stream 成员校验在 handler 侧；此处拦明显越权 path
+    request.extensions_mut().insert(principal);
     next.run(request).await
+}
+
+/// 解析静态 token 或有效 share token。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `presented`：Bearer/query 明文
+///
+/// # 返回值
+/// - `MeloResult<Option<AuthPrincipal>>`：None 表示未认证
+async fn resolve_principal(
+    state: &AppState,
+    presented: Option<&str>,
+) -> MeloResult<Option<AuthPrincipal>> {
+    let auth = &state.settings.auth;
+    if let Some(token) = presented.map(str::trim).filter(|t| !t.is_empty()) {
+        if let Some(role) = resolve_role(auth, token) {
+            return Ok(Some(AuthPrincipal {
+                role,
+                share: None,
+            }));
+        }
+        if let Some(share) = state.shares.find_valid_by_token(token).await? {
+            return Ok(Some(AuthPrincipal {
+                role: AuthRole::Listener,
+                share: Some(SharePrincipal {
+                    id: share.id,
+                    scope_kind: share.scope.as_str().to_string(),
+                    scope_ref: share.scope_ref,
+                }),
+            }));
+        }
+        // 有出示凭证但全不匹配
+        if auth.enabled {
+            return Ok(None);
+        }
+    }
+    if !auth.enabled {
+        return Ok(Some(AuthPrincipal {
+            role: AuthRole::Admin,
+            share: None,
+        }));
+    }
+    Ok(None)
 }
 
 /// WebSocket 升级前的鉴权结果。
@@ -354,59 +422,6 @@ fn decide_ws_auth(
     WsAuthDecision::PendingFirstFrame
 }
 
-/// 在升级后 3 秒内等待首帧 auth（接受 admin 或 listener token）。
-///
-/// # 参数
-/// - `socket`：已升级的 WebSocket
-/// - `auth`：鉴权配置
-///
-/// # 返回值
-/// - `bool`：鉴权成功为 true；超时/失败时已发送错误并关闭连接
-async fn wait_first_frame_auth(socket: &mut WebSocket, auth: &AuthSettings) -> bool {
-    let deadline = tokio::time::sleep(Duration::from_secs(3));
-    tokio::pin!(deadline);
-
-    loop {
-        tokio::select! {
-            _ = &mut deadline => {
-                let _ = send_ws_unauthorized(socket).await;
-                let _ = socket.close().await;
-                return false;
-            }
-            message = socket.recv() => {
-                match message {
-                    Some(Ok(Message::Text(text))) => {
-                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-                            let is_auth = value
-                                .get("type")
-                                .and_then(|item| item.as_str())
-                                == Some("auth");
-                            let token = value
-                                .get("token")
-                                .and_then(|item| item.as_str())
-                                .unwrap_or("");
-                            if is_auth && resolve_role(auth, token).is_some() {
-                                return true;
-                            }
-                        }
-                        let _ = send_ws_unauthorized(socket).await;
-                        let _ = socket.close().await;
-                        return false;
-                    }
-                    Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => {}
-                    Some(Ok(Message::Close(_))) | None => return false,
-                    Some(Ok(_)) => {
-                        let _ = send_ws_unauthorized(socket).await;
-                        let _ = socket.close().await;
-                        return false;
-                    }
-                    Some(Err(_)) => return false,
-                }
-            }
-        }
-    }
-}
-
 /// 向 WebSocket 客户端发送 unauthorized 错误帧（不回显 token）。
 ///
 /// # 参数
@@ -445,17 +460,83 @@ where
     F: FnOnce(WebSocket, AppState) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
+    // 静态 token 快速路径；否则升级后异步解析 share / 首帧。
     match decide_ws_auth(&state.settings.auth, headers, query_token) {
         WsAuthDecision::Allow => socket.on_upgrade(move |websocket| handler(websocket, state)),
-        WsAuthDecision::Deny => ApiError::unauthorized().into_response(),
-        WsAuthDecision::PendingFirstFrame => {
-            let auth = state.settings.auth.clone();
+        WsAuthDecision::Deny => {
+            // 可能是 share token：升级后用 resolve_principal 再判
+            let presented = extract_bearer_token(headers)
+                .map(|s| s.to_string())
+                .or_else(|| query_token.map(|s| s.to_string()));
             socket.on_upgrade(move |mut websocket| async move {
-                if !wait_first_frame_auth(&mut websocket, &auth).await {
-                    return;
+                match resolve_principal(&state, presented.as_deref()).await {
+                    Ok(Some(_)) => handler(websocket, state).await,
+                    _ => {
+                        let _ = send_ws_unauthorized(&mut websocket).await;
+                        let _ = websocket.close().await;
+                    }
                 }
-                handler(websocket, state).await;
             })
+        }
+        WsAuthDecision::PendingFirstFrame => {
+            socket.on_upgrade(move |mut websocket| async move {
+                let token = wait_first_frame_token(&mut websocket).await;
+                let Some(token) = token else {
+                    return;
+                };
+                match resolve_principal(&state, Some(&token)).await {
+                    Ok(Some(_)) => handler(websocket, state).await,
+                    _ => {
+                        let _ = send_ws_unauthorized(&mut websocket).await;
+                        let _ = websocket.close().await;
+                    }
+                }
+            })
+        }
+    }
+}
+
+/// 等待首帧 auth 并返回 token 明文；失败时已关闭连接。
+///
+/// # 参数
+/// - `socket`：WebSocket
+///
+/// # 返回值
+/// - `Option<String>`：token
+async fn wait_first_frame_token(socket: &mut WebSocket) -> Option<String> {
+    let deadline = tokio::time::sleep(Duration::from_secs(3));
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            _ = &mut deadline => {
+                let _ = send_ws_unauthorized(socket).await;
+                let _ = socket.close().await;
+                return None;
+            }
+            message = socket.recv() => {
+                match message {
+                    Some(Ok(Message::Text(text))) => {
+                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                            let is_auth = value.get("type").and_then(|i| i.as_str()) == Some("auth");
+                            let token = value.get("token").and_then(|i| i.as_str()).unwrap_or("").to_string();
+                            if is_auth && !token.is_empty() {
+                                return Some(token);
+                            }
+                        }
+                        let _ = send_ws_unauthorized(socket).await;
+                        let _ = socket.close().await;
+                        return None;
+                    }
+                    Some(Ok(Message::Ping(_))) | Some(Ok(Message::Pong(_))) => {}
+                    Some(Ok(Message::Close(_))) | None => return None,
+                    Some(Ok(_)) => {
+                        let _ = send_ws_unauthorized(socket).await;
+                        let _ = socket.close().await;
+                        return None;
+                    }
+                    Some(Err(_)) => return None,
+                }
+            }
         }
     }
 }

@@ -155,6 +155,14 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::system::me),
         )
         .route(
+            "/api/shares",
+            axum::routing::get(crate::api::shares::list).post(crate::api::shares::create),
+        )
+        .route(
+            "/api/shares/{id}",
+            axum::routing::delete(crate::api::shares::revoke),
+        )
+        .route(
             "/api/player/status",
             axum::routing::get(crate::api::player::status),
         )

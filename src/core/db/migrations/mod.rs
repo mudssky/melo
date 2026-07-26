@@ -4,3 +4,4 @@ pub mod m20260411_000003_ephemeral_playlists;
 pub mod m20260725_000004_player_session_modes;
 pub mod m20260726_000005_song_timed_lines;
 pub mod m20260726_000006_play_history;
+pub mod m20260726_000007_share_links;

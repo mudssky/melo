@@ -7,3 +7,4 @@ pub mod player_sessions;
 pub mod playlist_entries;
 pub mod playlists;
 pub mod songs;
+pub mod share_links;

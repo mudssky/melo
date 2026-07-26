@@ -2,7 +2,7 @@ use std::io::SeekFrom;
 use std::path::{Component, Path, PathBuf};
 
 use axum::body::Body;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Extension, Path as AxumPath, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -10,6 +10,7 @@ use tokio_util::io::ReaderStream;
 
 use crate::api::error::ApiError;
 use crate::daemon::app::AppState;
+use crate::daemon::auth::AuthPrincipal;
 use crate::domain::library::repository::LibraryRepository;
 
 #[cfg(test)]
@@ -272,6 +273,7 @@ async fn open_range_body(path: &Path, start: u64, len: u64) -> Result<Body, ApiE
 )]
 pub async fn stream_song(
     State(state): State<AppState>,
+    Extension(principal): Extension<AuthPrincipal>,
     AxumPath(song_id): AxumPath<i64>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
@@ -279,6 +281,24 @@ pub async fn stream_song(
     // backend exists. Unknown query keys are ignored today (forward-compatible).
     // Range: clients (HTMLAudio) may send `Range: bytes=` for seek; we answer 206 +
     // Accept-Ranges: bytes. Verified by `src/api/library_stream/tests.rs`.
+    if let Some(share) = principal.share.as_ref() {
+        if share.scope_kind == "playlist" {
+            let name = share
+                .scope_ref
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(ApiError::forbidden)?;
+            let allowed = state
+                .shares
+                .playlist_contains_song(name, song_id)
+                .await
+                .map_err(ApiError::from)?;
+            if !allowed {
+                return Err(ApiError::forbidden());
+            }
+        }
+    }
     let repo = LibraryRepository::new(state.settings.clone());
     let record = repo
         .track_content(song_id)

@@ -94,6 +94,7 @@ toml = "0.8"
 sqlparser = "0.62"
 wasmtime = "28"
 wat = "1"
+sha2 = "0.10"
 
 [profile.dev]
 debug = true

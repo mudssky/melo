@@ -2231,6 +2231,103 @@
         }
       }
     },
+    "/api/shares": {
+      "get": {
+        "tags": [
+          "crate::api::shares"
+        ],
+        "summary": "列出分享（admin，无明文）。",
+        "description": "# 参数\n- `state`：应用状态\n- `principal`：主体\n\n# 返回值\n- `Result<Json<ApiResponse<Vec<ShareListItem>>>, ApiError>`",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "分享列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_ShareListItem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "crate::api::shares"
+        ],
+        "summary": "创建只读分享链接（admin）。",
+        "description": "# 参数\n- `state`：应用状态\n- `principal`：主体\n- `request`：创建体\n\n# 返回值\n- `Result<Json<ApiResponse<CreateShareResponse>>, ApiError>`",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功，token 仅此一次",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CreateShareResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证"
+          },
+          "403": {
+            "description": "无权限"
+          }
+        }
+      }
+    },
+    "/api/shares/{id}": {
+      "delete": {
+        "tags": [
+          "crate::api::shares"
+        ],
+        "summary": "撤销分享（admin）。",
+        "description": "# 参数\n- `state`：应用状态\n- `principal`：主体\n- `id`：公开 id\n\n# 返回值\n- `Result<Json<ApiResponse<serde_json::Value>>, ApiError>`",
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "分享公开 id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已撤销",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "不存在"
+          }
+        }
+      }
+    },
     "/api/sources": {
       "get": {
         "tags": [
@@ -2727,6 +2824,72 @@
               "runtime": {
                 "$ref": "#/components/schemas/PlaybackRuntimeSnapshot",
                 "description": "初始化时的播放运行时快照。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_CreateShareResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "创建分享响应（含一次性明文 token）。",
+            "required": [
+              "id",
+              "token",
+              "url_hint",
+              "scope_kind",
+              "expires_at"
+            ],
+            "properties": {
+              "expires_at": {
+                "type": "string",
+                "description": "过期时间。"
+              },
+              "id": {
+                "type": "string",
+                "description": "公开 id。"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "标签。"
+              },
+              "scope_kind": {
+                "type": "string",
+                "description": "范围。"
+              },
+              "scope_ref": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "范围引用。"
+              },
+              "token": {
+                "type": "string",
+                "description": "明文 token（仅创建时返回）。"
+              },
+              "url_hint": {
+                "type": "string",
+                "description": "建议的分享 URL 片段（host 由客户端拼）。"
               }
             }
           },
@@ -3301,6 +3464,20 @@
               "role": {
                 "type": "string",
                 "description": "当前角色：`admin` 或 `listener`；鉴权关闭时为 `admin`。"
+              },
+              "share_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "分享链 id（非分享主体时为 null）。"
+              },
+              "share_scope": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "分享 scope kind。"
               }
             }
           },
@@ -4394,6 +4571,83 @@
           }
         }
       },
+      "ApiResponse_Vec_ShareListItem": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "列表项（无明文 token）。",
+              "required": [
+                "id",
+                "scope_kind",
+                "expires_at",
+                "created_at",
+                "use_count"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "description": "创建时间。"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "description": "过期。"
+                },
+                "id": {
+                  "type": "string",
+                  "description": "公开 id。"
+                },
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "标签。"
+                },
+                "revoked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "撤销时间。"
+                },
+                "scope_kind": {
+                  "type": "string",
+                  "description": "范围。"
+                },
+                "scope_ref": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "范围引用。"
+                },
+                "use_count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "使用次数。"
+                }
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ArtworkRefSnapshot": {
         "type": "object",
         "description": "当前曲目封面引用快照。",
@@ -4461,6 +4715,89 @@
           "runtime": {
             "$ref": "#/components/schemas/PlaybackRuntimeSnapshot",
             "description": "初始化时的播放运行时快照。"
+          }
+        }
+      },
+      "CreateShareRequest": {
+        "type": "object",
+        "description": "创建分享请求。",
+        "required": [
+          "scope"
+        ],
+        "properties": {
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选标签。"
+          },
+          "scope": {
+            "type": "string",
+            "description": "`library` 或 `playlist`。"
+          },
+          "scope_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "playlist 名（scope=playlist 时必填）。"
+          },
+          "ttl_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "有效小时数，默认 24。",
+            "minimum": 0
+          }
+        }
+      },
+      "CreateShareResponse": {
+        "type": "object",
+        "description": "创建分享响应（含一次性明文 token）。",
+        "required": [
+          "id",
+          "token",
+          "url_hint",
+          "scope_kind",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "description": "过期时间。"
+          },
+          "id": {
+            "type": "string",
+            "description": "公开 id。"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "标签。"
+          },
+          "scope_kind": {
+            "type": "string",
+            "description": "范围。"
+          },
+          "scope_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "范围引用。"
+          },
+          "token": {
+            "type": "string",
+            "description": "明文 token（仅创建时返回）。"
+          },
+          "url_hint": {
+            "type": "string",
+            "description": "建议的分享 URL 片段（host 由客户端拼）。"
           }
         }
       },
@@ -5204,6 +5541,20 @@
           "role": {
             "type": "string",
             "description": "当前角色：`admin` 或 `listener`；鉴权关闭时为 `admin`。"
+          },
+          "share_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "分享链 id（非分享主体时为 null）。"
+          },
+          "share_scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "分享 scope kind。"
           }
         }
       },
@@ -6231,6 +6582,61 @@
           "target": {
             "type": "string",
             "description": "目标位置：纯数字表示绝对秒，`+N`/`-N` 表示相对偏移，支持 `s`/`m` 后缀。"
+          }
+        }
+      },
+      "ShareListItem": {
+        "type": "object",
+        "description": "列表项（无明文 token）。",
+        "required": [
+          "id",
+          "scope_kind",
+          "expires_at",
+          "created_at",
+          "use_count"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "description": "创建时间。"
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "过期。"
+          },
+          "id": {
+            "type": "string",
+            "description": "公开 id。"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "标签。"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "撤销时间。"
+          },
+          "scope_kind": {
+            "type": "string",
+            "description": "范围。"
+          },
+          "scope_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "范围引用。"
+          },
+          "use_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "使用次数。"
           }
         }
       },
