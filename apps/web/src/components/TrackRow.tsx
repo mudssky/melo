@@ -23,6 +23,12 @@ export type TrackRowProps = {
   active?: boolean
   /** 加入队列或点播进行中。 */
   queuePending?: boolean
+  /** 是否处于多选选中态。 */
+  selected?: boolean
+  /** 是否展示多选 checkbox。 */
+  selectable?: boolean
+  /** 切换多选；与主播放分离。 */
+  onToggleSelect?: (track: TrackRowData) => void
   /** 主区域点击：立即播放（Insert-as-current）。 */
   onPlay?: (track: TrackRowData) => void
   /** 「+」按钮：仅加入队列。 */
@@ -59,6 +65,9 @@ export function TrackRow({
   track,
   active = false,
   queuePending = false,
+  selected = false,
+  selectable = false,
+  onToggleSelect,
   onPlay,
   onAddToQueue,
   onOpenDetail,
@@ -68,7 +77,26 @@ export function TrackRow({
       className={active ? `${styles.row} ${styles.rowActive}` : styles.row}
       data-testid="track-row"
       data-song-id={track.id}
+      data-selected={selected ? 'true' : 'false'}
     >
+      {selectable ? (
+        <label className={styles.selectHit} data-testid="track-select-label">
+          <input
+            type="checkbox"
+            className={styles.checkbox}
+            checked={selected}
+            onChange={() => {
+              onToggleSelect?.(track)
+            }}
+            onClick={(event) => {
+              // 避免冒泡到父级列表手势
+              event.stopPropagation()
+            }}
+            aria-label={`选择 ${track.title}`}
+            data-testid="track-select"
+          />
+        </label>
+      ) : null}
       <button
         type="button"
         className={styles.main}

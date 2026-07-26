@@ -270,6 +270,16 @@ describe('Library pages', () => {
             }),
           }
         }
+        if (url.includes('/api/playlists')) {
+          return {
+            ok: true,
+            json: async () => ({
+              code: 0,
+              msg: 'ok',
+              data: [{ name: 'Favorites', kind: 'static', count: 0 }],
+            }),
+          }
+        }
         return {
           ok: false,
           status: 404,
