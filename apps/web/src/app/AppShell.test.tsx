@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactElement, ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -420,5 +421,46 @@ describe('AppShell + PlayerBar', () => {
     const bar = getPlayerBar()
     expect(within(bar).getByTestId('play-pause-button')).toBeDisabled()
     expect(within(bar).getByTestId('seek-bar')).toBeDisabled()
+  })
+
+  it('打开/关闭移动导航抽屉', async () => {
+    const user = userEvent.setup()
+    const snapshot = makeSnapshot()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/api/system/health')) {
+          return healthOkResponse()
+        }
+        if (url.includes('/api/player/status')) {
+          return playerStatusResponse(snapshot)
+        }
+        if (url.includes('/api/tasks')) {
+          return {
+            ok: true,
+            json: async () => ({ code: 0, msg: 'ok', data: { task: null } }),
+          }
+        }
+        return { ok: false, status: 404, json: async () => ({}) }
+      }),
+    )
+
+    renderWithProviders(
+      <AppShell>
+        <div>主内容</div>
+      </AppShell>,
+    )
+
+    expect(screen.getByTestId('desktop-sidebar')).toBeInTheDocument()
+    expect(screen.queryByTestId('mobile-nav-drawer')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('nav-menu-button'))
+    expect(screen.getByTestId('mobile-nav-drawer')).toBeInTheDocument()
+    expect(screen.getByTestId('mobile-nav-panel')).toBeInTheDocument()
+    expect(screen.getByTestId('player-bar')).toBeInTheDocument()
+
+    await user.click(screen.getByTestId('nav-drawer-close'))
+    expect(screen.queryByTestId('mobile-nav-drawer')).not.toBeInTheDocument()
   })
 })
