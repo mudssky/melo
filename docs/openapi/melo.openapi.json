@@ -1629,8 +1629,34 @@
           "crate::api::queue"
         ],
         "summary": "批量向队列尾部追加歌曲。",
-        "description": "# 参数\n- `state`：应用状态\n- `request`：追加请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：用于解析播放域\n- `request`：追加请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
         "operationId": "add",
+        "parameters": [
+          {
+            "name": "X-Melo-Client-Id",
+            "in": "header",
+            "description": "客户端 UUID，local 域隔离键",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "X-Melo-Playback-Target",
+            "in": "header",
+            "description": "client | server",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -1671,7 +1697,7 @@
           "crate::api::queue"
         ],
         "summary": "清空整个播放队列。",
-        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：播放域头\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
         "operationId": "clear",
         "responses": {
           "200": {
@@ -1703,7 +1729,7 @@
           "crate::api::queue"
         ],
         "summary": "在指定位置插入歌曲。",
-        "description": "# 参数\n- `state`：应用状态\n- `request`：插入请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：播放域头\n- `request`：插入请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
         "operationId": "insert",
         "requestBody": {
           "content": {
@@ -1755,7 +1781,7 @@
           "crate::api::queue"
         ],
         "summary": "移动指定队列项。",
-        "description": "# 参数\n- `state`：应用状态\n- `request`：移动请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：播放域头\n- `request`：移动请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
         "operationId": "move_item",
         "requestBody": {
           "content": {
@@ -1806,8 +1832,8 @@
         "tags": [
           "crate::api::queue"
         ],
-        "summary": "选择指定队列索引并播放。",
-        "description": "# 参数\n- `state`：应用状态\n- `request`：播放请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "summary": "选择指定队列索引并播放（仅 server 域出声；client 域拒绝）。",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：播放域头\n- `request`：播放请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
         "operationId": "play_index",
         "requestBody": {
           "content": {
@@ -1869,7 +1895,7 @@
           "crate::api::queue"
         ],
         "summary": "删除指定队列项。",
-        "description": "# 参数\n- `state`：应用状态\n- `request`：删除请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：播放域头\n- `request`：删除请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
         "operationId": "remove",
         "requestBody": {
           "content": {
@@ -1921,7 +1947,7 @@
           "crate::api::queue"
         ],
         "summary": "选择指定队列索引但不启动后端出声（供浏览器播放模式）。",
-        "description": "# 参数\n- `state`：应用状态\n- `request`：索引请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：播放域头\n- `request`：索引请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
         "operationId": "select_index",
         "requestBody": {
           "content": {
@@ -2136,6 +2162,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_DaemonStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/current": {
+      "get": {
+        "tags": [
+          "crate::api::tasks"
+        ],
+        "summary": "返回当前 runtime task 快照（与 TUI/Web 同源 store）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<TasksCurrentResponse>>, ApiError>`：当前任务或 null",
+        "operationId": "current",
+        "responses": {
+          "200": {
+            "description": "当前 runtime task",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TasksCurrentResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未授权",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "读取失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
                 }
               }
             }
@@ -3453,6 +3521,42 @@
               "noop": {
                 "type": "boolean",
                 "description": "是否为 no-op。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_TasksCurrentResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "当前运行时任务查询响应（单槽 store）。",
+            "properties": {
+              "task": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuntimeTaskSnapshot",
+                    "description": "当前活动任务；无任务时为 null。"
+                  }
+                ]
               }
             }
           },
@@ -5439,6 +5543,23 @@
           "name": {
             "type": "string",
             "description": "来源名称。"
+          }
+        }
+      },
+      "TasksCurrentResponse": {
+        "type": "object",
+        "description": "当前运行时任务查询响应（单槽 store）。",
+        "properties": {
+          "task": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RuntimeTaskSnapshot",
+                "description": "当前活动任务；无任务时为 null。"
+              }
+            ]
           }
         }
       },

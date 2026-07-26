@@ -13,6 +13,7 @@ pub mod observe;
 pub mod output;
 pub mod playlist;
 pub mod run;
+pub mod tasks_wait;
 pub mod tools_catalog;
 
 pub use run::run;

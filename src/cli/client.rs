@@ -268,6 +268,22 @@ impl ApiClient {
         self.send_and_decode(self.client.get(url)).await
     }
 
+    /// 读取当前 runtime task（单槽）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<crate::core::model::runtime_task::RuntimeTaskSnapshot>>`：当前任务
+    pub async fn tasks_current(
+        &self,
+    ) -> MeloResult<Option<crate::core::model::runtime_task::RuntimeTaskSnapshot>> {
+        let url = format!("{}/api/tasks/current", self.base_url);
+        let response: crate::api::tasks::TasksCurrentResponse =
+            self.send_and_decode(self.client.get(url)).await?;
+        Ok(response.task)
+    }
+
     /// 预览指定歌单。
     ///
     /// # 参数

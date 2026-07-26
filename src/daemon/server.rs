@@ -135,6 +135,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::bootstrap::show),
         )
         .route(
+            "/api/tasks/current",
+            axum::routing::get(crate::api::tasks::current),
+        )
+        .route(
             "/api/system/status",
             axum::routing::get(crate::api::system::status),
         )
