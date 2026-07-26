@@ -11,6 +11,10 @@ import {
 } from '@/api/queue'
 import type { PlayerSnapshot } from '@/api/types'
 import { runPlayerCommand } from '@/features/player/usePlaybackSync'
+import {
+  resolveQueueEmptyMessage,
+  usePlaybackStore,
+} from '@/stores/playbackStore'
 
 import styles from './PlayerBar.module.css'
 
@@ -27,6 +31,7 @@ type QueueSheetProps = {
 
 /**
  * 队列展开面板：当前曲高亮、播放索引、上移/下移、删除、清空确认。
+ * 首屏会反映 session 水合态（同步中 / 空会话 / 失败可重试）。
  *
  * @param props 组件属性
  * @returns QueueSheet 节点
@@ -40,6 +45,9 @@ export function QueueSheet({
   const [confirmClear, setConfirmClear] = useState(false)
   const [pending, setPending] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const sessionPhase = usePlaybackStore((s) => s.sessionPhase)
+  const sessionError = usePlaybackStore((s) => s.sessionError)
+  const requestBootstrapRetry = usePlaybackStore((s) => s.requestBootstrapRetry)
 
   /**
    * 执行队列变更命令并写入播放 store。
@@ -52,8 +60,8 @@ export function QueueSheet({
       setPending(true)
       setErrorMessage(null)
       try {
-        const snapshot = await runPlayerCommand(command)
-        if (!snapshot) {
+        const next = await runPlayerCommand(command)
+        if (!next) {
           setErrorMessage('队列操作失败')
         }
       } finally {
@@ -73,6 +81,10 @@ export function QueueSheet({
     index,
     key: `queue:${index}:${title}`,
   }))
+  const emptyMessage =
+    rows.length > 0 ? null : resolveQueueEmptyMessage(sessionPhase, true)
+  // 已有预览条目时立刻展示，避免 loading 挡住刚恢复的队列
+  const showList = rows.length > 0 && sessionPhase !== 'error'
 
   return (
     <div
@@ -151,9 +163,36 @@ export function QueueSheet({
         </div>
       ) : null}
 
-      {rows.length === 0 ? (
-        <p className={styles.queueEmpty}>队列为空</p>
-      ) : (
+      {sessionPhase === 'error' ? (
+        <div className={styles.queueSyncError} data-testid="queue-sync-error">
+          <p className={styles.queueError} role="alert">
+            {sessionError ?? '无法同步播放会话'}
+          </p>
+          <button
+            type="button"
+            className={styles.queueRetryButton}
+            data-testid="queue-sync-retry"
+            onClick={() => {
+              requestBootstrapRetry()
+            }}
+          >
+            重试同步
+          </button>
+        </div>
+      ) : null}
+
+      {emptyMessage ? (
+        <p
+          className={styles.queueEmpty}
+          data-testid={
+            sessionPhase === 'loading' ? 'queue-syncing' : 'queue-empty'
+          }
+        >
+          {emptyMessage}
+        </p>
+      ) : null}
+
+      {showList ? (
         <ul className={styles.queueList}>
           {rows.map((row) => {
             const active = currentIndex === row.index
@@ -245,7 +284,7 @@ export function QueueSheet({
             )
           })}
         </ul>
-      )}
+      ) : null}
     </div>
   )
 }

@@ -19,6 +19,8 @@ import {
 } from '@/features/player/remotePosition'
 import { resolveLocalSongLoadPlan } from '@/features/player/useLocalAudio'
 import {
+  applyHydratedSnapshot,
+  bootstrapPlayerSession,
   commandCycleQueuePlayMode,
   commandNext,
   commandPrev,
@@ -32,10 +34,13 @@ import {
   EMPTY_SNAPSHOT,
   getDurationSeconds,
   getPositionSeconds,
+  isEmptyPlayerSession,
   LOCAL_POSITION_GUARD_MS,
   mergeIncomingSnapshot,
   PLAYBACK_MODE_STORAGE_KEY,
   readStoredPlaybackMode,
+  resolveQueueEmptyMessage,
+  shouldAutoplayOnSessionRestore,
   usePlaybackStore,
   writeStoredPlaybackMode,
 } from '@/stores/playbackStore'
@@ -706,5 +711,127 @@ describe('mode-aware commands', () => {
     usePlaybackStore.getState().setMode('remote')
     usePlaybackStore.getState().reset()
     expect(usePlaybackStore.getState().mode).toBe('local')
+  })
+})
+
+describe('session bootstrap', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localAudioController.dispose()
+    usePlaybackStore.getState().reset()
+  })
+
+  it('成功 bootstrap 写入完整 queue/current/modes 并 mark ready', async () => {
+    const snapshot = makeSnapshot({
+      version: 9,
+      queue_len: 2,
+      queue_preview: ['A', 'B'],
+      queue_index: 1,
+      current_song: { song_id: 12, title: 'B', duration_seconds: 90 },
+      playback_state: 'playing',
+      repeat_mode: 'one',
+      shuffle_enabled: true,
+      position_seconds: 33,
+    })
+
+    const result = await bootstrapPlayerSession(async () => snapshot)
+    expect(result).toEqual(snapshot)
+
+    const state = usePlaybackStore.getState()
+    expect(state.sessionPhase).toBe('ready')
+    expect(state.sessionError).toBeNull()
+    expect(state.snapshot.queue_len).toBe(2)
+    expect(state.snapshot.queue_preview).toEqual(['A', 'B'])
+    expect(state.snapshot.queue_index).toBe(1)
+    expect(state.snapshot.current_song?.title).toBe('B')
+    expect(state.snapshot.repeat_mode).toBe('one')
+    expect(state.snapshot.shuffle_enabled).toBe(true)
+  })
+
+  it('空 session bootstrap 标记 ready 且 isEmpty', async () => {
+    const empty = makeSnapshot({
+      version: 2,
+      queue_len: 0,
+      queue_preview: [],
+      current_song: null,
+      playback_state: 'idle',
+    })
+    await bootstrapPlayerSession(async () => empty)
+    const state = usePlaybackStore.getState()
+    expect(state.sessionPhase).toBe('ready')
+    expect(isEmptyPlayerSession(state.snapshot)).toBe(true)
+    expect(resolveQueueEmptyMessage('ready', true)).toContain('队列为空')
+  })
+
+  it('bootstrap 失败写入 error；ready 后不再降级', async () => {
+    const failed = await bootstrapPlayerSession(async () => {
+      throw new Error('daemon offline')
+    })
+    expect(failed).toBeNull()
+    expect(usePlaybackStore.getState().sessionPhase).toBe('error')
+    expect(usePlaybackStore.getState().sessionError).toBe('daemon offline')
+
+    applyHydratedSnapshot(
+      makeSnapshot({
+        version: 3,
+        queue_len: 1,
+        queue_preview: ['X'],
+        current_song: { song_id: 1, title: 'X', duration_seconds: 10 },
+      }),
+    )
+    expect(usePlaybackStore.getState().sessionPhase).toBe('ready')
+
+    usePlaybackStore.getState().markSessionError('later poll failed')
+    expect(usePlaybackStore.getState().sessionPhase).toBe('ready')
+    expect(usePlaybackStore.getState().sessionError).toBeNull()
+  })
+
+  it('local 安静恢复：playing 快照不触发 autoplay / play intent', () => {
+    usePlaybackStore.getState().setMode('local')
+    const playSpy = vi.spyOn(HTMLAudioElement.prototype, 'play')
+    playSpy.mockResolvedValue(undefined)
+
+    applyHydratedSnapshot(
+      makeSnapshot({
+        version: 4,
+        playback_state: 'playing',
+        queue_len: 1,
+        queue_preview: ['Quiet'],
+        queue_index: 0,
+        current_song: { song_id: 77, title: 'Quiet', duration_seconds: 120 },
+        position_seconds: 18,
+      }),
+    )
+
+    // bootstrap 路径不调用 commandPlay；load 计划 autoplay=false
+    expect(shouldAutoplayOnSessionRestore()).toBe(false)
+    expect(
+      resolveLocalSongLoadPlan(
+        null,
+        77,
+        localAudioController.hasPlayIntent(),
+        localAudioController.isPlaying(),
+      ),
+    ).toEqual({ songId: 77, autoplay: false })
+
+    localAudioController.loadSong(77, shouldAutoplayOnSessionRestore())
+    expect(localAudioController.hasPlayIntent()).toBe(false)
+    expect(playSpy).not.toHaveBeenCalled()
+  })
+
+  it('requestBootstrapRetry 递增 token 并回到 loading', () => {
+    usePlaybackStore.getState().markSessionError('boom')
+    expect(usePlaybackStore.getState().sessionPhase).toBe('error')
+    const before = usePlaybackStore.getState().bootstrapRetryToken
+    usePlaybackStore.getState().requestBootstrapRetry()
+    expect(usePlaybackStore.getState().bootstrapRetryToken).toBe(before + 1)
+    expect(usePlaybackStore.getState().sessionPhase).toBe('loading')
+    expect(usePlaybackStore.getState().sessionError).toBeNull()
+  })
+
+  it('同步中文案与 loading 空态', () => {
+    expect(resolveQueueEmptyMessage('loading', true)).toContain('同步')
+    expect(resolveQueueEmptyMessage('error', true)).toBeNull()
+    expect(resolveQueueEmptyMessage('ready', false)).toBeNull()
   })
 })

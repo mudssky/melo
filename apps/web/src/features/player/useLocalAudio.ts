@@ -90,8 +90,18 @@ export function useLocalAudio(): LocalAudioViewState {
       localAudioController.hasPlayIntent(),
       localAudioController.isPlaying(),
     )
-    if (plan) {
-      localAudioController.loadSong(plan.songId, plan.autoplay)
+    if (!plan) {
+      return
+    }
+
+    // bootstrap / select 等安静路径：load 但不 play；可恢复进度
+    localAudioController.loadSong(plan.songId, plan.autoplay)
+    if (!plan.autoplay) {
+      const restored =
+        usePlaybackStore.getState().snapshot.position_seconds ?? 0
+      if (restored > 0) {
+        localAudioController.seek(restored)
+      }
     }
   }, [mode, currentSongId])
 
