@@ -3,7 +3,7 @@
   "name": "library-task-progress-ui",
   "title": "扫库与运行时任务进度 UI",
   "description": "Web/TUI 展示 scan/runtime task 进度与失败。Wave1。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "fullstack",
   "scope": [
     "apps/web",
@@ -14,7 +14,7 @@
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-26",
-  "completedAt": null,
+  "completedAt": "2026-07-26",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
