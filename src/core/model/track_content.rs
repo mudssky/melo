@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// 当前歌曲可供终端展示的封面摘要。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ArtworkSummary {
     /// 封面来源类型。
     pub source_kind: String,
@@ -12,7 +13,7 @@ pub struct ArtworkSummary {
 }
 
 /// 解析后的单行歌词时间轴。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct LyricLine {
     /// 该行歌词对应的秒数。
     pub timestamp_seconds: f64,
@@ -21,7 +22,7 @@ pub struct LyricLine {
 }
 
 /// 当前歌曲的低频内容快照。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct TrackContentSnapshot {
     /// 当前歌曲 ID。
     pub song_id: i64,

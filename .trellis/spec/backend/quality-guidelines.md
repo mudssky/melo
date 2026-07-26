@@ -52,8 +52,9 @@ mod tests;
 | `pnpm lint:ts` / `pnpm lint:rs` | 只读 lint（默认 `clippy -D warnings`，`--no-deps`） |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm test:ts` / `pnpm test:rs` | vitest / cargo test |
-| `pnpm qa` | 并行 `qa:ts` ∥ `qa:rs`（只读） |
-| `pnpm verify` | `qa` + `docs:api:check` |
+| `pnpm qa:code` | 并行 `qa:ts` ∥ `qa:rs`（只读） |
+| `pnpm qa` | `qa:code` + `docs:api:check`（契约门禁） |
+| `pnpm verify` | 等同 `pnpm qa` |
 | `pnpm lint:rs:ci` / `lint:rs:full` | 更重的 clippy 变体 |
 
 本地自动修复用 `format:*` / `lint:*:fix`——**不要**放进 `qa`。
@@ -63,6 +64,7 @@ OpenAPI：
 - 导出：`pnpm docs:api` → `src/bin/export_openapi.rs`
 - 漂移检查：`pnpm docs:api:check`
 - 契约文件入库：`docs/openapi/melo.openapi.json`
+- **改 HTTP 路由/handler/DTO 后必须** `pnpm docs:api` 再提交；`pnpm qa` 会跑 `docs:api:check` 拦截漂移
 
 ---
 

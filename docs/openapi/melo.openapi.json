@@ -9,6 +9,48 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/bootstrap": {
+      "get": {
+        "tags": [
+          "crate::api::bootstrap"
+        ],
+        "summary": "返回新客户端初始化所需的低频 bootstrap 快照。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<ClientBootstrapSnapshot>>, ApiError>`：bootstrap 快照响应",
+        "operationId": "show",
+        "responses": {
+          "200": {
+            "description": "客户端 bootstrap 快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClientBootstrapSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未授权",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "聚合失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/library/albums": {
       "get": {
         "tags": [
@@ -335,6 +377,51 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/library/songs/{id}/artwork": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "返回歌曲封面字节（支持 full/thumb，以及简单 Range）。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n- `query`：尺寸参数\n- `headers`：请求头（读取 Range）\n\n# 返回值\n- `Result<Response, ApiError>`：图片字节或 404",
+        "operationId": "song_artwork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "尺寸：`thumb` 或 `full`（默认 full）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "封面图片字节"
+          },
+          "206": {
+            "description": "封面图片字节（Range）"
+          },
+          "404": {
+            "description": "无封面"
           }
         }
       }
@@ -779,6 +866,90 @@
           },
           "500": {
             "description": "跳转失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/skip-next": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "切到下一首但不启动后端出声（浏览器播放模式）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新快照",
+        "operationId": "skip_next",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/skip-prev": {
+      "post": {
+        "tags": [
+          "crate::api::player"
+        ],
+        "summary": "切到上一首但不启动后端出声（浏览器播放模式）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新快照",
+        "operationId": "skip_prev",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
             "content": {
               "application/json": {
                 "schema": {
@@ -1744,6 +1915,143 @@
         }
       }
     },
+    "/api/queue/select": {
+      "post": {
+        "tags": [
+          "crate::api::queue"
+        ],
+        "summary": "选择指定队列索引但不启动后端出声（供浏览器播放模式）。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：索引请求\n\n# 返回值\n- `Json<PlayerSnapshot>`：最新播放器快照",
+        "operationId": "select_index",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueIndexRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlayerSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sources": {
+      "get": {
+        "tags": [
+          "crate::api::source"
+        ],
+        "summary": "返回当前可播放来源列表。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<Vec<PlaylistListItem>>>, ApiError>`：来源列表响应",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "可播放来源列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_PlaylistListItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未授权",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sources/tracks": {
+      "get": {
+        "tags": [
+          "crate::api::source"
+        ],
+        "summary": "返回指定来源内的歌曲列表。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：来源查询参数\n\n# 返回值\n- `Result<Json<ApiResponse<Vec<QueueItem>>>, ApiError>`：来源曲目列表响应",
+        "operationId": "tracks",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "来源名称。",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "来源内曲目列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Vec_QueueItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未授权",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "来源不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/system/config": {
       "get": {
         "tags": [
@@ -1785,7 +2093,10 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {}
+        ]
       }
     },
     "/api/system/shutdown": {
@@ -1825,6 +2136,114 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_DaemonStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tracks/content": {
+      "get": {
+        "tags": [
+          "crate::api::track"
+        ],
+        "summary": "返回指定歌曲的低频内容快照。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：曲目内容查询参数\n\n# 返回值\n- `Result<Json<ApiResponse<TrackContentSnapshot>>, ApiError>`：曲目内容响应",
+        "operationId": "content",
+        "parameters": [
+          {
+            "name": "song_id",
+            "in": "query",
+            "description": "歌曲 ID。",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "曲目内容快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TrackContentSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未授权",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "歌曲不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tracks/refresh": {
+      "get": {
+        "tags": [
+          "crate::api::track"
+        ],
+        "summary": "强制刷新并返回指定歌曲的低频内容快照。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：曲目内容查询参数\n\n# 返回值\n- `Result<Json<ApiResponse<TrackContentSnapshot>>, ApiError>`：刷新后的曲目内容响应",
+        "operationId": "refresh",
+        "parameters": [
+          {
+            "name": "song_id",
+            "in": "query",
+            "description": "歌曲 ID。",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "刷新后的曲目内容快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TrackContentSnapshot"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未授权",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "歌曲不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
                 }
               }
             }
@@ -1879,6 +2298,21 @@
         }
       }
     },
+    "/api/ws/playback/runtime": {
+      "get": {
+        "tags": [
+          "crate::api::ws"
+        ],
+        "summary": "升级为轻量播放运行时 WebSocket 连接。",
+        "description": "# 参数\n- `socket`：WebSocket 升级请求\n- `state`：应用状态\n\n# 返回值\n- `Response`：升级响应\n升级为远端播放运行时 WebSocket 连接。\n\n# 参数\n- `socket`：升级请求\n- `State(state)`：应用状态\n- `headers`：升级请求头\n- `Query(query)`：可选 token\n\n# 返回值\n- `Response`：升级响应",
+        "operationId": "playback_runtime_updates",
+        "responses": {
+          "101": {
+            "description": "升级为播放运行时快照 WebSocket 流"
+          }
+        }
+      }
+    },
     "/api/ws/player": {
       "get": {
         "tags": [
@@ -1927,6 +2361,50 @@
   },
   "components": {
     "schemas": {
+      "ApiResponse_ClientBootstrapSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "新客户端初始化所需的低频 bootstrap 快照。",
+            "required": [
+              "runtime",
+              "default_playback_mode"
+            ],
+            "properties": {
+              "current_source_ref": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "初始化时当前播放来源引用。"
+              },
+              "default_playback_mode": {
+                "$ref": "#/components/schemas/PlaybackMode",
+                "description": "默认播放模式配置。"
+              },
+              "runtime": {
+                "$ref": "#/components/schemas/PlaybackRuntimeSnapshot",
+                "description": "初始化时的播放运行时快照。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_DaemonStatusResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -2096,6 +2574,7 @@
             "description": "歌词响应。",
             "required": [
               "song_id",
+              "timed",
               "lyrics_source_kind"
             ],
             "properties": {
@@ -2104,16 +2583,30 @@
                   "string",
                   "null"
                 ],
-                "description": "歌词原文。"
+                "description": "纯文本歌词（兼容字段，等同 plain）。"
               },
               "lyrics_source_kind": {
                 "type": "string",
                 "description": "歌词来源类型。"
               },
+              "plain": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "纯文本歌词。"
+              },
               "song_id": {
                 "type": "integer",
                 "format": "int64",
                 "description": "歌曲 ID。"
+              },
+              "timed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TimedLyricLineResponse"
+                },
+                "description": "时间轴歌词。"
               }
             }
           },
@@ -2428,6 +2921,108 @@
               "source_label": {
                 "type": "string",
                 "description": "启动上下文标签。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PlaybackRuntimeSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "daemon 远端播放模式下的轻量运行时快照。",
+            "required": [
+              "generation",
+              "playback_state",
+              "playback_mode",
+              "volume_percent",
+              "muted"
+            ],
+            "properties": {
+              "current_index": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "当前来源内索引。",
+                "minimum": 0
+              },
+              "current_song_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "当前歌曲 ID。"
+              },
+              "current_source_ref": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "当前播放来源引用。"
+              },
+              "duration_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "当前歌曲总秒数。"
+              },
+              "generation": {
+                "type": "integer",
+                "format": "int64",
+                "description": "当前运行时快照代次。",
+                "minimum": 0
+              },
+              "last_error_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "最近一次错误码。"
+              },
+              "muted": {
+                "type": "boolean",
+                "description": "当前是否静音。"
+              },
+              "playback_mode": {
+                "$ref": "#/components/schemas/PlaybackMode",
+                "description": "当前用户可见播放模式。"
+              },
+              "playback_state": {
+                "type": "string",
+                "description": "当前播放状态文本。"
+              },
+              "position_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "当前播放秒数。"
+              },
+              "volume_percent": {
+                "type": "integer",
+                "format": "int32",
+                "description": "当前音量百分比。",
+                "minimum": 0
               }
             }
           },
@@ -2867,6 +3462,76 @@
           }
         }
       },
+      "ApiResponse_TrackContentSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "当前歌曲的低频内容快照。",
+            "required": [
+              "song_id",
+              "title",
+              "lyrics",
+              "refresh_token"
+            ],
+            "properties": {
+              "artwork": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ArtworkSummary",
+                    "description": "当前歌曲封面摘要。"
+                  }
+                ]
+              },
+              "duration_seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "当前歌曲时长秒数。"
+              },
+              "lyrics": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LyricLine"
+                },
+                "description": "当前歌曲解析后的歌词时间轴。"
+              },
+              "refresh_token": {
+                "type": "string",
+                "description": "当前内容版本令牌。"
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "当前歌曲 ID。"
+              },
+              "title": {
+                "type": "string",
+                "description": "当前歌曲标题。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_TuiSnapshot": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3030,6 +3695,62 @@
           }
         }
       },
+      "ApiResponse_Vec_PlaylistListItem": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "歌单列表项快照。",
+              "required": [
+                "name",
+                "kind",
+                "count",
+                "is_current_playing_source",
+                "is_ephemeral"
+              ],
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "description": "歌曲数量。",
+                  "minimum": 0
+                },
+                "is_current_playing_source": {
+                  "type": "boolean",
+                  "description": "是否为当前播放来源。"
+                },
+                "is_ephemeral": {
+                  "type": "boolean",
+                  "description": "是否为临时歌单。"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "歌单类型。"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "歌单名称。"
+                }
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_Vec_PlaylistSummaryResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3083,6 +3804,60 @@
           }
         }
       },
+      "ApiResponse_Vec_QueueItem": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "播放队列中的单项。",
+              "required": [
+                "song_id",
+                "path",
+                "title"
+              ],
+              "properties": {
+                "duration_seconds": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "format": "double",
+                  "description": "时长。"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "文件路径。"
+                },
+                "song_id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "歌曲 ID。"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "标题。"
+                }
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ArtworkRefSnapshot": {
         "type": "object",
         "description": "当前曲目封面引用快照。",
@@ -3100,6 +3875,56 @@
               "null"
             ],
             "description": "封面来源路径。"
+          }
+        }
+      },
+      "ArtworkSummary": {
+        "type": "object",
+        "description": "当前歌曲可供终端展示的封面摘要。",
+        "required": [
+          "source_kind",
+          "terminal_summary"
+        ],
+        "properties": {
+          "source_kind": {
+            "type": "string",
+            "description": "封面来源类型。"
+          },
+          "source_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面来源路径。"
+          },
+          "terminal_summary": {
+            "type": "string",
+            "description": "终端环境下的摘要文案。"
+          }
+        }
+      },
+      "ClientBootstrapSnapshot": {
+        "type": "object",
+        "description": "新客户端初始化所需的低频 bootstrap 快照。",
+        "required": [
+          "runtime",
+          "default_playback_mode"
+        ],
+        "properties": {
+          "current_source_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "初始化时当前播放来源引用。"
+          },
+          "default_playback_mode": {
+            "$ref": "#/components/schemas/PlaybackMode",
+            "description": "默认播放模式配置。"
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/PlaybackRuntimeSnapshot",
+            "description": "初始化时的播放运行时快照。"
           }
         }
       },
@@ -3294,6 +4119,7 @@
         "description": "歌词响应。",
         "required": [
           "song_id",
+          "timed",
           "lyrics_source_kind"
         ],
         "properties": {
@@ -3302,16 +4128,30 @@
               "string",
               "null"
             ],
-            "description": "歌词原文。"
+            "description": "纯文本歌词（兼容字段，等同 plain）。"
           },
           "lyrics_source_kind": {
             "type": "string",
             "description": "歌词来源类型。"
           },
+          "plain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "纯文本歌词。"
+          },
           "song_id": {
             "type": "integer",
             "format": "int64",
             "description": "歌曲 ID。"
+          },
+          "timed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimedLyricLineResponse"
+            },
+            "description": "时间轴歌词。"
           }
         }
       },
@@ -3615,6 +4455,25 @@
           }
         }
       },
+      "LyricLine": {
+        "type": "object",
+        "description": "解析后的单行歌词时间轴。",
+        "required": [
+          "timestamp_seconds",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "该行歌词文本。"
+          },
+          "timestamp_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "该行歌词对应的秒数。"
+          }
+        }
+      },
       "NowPlayingSong": {
         "type": "object",
         "description": "当前正在播放的歌曲摘要。",
@@ -3680,6 +4539,99 @@
           "source_label": {
             "type": "string",
             "description": "启动上下文标签。"
+          }
+        }
+      },
+      "PlaybackMode": {
+        "type": "string",
+        "description": "面向用户的播放模式枚举。",
+        "enum": [
+          "ordered",
+          "repeat_one",
+          "shuffle",
+          "single"
+        ]
+      },
+      "PlaybackRuntimeSnapshot": {
+        "type": "object",
+        "description": "daemon 远端播放模式下的轻量运行时快照。",
+        "required": [
+          "generation",
+          "playback_state",
+          "playback_mode",
+          "volume_percent",
+          "muted"
+        ],
+        "properties": {
+          "current_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "当前来源内索引。",
+            "minimum": 0
+          },
+          "current_song_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "当前歌曲 ID。"
+          },
+          "current_source_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前播放来源引用。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "当前歌曲总秒数。"
+          },
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前运行时快照代次。",
+            "minimum": 0
+          },
+          "last_error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近一次错误码。"
+          },
+          "muted": {
+            "type": "boolean",
+            "description": "当前是否静音。"
+          },
+          "playback_mode": {
+            "$ref": "#/components/schemas/PlaybackMode",
+            "description": "当前用户可见播放模式。"
+          },
+          "playback_state": {
+            "type": "string",
+            "description": "当前播放状态文本。"
+          },
+          "position_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "当前播放秒数。"
+          },
+          "volume_percent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前音量百分比。",
+            "minimum": 0
           }
         }
       },
@@ -4477,6 +5429,103 @@
           }
         }
       },
+      "SourceTracksQuery": {
+        "type": "object",
+        "description": "来源曲目列表查询参数。",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "来源名称。"
+          }
+        }
+      },
+      "TimedLyricLineResponse": {
+        "type": "object",
+        "description": "时间轴歌词行。",
+        "required": [
+          "timestamp_seconds",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "歌词文本。"
+          },
+          "timestamp_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "时间戳（秒）。"
+          }
+        }
+      },
+      "TrackContentQuery": {
+        "type": "object",
+        "description": "曲目内容查询参数。",
+        "required": [
+          "song_id"
+        ],
+        "properties": {
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          }
+        }
+      },
+      "TrackContentSnapshot": {
+        "type": "object",
+        "description": "当前歌曲的低频内容快照。",
+        "required": [
+          "song_id",
+          "title",
+          "lyrics",
+          "refresh_token"
+        ],
+        "properties": {
+          "artwork": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ArtworkSummary",
+                "description": "当前歌曲封面摘要。"
+              }
+            ]
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "当前歌曲时长秒数。"
+          },
+          "lyrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LyricLine"
+            },
+            "description": "当前歌曲解析后的歌词时间轴。"
+          },
+          "refresh_token": {
+            "type": "string",
+            "description": "当前内容版本令牌。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "当前歌曲标题。"
+          }
+        }
+      },
       "TuiSnapshot": {
         "type": "object",
         "description": "提供给 TUI 的聚合快照。",
@@ -4518,6 +5567,19 @@
           "playlist"
         ]
       }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "token",
+        "description": "静态 Bearer token（config auth.token 或环境变量 MELO_API_TOKEN）"
+      }
     }
-  }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ]
 }

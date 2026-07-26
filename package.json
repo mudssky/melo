@@ -44,8 +44,9 @@
     "watch:install": "watchexec --postpone --watch src --watch bin --watch Cargo.toml --watch Cargo.lock --watch config.dev.toml --watch package.json --ignore target --ignore node_modules --ignore .git --ignore local --shell=none -- pnpm install:dev:safe",
     "qa:rs": "pnpm format:rs:check && pnpm lint:rs && pnpm test:rs",
     "qa:ts": "pnpm format:ts:check && pnpm lint:ts && pnpm typecheck && pnpm test:ts",
-    "qa": "concurrently --prefix none --group --kill-others-on-fail \"pnpm qa:ts\" \"pnpm qa:rs\"",
-    "verify": "pnpm qa && pnpm docs:api:check"
+    "qa:code": "concurrently --prefix none --group --kill-others-on-fail \"pnpm qa:ts\" \"pnpm qa:rs\"",
+    "qa": "pnpm qa:code && pnpm docs:api:check",
+    "verify": "pnpm qa"
   },
   "packageManager": "pnpm@10.26.1",
   "devDependencies": {
