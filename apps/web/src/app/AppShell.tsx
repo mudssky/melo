@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 
 import { useHealth } from '@/api/useHealth'
+import { useLibraryPlaylistRealtime } from '@/features/library/libraryRealtime'
 import { PlayerBar } from '@/features/player'
 
 import styles from './AppShell.module.css'
@@ -96,6 +97,9 @@ type AppShellProps = {
  * @returns 应用壳布局
  */
 export function AppShell({ children }: AppShellProps) {
+  // 全局订阅 library / playlists 变更，防抖失效 React Query
+  useLibraryPlaylistRealtime()
+
   return (
     <div className={styles.shell} data-testid="app-shell">
       <TopBar />
