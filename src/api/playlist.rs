@@ -135,14 +135,22 @@ pub struct PlaylistLoadResponse {
     pub played: bool,
 }
 
-/// 同步响应（一期 smart 为配置驱动 no-op）。
+/// 同步 smart 歌单响应。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct PlaylistSyncResponse {
-    /// 同步目标；空表示全部。
+    /// 同步目标；空表示全部 smart。
     pub name: Option<String>,
-    /// 是否为 no-op。
+    /// 歌单类型（固定 smart）。
+    pub kind: String,
+    /// 无 diff 时为 true（语义 unchanged，非功能未实现）。
     pub noop: bool,
-    /// 对调用方的说明。
+    /// 新增成员数。
+    pub added: usize,
+    /// 移除成员数。
+    pub removed: usize,
+    /// 同步后总成员数。
+    pub total: usize,
+    /// `synced` 或 `unchanged`。
     pub message: String,
 }
 
@@ -186,6 +194,16 @@ fn map_playlist_error(err: crate::core::error::MeloError) -> ApiError {
                 status: axum::http::StatusCode::CONFLICT,
                 code: 1409,
                 msg: "playlist_empty".to_string(),
+                data: None,
+            }
+        }
+        crate::core::error::MeloError::Message(message)
+            if message == "playlist_not_smart" || message == "playlist_is_smart" =>
+        {
+            ApiError {
+                status: axum::http::StatusCode::BAD_REQUEST,
+                code: 1001,
+                msg: message,
                 data: None,
             }
         }
@@ -535,7 +553,7 @@ pub async fn load(
     })))
 }
 
-/// 同步 smart 歌单（一期为配置驱动 no-op）。
+/// 同步 smart 歌单：按规则物化成员并返回 diff。
 ///
 /// # 参数
 /// - `state`：应用状态
@@ -546,17 +564,30 @@ pub async fn load(
 #[utoipa::path(
     post,
     path = "/api/playlists/sync",
-    params(("name" = Option<String>, Query, description = "可选歌单名")),
-    responses((status = 200, body = crate::api::response::ApiResponse<PlaylistSyncResponse>))
+    params(("name" = Option<String>, Query, description = "可选 smart 歌单名")),
+    responses(
+        (status = 200, body = crate::api::response::ApiResponse<PlaylistSyncResponse>),
+        (status = 400, body = crate::api::response::ApiResponse<serde_json::Value>),
+        (status = 404, body = crate::api::response::ApiResponse<serde_json::Value>)
+    )
 )]
 pub async fn sync(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     Query(query): Query<PlaylistSyncQuery>,
 ) -> Result<Json<ApiResponse<PlaylistSyncResponse>>, ApiError> {
+    let result = state
+        .playlists
+        .sync_smart(query.name.as_deref())
+        .await
+        .map_err(map_playlist_error)?;
     Ok(Json(ApiResponse::ok(PlaylistSyncResponse {
-        name: query.name,
-        noop: true,
-        message: "smart playlists are config-driven; sync is a no-op in phase 1".to_string(),
+        name: result.name,
+        kind: result.kind,
+        noop: result.noop,
+        added: result.added,
+        removed: result.removed,
+        total: result.total,
+        message: result.message,
     })))
 }
 

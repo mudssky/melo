@@ -125,8 +125,10 @@ async fn cli_playlist_crud_load_preview_and_sync() {
     sync.args(["playlist", "sync"]);
     sync.assert()
         .success()
-        .stdout(predicate::str::contains("\"noop\": true"))
-        .stderr(predicate::str::contains("no-op"));
+        .stdout(predicate::str::contains("\"noop\": false"))
+        .stdout(predicate::str::contains("\"kind\": \"smart\""))
+        .stdout(predicate::str::contains("\"added\": 2"))
+        .stdout(predicate::str::contains("\"message\": \"synced\""));
 
     let mut delete = Command::cargo_bin("melo").unwrap();
     delete.env("MELO_BASE_URL", &base_url);

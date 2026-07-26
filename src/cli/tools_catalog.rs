@@ -777,7 +777,7 @@ fn playlist_tools() -> Vec<ToolSpec> {
             let mut t = tool(
                 "playlist.sync",
                 "melo playlist sync [name]",
-                "Sync smart playlists (phase-1 no-op)",
+                "Sync smart playlists by materializing rule matches",
             );
             t.args = vec![ArgSpec::new("name", "string", false)];
             t.openapi_path = Some("/api/playlists/sync".into());

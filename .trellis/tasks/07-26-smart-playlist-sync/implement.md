@@ -47,9 +47,10 @@ pnpm --filter @melo/web exec vitest run src/features/playlists
 - 回滚代码可恢复 no-op **禁止**作为长期状态；应用修复前可 feature gate 但不默认。
 
 ## 完成定义
-- [ ] smart sync 后成员与规则一致（物化或等价可测断言）
-- [ ] 响应含 added/removed/total；0 变更语义为 unchanged
-- [ ] 静态调 sync 明确错误
-- [ ] CLI/HTTP/Web 一致
-- [ ] 变更后 Playlist 事件可被订阅
-- [ ] 集成测试通过；OpenAPI 更新
+
+- [x] smart sync 后成员与规则一致（物化或等价可测断言）
+- [x] 响应含 added/removed/total；0 变更语义为 unchanged
+- [x] 静态调 sync 明确错误
+- [x] CLI/HTTP 一致（Web 按钮 defer）
+- [x] 变更后 Playlist 事件可被订阅（Synced action）
+- [x] 集成测试通过；OpenAPI schema 字段已扩展

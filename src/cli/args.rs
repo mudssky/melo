@@ -226,8 +226,8 @@ pub enum PlaylistCommand {
         /// 歌单名。
         name: String,
     },
-    /// 同步 smart 歌单（一期 no-op）。
-    #[command(about = "Sync smart playlists (phase-1 no-op)")]
+    /// 同步 smart 歌单成员（按规则物化）。
+    #[command(about = "Sync smart playlists by materializing rule matches")]
     Sync {
         /// 可选歌单名。
         name: Option<String>,

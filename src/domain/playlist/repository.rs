@@ -42,6 +42,17 @@ pub struct StoredPlaylist {
     pub visible: bool,
 }
 
+/// smart 歌单物化 diff 结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmartSyncDiff {
+    /// 新增成员数。
+    pub added: usize,
+    /// 移除成员数。
+    pub removed: usize,
+    /// 同步后总成员数。
+    pub total: usize,
+}
+
 /// 静态歌单仓储。
 #[derive(Clone)]
 pub struct PlaylistRepository {
@@ -115,6 +126,9 @@ impl PlaylistRepository {
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?
             .ok_or_else(|| MeloError::Message(format!("未找到歌单: {name}")))?;
+        if playlist.kind == "smart" {
+            return Err(MeloError::Message("playlist_is_smart".to_string()));
+        }
 
         let current_count = playlist_entries::Entity::find()
             .filter(playlist_entries::Column::PlaylistId.eq(playlist.id))
@@ -550,5 +564,145 @@ impl PlaylistRepository {
             })
             .collect::<Result<Vec<_>, sea_orm::DbErr>>()
             .map_err(|err| MeloError::Message(err.to_string()))
+    }
+
+    /// 将 smart 歌单成员物化到 DB（kind=smart），返回 diff 统计。
+    ///
+    /// 不存在则创建；已存在则按目标 song_id 集合增删并重排 position。
+    ///
+    /// # 参数
+    /// - `name`：smart 歌单名（与配置键一致）
+    /// - `song_ids`：规则查询得到的目标成员（有序）
+    ///
+    /// # 返回值
+    /// - `MeloResult<SmartSyncDiff>`：增删与总数
+    pub async fn materialize_smart_members(
+        &self,
+        name: &str,
+        song_ids: &[i64],
+    ) -> MeloResult<SmartSyncDiff> {
+        let connection = connect(&self.settings).await?;
+        let txn = connection
+            .begin()
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let now = crate::core::db::now_text();
+
+        let existing = playlists::Entity::find()
+            .filter(playlists::Column::Name.eq(name))
+            .one(&txn)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let playlist_id = match existing {
+            Some(model) if model.kind == "smart" => {
+                let playlist_id = model.id;
+                let mut active: playlists::ActiveModel = model.into_active_model();
+                active.updated_at = Set(now.clone());
+                active
+                    .update(&txn)
+                    .await
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                playlist_id
+            }
+            Some(model) if model.kind == "static" || model.kind == "ephemeral" => {
+                return Err(MeloError::Message("playlist_conflict".to_string()));
+            }
+            Some(model) => {
+                // 其他 kind 一律冲突，避免覆盖。
+                let _ = model;
+                return Err(MeloError::Message("playlist_conflict".to_string()));
+            }
+            None => {
+                playlists::ActiveModel {
+                    name: Set(name.to_string()),
+                    description: Set(Some("smart".to_string())),
+                    kind: Set("smart".to_string()),
+                    source_kind: Set(Some("smart".to_string())),
+                    source_key: Set(Some(name.to_string())),
+                    visible: Set(true),
+                    expires_at: Set(None),
+                    last_activated_at: Set(None),
+                    created_at: Set(now.clone()),
+                    updated_at: Set(now.clone()),
+                    ..Default::default()
+                }
+                .insert(&txn)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?
+                .id
+            }
+        };
+
+        let current_entries = playlist_entries::Entity::find()
+            .filter(playlist_entries::Column::PlaylistId.eq(playlist_id))
+            .all(&txn)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let current_ids: std::collections::HashSet<i64> =
+            current_entries.iter().map(|entry| entry.song_id).collect();
+        let target_ids: std::collections::HashSet<i64> = song_ids.iter().copied().collect();
+
+        let removed = current_ids.difference(&target_ids).count();
+        let added = target_ids.difference(&current_ids).count();
+
+        // 全量重建 entries，保证顺序与 query 结果一致。
+        playlist_entries::Entity::delete_many()
+            .filter(playlist_entries::Column::PlaylistId.eq(playlist_id))
+            .exec(&txn)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        for (position, song_id) in song_ids.iter().enumerate() {
+            playlist_entries::ActiveModel {
+                playlist_id: Set(playlist_id),
+                song_id: Set(*song_id),
+                position: Set(position as i64),
+                added_at: Set(now.clone()),
+                ..Default::default()
+            }
+            .insert(&txn)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        }
+
+        txn.commit()
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        Ok(SmartSyncDiff {
+            added,
+            removed,
+            total: song_ids.len(),
+        })
+    }
+
+    /// 读取已物化歌单的成员 song_id（按 position）。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    ///
+    /// # 返回值
+    /// - `MeloResult<Vec<i64>>`：成员 ID；不存在则空
+    pub async fn list_entry_song_ids(&self, name: &str) -> MeloResult<Vec<i64>> {
+        let connection = connect(&self.settings).await?;
+        let Some(playlist) = playlists::Entity::find()
+            .filter(playlists::Column::Name.eq(name))
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+        else {
+            return Ok(Vec::new());
+        };
+
+        let entries = playlist_entries::Entity::find()
+            .filter(playlist_entries::Column::PlaylistId.eq(playlist.id))
+            .all(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let mut ordered = entries;
+        ordered.sort_by_key(|entry| entry.position);
+        Ok(ordered.into_iter().map(|entry| entry.song_id).collect())
     }
 }
