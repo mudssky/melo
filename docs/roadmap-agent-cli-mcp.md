@@ -8,19 +8,19 @@
 
 | 层 | 结论 |
 |---|---|
-| CLI 子命令面 | 主路径齐（play/queue/library/playlist/db/config/daemon） |
-| 输出 | library/playlist/player/queue 多默认 pretty JSON；daemon 人话 + `--json` |
-| 错误 / 退出码 | 多为 `MeloError::Message` 字符串；无统一 Agent envelope |
-| HTTP 契约 | OpenAPI 存在；`select`/`skip-*` 已进 API，**CLI 未绑** |
-| MCP / Agent skill | **无** |
-| 事件 / 长任务 | 事件总线有；CLI 无 watch / task wait |
+| CLI 子命令面 | 主路径齐（play/queue/library/playlist/db/config/daemon + bootstrap/track/tasks/watch） |
+| 输出 | A0：`--format json` / envelope；默认 pretty 兼容 |
+| 错误 / 退出码 | `ok/code/api_code/message/hint`；exit 0/1/2/3/4 |
+| HTTP 契约 | OpenAPI + select/skip/bootstrap/content/tasks.current |
+| MCP / Agent skill | `melo-mcp` bin；skill：`.agents/skills/melo-control/` |
+| 事件 / 长任务 | `melo tasks wait`；`melo watch` NDJSON |
 
 ## 原则
 
 1. **一条协议，三张嘴**：HTTP/OpenAPI 为权威；CLI 与 MCP **只薄封装**，禁止第二套播放语义。
 2. **客户端语义不分流**：命令必须写清是否出声、是否改 queue、是否写 session（与 Web 树同一表）。
 3. **机器契约优先于人话美化**：Agent 默认 JSON + 稳定 exit；human 为可选。
-4. **Agent 先读目录再调命令**：优先 `melo tools --format json`（同源 `src/cli/tools_catalog.rs`，MCP 禁止另起私有表）。
+4. **Agent 先读目录再调命令**：优先 `melo tools --format json`（同源 `src/cli/tools_catalog.rs`，MCP 禁止另起私有表）；控制面操作规程见 **`.agents/skills/melo-control/SKILL.md`**。
 5. **可并行于 Web 树**：不阻塞听感 Wave0；共享文件按块所有权拆分。
 6. **父任务只做地图与契约**，子任务可开工才 `task.py start`。
 7. **`db query` 是旁路**：运维/深查可用；日常曲库读写走 API；**恢复现场用 `melo bootstrap` / `melo track content`，勿用 db query**；**库/歌单变更订阅用 `melo watch` NDJSON，禁止盲 sleep 轮询**（与 frontend 规范一致，旁路写进 skill）。
