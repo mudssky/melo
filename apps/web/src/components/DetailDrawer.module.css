@@ -9,7 +9,7 @@
   position: fixed;
   top: 0;
   right: 0;
-  bottom: var(--player-bar-height);
+  bottom: calc(var(--player-bar-height) + env(safe-area-inset-bottom, 0px));
   width: min(420px, 100vw);
   z-index: 50;
   display: flex;

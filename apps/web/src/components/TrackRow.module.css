@@ -39,11 +39,6 @@
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.rowActive .title {
-  color: var(--accent);
-  font-weight: 600;
-}
-
 .main {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) auto;
@@ -102,6 +97,11 @@
   text-overflow: ellipsis;
 }
 
+.rowActive .title {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .artist {
   margin: 0;
   font-size: 0.8125rem;
@@ -129,8 +129,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: var(--touch-target-min, 44px);
+  height: var(--touch-target-min, 44px);
+  min-width: var(--touch-target-min, 44px);
+  min-height: var(--touch-target-min, 44px);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

@@ -11,6 +11,8 @@
   height: var(--player-bar-height);
   min-height: var(--player-bar-height);
   padding: 0 calc(var(--space) * 2);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-sizing: content-box;
   background: var(--surface);
   border-top: 1px solid var(--border-soft);
   box-shadow: var(--elevation);
@@ -316,8 +318,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--touch-target-min, 44px);
+  height: var(--touch-target-min, 44px);
+  min-width: var(--touch-target-min, 44px);
+  min-height: var(--touch-target-min, 44px);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -336,7 +340,7 @@
 }
 
 .queueDangerButton {
-  min-height: 32px;
+  min-height: var(--touch-target-min, 44px);
   padding: 0 calc(var(--space) * 1.25);
   border: 1px solid color-mix(in srgb, var(--danger) 50%, transparent);
   border-radius: var(--radius-sm);
@@ -458,9 +462,13 @@
 
 @media (max-width: 768px) {
   .root {
-    grid-template-columns: minmax(120px, 1fr) minmax(180px, 1.4fr) auto;
+    grid-template-columns: minmax(100px, 1fr) minmax(160px, 1.4fr) auto;
     gap: var(--space);
     padding: 0 var(--space);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    /* 内容区高度保持 --player-bar-height，safe 加在 padding */
+    height: var(--player-bar-height);
+    min-height: var(--player-bar-height);
   }
 
   .volumeBlock {
@@ -470,10 +478,60 @@
   .volumeRange {
     width: 64px;
   }
+
+  .queueSheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--player-bar-height) + env(safe-area-inset-bottom, 0px));
+    max-height: min(55vh, 420px);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    z-index: 25;
+  }
+
+  .queueTitleButton {
+    min-height: var(--touch-target-min, 44px);
+  }
+
+  .queueRetryButton,
+  .sessionRetryButton {
+    min-height: var(--touch-target-min, 44px);
+    min-width: var(--touch-target-min, 44px);
+    padding: 0 calc(var(--space) * 1.5);
+  }
 }
 
 @media (max-width: 480px) {
   .root {
-    grid-template-columns: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-content: center;
+    row-gap: 2px;
+  }
+
+  .metaBlock {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .centerBlock {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .volumeBlock {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  /* 窄屏可略增高 bar 以容纳两行 */
+  .root:not(.rootMini) {
+    height: auto;
+    min-height: calc(var(--player-bar-height) + 8px);
+    padding-top: 4px;
   }
 }
