@@ -144,6 +144,8 @@ export async function executePlayNow(
   )
 
   store.applySnapshot(snapshot)
+  // 防止紧随其后的 WS/poll 用旧 position 把 UI 感观打回起点
+  store.armLocalPositionGuard()
 
   if (browserMode) {
     const playingId = snapshot.current_song?.song_id ?? songId

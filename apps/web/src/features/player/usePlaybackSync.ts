@@ -86,13 +86,15 @@ function isLocalMode(): boolean {
 export async function commandToggle(): Promise<PlayerSnapshot | null> {
   if (isLocalMode()) {
     try {
-      const songId = usePlaybackStore.getState().snapshot.current_song?.song_id
+      const store = usePlaybackStore.getState()
+      const songId = store.snapshot.current_song?.song_id
       if (songId != null && localAudioController.getLoadedSongId() !== songId) {
         localAudioController.loadSong(songId, false)
       }
       await localAudioController.toggle()
-      usePlaybackStore.getState().setLastCommandError(null)
-      return usePlaybackStore.getState().snapshot
+      store.armLocalPositionGuard()
+      store.setLastCommandError(null)
+      return store.snapshot
     } catch (error) {
       const message = error instanceof Error ? error.message : '本地播放失败'
       usePlaybackStore.getState().setLastCommandError(message)
@@ -110,14 +112,16 @@ export async function commandToggle(): Promise<PlayerSnapshot | null> {
 export async function commandPlay(): Promise<PlayerSnapshot | null> {
   if (isLocalMode()) {
     try {
-      const songId = usePlaybackStore.getState().snapshot.current_song?.song_id
+      const store = usePlaybackStore.getState()
+      const songId = store.snapshot.current_song?.song_id
       if (songId != null) {
         await localAudioController.loadAndPlay(songId)
       } else {
         await localAudioController.play()
       }
-      usePlaybackStore.getState().setLastCommandError(null)
-      return usePlaybackStore.getState().snapshot
+      store.armLocalPositionGuard()
+      store.setLastCommandError(null)
+      return store.snapshot
     } catch (error) {
       const message = error instanceof Error ? error.message : '本地播放失败'
       usePlaybackStore.getState().setLastCommandError(message)
@@ -152,12 +156,14 @@ export async function commandNext(): Promise<PlayerSnapshot | null> {
     try {
       // 只推进队列 current，不让 mpv 抢声；再由浏览器 stream 播放
       const snapshot = await skipNextTrack()
-      usePlaybackStore.getState().applySnapshot(snapshot)
+      const store = usePlaybackStore.getState()
+      store.applySnapshot(snapshot)
+      store.armLocalPositionGuard()
       const songId = snapshot.current_song?.song_id
       if (songId != null) {
         await localAudioController.loadAndPlay(songId)
       }
-      usePlaybackStore.getState().setLastCommandError(null)
+      store.setLastCommandError(null)
       return snapshot
     } catch (error) {
       const message = error instanceof Error ? error.message : '下一首失败'
@@ -178,12 +184,14 @@ export async function commandPrev(): Promise<PlayerSnapshot | null> {
     localAudioController.prepareFromUserGesture()
     try {
       const snapshot = await skipPrevTrack()
-      usePlaybackStore.getState().applySnapshot(snapshot)
+      const store = usePlaybackStore.getState()
+      store.applySnapshot(snapshot)
+      store.armLocalPositionGuard()
       const songId = snapshot.current_song?.song_id
       if (songId != null) {
         await localAudioController.loadAndPlay(songId)
       }
-      usePlaybackStore.getState().setLastCommandError(null)
+      store.setLastCommandError(null)
       return snapshot
     } catch (error) {
       const message = error instanceof Error ? error.message : '上一首失败'

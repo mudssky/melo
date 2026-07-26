@@ -1,7 +1,7 @@
 # Web 播放状态机硬化与回归
 
 ## 状态
-**planning · Wave0 · P0**
+**in_progress · Wave0 · P0**
 
 ## 目标
 把「基本能听」焊成「点 20 次不怪跳」：明确 local/remote 状态机、断线重连、进度/切歌/循环边界，并留下自动化回归。
@@ -21,7 +21,7 @@
 - Tauri
 
 ## 验收
-- [ ] design 状态机表与父契约出声表一致
-- [ ] 回归用例覆盖点播/上下首/循环/重连至少各 1
-- [ ] `pnpm --filter @melo/web test` + typecheck 绿
+- [x] design 状态机表与父契约出声表一致
+- [x] 回归用例覆盖点播/上下首/循环/重连至少各 1
+- [x] `pnpm --filter @melo/web test` + typecheck 绿
 - [ ] 手工：连续点歌与切模式不出现双声或进度无故归零
