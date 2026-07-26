@@ -343,6 +343,7 @@ fn settings_auth_debug_redacts_token() {
     let auth = melo::core::config::settings::AuthSettings {
         enabled: true,
         token: "super-secret".to_string(),
+        listener_token: "guest-secret".to_string(),
     };
     let rendered = format!("{auth:?}");
     assert!(rendered.contains("***"));

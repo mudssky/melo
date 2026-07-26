@@ -1,4 +1,5 @@
 import { ConnectionBadge } from '@/components/ConnectionBadge'
+import { useMe, isAdminRole } from '@/api/system'
 import { useT } from '@/i18n'
 
 import { ConfigReadonly } from './ConfigReadonly'
@@ -14,6 +15,10 @@ import styles from './SettingsPage.module.css'
  */
 export function SettingsPage() {
   const { t } = useT('settings')
+  const me = useMe()
+  const role = me.data?.role
+  const authEnabled = me.data?.auth_enabled
+  const canAdmin = isAdminRole(role)
 
   return (
     <section className={styles.page} data-testid="settings-page">
@@ -22,10 +27,17 @@ export function SettingsPage() {
         <ConnectionBadge />
       </header>
 
+      {authEnabled ? (
+        <p className={styles.sectionHint} data-testid="auth-role-badge">
+          {t('authRole')}: {role === 'listener' ? t('roleListener') : t('roleAdmin')}
+          {!canAdmin ? ` — ${t('listenerReadonlyHint')}` : ''}
+        </p>
+      ) : null}
+
       <ConnectionForm />
       <PlaybackOutputForm />
       <LocaleSwitch />
-      <ConfigReadonly />
+      {canAdmin ? <ConfigReadonly /> : null}
 
       <section className={styles.section} data-testid="theme-placeholder">
         <header className={styles.sectionHeader}>

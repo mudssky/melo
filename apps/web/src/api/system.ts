@@ -6,6 +6,15 @@ import type { ApiResponse, HealthResponse } from './types'
 /** 系统配置 query key，便于失效与复用。 */
 export const systemConfigQueryKey = ['system', 'config'] as const
 
+/** 当前鉴权主体 query key。 */
+export const systemMeQueryKey = ['system', 'me'] as const
+
+/** `/api/system/me` 的 data。 */
+export type MeSnapshot = {
+  role: 'admin' | 'listener' | string
+  auth_enabled: boolean
+}
+
 /**
  * daemon 公开配置快照（`/api/system/config` 的 data 形态）。
  * 后端按 section 返回嵌套 JSON，前端按对象树只读展示。
@@ -33,6 +42,42 @@ export function useSystemConfig() {
     retry: false,
     staleTime: 30_000,
   })
+}
+
+/**
+ * 拉取当前 token 角色。
+ *
+ * @returns MeSnapshot
+ */
+export async function fetchMe(): Promise<MeSnapshot> {
+  return apiGet<MeSnapshot>('/api/system/me')
+}
+
+/**
+ * TanStack Query：当前鉴权角色（失败时视为未知，不重试风暴）。
+ *
+ * @returns useQuery 结果
+ */
+export function useMe() {
+  return useQuery({
+    queryKey: systemMeQueryKey,
+    queryFn: fetchMe,
+    retry: false,
+    staleTime: 30_000,
+  })
+}
+
+/**
+ * 是否具备写库/整理等 admin 能力（服务端仍强制）。
+ *
+ * @param role 角色字符串
+ * @returns admin 或鉴权关闭场景下 true
+ */
+export function isAdminRole(role: string | undefined | null): boolean {
+  if (!role) {
+    return true
+  }
+  return role === 'admin'
 }
 
 /**

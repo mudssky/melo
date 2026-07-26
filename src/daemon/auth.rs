@@ -9,11 +9,46 @@ use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use futures_util::SinkExt;
+use serde::{Deserialize, Serialize};
 
 use crate::api::error::ApiError;
 use crate::core::config::settings::AuthSettings;
 use crate::core::error::{MeloError, MeloResult};
 use crate::daemon::app::AppState;
+use crate::daemon::authz::{is_admin, requires_admin};
+
+/// 鉴权角色：admin 全权；listener 读库/听控。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthRole {
+    /// 主人：扫库、整理、歌单写、关机等。
+    Admin,
+    /// 访客：库读、stream、有限播放控制。
+    Listener,
+}
+
+impl AuthRole {
+    /// 稳定字符串（API / OpenAPI）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `&'static str`：`admin` 或 `listener`
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "admin",
+            Self::Listener => "listener",
+        }
+    }
+}
+
+/// 插入 request extensions 的当前主体。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuthPrincipal {
+    /// 解析到的角色。
+    pub role: AuthRole,
+}
 
 /// 非 loopback 绑定前的鉴权硬校验。
 ///
@@ -73,6 +108,57 @@ pub fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
     if token.is_empty() { None } else { Some(token) }
 }
 
+/// 将 presented token 解析为角色；admin 优先于 listener。
+///
+/// # 参数
+/// - `auth`：鉴权配置
+/// - `presented`：客户端出示的 token
+///
+/// # 返回值
+/// - `Option<AuthRole>`：匹配成功时的角色
+pub fn resolve_role(auth: &AuthSettings, presented: &str) -> Option<AuthRole> {
+    let presented = presented.trim();
+    if presented.is_empty() {
+        return None;
+    }
+    // admin 优先：两 token 相同时按 admin 处理。
+    if !auth.token.is_empty() && constant_time_eq(presented, auth.token.as_str()) {
+        return Some(AuthRole::Admin);
+    }
+    if !auth.listener_token.is_empty()
+        && constant_time_eq(presented, auth.listener_token.as_str())
+    {
+        return Some(AuthRole::Listener);
+    }
+    None
+}
+
+/// 从 headers / query 解析角色。
+///
+/// # 参数
+/// - `auth`：鉴权配置
+/// - `headers`：请求头
+/// - `query_token`：URL query token
+///
+/// # 返回值
+/// - `Option<AuthRole>`：鉴权关闭时返回 `Some(Admin)`；开启时匹配 token 才返回
+pub fn resolve_role_from_request(
+    auth: &AuthSettings,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> Option<AuthRole> {
+    if !auth.enabled {
+        return Some(AuthRole::Admin);
+    }
+    if let Some(token) = extract_bearer_token(headers) {
+        return resolve_role(auth, token);
+    }
+    if let Some(token) = query_token.map(str::trim).filter(|t| !t.is_empty()) {
+        return resolve_role(auth, token);
+    }
+    None
+}
+
 /// 判断请求是否携带正确 Bearer token。
 ///
 /// # 参数
@@ -101,17 +187,7 @@ pub fn is_authorized_with_query(
     headers: &HeaderMap,
     query_token: Option<&str>,
 ) -> bool {
-    if !auth.enabled {
-        return true;
-    }
-    let expected = auth.token.as_str();
-    if let Some(token) = extract_bearer_token(headers) {
-        return constant_time_eq(token, expected);
-    }
-    if let Some(token) = query_token.map(str::trim).filter(|t| !t.is_empty()) {
-        return constant_time_eq(token, expected);
-    }
-    false
+    resolve_role_from_request(auth, headers, query_token).is_some()
 }
 
 /// 从 URI query 中提取 `token` 参数（支持基础 percent-decode）。
@@ -192,11 +268,11 @@ fn from_hex_digit(byte: u8) -> Option<u8> {
     }
 }
 
-/// HTTP Bearer 鉴权中间件。
+/// HTTP Bearer 鉴权 + 角色扩展 + admin 路由表。
 ///
-/// - `auth.enabled=false` 时直接放行
+/// - `auth.enabled=false` 时放行并注入 `Admin`
 /// - CORS 预检 `OPTIONS` 始终放行
-/// - 其余请求要求 `Authorization: Bearer <token>`
+/// - 未认证 → 401；已认证但无权限 → 403
 ///
 /// # 参数
 /// - `state`：应用状态
@@ -204,27 +280,33 @@ fn from_hex_digit(byte: u8) -> Option<u8> {
 /// - `next`：后续中间件
 ///
 /// # 返回值
-/// - `Response`：放行后的下游响应，或 401 unauthorized
+/// - `Response`：放行后的下游响应，或 401/403
 pub async fn auth_middleware(
     State(state): State<AppState>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
-    if !state.settings.auth.enabled {
-        return next.run(request).await;
-    }
     if request.method() == Method::OPTIONS {
         return next.run(request).await;
     }
+
     let query_token = extract_query_token(request.uri());
-    if is_authorized_with_query(
+    let role = resolve_role_from_request(
         &state.settings.auth,
         request.headers(),
         query_token.as_deref(),
-    ) {
-        return next.run(request).await;
+    );
+
+    let Some(role) = role else {
+        return ApiError::unauthorized().into_response();
+    };
+
+    if requires_admin(request.method(), request.uri().path()) && !is_admin(role) {
+        return ApiError::forbidden().into_response();
     }
-    ApiError::unauthorized().into_response()
+
+    request.extensions_mut().insert(AuthPrincipal { role });
+    next.run(request).await
 }
 
 /// WebSocket 升级前的鉴权结果。
@@ -255,16 +337,15 @@ fn decide_ws_auth(
     if !auth.enabled {
         return WsAuthDecision::Allow;
     }
-    let expected = auth.token.as_str();
     if let Some(token) = extract_bearer_token(headers) {
-        return if constant_time_eq(token, expected) {
+        return if resolve_role(auth, token).is_some() {
             WsAuthDecision::Allow
         } else {
             WsAuthDecision::Deny
         };
     }
     if let Some(token) = query_token.map(str::trim).filter(|t| !t.is_empty()) {
-        return if constant_time_eq(token, expected) {
+        return if resolve_role(auth, token).is_some() {
             WsAuthDecision::Allow
         } else {
             WsAuthDecision::Deny
@@ -273,15 +354,15 @@ fn decide_ws_auth(
     WsAuthDecision::PendingFirstFrame
 }
 
-/// 在升级后 3 秒内等待首帧 auth。
+/// 在升级后 3 秒内等待首帧 auth（接受 admin 或 listener token）。
 ///
 /// # 参数
 /// - `socket`：已升级的 WebSocket
-/// - `expected`：期望 token
+/// - `auth`：鉴权配置
 ///
 /// # 返回值
 /// - `bool`：鉴权成功为 true；超时/失败时已发送错误并关闭连接
-async fn wait_first_frame_auth(socket: &mut WebSocket, expected: &str) -> bool {
+async fn wait_first_frame_auth(socket: &mut WebSocket, auth: &AuthSettings) -> bool {
     let deadline = tokio::time::sleep(Duration::from_secs(3));
     tokio::pin!(deadline);
 
@@ -304,7 +385,7 @@ async fn wait_first_frame_auth(socket: &mut WebSocket, expected: &str) -> bool {
                                 .get("token")
                                 .and_then(|item| item.as_str())
                                 .unwrap_or("");
-                            if is_auth && constant_time_eq(token, expected) {
+                            if is_auth && resolve_role(auth, token).is_some() {
                                 return true;
                             }
                         }
@@ -368,9 +449,9 @@ where
         WsAuthDecision::Allow => socket.on_upgrade(move |websocket| handler(websocket, state)),
         WsAuthDecision::Deny => ApiError::unauthorized().into_response(),
         WsAuthDecision::PendingFirstFrame => {
-            let expected = state.settings.auth.token.clone();
+            let auth = state.settings.auth.clone();
             socket.on_upgrade(move |mut websocket| async move {
-                if !wait_first_frame_auth(&mut websocket, &expected).await {
+                if !wait_first_frame_auth(&mut websocket, &auth).await {
                     return;
                 }
                 handler(websocket, state).await;

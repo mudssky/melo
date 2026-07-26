@@ -1,5 +1,6 @@
 pub mod app;
 pub mod auth;
+pub mod authz;
 pub mod manager;
 pub mod observe;
 pub mod playback_context;

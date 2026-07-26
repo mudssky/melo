@@ -1,9 +1,10 @@
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{Extension, Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::api::response::ApiResponse;
 use crate::daemon::app::AppState;
+use crate::daemon::auth::AuthPrincipal;
 
 /// 健康检查响应。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
@@ -110,6 +111,41 @@ pub async fn shutdown(
 )]
 pub async fn config(State(state): State<AppState>) -> Json<ApiResponse<serde_json::Value>> {
     Json(ApiResponse::ok(public_settings_value(&state.settings)))
+}
+
+/// 当前鉴权主体（角色）响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct MeResponse {
+    /// 当前角色：`admin` 或 `listener`；鉴权关闭时为 `admin`。
+    pub role: String,
+    /// 是否启用了鉴权。
+    pub auth_enabled: bool,
+}
+
+/// 返回当前 token 对应角色，供 Web 藏写入口。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `principal`：中间件注入的主体
+///
+/// # 返回值
+/// - `Json<ApiResponse<MeResponse>>`：角色信息
+#[utoipa::path(
+    get,
+    path = "/api/system/me",
+    responses(
+        (status = 200, description = "当前鉴权主体", body = crate::api::response::ApiResponse<MeResponse>),
+        (status = 401, description = "未认证")
+    )
+)]
+pub async fn me(
+    State(state): State<AppState>,
+    Extension(principal): Extension<AuthPrincipal>,
+) -> Json<ApiResponse<MeResponse>> {
+    Json(ApiResponse::ok(MeResponse {
+        role: principal.role.as_str().to_string(),
+        auth_enabled: state.settings.auth.enabled,
+    }))
 }
 
 /// 将生效配置序列化为可对外暴露的 JSON 值。

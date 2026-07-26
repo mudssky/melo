@@ -151,6 +151,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::system::config),
         )
         .route(
+            "/api/system/me",
+            axum::routing::get(crate::api::system::me),
+        )
+        .route(
             "/api/player/status",
             axum::routing::get(crate::api::player::status),
         )

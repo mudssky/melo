@@ -24,6 +24,7 @@ fn settings_with_auth(token: &str) -> Settings {
     settings.auth = AuthSettings {
         enabled: true,
         token: token.to_string(),
+        listener_token: String::new(),
     };
     settings
 }

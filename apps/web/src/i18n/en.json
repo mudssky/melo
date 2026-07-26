@@ -34,6 +34,10 @@
   },
   "settings": {
     "title": "Settings",
+    "authRole": "Current role",
+    "roleAdmin": "Admin",
+    "roleListener": "Listener",
+    "listenerReadonlyHint": "Cannot scan/organize/mutate playlists; server returns 403",
     "connection": "Connection",
     "baseUrl": "Daemon base URL",
     "baseUrlHint": "Saved in this browser as melo.baseUrl. Leave empty only if you rely on Vite proxy.",
