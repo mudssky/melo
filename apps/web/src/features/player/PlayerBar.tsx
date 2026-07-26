@@ -1,6 +1,6 @@
 import { ListMusic, Repeat, Repeat1, Shuffle } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-
+import { songArtworkUrl } from '@/api/library'
 import type { PlayerSnapshot } from '@/api/types'
 import { useHealth } from '@/api/useHealth'
 import {
@@ -8,6 +8,7 @@ import {
   isEmptyPlayerSession,
   usePlaybackStore,
 } from '@/stores/playbackStore'
+
 import { Controls } from './Controls'
 import { CoverArt } from './CoverArt'
 import { localAudioController } from './localAudio'
@@ -257,7 +258,16 @@ export function PlayerBar() {
       />
 
       <div className={styles.metaBlock}>
-        <CoverArt title={title} spinning={isPlaying && !disabled} mini={mini} />
+        <CoverArt
+          title={title}
+          src={
+            snapshot.current_song?.song_id != null
+              ? songArtworkUrl(snapshot.current_song.song_id)
+              : null
+          }
+          spinning={isPlaying && !disabled}
+          mini={mini}
+        />
         <div className={styles.metaText}>
           <div className={styles.title} title={title}>
             {title}
