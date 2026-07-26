@@ -60,6 +60,21 @@
   font-size: 0.875rem;
 }
 
+.discoveryHelp {
+  margin: 0;
+}
+
+.discoveryHelpSummary {
+  cursor: pointer;
+  color: var(--fg-muted);
+  font-size: 0.875rem;
+  list-style: disclosure-closed;
+}
+
+.discoveryHelpSummary:hover {
+  color: var(--fg);
+}
+
 .form {
   display: flex;
   flex-direction: column;

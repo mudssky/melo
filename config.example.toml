@@ -24,6 +24,12 @@ docs = "local"
 # 反代后示例：
 # cors_origins = ["https://music.example.com"]
 cors_origins = []
+# 局域网找服务器：优先路由器 DHCP 主机名 / 固定 IP，见 docs/service-discovery.md。
+# 二期可选 mDNS（默认关闭；当前实现可不解析下列键，保留注释作为约定）：
+# [daemon.discovery]
+# mdns = false
+# service_name = "melo"
+# # TXT 禁止含 token；发现后仍须鉴权
 
 [auth]
 # 是否启用 HTTP/WS Bearer 鉴权。默认 false，仅适合 loopback 本地开发。

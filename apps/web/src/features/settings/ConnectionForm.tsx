@@ -115,6 +115,12 @@ export function ConnectionForm() {
       <header className={styles.sectionHeader}>
         <h2 className={styles.sectionTitle}>{t('connection')}</h2>
         <p className={styles.sectionHint}>{t('baseUrlHint')}</p>
+        <details className={styles.discoveryHelp} data-testid="discovery-help">
+          <summary className={styles.discoveryHelpSummary}>
+            {t('discoveryHelpTitle')}
+          </summary>
+          <p className={styles.sectionHint}>{t('discoveryHelpBody')}</p>
+        </details>
       </header>
 
       <form className={styles.form} onSubmit={handleSave}>
