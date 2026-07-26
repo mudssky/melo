@@ -361,7 +361,7 @@ fn queue_tools() -> Vec<ToolSpec> {
             let mut t = tool(
                 "queue.select",
                 "melo queue select <index>",
-                "Select queue index without starting server audio (A1 CLI bind)",
+                "Select queue index without starting server audio",
             );
             t.args = vec![ArgSpec::new("index", "usize", true)];
             t.openapi_path = Some("/api/queue/select".into());
@@ -464,12 +464,11 @@ fn player_tools() -> Vec<ToolSpec> {
             t.danger_level = DangerLevel::Mutates;
             t
         },
-        // A1：skip-next / skip-prev API 已有，CLI 绑定后更新 side_effects 即可。
         {
             let mut t = tool(
                 "player.skip_next",
                 "melo player skip-next",
-                "Skip to next without starting server audio (A1 CLI bind)",
+                "Skip to next without starting server audio",
             );
             t.openapi_path = Some("/api/player/skip-next".into());
             t.http_method = Some("POST".into());
@@ -483,7 +482,7 @@ fn player_tools() -> Vec<ToolSpec> {
             let mut t = tool(
                 "player.skip_prev",
                 "melo player skip-prev",
-                "Skip to previous without starting server audio (A1 CLI bind)",
+                "Skip to previous without starting server audio",
             );
             t.openapi_path = Some("/api/player/skip-prev".into());
             t.http_method = Some("POST".into());

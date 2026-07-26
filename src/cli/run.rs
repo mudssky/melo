@@ -320,6 +320,19 @@ async fn run_clap(
                 .await?;
             emit_success(&snapshot)?;
         }
+        Some(Command::Player {
+            command: PlayerCommand::SkipNext,
+        }) => {
+            // 与 Command::Next 分离：只推进 current，不启动服务器出声。
+            let snapshot = daemon_client().await?.skip_next().await?;
+            emit_success(&snapshot)?;
+        }
+        Some(Command::Player {
+            command: PlayerCommand::SkipPrev,
+        }) => {
+            let snapshot = daemon_client().await?.skip_prev().await?;
+            emit_success(&snapshot)?;
+        }
         Some(Command::Queue {
             command: QueueCommand::Add { song_ids },
         }) => {
@@ -371,6 +384,13 @@ async fn run_clap(
             command: QueueCommand::Play { index },
         }) => {
             let snapshot = daemon_client().await?.queue_play_index(index).await?;
+            emit_success(&snapshot)?;
+        }
+        Some(Command::Queue {
+            command: QueueCommand::Select { index },
+        }) => {
+            // 与 queue play 分离：只改 current，不启动服务器出声。
+            let snapshot = daemon_client().await?.queue_select(index).await?;
             emit_success(&snapshot)?;
         }
         Some(Command::Library { command }) => {
