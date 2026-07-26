@@ -64,6 +64,8 @@ fn required_main_path_names_exist() {
     for name in [
         "status",
         "play",
+        "bootstrap",
+        "track.content",
         "library.scan",
         "library.search",
         "playlist.load",
@@ -73,4 +75,18 @@ fn required_main_path_names_exist() {
     ] {
         assert!(find_tool(name).is_some(), "missing tool {name}");
     }
+}
+
+#[test]
+fn bootstrap_and_track_content_are_read_only_no_audio() {
+    let bootstrap = find_tool("bootstrap").expect("bootstrap");
+    assert!(bootstrap.needs_daemon);
+    assert!(!bootstrap.starts_server_audio);
+    assert!(!bootstrap.mutates_queue);
+    assert_eq!(bootstrap.openapi_path.as_deref(), Some("/api/bootstrap"));
+
+    let content = find_tool("track.content").expect("track.content");
+    assert!(content.needs_daemon);
+    assert!(!content.starts_server_audio);
+    assert_eq!(content.openapi_path.as_deref(), Some("/api/tracks/content"));
 }

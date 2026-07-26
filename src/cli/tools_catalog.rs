@@ -130,8 +130,9 @@ pub fn list_tools_catalog() -> ToolsCatalog {
 /// # 返回值
 /// - `Vec<ToolSpec>`：工具列表
 pub fn all_tools() -> Vec<ToolSpec> {
-    let mut tools = Vec::with_capacity(48);
+    let mut tools = Vec::with_capacity(56);
     tools.extend(playback_tools());
+    tools.extend(session_content_tools());
     tools.extend(queue_tools());
     tools.extend(player_tools());
     tools.extend(library_tools());
@@ -256,6 +257,45 @@ fn playback_tools() -> Vec<ToolSpec> {
             t.needs_daemon = true;
             t.side_effects = vec!["updates_playback_state".into()];
             t.danger_level = DangerLevel::Mutates;
+            t
+        },
+    ]
+}
+
+/// 会话 bootstrap 与曲目内容只读面。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `Vec<ToolSpec>`
+fn session_content_tools() -> Vec<ToolSpec> {
+    vec![
+        {
+            let mut t = tool(
+                "bootstrap",
+                "melo bootstrap",
+                "Fetch client bootstrap snapshot for session restore (runtime + default mode)",
+            );
+            t.openapi_path = Some("/api/bootstrap".into());
+            t.http_method = Some("GET".into());
+            t.needs_daemon = true;
+            t.starts_server_audio = false;
+            t.side_effects = vec!["read_only_session_snapshot".into()];
+            t
+        },
+        {
+            let mut t = tool(
+                "track.content",
+                "melo track content --song-id <id>",
+                "Fetch track lyrics/artwork content snapshot by song id",
+            );
+            t.args = vec![ArgSpec::new("song_id", "i64", true).with_summary("library song id")];
+            t.openapi_path = Some("/api/tracks/content".into());
+            t.http_method = Some("GET".into());
+            t.needs_daemon = true;
+            t.starts_server_audio = false;
+            t.side_effects = vec!["read_only_track_content".into()];
             t
         },
     ]

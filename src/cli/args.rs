@@ -60,6 +60,17 @@ pub enum QueueCommand {
     Select { index: usize },
 }
 
+/// 曲目内容相关子命令。
+#[derive(Debug, Subcommand)]
+pub enum TrackCommand {
+    #[command(about = "Fetch lyrics/artwork content snapshot for a song id")]
+    Content {
+        /// 歌曲 ID（库内 songs.id）。
+        #[arg(long = "song-id")]
+        song_id: i64,
+    },
+}
+
 /// 播放模式相关子命令。
 #[derive(Debug, Subcommand)]
 pub enum PlayerModeCommand {
@@ -302,8 +313,26 @@ pub enum Command {
     Prev,
     #[command(about = "Stop the active playback session")]
     Stop,
-    #[command(about = "Fetch the current player snapshot from the daemon")]
+    #[command(
+        about = "Fetch the current player snapshot from the daemon",
+        long_about = "Fetch the current player snapshot from the daemon. For full client session restore (runtime + default mode), use `melo bootstrap` instead."
+    )]
     Status,
+    #[command(
+        about = "Fetch the client bootstrap snapshot for session restore",
+        long_about = "Fetch the low-frequency client bootstrap package (runtime playback state, default mode, source ref). Read-only: does not play, mutate queue, or start server audio. Prefer this over `db query` for restoring scene context.",
+        after_help = "Examples:\n  melo bootstrap --format json\n  melo --json bootstrap | jq '.runtime'"
+    )]
+    Bootstrap,
+    #[command(
+        about = "Inspect track-level content such as lyrics and artwork metadata",
+        long_about = "Inspect track-level content (lyrics timeline, artwork summary). Read-only and does not start server audio.",
+        after_help = "Examples:\n  melo track content --song-id 1 --format json"
+    )]
+    Track {
+        #[command(subcommand)]
+        command: TrackCommand,
+    },
     #[command(about = "Launch the terminal UI client")]
     Tui,
     #[command(

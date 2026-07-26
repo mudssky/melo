@@ -32,6 +32,8 @@ pub fn dispatch_args(args: &[OsString]) -> Dispatch {
             | "prev"
             | "stop"
             | "status"
+            | "bootstrap"
+            | "track"
             | "tui"
             | "daemon"
             | "player"

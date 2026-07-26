@@ -1,6 +1,6 @@
 use crate::cli::args::{
     CliArgs, Command, DaemonCommand, DbCommand, LibraryCommand, PlayerCommand, PlayerModeCommand,
-    PlaylistCommand, QueueCommand,
+    PlaylistCommand, QueueCommand, TrackCommand,
 };
 use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon, print_unavailable_and_error};
 use crate::cli::output::{emit_success, set_format};
@@ -612,6 +612,27 @@ async fn run_clap(
         Some(Command::Config { command }) => {
             crate::cli::config::run_config_command(command).await?;
         }
+        Some(Command::Bootstrap) => match observe_read_only_daemon().await? {
+            ObservedDaemon::Running { client, .. } => {
+                // 只读启动包：不 play、不改 queue、不出声。
+                let snapshot = client.bootstrap().await?;
+                emit_success(&snapshot)?;
+            }
+            ObservedDaemon::Unavailable { reason, hint } => {
+                return Err(print_unavailable_and_error(&reason, &hint));
+            }
+        },
+        Some(Command::Track {
+            command: TrackCommand::Content { song_id },
+        }) => match observe_read_only_daemon().await? {
+            ObservedDaemon::Running { client, .. } => {
+                let content = client.track_content(song_id).await?;
+                emit_success(&content)?;
+            }
+            ObservedDaemon::Unavailable { reason, hint } => {
+                return Err(print_unavailable_and_error(&reason, &hint));
+            }
+        },
         Some(Command::Tools) => {
             // 静态表，不依赖 daemon；供 Agent/MCP 发现命令与出声语义。
             emit_success(&crate::cli::tools_catalog::list_tools_catalog())?;
