@@ -78,6 +78,21 @@ impl ApiError {
             msg: "unauthorized".to_string(),
         }
     }
+
+    /// 客户端域不允许服务器出声控制（HTTP 409 / code=1409）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：稳定 envelope
+    pub fn client_scope_no_server_output() -> Self {
+        Self {
+            status: StatusCode::CONFLICT,
+            code: 1409,
+            msg: "client_scope_no_server_output".to_string(),
+        }
+    }
 }
 
 impl From<MeloError> for ApiError {

@@ -81,12 +81,12 @@ cargo test -p melo -- queue
 
 ## 完成定义
 
-- [ ] 双 client 隔离可测且绿  
-- [ ] **全局 queue 边界**写进测试：client 操作不改变 `PlayerService` 队列  
-- [ ] local skip/select 不出声  
-- [ ] legacy 无头行为保持  
-- [ ] Web 自动带 client_id  
-- [ ] relatedFiles 更新  
+- [x] 双 client 隔离可测且绿  
+- [x] **全局 queue 边界**写进测试：client 操作不改变 `PlayerService` 队列  
+- [x] local skip/select 不出声  
+- [x] legacy 无头行为保持  
+- [ ] Web 自动带 client_id（本任务 worker 范围 defer 至 web 批次）  
+- [x] relatedFiles 更新  
 
 ## 回滚
 
