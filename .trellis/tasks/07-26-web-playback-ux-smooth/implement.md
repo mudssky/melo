@@ -71,3 +71,18 @@ cargo test -p melo --lib player
 - 新 daemon `POST /api/queue/play-now`（除非两步竞态必须）
 - TUI 大改
 - 重做整站播放器视觉
+
+
+## Implementation notes (2026-07-26)
+
+- 已实现：Play Now C、TrackRow 分离、默认 local + storage、remote rAF 插值、local seek guard、safePlay。
+- 验证：`pnpm --filter @melo/web test` 43/43 通过；`pnpm --filter @melo/web typecheck` 通过。
+- 公开快照无完整 queue song_id 列表：非 current 的去重 insert 可能重复入队（已知限制）。
+- 后端 progress 稀疏根因未在本轮改 daemon；remote 插值已兜底听感。手工需达令在 Orca 再验一次。
+
+
+## Ship notes (2026-07-26)
+
+- 用户验收：基本功能 OK，可提交。
+- 交付：浏览器默认出声、点歌即播、skip+stream 上下首、三态循环、出声方式在设置、Vite allowedHosts。
+- 验证：`pnpm qa` 绿。
