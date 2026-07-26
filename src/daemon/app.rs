@@ -163,6 +163,8 @@ pub struct AppState {
     pub player: Arc<PlayerService>,
     /// 多客户端 local 播放会话（内存）。
     pub client_sessions: Arc<crate::domain::player::client_session::ClientSessionRegistry>,
+    /// 已连接客户端 presence（内存 TTL）。
+    pub presence: Arc<crate::domain::player::presence::ClientPresenceRegistry>,
     /// 服务器出声控制权租约。
     pub output_lock: Arc<crate::domain::player::output_lock::OutputLockRegistry>,
     /// 全局配置。
@@ -289,6 +291,7 @@ impl AppState {
             client_sessions: Arc::new(
                 crate::domain::player::client_session::ClientSessionRegistry::new(),
             ),
+            presence: Arc::new(crate::domain::player::presence::ClientPresenceRegistry::new()),
             output_lock: Arc::new(crate::domain::player::output_lock::OutputLockRegistry::new()),
             settings,
             library: library.clone(),

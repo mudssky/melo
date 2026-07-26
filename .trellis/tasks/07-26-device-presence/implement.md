@@ -38,8 +38,8 @@ cargo test -p melo -- presence
 
 ## 完成定义
 
-- [ ] 列表 API 正确且需 auth  
-- [ ] TTL 淘汰可测  
-- [ ] UI 可见  
-- [ ] 无 secret 泄漏  
-- [ ] relatedFiles 更新  
+- [x] 列表 API 正确且需 auth
+- [x] TTL 淘汰可测
+- [ ] UI 可见（Web 设置页 defer）
+- [x] 无 secret 泄漏
+- [x] relatedFiles 更新
