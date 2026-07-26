@@ -37,6 +37,8 @@
     "connection": "Connection",
     "baseUrl": "Daemon base URL",
     "baseUrlHint": "Saved in this browser as melo.baseUrl. Leave empty only if you rely on Vite proxy.",
+    "discoveryHelpTitle": "Can't find the server?",
+    "discoveryHelpBody": "Prefer a router DHCP hostname or a fixed LAN IP, e.g. http://melo-host:38123. After you have the URL you still need an API token (discovery is not auth). .local may fail on Android—use an IP instead. Full guide: docs/service-discovery.md in the repo.",
     "baseUrlPlaceholder": "http://127.0.0.1:38123",
     "testConnection": "Test connection",
     "saveConnection": "Save",

@@ -37,6 +37,8 @@
     "connection": "连接",
     "baseUrl": "Daemon 地址",
     "baseUrlHint": "保存在本浏览器 localStorage 键 melo.baseUrl。仅在依赖 Vite 代理时可留空。",
+    "discoveryHelpTitle": "找不到服务器？",
+    "discoveryHelpBody": "优先用路由器 DHCP 主机名或固定局域网 IP，例如 http://melo-host:38123；发现地址后仍须填写 API Token（发现≠免鉴权）。Android 上 .local 可能失败，可改用 IP。完整步骤见仓库 docs/service-discovery.md。",
     "baseUrlPlaceholder": "http://127.0.0.1:38123",
     "testConnection": "测试连接",
     "saveConnection": "保存",
