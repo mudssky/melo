@@ -178,6 +178,53 @@ impl ApiClient {
         Ok(())
     }
 
+    /// GET 相对路径并解包为任意业务类型。
+    ///
+    /// # 参数
+    /// - `path`：以 `/` 开头的 API 路径（可含 query）
+    ///
+    /// # 返回值
+    /// - `MeloResult<T>`：业务数据
+    pub async fn get_json<T>(&self, path: &str) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        let url = format!("{}{}", self.base_url, path);
+        self.send_and_decode(self.client.get(url)).await
+    }
+
+    /// POST JSON 并解包为任意业务类型。
+    ///
+    /// # 参数
+    /// - `path`：API 路径
+    /// - `body`：JSON 请求体
+    ///
+    /// # 返回值
+    /// - `MeloResult<T>`：业务数据
+    pub async fn post_json_data<T>(&self, path: &str, body: serde_json::Value) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        let url = format!("{}{}", self.base_url, path);
+        self.send_and_decode(self.client.post(url).json(&body))
+            .await
+    }
+
+    /// POST 无体并解包为任意业务类型。
+    ///
+    /// # 参数
+    /// - `path`：API 路径
+    ///
+    /// # 返回值
+    /// - `MeloResult<T>`：业务数据
+    pub async fn post_json_typed<T>(&self, path: &str) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        let url = format!("{}{}", self.base_url, path);
+        self.send_and_decode(self.client.post(url)).await
+    }
+
     /// 获取播放器状态快照。
     ///
     /// # 参数

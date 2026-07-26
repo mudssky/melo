@@ -1,8 +1,6 @@
-use std::io::{self, Write};
-use std::time::Duration;
-
 use futures_util::StreamExt;
 use serde_json::Value;
+use std::io::{self, Write};
 use tokio::sync::mpsc;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
@@ -312,7 +310,7 @@ fn write_ndjson_line(value: &Value) -> MeloResult<()> {
 /// # 返回值
 /// - `MeloResult<()>`：可连接则 Ok
 #[cfg(test)]
-pub async fn probe_connect(url: &str, timeout: Duration) -> MeloResult<()> {
+pub async fn probe_connect(url: &str, timeout: std::time::Duration) -> MeloResult<()> {
     match tokio::time::timeout(timeout, connect_async(url)).await {
         Ok(Ok(_)) => Ok(()),
         Ok(Err(err)) => Err(MeloError::Message(err.to_string())),
