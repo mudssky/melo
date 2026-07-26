@@ -2,9 +2,12 @@
 async fn main() {
     let raw_args = std::env::args_os().collect::<Vec<_>>();
     let mut prepared = melo::cli::global_flags::prepare_args(&raw_args).unwrap_or_else(|err| {
-        eprintln!("{err}");
-        std::process::exit(1);
+        // 预解析失败时默认 Pretty，保证 usage 类错误也能走统一 envelope。
+        melo::cli::output::set_format(melo::cli::output::OutputFormat::Pretty);
+        let code = melo::cli::output::emit_error(&err);
+        std::process::exit(code);
     });
+    melo::cli::output::set_format(prepared.output_format);
     let settings = melo::core::config::settings::Settings::load().unwrap_or_default();
     let component = if matches!(
         prepared.clap_args.get(1).and_then(|arg| arg.to_str()),
@@ -41,7 +44,7 @@ async fn main() {
 
     if let Err(err) = melo::cli::run::run_prepared(prepared).await {
         tracing::error!(error = %err, "command_failed");
-        eprintln!("{err}");
-        std::process::exit(1);
+        let code = melo::cli::output::emit_error(&err);
+        std::process::exit(code);
     }
 }

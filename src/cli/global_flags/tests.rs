@@ -75,3 +75,68 @@ fn prepare_args_preserves_subcommand_verbose_flags_after_dispatch_target() {
     );
     assert_eq!(prepared.dispatch_args, prepared.clap_args);
 }
+
+#[test]
+fn prepare_args_extracts_global_format_json() {
+    let prepared = prepare_args(&[
+        OsString::from("melo"),
+        OsString::from("--format"),
+        OsString::from("json"),
+        OsString::from("status"),
+    ])
+    .unwrap();
+
+    assert_eq!(
+        prepared.output_format,
+        crate::cli::output::OutputFormat::Json
+    );
+    assert_eq!(
+        prepared.clap_args,
+        vec![OsString::from("melo"), OsString::from("status")]
+    );
+}
+
+#[test]
+fn prepare_args_accepts_json_shorthand_and_equals_form() {
+    let shorthand = prepare_args(&[
+        OsString::from("melo"),
+        OsString::from("--json"),
+        OsString::from("queue"),
+    ])
+    .unwrap();
+    assert_eq!(
+        shorthand.output_format,
+        crate::cli::output::OutputFormat::Json
+    );
+
+    let equals = prepare_args(&[
+        OsString::from("melo"),
+        OsString::from("--format=pretty"),
+        OsString::from("status"),
+    ])
+    .unwrap();
+    assert_eq!(
+        equals.output_format,
+        crate::cli::output::OutputFormat::Pretty
+    );
+}
+
+#[test]
+fn prepare_args_extracts_format_after_subcommand() {
+    let prepared = prepare_args(&[
+        OsString::from("melo"),
+        OsString::from("status"),
+        OsString::from("--format"),
+        OsString::from("json"),
+    ])
+    .unwrap();
+
+    assert_eq!(
+        prepared.output_format,
+        crate::cli::output::OutputFormat::Json
+    );
+    assert_eq!(
+        prepared.clap_args,
+        vec![OsString::from("melo"), OsString::from("status")]
+    );
+}

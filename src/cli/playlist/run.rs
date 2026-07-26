@@ -4,9 +4,9 @@ use crate::api::playlist::{
     PlaylistCreateRequest, PlaylistDetailResponse, PlaylistLoadResponse, PlaylistMutationResponse,
     PlaylistPreviewResponse, PlaylistSongsRequest, PlaylistSummaryResponse, PlaylistSyncResponse,
 };
-use crate::api::response::ApiResponse;
 use crate::cli::args::PlaylistCommand;
 use crate::cli::client::ApiClient;
+use crate::cli::output::emit_success;
 use crate::core::error::{MeloError, MeloResult};
 
 /// 执行 playlist 子命令。
@@ -25,13 +25,13 @@ pub async fn run_playlist_command(
         PlaylistCommand::List => {
             let client = require_client(client)?;
             let response: Vec<PlaylistSummaryResponse> = get_json(client, "/api/playlists").await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         PlaylistCommand::Show { name } => {
             let client = require_client(client)?;
             let response: PlaylistDetailResponse =
                 get_json(client, &format!("/api/playlists/{}", encode_path(&name))).await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         PlaylistCommand::Create { name, desc } => {
             let client = require_client(client)?;
@@ -44,13 +44,13 @@ pub async fn run_playlist_command(
                 },
             )
             .await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         PlaylistCommand::Delete { name } => {
             let client = require_client(client)?;
             let response: PlaylistMutationResponse =
                 delete_json(client, &format!("/api/playlists/{}", encode_path(&name))).await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         PlaylistCommand::Rename { old, new } => {
             let client = require_client(client)?;
@@ -60,7 +60,7 @@ pub async fn run_playlist_command(
                 &serde_json::json!({ "name": new }),
             )
             .await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         PlaylistCommand::Add { name, song_ids } => {
             if song_ids.is_empty() {
@@ -75,7 +75,7 @@ pub async fn run_playlist_command(
                 &PlaylistSongsRequest { song_ids },
             )
             .await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         PlaylistCommand::Remove { name, song_ids } => {
             if song_ids.is_empty() {
@@ -90,7 +90,7 @@ pub async fn run_playlist_command(
                 &PlaylistSongsRequest { song_ids },
             )
             .await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         PlaylistCommand::Load {
             name,
@@ -107,7 +107,7 @@ pub async fn run_playlist_command(
             }
             let response: PlaylistLoadResponse =
                 post_json(client, &path, &serde_json::json!({})).await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         PlaylistCommand::Preview { name } => {
             let client = require_client(client)?;
@@ -116,7 +116,7 @@ pub async fn run_playlist_command(
                     .map_err(|err| MeloError::Message(err.to_string()))?;
             url.query_pairs_mut().append_pair("name", &name);
             let response: PlaylistPreviewResponse = get_url(url.as_str()).await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         PlaylistCommand::Sync { name } => {
             let client = require_client(client)?;
@@ -127,7 +127,7 @@ pub async fn run_playlist_command(
             let response: PlaylistSyncResponse =
                 post_json(client, &path, &serde_json::json!({})).await?;
             // 一期明确提示 smart sync 为 no-op。
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
             if response.noop {
                 eprintln!("note: smart playlist sync is a no-op in phase 1 (config-driven)");
             }
@@ -140,7 +140,7 @@ pub async fn run_playlist_command(
             crate::domain::playlist::service::PlaylistService::new(settings)
                 .promote_ephemeral(&source_key, &new_name)
                 .await?;
-            println!("{new_name}");
+            emit_success(&new_name)?;
         }
         PlaylistCommand::Cleanup { expired } => {
             if expired {
@@ -148,9 +148,9 @@ pub async fn run_playlist_command(
                 let deleted = crate::domain::playlist::service::PlaylistService::new(settings)
                     .cleanup_expired(&crate::core::db::now_text())
                     .await?;
-                println!("{deleted}");
+                emit_success(&deleted)?;
             } else {
-                println!("0");
+                emit_success(&0)?;
             }
         }
     }
@@ -297,18 +297,5 @@ async fn decode_envelope<T>(response: reqwest::Response) -> MeloResult<T>
 where
     T: DeserializeOwned,
 {
-    let status = response.status();
-    let envelope: ApiResponse<T> = response
-        .json()
-        .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
-    if envelope.code != 0 {
-        return Err(MeloError::Message(format!(
-            "api_error:{}:{}",
-            envelope.code, envelope.msg
-        )));
-    }
-    envelope.data.ok_or_else(|| {
-        MeloError::Message(format!("api_error:missing_data:status={}", status.as_u16()))
-    })
+    ApiClient::decode_api_response(response).await
 }

@@ -98,12 +98,26 @@ impl ApiClient {
         let response = request
             .send()
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(|err| MeloError::Message(format!("error sending request: {err}")))?;
+        Self::decode_api_response(response).await
+    }
+
+    /// 解包统一 `ApiResponse` envelope（library/playlist 等 CLI 路径共用）。
+    ///
+    /// # 参数
+    /// - `response`：HTTP 响应
+    ///
+    /// # 返回值
+    /// - `MeloResult<T>`：业务数据；失败时保留 `api_error:{code}:{msg}` 形态
+    pub async fn decode_api_response<T>(response: reqwest::Response) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
         let status = response.status();
         let envelope: ApiResponse<T> = response
             .json()
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(|err| MeloError::Message(format!("error decoding response body: {err}")))?;
 
         if envelope.code != 0 {
             return Err(MeloError::Message(format!(
@@ -128,11 +142,11 @@ impl ApiClient {
         let response = request
             .send()
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(|err| MeloError::Message(format!("error sending request: {err}")))?;
         let envelope: ApiResponse<serde_json::Value> = response
             .json()
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(|err| MeloError::Message(format!("error decoding response body: {err}")))?;
 
         if envelope.code != 0 {
             return Err(MeloError::Message(format!(

@@ -5,9 +5,9 @@ use crate::api::library::{
     LibraryScanRequest, LibraryScanResponse, LibrarySongDetail, LibrarySongPage,
     LibraryStatsResponse,
 };
-use crate::api::response::ApiResponse;
 use crate::cli::args::LibraryCommand;
 use crate::cli::client::ApiClient;
+use crate::cli::output::emit_success;
 use crate::core::error::{MeloError, MeloResult};
 
 /// 执行 library 子命令，统一经 daemon HTTP 面落地。
@@ -23,29 +23,29 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
         LibraryCommand::Scan { path } => {
             let response: LibraryScanResponse =
                 post_json(client, "/api/library/scan", &LibraryScanRequest { path }).await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         LibraryCommand::List { limit, offset } => {
             let mut path = "/api/library/songs".to_string();
             append_page_query(&mut path, limit, offset);
             let response: LibrarySongPage = get_json(client, &path).await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         LibraryCommand::Search { query } => {
             let mut url = reqwest::Url::parse(&format!("{}/api/library/search", client.base_url()))
                 .map_err(|err| MeloError::Message(err.to_string()))?;
             url.query_pairs_mut().append_pair("query", &query);
             let response: LibrarySongPage = get_url(url.as_str()).await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         LibraryCommand::Show { id } => {
             let response: LibrarySongDetail =
                 get_json(client, &format!("/api/library/songs/{id}")).await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         LibraryCommand::Stats => {
             let response: LibraryStatsResponse = get_json(client, "/api/library/stats").await?;
-            println!("{}", serde_json::to_string_pretty(&response).unwrap());
+            emit_success(&response)?;
         }
         LibraryCommand::Organize {
             preview,
@@ -61,11 +61,11 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
             if apply && !preview {
                 let response: LibraryOrganizeApplyResponse =
                     post_json(client, "/api/library/organize/apply", &body).await?;
-                println!("{}", serde_json::to_string_pretty(&response).unwrap());
+                emit_success(&response)?;
             } else {
                 let response: LibraryOrganizePreviewResponse =
                     post_json(client, "/api/library/organize/preview", &body).await?;
-                println!("{}", serde_json::to_string_pretty(&response).unwrap());
+                emit_success(&response)?;
             }
         }
     }
@@ -170,18 +170,5 @@ async fn decode_envelope<T>(response: reqwest::Response) -> MeloResult<T>
 where
     T: DeserializeOwned,
 {
-    let status = response.status();
-    let envelope: ApiResponse<T> = response
-        .json()
-        .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
-    if envelope.code != 0 {
-        return Err(MeloError::Message(format!(
-            "api_error:{}:{}",
-            envelope.code, envelope.msg
-        )));
-    }
-    envelope.data.ok_or_else(|| {
-        MeloError::Message(format!("api_error:missing_data:status={}", status.as_u16()))
-    })
+    ApiClient::decode_api_response(response).await
 }
