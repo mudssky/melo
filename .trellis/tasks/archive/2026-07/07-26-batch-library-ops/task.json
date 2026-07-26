@@ -3,7 +3,7 @@
   "name": "batch-library-ops",
   "title": "库多选批量入队/入歌单",
   "description": "Songs/Search 多选，批量 queue add 与 playlist add。Wave2。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "frontend",
   "scope": [
     "apps/web"
@@ -13,7 +13,7 @@
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-26",
-  "completedAt": null,
+  "completedAt": "2026-07-26",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
