@@ -1,0 +1,38 @@
+{
+  "id": "library-task-progress-ui",
+  "name": "library-task-progress-ui",
+  "title": "扫库与运行时任务进度 UI",
+  "description": "Web/TUI 展示 scan/runtime task 进度与失败。Wave1。",
+  "status": "completed",
+  "dev_type": "fullstack",
+  "scope": [
+    "apps/web",
+    "src/api"
+  ],
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-iteration-roadmap",
+  "relatedFiles": [
+    "apps/web/src/api/tasks.ts",
+    "apps/web/src/features/library/TaskProgressBanner.tsx",
+    "apps/web/src/features/library/TaskProgressBanner.module.css",
+    "apps/web/src/features/library/taskProgress.test.tsx",
+    "apps/web/src/app/AppShell.tsx"
+  ],
+  "notes": "2026-07-26: TaskProgressBanner + tasks poll/WS; no library invalidate; tests green; no merge.",
+  "meta": {
+    "horizon": "post-web-basic",
+    "wave": "1"
+  }
+}

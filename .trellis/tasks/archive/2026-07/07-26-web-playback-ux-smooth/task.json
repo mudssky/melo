@@ -1,0 +1,29 @@
+{
+  "id": "web-playback-ux-smooth",
+  "name": "web-playback-ux-smooth",
+  "title": "Web 播放 UX：点歌即播与进度丝滑",
+  "description": "修复 Web 曲目点击语义（点歌即播 vs 加队列）、remote 进度跳变（十几秒一跳）、默认听感改为浏览器 local 出声；保留 remote 共控。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "dev",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "dev_type": "feature",
+    "scope": "frontend"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "id": "desktop-tauri-pack",
+  "name": "desktop-tauri-pack",
+  "title": "Tauri 桌面壳打包可用",
+  "description": "用已稳 Web 打桌面包，sidecar/连接默认值可用。Wave3。",
+  "status": "completed",
+  "dev_type": "fullstack",
+  "scope": [
+    "src-tauri",
+    "scripts",
+    "docs"
+  ],
+  "package": null,
+  "priority": "P3",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-iteration-roadmap",
+  "relatedFiles": [
+    "src-tauri/src/lib.rs",
+    "src-tauri/tauri.conf.json",
+    "src-tauri/README.md",
+    "scripts/prepare-desktop-sidecar.cjs",
+    "package.json",
+    "apps/web/src/api/client.ts",
+    "README.md"
+  ],
+  "notes": "2026-07-26: desktop:check+prepare ensure; port reuse; Tauri baseURL; docs unsigned; no merge.",
+  "meta": {
+    "horizon": "post-web-basic",
+    "wave": "3"
+  }
+}

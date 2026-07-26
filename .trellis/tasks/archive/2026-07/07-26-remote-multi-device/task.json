@@ -1,0 +1,45 @@
+{
+  "id": "remote-multi-device",
+  "name": "remote-multi-device",
+  "title": "远端多设备访问基座",
+  "description": "远端多设备访问：鉴权、每端会话、服务器出声互斥、部署与发现；Web 已具备部分能力，本树补安全与会话语义。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-26-daemon-auth",
+    "07-26-web-auth-client",
+    "07-26-remote-deploy-hardening",
+    "07-26-multi-client-playback-session",
+    "07-26-server-output-mutex",
+    "07-26-device-presence",
+    "07-26-mobile-web-layout",
+    "07-26-service-discovery-mdns",
+    "07-26-stream-resilience-bandwidth",
+    "07-26-guest-permission-tiers",
+    "07-26-share-link-readonly"
+  ],
+  "parent": null,
+  "relatedFiles": [
+    "docs/roadmap-remote-multi-device.md",
+    "docs/roadmap-post-web-basic.md",
+    ".trellis/tasks/07-26-remote-multi-device/prd.md"
+  ],
+  "notes": "\n2026-07-26: 远端多设备全树 11 子任务 + 备忘；与 iteration 树分工。",
+  "meta": {
+    "horizon": "remote-multi-device",
+    "related": "07-26-iteration-roadmap"
+  }
+}

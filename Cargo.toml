@@ -2,9 +2,22 @@
 name = "melo"
 version = "0.1.0"
 edition = "2024"
+autobins = false
 
+[[bin]]
+name = "melo"
+path = "src/main.rs"
+
+[[bin]]
+name = "export_openapi"
+path = "src/bin/export_openapi.rs"
+
+[[bin]]
+name = "melo-mcp"
+path = "src/bin/melo_mcp.rs"
 [dependencies]
 # 当前实现已接入
+async-trait = "0.1"
 axum = { version = "0.8.8", features = ["ws"] }
 camino = { version = "1.2.2", features = ["serde1"] }
 clap = { version = "4.6.0", features = ["derive"] }
@@ -12,6 +25,7 @@ config = { version = "0.15.22", default-features = false, features = ["toml"] }
 crossterm = "0.29.0"
 dirs = "6.0.0"
 futures-util = "0.3.32"
+libmpv2 = "5.0.3"
 minijinja = "2.19.0"
 reqwest = { version = "0.13.2", features = ["json"] }
 rusqlite = { version = "0.32.1", features = ["bundled"] }
@@ -64,12 +78,23 @@ sea-orm-migration = { version = "1.1.20", default-features = false, features = [
     "sqlx-sqlite",
 ] }
 tokio-tungstenite = "0.29.0"
+tokio-util = { version = "0.7.18", features = ["io"] }
+
 tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 tower-http = { version = "0.6.8", features = ["cors", "trace"] }
 unicode-width = "0.2.2"
 utoipa = { version = "5.4.0", features = ["axum_extras"] }
 utoipa-swagger-ui = { version = "9.0.2", features = ["axum"] }
+viuer = "0.10.0"
+sha1 = "0.10"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+
+toml = "0.8"
+sqlparser = "0.62"
+wasmtime = "28"
+wat = "1"
+sha2 = "0.10"
 
 [profile.dev]
 debug = true
@@ -79,6 +104,10 @@ codegen-units = 256
 [profile.dev.package."*"]
 # dev 引入第三方库开启优化，因为库一般编译一次多次使用节省时间
 opt-level = 1
+
+[profile.test]
+# Windows 下测试二进制链接体积较大，降低 codegen-units 避免 rust-lld 峰值内存失控。
+codegen-units = 64
 
 [patch.crates-io]
 lofty = { git = "https://github.com/mudssky/lofty-rs", branch = "myfix" }

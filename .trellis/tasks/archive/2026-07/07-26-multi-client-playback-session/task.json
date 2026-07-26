@@ -1,0 +1,43 @@
+{
+  "id": "multi-client-playback-session",
+  "name": "multi-client-playback-session",
+  "title": "每客户端播放会话（浏览器队列隔离）",
+  "description": "local 模式 per client_id 队列/当前曲，避免多设备互踩 insert。P1 主路径。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "src/domain/player/client_session.rs",
+    "src/domain/player/client_session/tests.rs",
+    "src/domain/player/mod.rs",
+    "src/daemon/app.rs",
+    "src/api/playback_scope.rs",
+    "src/api/playback_scope/tests.rs",
+    "src/api/queue.rs",
+    "src/api/player.rs",
+    "src/api/error.rs",
+    "src/api/mod.rs",
+    "tests/client_session_api.rs",
+    "docs/roadmap-remote-multi-device.md",
+    ".trellis/tasks/07-26-multi-client-playback-session/design.md",
+    ".trellis/tasks/07-26-multi-client-playback-session/implement.md"
+  ],
+  "notes": "implemented 2026-07-26 daemon-side: ClientSessionRegistry + header scope routing; Web client deferred; no merge",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

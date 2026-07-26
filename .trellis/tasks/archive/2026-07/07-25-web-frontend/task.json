@@ -1,0 +1,42 @@
+{
+  "id": "web-frontend",
+  "name": "web-frontend",
+  "title": "WebUI 遥控端（React）",
+  "description": "post-MVP Web 遥控客户端伞形任务：React/Vite/TS；子任务拆脚手架/库/歌单队列/播放器/设置。不含浏览器本地解码播放。 子任务实现已合入 dev；本伞任务收口。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-25",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-25-web-scaffold",
+    "07-25-web-library",
+    "07-25-web-playlist-queue",
+    "07-25-web-player-shell",
+    "07-25-web-settings-i18n",
+    "07-25-desktop-tauri-shell"
+  ],
+  "parent": "07-25-melo-post-mvp-roadmap",
+  "relatedFiles": [
+    "docs/superpowers/specs/2026-04-09-melo-design.md",
+    "docs/superpowers/plans/2026-04-09-melo-phase-1.md",
+    ".trellis/tasks/07-25-melo-post-mvp-roadmap/prd.md"
+  ],
+  "notes": "",
+  "meta": {
+    "horizon": "post-mvp",
+    "source": "docs/superpowers/specs/2026-04-09-melo-design.md",
+    "stack": "react-vite-typescript",
+    "role": "umbrella"
+  }
+}

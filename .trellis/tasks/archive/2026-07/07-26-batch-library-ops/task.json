@@ -1,0 +1,38 @@
+{
+  "id": "batch-library-ops",
+  "name": "batch-library-ops",
+  "title": "库多选批量入队/入歌单",
+  "description": "Songs/Search 多选，批量 queue add 与 playlist add。Wave2。",
+  "status": "completed",
+  "dev_type": "frontend",
+  "scope": [
+    "apps/web"
+  ],
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-iteration-roadmap",
+  "relatedFiles": [
+    "apps/web/src/components/TrackRow.tsx",
+    "apps/web/src/features/library/SongsPage.tsx",
+    "apps/web/src/features/library/SearchPage.tsx",
+    "apps/web/src/features/library/BatchSelectionBar.tsx",
+    "apps/web/src/features/library/batchSelection.ts",
+    "apps/web/src/features/library/batchSelection.test.tsx"
+  ],
+  "notes": "2026-07-26: multi-select batch queue/playlist on Songs/Search; 25 library tests green; no merge.",
+  "meta": {
+    "horizon": "post-web-basic",
+    "wave": "2"
+  }
+}

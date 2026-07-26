@@ -1,0 +1,37 @@
+{
+  "id": "guest-permission-tiers",
+  "name": "guest-permission-tiers",
+  "title": "访客只读与主人权限分级",
+  "description": "token 角色：listen-only vs admin（扫库/整理）。P3。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P3",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "src/core/config/settings.rs",
+    "src/daemon/auth.rs",
+    "src/daemon/authz.rs",
+    "src/api/library.rs",
+    "src/api/system.rs",
+    "apps/web/src/features/settings/SettingsPage.tsx",
+    ".trellis/tasks/07-26-guest-permission-tiers/design.md",
+    ".trellis/tasks/07-26-guest-permission-tiers/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

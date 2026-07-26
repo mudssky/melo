@@ -1,0 +1,82 @@
+# Japanese help resources (phase-1 coverage; missing keys fall back to en)
+
+[cli]
+about = "デーモン連携のローカル音楽ライブラリ管理ツール"
+long_about = "スキャン、整理、照会、ローカル再生のリモート制御を行うデーモン連携の音楽ライブラリ管理ツールです。"
+after_help = """例:
+  melo
+  melo D:/Music
+  melo daemon
+  melo status
+  melo playlist cleanup"""
+
+[cli.play]
+about = "デーモンに再生開始を要求"
+
+[cli.pause]
+about = "デーモンに一時停止を要求"
+
+[cli.toggle]
+about = "再生/一時停止を切り替え"
+
+[cli.next]
+about = "キューの次の曲へ"
+
+[cli.prev]
+about = "キューの前の曲へ"
+
+[cli.stop]
+about = "再生セッションを停止"
+
+[cli.status]
+about = "デーモンからプレーヤー状態を取得"
+
+[cli.tui]
+about = "ターミナル UI を起動"
+
+[cli.daemon]
+about = "Melo デーモンの実行/管理"
+long_about = "Melo デーモンを実行または管理します。"
+
+[cli.library]
+about = "ライブラリのスキャン・照会・整理"
+long_about = "ライブラリ内容のスキャン、照会、整理を行います。"
+after_help = """例:
+  melo library scan D:/Music
+  melo library organize --preview"""
+
+[cli.queue]
+about = "メモリ上の再生キューを操作"
+
+[cli.playlist]
+about = "一時プレイリストと static/smart を管理"
+
+[cli.db]
+about = "Melo データベースの点検と保守"
+long_about = "パス確認、ヘルスチェック、バックアップ、読み取り専用クエリ、低レベル保守を含む Melo データベース管理。"
+after_help = """例:
+  melo db doctor
+  melo db backup ./backup/melo.db
+  melo db query \"SELECT id, title FROM songs\" --limit 20
+  melo db import-beets --src ./beets.db"""
+
+[cli.db.query]
+about = "Melo データベースに対して読み取り専用 SELECT を実行"
+
+[cli.db.import-beets]
+about = "scripts/beets_to_melo.py 経由で beets ライブラリを取り込み"
+
+[cli.config]
+about = "設定の表示・編集・検証"
+
+[cli.player]
+about = "プレーヤーの詳細状態を操作"
+
+[tui.help]
+focus_next = "フォーカス切替"
+activate = "選択を再生"
+cycle_repeat = "リピート切替"
+toggle_shuffle = "シャッフル切替"
+toggle_playback = "再生/一時停止"
+open_help = "ヘルプを開く"
+quit = "終了"

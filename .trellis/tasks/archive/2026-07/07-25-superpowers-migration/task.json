@@ -1,0 +1,44 @@
+{
+  "id": "superpowers-migration",
+  "name": "superpowers-migration",
+  "title": "Superpowers 迁移到 Trellis",
+  "description": "将 docs/superpowers 的历史 specs/plans 收敛为 Trellis 父子任务与 PRD，并标记已完成能力",
+  "status": "completed",
+  "dev_type": "docs",
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-25",
+  "completedAt": "2026-07-25",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-25-sp-phase1-foundation",
+    "07-25-sp-playback-core",
+    "07-25-sp-daemon-ops",
+    "07-25-sp-api-envelope",
+    "07-25-sp-direct-open",
+    "07-25-sp-logging",
+    "07-25-sp-tui-playlist-launch",
+    "07-25-sp-player-backends",
+    "07-25-sp-tui-runtime-ux",
+    "07-25-sp-help-i18n"
+  ],
+  "parent": null,
+  "relatedFiles": [
+    "docs/superpowers/specs/",
+    "docs/superpowers/plans/",
+    "docs/superpowers/README.md"
+  ],
+  "notes": "\nhelp-i18n 已落地 (2026-07-25)",
+  "meta": {
+    "migration_date": "2026-07-25",
+    "source": "docs/superpowers"
+  }
+}

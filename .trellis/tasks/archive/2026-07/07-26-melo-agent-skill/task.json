@@ -1,0 +1,35 @@
+{
+  "id": "melo-agent-skill",
+  "name": "melo-agent-skill",
+  "title": "Melo Agent Skill",
+  "description": "Agent skill：发现 daemon、出声语义、安全边界、CLI/MCP 选用。A3。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-agent-cli-mcp-roadmap",
+  "relatedFiles": [
+    ".agents/skills/melo-control/SKILL.md",
+    ".agents/skills/melo-control/references/",
+    "docs/roadmap-agent-cli-mcp.md",
+    "docs/mcp.md",
+    ".trellis/tasks/07-26-melo-agent-skill/design.md",
+    ".trellis/tasks/07-26-melo-agent-skill/implement.md"
+  ],
+  "notes": "2026-07-26: 加厚 design/implement；CLI 章可 A1 后预写，MCP 章等 server。",
+  "meta": {
+    "horizon": "agent-cli-mcp"
+  }
+}

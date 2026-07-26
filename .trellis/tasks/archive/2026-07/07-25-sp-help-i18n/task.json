@@ -1,0 +1,37 @@
+{
+  "id": "sp-help-i18n",
+  "name": "sp-help-i18n",
+  "title": "Help I18n",
+  "description": "CLI/TUI help 多语言基础设施（设计已有，实现未落地）",
+  "status": "completed",
+  "dev_type": "feature",
+  "scope": "backend",
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-25",
+  "completedAt": "2026-07-25",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-25-superpowers-migration",
+  "relatedFiles": [
+    "docs/superpowers/specs/2026-04-11-melo-help-i18n-design.md",
+    "src/cli/args.rs",
+    "src/cli/help.rs",
+    "src/tui/ui/popup.rs",
+    "src/core/i18n/",
+    "locales/",
+    "tests/cli_help_i18n.rs",
+    "tests/i18n_loader.rs"
+  ],
+  "notes": "",
+  "meta": {
+    "source_design": "docs/superpowers/specs/2026-04-11-melo-help-i18n-design.md"
+  }
+}

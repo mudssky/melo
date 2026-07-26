@@ -8,12 +8,16 @@ use uuid::Uuid;
 
 use crate::core::config::settings::Settings;
 use crate::core::error::MeloResult;
+use crate::core::model::playback_runtime::ClientBootstrapSnapshot;
+use crate::domain::events::EventBus;
+
 use crate::domain::library::service::LibraryService;
 use crate::domain::player::backend::{NoopBackend, PlaybackBackend};
 use crate::domain::player::factory;
 use crate::domain::player::service::PlayerService;
 use crate::domain::player::session_store::PlayerSessionStore;
 use crate::domain::playlist::service::PlaylistService;
+use crate::domain::plugin::PluginRegistry;
 
 /// daemon 运行时元数据。
 #[derive(Debug, Clone)]
@@ -45,7 +49,7 @@ impl DaemonRuntimeMeta {
         Ok(Self {
             instance_id: format!("instance-{}", Uuid::new_v4()),
             pid: std::process::id(),
-            started_at: crate::daemon::registry::now_started_at_text()?,
+            started_at: current_process_started_at_text(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             backend: backend.to_string(),
             log_path: paths.log_file.to_string_lossy().to_string(),
@@ -91,7 +95,7 @@ impl DaemonRuntimeMeta {
     }
 }
 
-/// 读取当前测试进程的真实启动时间文本，保证 pid + started_at 校验能命中本进程。
+/// 读取当前进程的真实启动时间文本，保证 pid + started_at 校验命中同一进程。
 ///
 /// # 参数
 /// - 无
@@ -109,19 +113,82 @@ fn current_process_started_at_text() -> String {
         .unwrap_or_else(|| "1970-01-01T00:00:00Z".to_string())
 }
 
+/// 测试态 metadata reader，允许 integration tests 使用伪造音频文件跑通扫描链路。
+struct FixtureMetadataReader;
+
+impl crate::domain::library::metadata::MetadataReader for FixtureMetadataReader {
+    /// 为测试文件构造稳定的元数据。
+    ///
+    /// # 参数
+    /// - `path`：音频文件路径
+    ///
+    /// # 返回值
+    /// - `MeloResult<crate::domain::library::metadata::SongMetadata>`：伪造的歌曲元数据
+    fn read(
+        &self,
+        path: &std::path::Path,
+    ) -> MeloResult<crate::domain::library::metadata::SongMetadata> {
+        Ok(crate::domain::library::metadata::SongMetadata {
+            title: path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .unwrap_or("unknown")
+                .to_string(),
+            artist: Some("Fixture Artist".to_string()),
+            album: Some("Fixture Album".to_string()),
+            track_no: None,
+            disc_no: None,
+            duration_seconds: Some(180.0),
+            genre: None,
+            lyrics: None,
+            lyrics_source_kind: crate::domain::library::metadata::LyricsSourceKind::None,
+            lyrics_format: None,
+            embedded_artwork: None,
+            format: path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .map(|ext| ext.to_string()),
+            bitrate: None,
+            sample_rate: None,
+            bit_depth: None,
+            channels: None,
+        })
+    }
+}
+
 /// daemon 共享应用状态。
 #[derive(Clone)]
 pub struct AppState {
     /// 播放服务。
     pub player: Arc<PlayerService>,
+    /// 多客户端 local 播放会话（内存）。
+    pub client_sessions: Arc<crate::domain::player::client_session::ClientSessionRegistry>,
+    /// 已连接客户端 presence（内存 TTL）。
+    pub presence: Arc<crate::domain::player::presence::ClientPresenceRegistry>,
+    /// 服务器出声控制权租约。
+    pub output_lock: Arc<crate::domain::player::output_lock::OutputLockRegistry>,
     /// 全局配置。
     pub settings: Settings,
+    /// 媒体库服务。
+    pub library: LibraryService,
+    /// 歌单服务。
+    pub playlists: PlaylistService,
+    /// 只读分享链接服务。
+    pub shares: crate::domain::share::ShareService,
     /// 直接打开服务。
     pub open: Arc<crate::domain::open::service::OpenService>,
+    /// 库/歌单领域事件总线。
+    pub events: EventBus,
+    /// Wasm 插件注册表（启动时加载，hook 崩溃隔离）。
+    pub plugins: Arc<PluginRegistry>,
     /// 当前活动运行时任务存储。
     runtime_tasks: Arc<crate::daemon::tasks::RuntimeTaskStore>,
+    /// 当前播放来源存储。
+    playback_context: Arc<crate::daemon::playback_context::PlayingPlaylistStore>,
     /// daemon 运行时元数据。
     runtime: Arc<DaemonRuntimeMeta>,
+    /// 可选的播放会话持久化仓储。
+    session_store: Option<Arc<PlayerSessionStore>>,
     /// daemon 关闭通知器。
     shutdown_notify: Arc<Notify>,
     /// daemon 是否已收到关闭请求。
@@ -141,15 +208,22 @@ impl AppState {
         crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
             .prepare_runtime_database()
             .await?;
-        let backend = factory::build_backend(&settings)?;
-        let backend_name = backend.backend_name().to_string();
+        let built = factory::build_backend(&settings)?;
+        let backend_name = built.backend.backend_name().to_string();
         let runtime = DaemonRuntimeMeta::live(&backend_name)?;
-        Ok(Self::with_backend_and_runtime(
-            backend,
-            settings,
+        let mut state = Self::with_backend_and_runtime(
+            built.backend,
+            settings.clone(),
             runtime,
+            built.notice,
             LibraryService::with_lofty,
-        ))
+        );
+        let db = crate::core::db::connection::connect(&settings).await?;
+        let session_store = Arc::new(PlayerSessionStore::new(db));
+        state
+            .install_session_store(session_store, settings.player.restore_last_session)
+            .await?;
+        Ok(state)
     }
 
     /// 使用指定后端构造应用状态。
@@ -165,6 +239,7 @@ impl AppState {
             backend,
             Settings::default(),
             DaemonRuntimeMeta::for_test(&backend_name),
+            None,
             LibraryService::for_test,
         )
     }
@@ -183,78 +258,107 @@ impl AppState {
         backend: Arc<dyn PlaybackBackend>,
         settings: Settings,
         runtime: DaemonRuntimeMeta,
+        backend_notice: Option<String>,
         library_factory: F,
     ) -> Self
     where
         F: FnOnce(Settings) -> LibraryService,
     {
-        let player = Arc::new(PlayerService::new(backend));
+        let player = Arc::new(PlayerService::new_with_notice(backend, backend_notice));
+        player.install_play_history(Arc::new(
+            crate::domain::library::play_history::PlayHistoryRepository::new(settings.clone()),
+        ));
         player.start_runtime_event_loop();
         player.start_progress_loop();
-        let library = library_factory(settings.clone());
-        let playlists = PlaylistService::new(settings.clone());
+        let events = EventBus::new();
+        // daemon 启动时加载 Wasm 插件；单插件失败不影响进程。
+        let plugins = Arc::new(PluginRegistry::load_from_settings(&settings));
+        let library = library_factory(settings.clone())
+            .with_events(events.clone())
+            .with_plugins(Arc::clone(&plugins));
+        let playlists = PlaylistService::new(settings.clone()).with_events(events.clone());
+        let shares = crate::domain::share::ShareService::new(settings.clone());
         let runtime_tasks = Arc::new(crate::daemon::tasks::RuntimeTaskStore::new());
+        let playback_context =
+            Arc::new(crate::daemon::playback_context::PlayingPlaylistStore::default());
         let open = Arc::new(crate::domain::open::service::OpenService::new(
             settings.clone(),
-            library,
-            playlists,
+            library.clone(),
+            playlists.clone(),
             Arc::clone(&player),
             Arc::clone(&runtime_tasks),
+            Arc::clone(&playback_context),
         ));
         Self {
             player,
+            client_sessions: Arc::new(
+                crate::domain::player::client_session::ClientSessionRegistry::new(),
+            ),
+            presence: Arc::new(crate::domain::player::presence::ClientPresenceRegistry::new()),
+            output_lock: Arc::new(crate::domain::player::output_lock::OutputLockRegistry::new()),
             settings,
+            library: library.clone(),
+            playlists,
+            shares,
             open,
+            events,
+            plugins,
             runtime_tasks,
+            playback_context,
             runtime: Arc::new(runtime),
+            session_store: None,
             shutdown_notify: Arc::new(Notify::new()),
             shutdown_requested: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    /// 使用指定后端与会话仓储构造应用状态，并在启动时恢复会话。
+    /// 使用指定后端与会话仓储构造应用状态，并按配置决定是否恢复会话。
     ///
     /// # 参数
     /// - `backend`：播放后端
     /// - `session_store`：播放器会话仓储
+    /// - `settings`：全局配置（使用其中的 `restore_last_session`）
     ///
     /// # 返回值
     /// - `MeloResult<Self>`：应用状态
     pub async fn with_backend_and_session_store(
         backend: Arc<dyn PlaybackBackend>,
         session_store: Arc<PlayerSessionStore>,
+        settings: Settings,
     ) -> MeloResult<Self> {
-        let settings = Settings::default();
         let backend_name = backend.backend_name().to_string();
-        let player = Arc::new(PlayerService::new(backend));
-        player.start_runtime_event_loop();
-        player.start_progress_loop();
-
-        if let Some(persisted) = session_store.load().await? {
-            let _ = player.restore_persisted_session(persisted).await?;
-        }
-
-        let library = LibraryService::for_test(settings.clone());
-        let playlists = PlaylistService::new(settings.clone());
-        let runtime_tasks = Arc::new(crate::daemon::tasks::RuntimeTaskStore::new());
-        let open = Arc::new(crate::domain::open::service::OpenService::new(
+        let mut state = Self::with_backend_and_runtime(
+            backend,
             settings.clone(),
-            library,
-            playlists,
-            Arc::clone(&player),
-            Arc::clone(&runtime_tasks),
-        ));
-        let state = Self {
-            player: Arc::clone(&player),
-            settings,
-            open,
-            runtime_tasks,
-            runtime: Arc::new(DaemonRuntimeMeta::for_test(&backend_name)),
-            shutdown_notify: Arc::new(Notify::new()),
-            shutdown_requested: Arc::new(AtomicBool::new(false)),
-        };
-        state.spawn_session_save_loop(session_store);
+            DaemonRuntimeMeta::for_test(&backend_name),
+            None,
+            LibraryService::for_test,
+        );
+        state
+            .install_session_store(session_store, settings.player.restore_last_session)
+            .await?;
         Ok(state)
+    }
+
+    /// 安装会话仓储：按需恢复并启动自动保存循环。
+    ///
+    /// # 参数
+    /// - `session_store`：播放器会话仓储
+    /// - `restore`：是否在启动时恢复上次会话
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：安装结果
+    async fn install_session_store(
+        &mut self,
+        session_store: Arc<PlayerSessionStore>,
+        restore: bool,
+    ) -> MeloResult<()> {
+        if restore && let Some(persisted) = session_store.load().await? {
+            let _ = self.player.restore_persisted_session(persisted).await?;
+        }
+        self.session_store = Some(Arc::clone(&session_store));
+        self.spawn_session_save_loop(session_store);
+        Ok(())
     }
 
     /// 构造测试用应用状态。
@@ -265,7 +369,12 @@ impl AppState {
     /// # 返回值
     /// - `Self`：测试用状态
     pub async fn for_test() -> Self {
-        Self::for_test_with_settings(Settings::default()).await
+        let settings = Settings::for_test(
+            std::env::temp_dir()
+                .join("melo-tests")
+                .join(format!("app-state-{}.db", Uuid::new_v4())),
+        );
+        Self::for_test_with_settings(settings).await
     }
 
     /// 构造带指定配置的测试用应用状态。
@@ -275,13 +384,29 @@ impl AppState {
     ///
     /// # 返回值
     /// - `Self`：测试用状态
-    pub async fn for_test_with_settings(settings: Settings) -> Self {
+    pub async fn for_test_with_settings(mut settings: Settings) -> Self {
+        // 避免 Settings::default() 指向真实用户库：测试并发迁移会互相踩。
+        let default_db = crate::core::config::paths::default_database_path();
+        if settings.database.path.as_std_path() == default_db.as_path() {
+            settings.database.path = camino::Utf8PathBuf::from_path_buf(
+                std::env::temp_dir()
+                    .join("melo-tests")
+                    .join(format!("app-state-{}.db", Uuid::new_v4())),
+            )
+            .expect("测试数据库路径必须是 UTF-8");
+        }
+
+        crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
+            .init()
+            .await
+            .expect("测试态 AppState 初始化数据库失败");
         let backend = Arc::new(NoopBackend);
         Self::with_backend_and_runtime(
             backend,
             settings,
             DaemonRuntimeMeta::for_test("noop"),
-            LibraryService::for_test,
+            None,
+            |settings| LibraryService::new(settings, Arc::new(FixtureMetadataReader)),
         )
     }
 
@@ -299,6 +424,7 @@ impl AppState {
             backend,
             Settings::default(),
             DaemonRuntimeMeta::for_test_with_instance_id(instance_id, "noop"),
+            None,
             LibraryService::for_test,
         )
     }
@@ -312,22 +438,56 @@ impl AppState {
     /// - 无
     fn spawn_session_save_loop(&self, session_store: Arc<PlayerSessionStore>) {
         let player = Arc::clone(&self.player);
+        let shutdown_notify = Arc::clone(&self.shutdown_notify);
+        let shutdown_requested = Arc::clone(&self.shutdown_requested);
         tokio::spawn(async move {
             let mut receiver = player.subscribe();
             let mut last_saved = None;
             loop {
-                if receiver.changed().await.is_err() {
+                if shutdown_requested.load(Ordering::SeqCst) {
+                    let current = player.export_persisted_session().await;
+                    let _ = session_store.save(&current).await;
                     break;
                 }
 
-                let current = player.export_persisted_session().await;
-                if session_store.should_persist(last_saved.as_ref(), &current)
-                    && session_store.save(&current).await.is_ok()
-                {
-                    last_saved = Some(current);
+                tokio::select! {
+                    changed = receiver.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+
+                        let current = player.export_persisted_session().await;
+                        if session_store.should_persist(last_saved.as_ref(), &current)
+                            && session_store.save(&current).await.is_ok()
+                        {
+                            last_saved = Some(current);
+                        }
+                    }
+                    _ = shutdown_notify.notified() => {}
                 }
             }
         });
+    }
+
+    /// 在关闭路径强制刷新一次会话快照。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - 无
+    pub async fn flush_persisted_session(&self) {
+        let Some(session_store) = self.session_store.as_ref() else {
+            return;
+        };
+        let current = self.player.export_persisted_session().await;
+        if let Err(err) = session_store.save(&current).await {
+            tracing::warn!(
+                target: "melo::player::session",
+                error = %err,
+                "failed to flush player session on shutdown"
+            );
+        }
     }
 
     /// 通过共享的直接打开服务处理一个打开请求。
@@ -355,18 +515,194 @@ impl AppState {
         Arc::clone(&self.runtime_tasks)
     }
 
+    /// 设置当前播放来源。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `kind`：歌单类型
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn set_current_playlist_context(&self, name: &str, kind: &str) {
+        self.playback_context
+            .set(crate::daemon::playback_context::PlayingPlaylistContext {
+                name: name.to_string(),
+                kind: kind.to_string(),
+            });
+    }
+
+    /// 清空当前播放来源。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn clear_current_playlist_context(&self) {
+        self.playback_context.clear();
+    }
+
+    /// 读取当前播放来源。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Option<crate::daemon::playback_context::PlayingPlaylistContext>`：当前播放来源
+    pub fn current_playlist_context(
+        &self,
+    ) -> Option<crate::daemon::playback_context::PlayingPlaylistContext> {
+        self.playback_context.current()
+    }
+
+    /// 返回当前轻量播放运行时快照。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `crate::core::model::playback_runtime::PlaybackRuntimeSnapshot`：当前轻量播放运行时快照
+    pub async fn playback_runtime_snapshot(
+        &self,
+    ) -> crate::core::model::playback_runtime::PlaybackRuntimeSnapshot {
+        self.player
+            .runtime_snapshot(self.current_playlist_context().map(|context| context.name))
+            .await
+    }
+
+    /// 返回新客户端初始化所需的 bootstrap 快照。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<ClientBootstrapSnapshot>`：bootstrap 快照
+    pub async fn client_bootstrap(&self) -> MeloResult<ClientBootstrapSnapshot> {
+        Ok(ClientBootstrapSnapshot {
+            runtime: self.playback_runtime_snapshot().await,
+            default_playback_mode: self.settings.player.default_mode,
+            current_source_ref: self.current_playlist_context().map(|context| context.name),
+        })
+    }
+
+    /// 轻量提交一个歌单播放命令，并返回确认目标所需的最小信息。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `start_index`：起播索引
+    ///
+    /// # 返回值
+    /// - `MeloResult<crate::api::playlist::PlaylistPlayCommandResponse>`：轻量播放命令结果
+    pub async fn submit_playlist_play_command(
+        &self,
+        name: &str,
+        start_index: usize,
+    ) -> MeloResult<crate::api::playlist::PlaylistPlayCommandResponse> {
+        let preview = self.playlists.preview(name).await?;
+        let target = preview.get(start_index).ok_or_else(|| {
+            crate::core::error::MeloError::Message("queue index out of range".to_string())
+        })?;
+        let items = self.playlists.queue_items(name).await?;
+        let source_kind = self
+            .playlists
+            .list_all()
+            .await?
+            .into_iter()
+            .find(|playlist| playlist.name == name)
+            .map(|playlist| playlist.kind)
+            .unwrap_or_else(|| "static".to_string());
+
+        let snapshot = self.player.replace_queue(items, start_index).await?;
+        self.set_current_playlist_context(name, &source_kind);
+
+        Ok(crate::api::playlist::PlaylistPlayCommandResponse {
+            source_name: name.to_string(),
+            source_kind,
+            target_song_id: target.id,
+            target_index: start_index,
+            accepted_generation: snapshot.version,
+        })
+    }
+
+    /// 返回兼容旧版 TUI 的聚合快照。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<crate::core::model::tui::TuiSnapshot>`：旧版 TUI 聚合快照
+    pub async fn legacy_tui_snapshot(&self) -> MeloResult<crate::core::model::tui::TuiSnapshot> {
+        self.tui_snapshot().await
+    }
+
     /// 聚合当前播放器状态和活动运行时任务，供 TUI 等前端一次性消费。
     ///
     /// # 参数
     /// - 无
     ///
     /// # 返回值
-    /// - `crate::core::model::tui::TuiSnapshot`：当前 TUI 聚合快照
-    pub async fn tui_snapshot(&self) -> crate::core::model::tui::TuiSnapshot {
-        crate::core::model::tui::TuiSnapshot {
-            player: self.player.snapshot().await,
+    /// - `MeloResult<crate::core::model::tui::TuiSnapshot>`：当前 TUI 聚合快照
+    pub async fn tui_snapshot(&self) -> MeloResult<crate::core::model::tui::TuiSnapshot> {
+        let player = self.player.snapshot().await;
+        let current = self.playback_context.current();
+        let current_track = if let Some(song) = player.current_song.as_ref() {
+            let song_id = song.song_id;
+            let song_record = self.playlists.song_record(song_id).await?;
+            let artwork = self.playlists.artwork_for_song(song_id).await?;
+            crate::core::model::tui::CurrentTrackSnapshot {
+                song_id: Some(song_id),
+                title: Some(song.title.clone()),
+                lyrics: song_record.as_ref().and_then(|song| song.lyrics.clone()),
+                lyrics_source_kind: song_record
+                    .as_ref()
+                    .map(|song| song.lyrics_source_kind.clone()),
+                artwork: artwork.map(|artwork| crate::core::model::tui::ArtworkRefSnapshot {
+                    source_kind: artwork.source_kind,
+                    source_path: artwork.source_path,
+                }),
+            }
+        } else {
+            crate::core::model::tui::CurrentTrackSnapshot::default()
+        };
+        let mut visible_playlists = self
+            .playlists
+            .list_all()
+            .await?
+            .into_iter()
+            .map(|playlist| crate::core::model::tui::PlaylistListItem {
+                is_current_playing_source: current
+                    .as_ref()
+                    .is_some_and(|context| context.name == playlist.name),
+                is_ephemeral: playlist.kind == "ephemeral",
+                name: playlist.name,
+                kind: playlist.kind,
+                count: playlist.count,
+            })
+            .collect::<Vec<_>>();
+        let current_playing_playlist =
+            current.map(|context| crate::core::model::tui::PlaylistListItem {
+                name: context.name.clone(),
+                kind: context.kind.clone(),
+                count: player.queue_len,
+                is_current_playing_source: true,
+                is_ephemeral: context.kind == "ephemeral",
+            });
+
+        visible_playlists.sort_by(|left, right| left.name.cmp(&right.name));
+
+        Ok(crate::core::model::tui::TuiSnapshot {
+            player,
             active_task: self.runtime_tasks.current(),
-        }
+            playlist_browser: crate::core::model::tui::PlaylistBrowserSnapshot {
+                default_view: crate::core::model::tui::TuiViewKind::Playlist,
+                default_selected_playlist: current_playing_playlist
+                    .as_ref()
+                    .map(|playlist| playlist.name.clone()),
+                current_playing_playlist,
+                visible_playlists,
+            },
+            current_track,
+        })
     }
 
     /// 返回当前 daemon 的系统状态响应。

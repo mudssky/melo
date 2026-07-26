@@ -1,0 +1,37 @@
+{
+  "id": "desktop-tauri-shell",
+  "name": "desktop-tauri-shell",
+  "title": "桌面端 Tauri 壳（Sidecar daemon）",
+  "description": "Tauri v2 桌面壳：externalBin 内嵌 melo daemon，启动拉起、退出收尾；加载 apps/web/dist。前端 100% 共享。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-25",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-25-web-frontend",
+  "relatedFiles": [
+    ".trellis/tasks/07-25-web-frontend/design-system.md",
+    ".trellis/tasks/07-25-web-scaffold/design.md",
+    "docs/superpowers/specs/2026-04-09-melo-design.md"
+  ],
+  "notes": "",
+  "meta": {
+    "horizon": "post-mvp",
+    "stack": "tauri-v2",
+    "strategy": "sidecar",
+    "ready_to_start": "true",
+    "depends_on": "web-scaffold,web-settings-i18n",
+    "blocks": ""
+  }
+}

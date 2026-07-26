@@ -2,6 +2,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -9,8 +10,12 @@ use tokio::sync::broadcast;
 
 use crate::core::config::settings::Settings;
 use crate::core::error::{MeloError, MeloResult};
-use crate::domain::player::backend::PlaybackBackend;
-use crate::domain::player::runtime::{PlaybackRuntimeEvent, PlaybackRuntimeReceiver};
+use crate::domain::player::backend::{
+    PlaybackBackend, PlaybackSessionHandle, PlaybackStartRequest,
+};
+use crate::domain::player::runtime::{
+    PlaybackRuntimeEvent, PlaybackRuntimeReceiver, PlaybackStopReason,
+};
 
 const IPC_CONNECT_ATTEMPTS: usize = 40;
 const IPC_CONNECT_DELAY_MS: u64 = 50;
@@ -19,6 +24,7 @@ struct MpvProcess {
     child: Child,
     command_pipe: File,
     ipc_path: String,
+    generation: u64,
 }
 
 /// 基于外部 `mpv` 进程的播放后端。
@@ -26,9 +32,17 @@ pub struct MpvBackend {
     mpv_path: String,
     ipc_dir: String,
     extra_args: Vec<String>,
-    process: Mutex<Option<MpvProcess>>,
+    process: Arc<Mutex<Option<MpvProcess>>>,
     runtime_tx: broadcast::Sender<PlaybackRuntimeEvent>,
     current_position: Arc<Mutex<Option<Duration>>>,
+    expected_stop_generation: Arc<AtomicU64>,
+}
+
+struct MpvPlaybackSession {
+    process: Arc<Mutex<Option<MpvProcess>>>,
+    runtime_tx: broadcast::Sender<PlaybackRuntimeEvent>,
+    current_position: Arc<Mutex<Option<Duration>>>,
+    expected_stop_generation: Arc<AtomicU64>,
 }
 
 impl MpvBackend {
@@ -45,9 +59,10 @@ impl MpvBackend {
             mpv_path: settings.player.mpv.path,
             ipc_dir: settings.player.mpv.ipc_dir,
             extra_args: settings.player.mpv.extra_args,
-            process: Mutex::new(None),
+            process: Arc::new(Mutex::new(None)),
             runtime_tx,
             current_position: Arc::new(Mutex::new(None)),
+            expected_stop_generation: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -81,12 +96,14 @@ impl MpvBackend {
             generation,
             self.runtime_tx.clone(),
             Arc::clone(&self.current_position),
+            Arc::clone(&self.expected_stop_generation),
         );
 
         Ok(MpvProcess {
             child,
             command_pipe,
             ipc_path,
+            generation,
         })
     }
 
@@ -98,28 +115,11 @@ impl MpvBackend {
     /// # 返回值
     /// - `MeloResult<()>`：停止结果
     fn stop_process_locked(&self, guard: &mut Option<MpvProcess>) -> MeloResult<()> {
-        if let Some(mut process) = guard.take() {
-            let _ = process.child.kill();
-            let _ = process.child.wait();
-            cleanup_ipc_path(&process.ipc_path);
-        }
-        *self.current_position.lock().unwrap() = None;
-        Ok(())
-    }
-
-    /// 向当前 `mpv` 进程发送一条 JSON IPC 命令。
-    ///
-    /// # 参数
-    /// - `command`：待发送的 JSON 命令
-    ///
-    /// # 返回值
-    /// - `MeloResult<()>`：发送结果
-    fn send_command(&self, command: serde_json::Value) -> MeloResult<()> {
-        let mut process = self.process.lock().unwrap();
-        let Some(state) = process.as_mut() else {
-            return Ok(());
-        };
-        write_json_line(&mut state.command_pipe, &command)
+        stop_process_state(
+            guard,
+            &self.current_position,
+            &self.expected_stop_generation,
+        )
     }
 }
 
@@ -146,96 +146,80 @@ impl PlaybackBackend for MpvBackend {
     /// # 返回值
     /// - `&'static str`：后端稳定名称
     fn backend_name(&self) -> &'static str {
-        "mpv"
+        "mpv_ipc"
     }
 
-    /// 启动一个新的 `mpv` 进程并立即播放目标文件。
+    /// 创建并启动一个新的 `mpv` 播放会话。
     ///
     /// # 参数
-    /// - `path`：待播放音频文件路径
-    /// - `generation`：当前播放代次
+    /// - `request`：播放启动参数
     ///
     /// # 返回值
-    /// - `MeloResult<()>`：执行结果
-    fn load_and_play(&self, path: &Path, generation: u64) -> MeloResult<()> {
+    /// - `MeloResult<Box<dyn PlaybackSessionHandle>>`：单次播放控制句柄
+    fn start_session(
+        &self,
+        request: PlaybackStartRequest,
+    ) -> MeloResult<Box<dyn PlaybackSessionHandle>> {
         let mut process = self.process.lock().unwrap();
         self.stop_process_locked(&mut process)?;
         *self.current_position.lock().unwrap() = Some(Duration::from_secs(0));
-        *process = Some(self.spawn_process(path, generation)?);
-        Ok(())
-    }
+        *process = Some(self.spawn_process(&request.path, request.generation)?);
+        drop(process);
 
-    /// 暂停当前播放。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `MeloResult<()>`：执行结果
+        let session = MpvPlaybackSession {
+            process: Arc::clone(&self.process),
+            runtime_tx: self.runtime_tx.clone(),
+            current_position: Arc::clone(&self.current_position),
+            expected_stop_generation: Arc::clone(&self.expected_stop_generation),
+        };
+        session.set_volume(request.volume_factor)?;
+        Ok(Box::new(session))
+    }
+}
+
+impl PlaybackSessionHandle for MpvPlaybackSession {
     fn pause(&self) -> MeloResult<()> {
-        self.send_command(serde_json::json!({
-            "command": ["set_property", "pause", true]
-        }))
+        send_process_command(
+            &self.process,
+            serde_json::json!({
+                "command": ["set_property", "pause", true]
+            }),
+        )
     }
 
-    /// 恢复当前播放。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `MeloResult<()>`：执行结果
     fn resume(&self) -> MeloResult<()> {
-        self.send_command(serde_json::json!({
-            "command": ["set_property", "pause", false]
-        }))
+        send_process_command(
+            &self.process,
+            serde_json::json!({
+                "command": ["set_property", "pause", false]
+            }),
+        )
     }
 
-    /// 停止当前播放。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `MeloResult<()>`：执行结果
     fn stop(&self) -> MeloResult<()> {
         let mut process = self.process.lock().unwrap();
-        self.stop_process_locked(&mut process)
+        stop_process_state(
+            &mut process,
+            &self.current_position,
+            &self.expected_stop_generation,
+        )
     }
 
-    /// 订阅 `mpv` 运行时事件。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `PlaybackRuntimeReceiver`：运行时事件订阅器
     fn subscribe_runtime_events(&self) -> PlaybackRuntimeReceiver {
         self.runtime_tx.subscribe()
     }
 
-    /// 返回当前缓存的播放位置。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `Option<Duration>`：最近一次从 `mpv` IPC 事件读到的位置
     fn current_position(&self) -> Option<Duration> {
         *self.current_position.lock().unwrap()
     }
 
-    /// 设置当前播放音量。
-    ///
-    /// # 参数
-    /// - `factor`：音量系数，`1.0` 表示 100%
-    ///
-    /// # 返回值
-    /// - `MeloResult<()>`：执行结果
     fn set_volume(&self, factor: f32) -> MeloResult<()> {
-        self.send_command(serde_json::json!({
-            "command": ["set_property", "volume", factor.max(0.0) * 100.0]
-        }))
+        send_process_command(
+            &self.process,
+            serde_json::json!({
+                "command": ["set_property", "volume", factor.max(0.0) * 100.0]
+            }),
+        )
     }
 }
 
@@ -253,6 +237,7 @@ pub fn build_mpv_command(path: &str, ipc_path: &str, extra_args: &[String]) -> C
     command.arg("--idle=yes");
     command.arg("--no-terminal");
     command.arg("--force-window=no");
+    command.arg("--no-video");
     command.arg(format!("--input-ipc-server={ipc_path}"));
     for arg in extra_args {
         command.arg(arg);
@@ -260,7 +245,7 @@ pub fn build_mpv_command(path: &str, ipc_path: &str, extra_args: &[String]) -> C
     command
 }
 
-/// 解析 `mpv` 输出的一条 JSON 事件。
+/// 将 `mpv` IPC 管道中的一条 JSON 事件映射为运行时事件。
 ///
 /// # 参数
 /// - `line`：原始 JSON 行
@@ -268,11 +253,23 @@ pub fn build_mpv_command(path: &str, ipc_path: &str, extra_args: &[String]) -> C
 ///
 /// # 返回值
 /// - `MeloResult<Option<PlaybackRuntimeEvent>>`：识别到的运行时事件
-pub fn parse_mpv_event(line: &str, generation: u64) -> MeloResult<Option<PlaybackRuntimeEvent>> {
+pub fn map_pipe_event_to_runtime(
+    line: &str,
+    generation: u64,
+) -> MeloResult<Option<PlaybackRuntimeEvent>> {
     let value: serde_json::Value =
         serde_json::from_str(line).map_err(|err| MeloError::Message(err.to_string()))?;
     if value.get("event").and_then(|event| event.as_str()) == Some("end-file") {
-        return Ok(Some(PlaybackRuntimeEvent::TrackEnded { generation }));
+        let reason = match value.get("reason").and_then(|reason| reason.as_str()) {
+            Some("eof") => PlaybackStopReason::NaturalEof,
+            Some("stop") => PlaybackStopReason::UserStop,
+            Some("quit") => PlaybackStopReason::UserClosedBackend,
+            _ => PlaybackStopReason::BackendAborted,
+        };
+        return Ok(Some(PlaybackRuntimeEvent::PlaybackStopped {
+            generation,
+            reason,
+        }));
     }
     Ok(None)
 }
@@ -404,6 +401,49 @@ fn write_json_line(pipe: &mut File, value: &serde_json::Value) -> MeloResult<()>
         .map_err(|err| MeloError::Message(err.to_string()))
 }
 
+/// 停掉当前 `mpv` 子进程并清理共享状态。
+///
+/// # 参数
+/// - `guard`：当前受锁保护的进程状态
+/// - `current_position`：共享的当前位置缓存
+/// - `expected_stop_generation`：记录显式停止代次的共享状态
+///
+/// # 返回值
+/// - `MeloResult<()>`：停止结果
+fn stop_process_state(
+    guard: &mut Option<MpvProcess>,
+    current_position: &Arc<Mutex<Option<Duration>>>,
+    expected_stop_generation: &AtomicU64,
+) -> MeloResult<()> {
+    if let Some(mut process) = guard.take() {
+        expected_stop_generation.store(process.generation, Ordering::SeqCst);
+        let _ = process.child.kill();
+        let _ = process.child.wait();
+        cleanup_ipc_path(&process.ipc_path);
+    }
+    *current_position.lock().unwrap() = None;
+    Ok(())
+}
+
+/// 向共享 `mpv` 进程发送一条 JSON IPC 命令。
+///
+/// # 参数
+/// - `process`：共享进程状态
+/// - `command`：待发送的 JSON 命令
+///
+/// # 返回值
+/// - `MeloResult<()>`：发送结果
+fn send_process_command(
+    process: &Arc<Mutex<Option<MpvProcess>>>,
+    command: serde_json::Value,
+) -> MeloResult<()> {
+    let mut process = process.lock().unwrap();
+    let Some(state) = process.as_mut() else {
+        return Ok(());
+    };
+    write_json_line(&mut state.command_pipe, &command)
+}
+
 /// 启动一个后台线程读取 `mpv` IPC 事件。
 ///
 /// # 参数
@@ -419,15 +459,29 @@ fn spawn_event_reader(
     generation: u64,
     runtime_tx: broadcast::Sender<PlaybackRuntimeEvent>,
     current_position: Arc<Mutex<Option<Duration>>>,
+    expected_stop_generation: Arc<AtomicU64>,
 ) {
     std::thread::spawn(move || {
         let mut reader = BufReader::new(reader);
+        let mut saw_stop_event = false;
         loop {
             let mut line = String::new();
             let Ok(bytes_read) = reader.read_line(&mut line) else {
+                maybe_report_backend_abort(
+                    &runtime_tx,
+                    &expected_stop_generation,
+                    generation,
+                    saw_stop_event,
+                );
                 break;
             };
             if bytes_read == 0 {
+                maybe_report_backend_abort(
+                    &runtime_tx,
+                    &expected_stop_generation,
+                    generation,
+                    saw_stop_event,
+                );
                 break;
             }
 
@@ -435,10 +489,37 @@ fn spawn_event_reader(
                 *current_position.lock().unwrap() = Some(position);
             }
 
-            if let Ok(Some(event)) = parse_mpv_event(&line, generation) {
+            if let Ok(Some(event)) = map_pipe_event_to_runtime(&line, generation) {
+                saw_stop_event = true;
                 let _ = runtime_tx.send(event);
             }
         }
+    });
+}
+
+/// 在 IPC 提前断开且并非预期停播时，上报一次后端异常退出事件。
+///
+/// # 参数
+/// - `runtime_tx`：运行时事件发送器
+/// - `expected_stop_generation`：显式停播时记录的代次
+/// - `generation`：当前读取线程对应的播放代次
+/// - `saw_stop_event`：在断开前是否已经收到过显式 stop 事件
+///
+/// # 返回值
+/// - 无
+fn maybe_report_backend_abort(
+    runtime_tx: &broadcast::Sender<PlaybackRuntimeEvent>,
+    expected_stop_generation: &AtomicU64,
+    generation: u64,
+    saw_stop_event: bool,
+) {
+    if saw_stop_event || expected_stop_generation.load(Ordering::SeqCst) == generation {
+        return;
+    }
+
+    let _ = runtime_tx.send(PlaybackRuntimeEvent::PlaybackStopped {
+        generation,
+        reason: PlaybackStopReason::BackendAborted,
     });
 }
 

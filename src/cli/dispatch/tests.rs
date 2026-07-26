@@ -21,3 +21,29 @@ fn dispatch_with_known_subcommand_stays_in_clap_mode() {
     let dispatch = dispatch_args(&[OsString::from("melo"), OsString::from("play")]);
     assert_eq!(dispatch, Dispatch::Clap);
 }
+
+#[test]
+fn dispatch_tools_stays_in_clap_mode() {
+    let dispatch = dispatch_args(&[OsString::from("melo"), OsString::from("tools")]);
+    assert_eq!(dispatch, Dispatch::Clap);
+}
+
+#[test]
+fn dispatch_bootstrap_and_track_stay_in_clap_mode() {
+    assert_eq!(
+        dispatch_args(&[OsString::from("melo"), OsString::from("bootstrap")]),
+        Dispatch::Clap
+    );
+    assert_eq!(
+        dispatch_args(&[OsString::from("melo"), OsString::from("track")]),
+        Dispatch::Clap
+    );
+}
+
+#[test]
+fn dispatch_watch_stays_in_clap_mode() {
+    assert_eq!(
+        dispatch_args(&[OsString::from("melo"), OsString::from("watch")]),
+        Dispatch::Clap
+    );
+}

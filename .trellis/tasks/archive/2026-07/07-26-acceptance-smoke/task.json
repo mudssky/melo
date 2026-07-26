@@ -1,0 +1,38 @@
+{
+  "id": "acceptance-smoke",
+  "name": "acceptance-smoke",
+  "title": "一键验收冒烟脚本",
+  "description": "固定起 daemon+web+曲库路径的冒烟剧本，覆盖点歌/上下首/循环。Wave0。",
+  "status": "completed",
+  "dev_type": "fullstack",
+  "scope": [
+    "scripts",
+    "docs"
+  ],
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-iteration-roadmap",
+  "relatedFiles": [
+    "scripts/acceptance/smoke-playback.sh",
+    "scripts/acceptance/smoke-playback.mjs",
+    "scripts/acceptance/README.md",
+    "scripts/acceptance/fixtures.env.example",
+    "docs/roadmap-post-web-basic.md"
+  ],
+  "notes": "2026-07-26: scripts/acceptance smoke sh+mjs; loopback guard; no product code; no merge.",
+  "meta": {
+    "horizon": "post-web-basic",
+    "wave": "0"
+  }
+}

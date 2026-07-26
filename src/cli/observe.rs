@@ -1,4 +1,5 @@
 use crate::cli::client::ApiClient;
+use crate::cli::output::daemon_unavailable_error;
 use crate::core::error::{MeloError, MeloResult};
 
 /// 只读命令观察到的 daemon 状态。
@@ -23,9 +24,9 @@ pub enum ObservedDaemon {
 /// - `MeloResult<ObservedDaemon>`：观察结果
 pub async fn observe_read_only_daemon() -> MeloResult<ObservedDaemon> {
     let client = if let Ok(base_url) = std::env::var("MELO_BASE_URL") {
-        ApiClient::new(base_url)
+        ApiClient::new_probe(base_url)
     } else if let Some(registration) = crate::daemon::registry::load_registration().await? {
-        ApiClient::new(registration.base_url)
+        ApiClient::new_probe(registration.base_url)
     } else {
         return Ok(unavailable_daemon());
     };
@@ -43,7 +44,7 @@ pub async fn observe_read_only_daemon() -> MeloResult<ObservedDaemon> {
     })
 }
 
-/// 打印友好提示并返回统一错误。
+/// 返回 daemon 不可用错误（由 main 统一 emit envelope + exit 3）。
 ///
 /// # 参数
 /// - `reason`：失败原因
@@ -52,9 +53,7 @@ pub async fn observe_read_only_daemon() -> MeloResult<ObservedDaemon> {
 /// # 返回值
 /// - `MeloError`：统一错误对象
 pub fn print_unavailable_and_error(reason: &str, hint: &str) -> MeloError {
-    eprintln!("{reason}");
-    eprintln!("{hint}");
-    MeloError::Message("daemon_unavailable".to_string())
+    daemon_unavailable_error(reason, hint)
 }
 
 /// 生成统一的 daemon 不可用结果。
@@ -70,3 +69,6 @@ fn unavailable_daemon() -> ObservedDaemon {
         hint: "run `melo daemon start`".to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests;

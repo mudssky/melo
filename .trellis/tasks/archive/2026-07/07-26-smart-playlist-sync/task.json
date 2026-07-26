@@ -1,0 +1,41 @@
+{
+  "id": "smart-playlist-sync",
+  "name": "smart-playlist-sync",
+  "title": "Smart 歌单真实 sync",
+  "description": "去掉 phase1 sync no-op；smart 按规则刷新成员并 publish 事件。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "src/domain/playlist/service.rs",
+    "src/domain/playlist/repository.rs",
+    "src/domain/events.rs",
+    "src/api/playlist.rs",
+    "src/cli/args.rs",
+    "src/cli/playlist/run.rs",
+    "src/cli/tools_catalog.rs",
+    "tests/playlist_service.rs",
+    "tests/playlist_api.rs",
+    "tests/cli_playlist.rs",
+    ".trellis/tasks/07-26-smart-playlist-sync/design.md",
+    ".trellis/tasks/07-26-smart-playlist-sync/implement.md"
+  ],
+  "notes": "implemented 2026-07-26: real smart materialize + added/removed/total; static 400 playlist_not_smart; Web button deferred; no merge",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

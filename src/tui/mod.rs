@@ -1,7 +1,14 @@
 pub mod app;
 pub mod client;
+pub mod cover;
 pub mod event;
+pub mod keymap;
+pub mod lyrics;
+pub mod mouse;
+pub mod playback_clock;
 pub mod run;
 pub mod theme;
 pub mod ui;
+pub mod view;
+pub mod viewports;
 pub mod ws_client;

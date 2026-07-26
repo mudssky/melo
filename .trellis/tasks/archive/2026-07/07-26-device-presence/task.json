@@ -1,0 +1,40 @@
+{
+  "id": "device-presence",
+  "name": "device-presence",
+  "title": "已连接设备/会话可见性",
+  "description": "管理端可见活跃客户端：id、名称、模式、output lock、最后心跳。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "src/domain/player/presence.rs",
+    "src/domain/player/presence/tests.rs",
+    "src/domain/player/mod.rs",
+    "src/daemon/app.rs",
+    "src/daemon/auth.rs",
+    "src/daemon/server.rs",
+    "src/api/system.rs",
+    "src/api/docs.rs",
+    "tests/presence_api.rs",
+    ".trellis/tasks/07-26-device-presence/design.md",
+    ".trellis/tasks/07-26-device-presence/implement.md"
+  ],
+  "notes": "implemented 2026-07-26: ClientPresenceRegistry TTL 60s, GET/POST /api/system/clients(+hello), WS hello hook; Web settings UI deferred; no merge",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

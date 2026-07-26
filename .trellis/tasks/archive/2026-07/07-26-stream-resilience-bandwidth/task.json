@@ -1,0 +1,35 @@
+{
+  "id": "stream-resilience-bandwidth",
+  "name": "stream-resilience-bandwidth",
+  "title": "Stream 弱网重试与带宽策略",
+  "description": "Range/重试/错误提示；可选码率限制设计位。P2。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "apps/web/src/features/player/localAudio.ts",
+    "apps/web/src/features/player/useLocalAudio.ts",
+    "apps/web/src/features/player/PlayerBar.tsx",
+    "apps/web/src/features/player/streamResilience.test.ts",
+    "docs/stream-range-and-resilience.md",
+    "src/api/library_stream.rs"
+  ],
+  "notes": "2026-07-26: localAudio stream retry+UI; Range docs; tests 7; no merge.",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

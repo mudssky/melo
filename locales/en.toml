@@ -1,0 +1,246 @@
+# English help resources (fallback)
+
+[cli]
+about = "Daemon-backed local music library manager"
+long_about = "Daemon-backed local music library manager for scanning, organizing, querying, and remotely controlling local playback."
+after_help = """Examples:
+  melo
+  melo D:/Music
+  melo daemon
+  melo status
+  melo playlist cleanup"""
+
+[cli.play]
+about = "Ask the daemon to start playback"
+
+[cli.pause]
+about = "Ask the daemon to pause playback"
+
+[cli.toggle]
+about = "Toggle the current playback state"
+
+[cli.next]
+about = "Skip to the next queue item"
+
+[cli.prev]
+about = "Return to the previous queue item"
+
+[cli.stop]
+about = "Stop the active playback session"
+
+[cli.status]
+about = "Fetch the current player snapshot from the daemon"
+
+[cli.tui]
+about = "Launch the terminal UI client"
+
+[cli.daemon]
+about = "Run or manage the Melo daemon"
+long_about = "Run or manage the Melo daemon."
+after_help = """Examples:
+  melo daemon start
+  melo daemon status --json
+  melo daemon status --verbose
+  melo daemon doctor --json
+  melo daemon logs --tail 50
+  melo daemon logs --snapshot --tail 50
+  melo daemon docs --print"""
+
+[cli.daemon.start]
+about = "Start the managed Melo daemon"
+
+[cli.daemon.status]
+about = "Print daemon state"
+
+[cli.daemon.stop]
+about = "Gracefully stop the running Melo daemon"
+
+[cli.daemon.restart]
+about = "Restart the managed Melo daemon"
+
+[cli.daemon.logs]
+about = "Read the daemon log file tail"
+
+[cli.daemon.docs]
+about = "Open or print daemon API docs"
+
+[cli.daemon.doctor]
+about = "Diagnose the managed daemon"
+
+[cli.daemon.ps]
+about = "Compare registration and live process state"
+
+[cli.player]
+about = "Inspect or control advanced player state"
+long_about = "Inspect or control advanced player state such as volume, mute, repeat, and shuffle."
+
+[cli.player.volume]
+about = "Set the player volume percentage"
+
+[cli.player.mute]
+about = "Mute the player"
+
+[cli.player.unmute]
+about = "Unmute the player"
+
+[cli.player.seek]
+about = "Seek to an absolute or relative position"
+
+[cli.player.mode]
+about = "Inspect or update repeat/shuffle mode"
+
+[cli.player.mode.show]
+about = "Print the current repeat/shuffle mode snapshot"
+
+[cli.player.mode.repeat]
+about = "Set the repeat mode to off/one/all"
+
+[cli.player.mode.shuffle]
+about = "Enable or disable shuffle with true/false or on/off"
+
+[cli.library]
+about = "Scan, inspect, and organize library content"
+long_about = "Scan, inspect, and organize library content without mixing one-off ingest operations with file organization previews."
+after_help = """Examples:
+  melo library scan D:/Music
+  melo library organize --preview"""
+
+[cli.library.scan]
+about = "Scan a directory into the library"
+
+[cli.library.list]
+about = "List songs in the library"
+
+[cli.library.search]
+about = "Search the library with a smart query"
+
+[cli.library.show]
+about = "Show a single song by id"
+
+[cli.library.stats]
+about = "Print library statistics"
+
+[cli.library.organize]
+about = "Preview or apply library organize rules"
+
+[cli.queue]
+about = "Inspect or manipulate the in-memory playback queue"
+long_about = "Inspect or manipulate the in-memory playback queue exposed by the daemon."
+
+[cli.queue.add]
+about = "Append songs to the end of the queue by song id"
+
+[cli.queue.show]
+about = "Print the current queue snapshot"
+
+[cli.queue.remove]
+about = "Remove a queue item by index"
+
+[cli.queue.move]
+about = "Move a queue item to a new index"
+
+[cli.queue.clear]
+about = "Clear the entire queue"
+
+[cli.queue.play]
+about = "Play a queue item by index"
+
+[cli.playlist]
+about = "Maintain direct-open ephemeral playlists and manage static/smart playlists"
+long_about = "Maintain direct-open ephemeral playlists, including promotion into visible static playlists and cleanup of expired ephemeral records. Also manage static and smart playlists: create, delete, rename, add/remove songs, load into the queue, and sync."
+after_help = """Examples:
+  melo playlist create Favorites
+  melo playlist load Favorites --play
+  melo playlist promote D:/Music/blue-bird.mp3 Favorites
+  melo playlist cleanup"""
+
+[cli.playlist.list]
+about = "List static, smart, and visible ephemeral playlists"
+
+[cli.playlist.show]
+about = "Show playlist detail and song preview"
+
+[cli.playlist.create]
+about = "Create a static playlist"
+
+[cli.playlist.delete]
+about = "Delete a static playlist"
+
+[cli.playlist.rename]
+about = "Rename a static playlist"
+
+[cli.playlist.add]
+about = "Add songs to a static playlist"
+
+[cli.playlist.remove]
+about = "Remove songs from a static playlist"
+
+[cli.playlist.load]
+about = "Load a playlist into the playback queue"
+
+[cli.playlist.preview]
+about = "Preview songs in a playlist"
+
+[cli.playlist.sync]
+about = "Sync smart playlists (phase-1 no-op)"
+
+[cli.playlist.promote]
+about = "Promote an ephemeral playlist into a visible static playlist"
+
+[cli.playlist.cleanup]
+about = "Delete expired ephemeral playlists"
+
+[cli.db]
+about = "Inspect and maintain the Melo database"
+long_about = "Inspect and maintain the Melo database, including path discovery, health checks, backups, read-only queries, and low-level maintenance tasks."
+after_help = """Examples:
+  melo db doctor
+  melo db backup ./backup/melo.db
+  melo db query \"SELECT id, title FROM songs\" --limit 20
+  melo db import-beets --src ./beets.db"""
+
+[cli.db.path]
+about = "Print the current SQLite database path"
+
+[cli.db.init]
+about = "Initialize the database schema"
+
+[cli.db.migrate]
+about = "Apply pending database migrations"
+
+[cli.db.doctor]
+about = "Run database health checks"
+
+[cli.db.vacuum]
+about = "Run SQLite VACUUM"
+
+[cli.db.backup]
+about = "Create a database backup at the given destination"
+
+[cli.db.query]
+about = "Run a read-only SELECT against the Melo database"
+
+[cli.db.import-beets]
+about = "Import a beets SQLite library via scripts/beets_to_melo.py"
+
+[cli.config]
+about = "Inspect, edit, or validate effective configuration"
+long_about = "Inspect, edit, or validate effective configuration. `melo config show` prints the redacted runtime config."
+
+[cli.config.show]
+about = "Print the effective configuration with secrets redacted"
+
+[cli.config.edit]
+about = "Open the configuration file in $EDITOR"
+
+[cli.config.validate]
+about = "Validate the configuration file"
+
+[tui.help]
+focus_next = "switch focus"
+activate = "play current selection"
+cycle_repeat = "cycle repeat mode"
+toggle_shuffle = "toggle shuffle"
+toggle_playback = "play/pause"
+open_help = "open help"
+quit = "quit"

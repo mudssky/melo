@@ -1,0 +1,36 @@
+{
+  "id": "melo-phase1-design-gaps",
+  "name": "melo-phase1-design-gaps",
+  "title": "一期设计缺口收敛",
+  "description": "对照 docs/superpowers/specs/2026-04-09-melo-design.md，补齐尚未形成 Trellis 任务的一期能力缺口",
+  "status": "completed",
+  "dev_type": "feature",
+  "scope": "backend",
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-25",
+  "completedAt": "2026-07-25",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-25-phase1-library-surface",
+    "07-25-phase1-playlist-surface",
+    "07-25-phase1-control-plane-gaps",
+    "07-25-phase1-tui-multi-view"
+  ],
+  "parent": null,
+  "relatedFiles": [
+    "docs/superpowers/specs/2026-04-09-melo-design.md",
+    "src/cli/args.rs",
+    "src/daemon/server.rs",
+    "src/api/docs.rs"
+  ],
+  "notes": "已归档: library-surface, control-plane-gaps → archive/2026-07/ (2026-07-25)\n已归档批次A；批次B playlist+tui 已合并 dev (2026-07-25)",
+  "meta": {}
+}

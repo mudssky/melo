@@ -9,6 +9,8 @@ use crate::core::db::connection::connect;
 use crate::core::db::entities::{albums, artists, artwork_refs, songs};
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
+use crate::domain::library::cover_cache::CoverCache;
+use crate::domain::library::lyrics::{parse_lyrics_timeline, timed_lines_to_json};
 use crate::domain::library::metadata::SongMetadata;
 use crate::domain::playlist::query::SmartQuery;
 
@@ -19,10 +21,43 @@ pub struct SongRecord {
     pub id: i64,
     /// 标题。
     pub title: String,
+    /// 艺术家名（可能为空）。
+    pub artist: Option<String>,
+    /// 时长（秒）。
+    pub duration_seconds: Option<f64>,
     /// 歌词文本。
     pub lyrics: Option<String>,
     /// 歌词来源类型。
     pub lyrics_source_kind: String,
+}
+
+/// 构造曲目内容快照时所需的歌曲详情记录。
+#[derive(Debug, Clone)]
+pub struct TrackContentRecord {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 文件路径。
+    pub path: String,
+    /// 标题。
+    pub title: String,
+    /// 艺术家名。
+    pub artist: Option<String>,
+    /// 专辑名。
+    pub album: Option<String>,
+    /// 时长秒数。
+    pub duration_seconds: Option<f64>,
+    /// 原始歌词文本。
+    pub lyrics: Option<String>,
+    /// 歌词来源类型。
+    pub lyrics_source_kind: String,
+    /// 歌词格式。
+    pub lyrics_format: Option<String>,
+    /// 时间轴 JSON 缓存。
+    pub timed_lines_json: Option<String>,
+    /// 文件修改时间戳。
+    pub file_mtime: i64,
+    /// 数据库更新时间文本。
+    pub updated_at: String,
 }
 
 /// 封面引用记录。
@@ -32,6 +67,12 @@ pub struct ArtworkRefRecord {
     pub source_kind: String,
     /// 来源路径。
     pub source_path: Option<String>,
+    /// 缓存相对路径。
+    pub cache_path: Option<String>,
+    /// 内容哈希。
+    pub hash: Option<String>,
+    /// MIME。
+    pub mime: Option<String>,
 }
 
 /// 组织文件时使用的候选歌曲上下文。
@@ -172,11 +213,11 @@ impl LibraryRepository {
             .unwrap_or_default();
         Ok((file_size, file_mtime))
     }
-
-    /// 按需替换歌曲封面引用。
+    /// 按需替换歌曲封面引用，并写入内容寻址缓存。
     ///
     /// # 参数
     /// - `connection`：数据库连接
+    /// - `settings`：全局配置（用于定位 covers 目录）
     /// - `song_id`：歌曲 ID
     /// - `metadata`：歌曲元数据
     /// - `cover_path`：外置封面路径
@@ -185,6 +226,7 @@ impl LibraryRepository {
     /// - `MeloResult<()>`：写入结果
     async fn replace_artwork_ref(
         connection: &sea_orm::DatabaseConnection,
+        settings: &Settings,
         song_id: i64,
         metadata: &SongMetadata,
         cover_path: Option<&std::path::Path>,
@@ -197,19 +239,24 @@ impl LibraryRepository {
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
         let now = crate::core::db::now_text();
+        let cache = CoverCache::from_settings(settings);
+
         if let Some(cover_path) = cover_path {
-            let mime = mime_guess::from_path(cover_path)
+            let bytes =
+                std::fs::read(cover_path).map_err(|err| MeloError::Message(err.to_string()))?;
+            let mime_hint = mime_guess::from_path(cover_path)
                 .first_raw()
                 .map(|value| value.to_string());
+            let stored = cache.store_bytes(&bytes, mime_hint.as_deref())?;
             artwork_refs::ActiveModel {
                 owner_kind: Set("song".to_string()),
                 owner_id: Set(song_id),
                 source_kind: Set("sidecar".to_string()),
                 source_path: Set(Some(cover_path.to_string_lossy().into_owned())),
                 embedded_song_id: Set(None),
-                mime: Set(mime),
-                cache_path: Set(None),
-                hash: Set(None),
+                mime: Set(Some(stored.mime)),
+                cache_path: Set(Some(stored.relative_path)),
+                hash: Set(Some(stored.hash)),
                 updated_at: Set(now),
                 ..Default::default()
             }
@@ -217,15 +264,17 @@ impl LibraryRepository {
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
         } else if let Some(embedded_artwork) = &metadata.embedded_artwork {
+            let stored =
+                cache.store_bytes(&embedded_artwork.bytes, embedded_artwork.mime.as_deref())?;
             artwork_refs::ActiveModel {
                 owner_kind: Set("song".to_string()),
                 owner_id: Set(song_id),
                 source_kind: Set("embedded".to_string()),
                 source_path: Set(None),
                 embedded_song_id: Set(Some(song_id)),
-                mime: Set(embedded_artwork.mime.clone()),
-                cache_path: Set(None),
-                hash: Set(None),
+                mime: Set(Some(stored.mime)),
+                cache_path: Set(Some(stored.relative_path)),
+                hash: Set(Some(stored.hash)),
                 updated_at: Set(now),
                 ..Default::default()
             }
@@ -262,6 +311,14 @@ impl LibraryRepository {
         let path_text = path.to_string_lossy().into_owned();
         let now = crate::core::db::now_text();
         let lyrics_updated_at = metadata.lyrics.as_ref().map(|_| now.clone());
+        let timed_lines_json = metadata.lyrics.as_ref().and_then(|raw| {
+            let lines = parse_lyrics_timeline(raw);
+            if lines.is_empty() {
+                None
+            } else {
+                timed_lines_to_json(&lines).ok()
+            }
+        });
 
         let existing = songs::Entity::find()
             .filter(songs::Column::Path.eq(path_text.clone()))
@@ -283,6 +340,7 @@ impl LibraryRepository {
             active_model.lyrics_source_path = Set(lyrics_source_path.map(ToString::to_string));
             active_model.lyrics_format = Set(metadata.lyrics_format.clone());
             active_model.lyrics_updated_at = Set(lyrics_updated_at.clone());
+            active_model.timed_lines_json = Set(timed_lines_json.clone());
             active_model.format = Set(metadata.format.clone());
             active_model.bitrate = Set(metadata.bitrate.map(i64::from));
             active_model.sample_rate = Set(metadata.sample_rate.map(i64::from));
@@ -312,6 +370,7 @@ impl LibraryRepository {
                 lyrics_source_path: Set(lyrics_source_path.map(ToString::to_string)),
                 lyrics_format: Set(metadata.lyrics_format.clone()),
                 lyrics_updated_at: Set(lyrics_updated_at),
+                timed_lines_json: Set(timed_lines_json),
                 format: Set(metadata.format.clone()),
                 bitrate: Set(metadata.bitrate.map(i64::from)),
                 sample_rate: Set(metadata.sample_rate.map(i64::from)),
@@ -331,9 +390,9 @@ impl LibraryRepository {
             .map_err(|err| MeloError::Message(err.to_string()))?
             .id
         };
-
         if cover_path.is_some() || metadata.embedded_artwork.is_some() {
-            Self::replace_artwork_ref(&connection, song_id, metadata, cover_path).await?;
+            Self::replace_artwork_ref(&connection, &self.settings, song_id, metadata, cover_path)
+                .await?;
         }
 
         Ok(song_id)
@@ -354,11 +413,35 @@ impl LibraryRepository {
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
+        // 预取艺术家名映射，避免逐首 N+1。
+        let artist_ids: Vec<i64> = models
+            .iter()
+            .filter_map(|m| m.artist_id)
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .collect();
+        let mut artist_map: std::collections::HashMap<i64, String> =
+            std::collections::HashMap::new();
+        if !artist_ids.is_empty() {
+            let artists = artists::Entity::find()
+                .filter(artists::Column::Id.is_in(artist_ids))
+                .all(&connection)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            for a in artists {
+                artist_map.insert(a.id, a.name);
+            }
+        }
+
         Ok(models
             .into_iter()
             .map(|model| SongRecord {
                 id: model.id,
                 title: model.title,
+                artist: model
+                    .artist_id
+                    .and_then(|aid| artist_map.get(&aid).cloned()),
+                duration_seconds: model.duration_seconds,
                 lyrics: model.lyrics,
                 lyrics_source_kind: model.lyrics_source_kind,
             })
@@ -433,11 +516,223 @@ impl LibraryRepository {
             .one(&connection)
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
-
         Ok(record.map(|model| ArtworkRefRecord {
             source_kind: model.source_kind,
             source_path: model.source_path,
+            cache_path: model.cache_path,
+            hash: model.hash,
+            mime: model.mime,
         }))
+    }
+
+    /// 解析歌曲封面字节（完整图或缩略图）。
+    ///
+    /// # 参数
+    /// - `song_id`：歌曲 ID
+    /// - `size`：`thumb` 或 `full`
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<crate::domain::library::cover_cache::CoverBytes>>`：命中时返回字节
+    pub async fn artwork_bytes_for_song(
+        &self,
+        song_id: i64,
+        size: &str,
+    ) -> MeloResult<Option<crate::domain::library::cover_cache::CoverBytes>> {
+        let Some(record) = self.artwork_for_song(song_id).await? else {
+            return Ok(None);
+        };
+        let cache = CoverCache::from_settings(&self.settings);
+        let size = size.trim().to_ascii_lowercase();
+
+        // 优先走内容寻址缓存；缺失时回退 sidecar 原路径并回填。
+        if let Some(cache_path) = record.cache_path.as_deref() {
+            let abs = cache.absolute_path(cache_path);
+            if abs.exists() {
+                if size == "thumb" {
+                    let hash = record.hash.clone().unwrap_or_else(|| {
+                        std::path::Path::new(cache_path)
+                            .file_stem()
+                            .and_then(|stem| stem.to_str())
+                            .unwrap_or("unknown")
+                            .to_string()
+                    });
+                    return Ok(Some(cache.read_or_create_thumb(&hash, cache_path)?));
+                }
+                return Ok(Some(cache.read_full(cache_path, record.mime.as_deref())?));
+            }
+        }
+
+        if let Some(source_path) = record.source_path.as_deref() {
+            let bytes =
+                std::fs::read(source_path).map_err(|err| MeloError::Message(err.to_string()))?;
+            let stored = cache.store_bytes(&bytes, record.mime.as_deref())?;
+            // 尽力回填 DB 引用；失败不阻断本次响应。
+            let _ = self
+                .backfill_artwork_cache(song_id, &stored.relative_path, &stored.hash, &stored.mime)
+                .await;
+            if size == "thumb" {
+                return Ok(Some(
+                    cache.read_or_create_thumb(&stored.hash, &stored.relative_path)?,
+                ));
+            }
+            return Ok(Some(crate::domain::library::cover_cache::CoverBytes {
+                bytes,
+                mime: stored.mime,
+                hash: Some(stored.hash),
+            }));
+        }
+
+        Ok(None)
+    }
+
+    /// 回填封面缓存字段。
+    ///
+    /// # 参数
+    /// - `song_id`：歌曲 ID
+    /// - `cache_path`：相对缓存路径
+    /// - `hash`：内容哈希
+    /// - `mime`：MIME
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：更新结果
+    async fn backfill_artwork_cache(
+        &self,
+        song_id: i64,
+        cache_path: &str,
+        hash: &str,
+        mime: &str,
+    ) -> MeloResult<()> {
+        let connection = connect(&self.settings).await?;
+        let Some(model) = artwork_refs::Entity::find()
+            .filter(artwork_refs::Column::OwnerKind.eq("song"))
+            .filter(artwork_refs::Column::OwnerId.eq(song_id))
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+        else {
+            return Ok(());
+        };
+        let mut active = model.into_active_model();
+        active.cache_path = Set(Some(cache_path.to_string()));
+        active.hash = Set(Some(hash.to_string()));
+        active.mime = Set(Some(mime.to_string()));
+        active.updated_at = Set(crate::core::db::now_text());
+        active
+            .update(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(())
+    }
+
+    /// 列出库中仍被引用的封面 hash。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<Vec<String>>`：hash 列表
+    pub async fn list_artwork_hashes(&self) -> MeloResult<Vec<String>> {
+        let connection = connect(&self.settings).await?;
+        let rows = artwork_refs::Entity::find()
+            .all(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(rows.into_iter().filter_map(|row| row.hash).collect())
+    }
+
+    /// 按歌曲 ID 读取曲目内容快照所需的歌曲详情。
+    ///
+    /// # 参数
+    /// - `song_id`：歌曲 ID
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<TrackContentRecord>>`：命中时返回歌曲详情
+    pub async fn track_content(&self, song_id: i64) -> MeloResult<Option<TrackContentRecord>> {
+        let connection = connect(&self.settings).await?;
+        let song = songs::Entity::find_by_id(song_id)
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let Some(model) = song else {
+            return Ok(None);
+        };
+
+        let artist = match model.artist_id {
+            Some(artist_id) => artists::Entity::find_by_id(artist_id)
+                .one(&connection)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?
+                .map(|artist| artist.name),
+            None => None,
+        };
+        let album = match model.album_id {
+            Some(album_id) => albums::Entity::find_by_id(album_id)
+                .one(&connection)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?
+                .map(|album| album.title),
+            None => None,
+        };
+
+        Ok(Some(TrackContentRecord {
+            song_id: model.id,
+            path: model.path,
+            title: model.title,
+            artist,
+            album,
+            duration_seconds: model.duration_seconds,
+            lyrics: model.lyrics,
+            lyrics_source_kind: model.lyrics_source_kind,
+            lyrics_format: model.lyrics_format,
+            timed_lines_json: model.timed_lines_json,
+            file_mtime: model.file_mtime,
+            updated_at: model.updated_at,
+        }))
+    }
+
+    /// 更新歌曲歌词与时间轴缓存（在线抓取后回写）。
+    ///
+    /// # 参数
+    /// - `song_id`：歌曲 ID
+    /// - `lyrics`：原始歌词文本
+    /// - `lyrics_source_kind`：来源类型字符串
+    /// - `lyrics_source_path`：来源标识（如 provider 名）
+    /// - `lyrics_format`：歌词格式
+    /// - `timed_lines_json`：时间轴 JSON
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：更新结果
+    pub async fn update_song_lyrics(
+        &self,
+        song_id: i64,
+        lyrics: Option<String>,
+        lyrics_source_kind: &str,
+        lyrics_source_path: Option<String>,
+        lyrics_format: Option<String>,
+        timed_lines_json: Option<String>,
+    ) -> MeloResult<()> {
+        let connection = connect(&self.settings).await?;
+        let song = songs::Entity::find_by_id(song_id)
+            .one(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .ok_or_else(|| MeloError::Message(format!("song_not_found:{song_id}")))?;
+
+        let now = crate::core::db::now_text();
+        let mut active_model: songs::ActiveModel = song.into_active_model();
+        active_model.lyrics = Set(lyrics.clone());
+        active_model.lyrics_source_kind = Set(lyrics_source_kind.to_string());
+        active_model.lyrics_source_path = Set(lyrics_source_path);
+        active_model.lyrics_format = Set(lyrics_format);
+        active_model.lyrics_updated_at = Set(lyrics.as_ref().map(|_| now.clone()));
+        active_model.timed_lines_json = Set(timed_lines_json);
+        active_model.updated_at = Set(now);
+        active_model
+            .update(&connection)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(())
     }
 
     /// 按 smart query 统计歌曲数量。
@@ -462,7 +757,8 @@ impl LibraryRepository {
         let connection = connect(&self.settings).await?;
         let (where_sql, params) = crate::domain::library::query::build_song_search_sql(query);
         let sql = format!(
-            "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind
+            "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
+                    songs.duration_seconds, artists.name AS artist
              FROM songs
              LEFT JOIN artists ON artists.id = songs.artist_id
              LEFT JOIN albums ON albums.id = songs.album_id
@@ -484,6 +780,8 @@ impl LibraryRepository {
                 Ok(SongRecord {
                     id: row.try_get("", "id")?,
                     title: row.try_get("", "title")?,
+                    artist: row.try_get("", "artist").ok(),
+                    duration_seconds: row.try_get("", "duration_seconds").ok(),
                     lyrics: row.try_get("", "lyrics")?,
                     lyrics_source_kind: row.try_get("", "lyrics_source_kind")?,
                 })

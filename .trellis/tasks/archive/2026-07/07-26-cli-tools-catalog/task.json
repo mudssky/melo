@@ -1,0 +1,37 @@
+{
+  "id": "cli-tools-catalog",
+  "name": "cli-tools-catalog",
+  "title": "CLI 工具目录可发现",
+  "description": "melo tools/help --json：参数 schema、出声/改 queue 语义、OpenAPI 对齐。A0。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-agent-cli-mcp-roadmap",
+  "relatedFiles": [
+    "src/cli/tools_catalog.rs",
+    "src/cli/args.rs",
+    "src/cli/run.rs",
+    "src/cli/mod.rs",
+    "tests/cli_tools.rs",
+    "tests/cli_help.rs",
+    ".trellis/tasks/07-26-cli-tools-catalog/design.md",
+    ".trellis/tasks/07-26-cli-tools-catalog/implement.md"
+  ],
+  "notes": "2026-07-26: 加厚 design/implement；依赖 A0 machine-contract emit。",
+  "meta": {
+    "horizon": "agent-cli-mcp"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "id": "remote-deploy-hardening",
+  "name": "remote-deploy-hardening",
+  "title": "远端部署绑定/CORS/TLS 文档与开关",
+  "description": "bind 面、CORS、反代 TLS 生产约定与配置项；不含自签 CA 产品。P0 文档+最小配置。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "src/core/config/settings.rs",
+    "src/daemon/server.rs",
+    "src/daemon/server/tests.rs",
+    "src/cli/run.rs",
+    "docs/deploy-remote.md",
+    "docs/roadmap-remote-multi-device.md",
+    "config.example.toml",
+    "tests/config_loading.rs",
+    ".trellis/tasks/07-26-remote-deploy-hardening/design.md",
+    ".trellis/tasks/07-26-remote-deploy-hardening/implement.md"
+  ],
+  "notes": "implemented 2026-07-26: cors_origins state machine + deploy-remote.md + startup log; no merge to dev",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

@@ -1,0 +1,3 @@
+# 构建时由 scripts/prepare-desktop-sidecar 填充的平台三元组二进制
+*
+!.gitignore

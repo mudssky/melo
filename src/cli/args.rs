@@ -1,4 +1,24 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
+
+/// 顶层全局日志与输出参数。
+#[derive(Debug, Clone, Args, Default)]
+pub struct GlobalLogArgs {
+    /// 启用当前命令的详细日志输出。
+    #[arg(long)]
+    pub verbose: bool,
+    /// 显式覆盖当前 CLI 的日志等级。
+    #[arg(long)]
+    pub log_level: Option<String>,
+    /// 关闭终端输出前缀。
+    #[arg(long)]
+    pub no_log_prefix: bool,
+    /// 显式覆盖当前命令拉起的 daemon 日志等级。
+    #[arg(long)]
+    pub daemon_log_level: Option<String>,
+    /// 输出格式：json | pretty | human（也可写在子命令前由预解析剥离）。
+    #[arg(long, value_name = "FORMAT", global = true)]
+    pub format: Option<String>,
+}
 
 /// Melo 顶层命令行参数。
 #[derive(Debug, Parser)]
@@ -10,6 +30,9 @@ use clap::{Parser, Subcommand};
     after_help = "Examples:\n  melo\n  melo D:/Music\n  melo daemon\n  melo status\n  melo playlist cleanup"
 )]
 pub struct CliArgs {
+    /// 顶层日志参数。
+    #[command(flatten)]
+    pub logging: GlobalLogArgs,
     /// 顶层子命令。
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -18,6 +41,11 @@ pub struct CliArgs {
 /// 播放队列相关子命令。
 #[derive(Debug, Subcommand)]
 pub enum QueueCommand {
+    #[command(about = "Append songs to the end of the queue by song id")]
+    Add {
+        /// 待追加的歌曲 ID 列表。
+        song_ids: Vec<i64>,
+    },
     #[command(about = "Print the current queue snapshot")]
     Show,
     #[command(about = "Remove a queue item by index")]
@@ -26,8 +54,43 @@ pub enum QueueCommand {
     Move { from: usize, to: usize },
     #[command(about = "Clear the entire queue")]
     Clear,
-    #[command(about = "Play a queue item by index")]
+    #[command(about = "Play a queue item by index (starts server audio)")]
     Play { index: usize },
+    #[command(about = "Select a queue item by index without starting server audio")]
+    Select { index: usize },
+}
+
+/// 曲目内容相关子命令。
+#[derive(Debug, Subcommand)]
+pub enum TrackCommand {
+    #[command(about = "Fetch lyrics/artwork content snapshot for a song id")]
+    Content {
+        /// 歌曲 ID（库内 songs.id）。
+        #[arg(long = "song-id")]
+        song_id: i64,
+    },
+}
+
+/// 异步 runtime task 相关子命令。
+#[derive(Debug, Subcommand)]
+pub enum TasksCommand {
+    #[command(about = "Show the current runtime task snapshot (or null when idle)")]
+    Show,
+    #[command(
+        about = "Wait until the current runtime task finishes or the daemon is idle",
+        long_about = "Poll GET /api/tasks/current until phase is completed/failed, the task slot clears, or timeout. Default: already-idle is success (reason=idle) so agents do not hang after scan ends. Optional --task-id fails if another task is active."
+    )]
+    Wait {
+        /// 最长等待毫秒；超时 exit 1。
+        #[arg(long = "timeout-ms", default_value_t = 120_000)]
+        timeout_ms: u64,
+        /// 轮询间隔毫秒。
+        #[arg(long = "interval-ms", default_value_t = 300)]
+        interval_ms: u64,
+        /// 仅等待指定 task_id；与当前任务不一致时失败。
+        #[arg(long = "task-id")]
+        task_id: Option<String>,
+    },
 }
 
 /// 播放模式相关子命令。
@@ -50,11 +113,26 @@ pub enum PlayerCommand {
     Mute,
     #[command(about = "Unmute the player")]
     Unmute,
+    #[command(about = "Seek to an absolute or relative position")]
+    Seek {
+        /// 目标位置：纯数字为绝对秒，`+5s` / `-10s` / `+1m` 为相对偏移。
+        target: String,
+    },
     #[command(about = "Inspect or update repeat/shuffle mode")]
     Mode {
         #[command(subcommand)]
         command: PlayerModeCommand,
     },
+    #[command(
+        name = "skip-next",
+        about = "Skip to the next queue item without starting server audio"
+    )]
+    SkipNext,
+    #[command(
+        name = "skip-prev",
+        about = "Skip to the previous queue item without starting server audio"
+    )]
+    SkipPrev,
 }
 
 /// Daemon 生命周期相关子命令。
@@ -98,18 +176,154 @@ pub enum DaemonCommand {
     Run,
 }
 
-/// 播放列表维护子命令。
+/// 播放列表管理子命令。
 #[derive(Debug, Subcommand)]
 pub enum PlaylistCommand {
+    /// 列出 static + smart + visible ephemeral 歌单。
+    #[command(about = "List static, smart, and visible ephemeral playlists")]
+    List,
+    /// 显示歌单详情与曲目预览。
+    #[command(about = "Show playlist detail and song preview")]
+    Show {
+        /// 歌单名。
+        name: String,
+    },
+    /// 创建静态歌单。
+    #[command(about = "Create a static playlist")]
+    Create {
+        /// 歌单名。
+        name: String,
+        /// 可选描述。
+        #[arg(long)]
+        desc: Option<String>,
+    },
+    /// 删除静态歌单。
+    #[command(about = "Delete a static playlist")]
+    Delete {
+        /// 歌单名。
+        name: String,
+    },
+    /// 重命名静态歌单。
+    #[command(about = "Rename a static playlist")]
+    Rename {
+        /// 原名称。
+        old: String,
+        /// 新名称。
+        new: String,
+    },
+    /// 向静态歌单添加歌曲。
+    #[command(about = "Add songs to a static playlist")]
+    Add {
+        /// 歌单名。
+        name: String,
+        /// 歌曲 ID 列表。
+        song_ids: Vec<i64>,
+    },
+    /// 从静态歌单移除歌曲。
+    #[command(about = "Remove songs from a static playlist")]
+    Remove {
+        /// 歌单名。
+        name: String,
+        /// 歌曲 ID 列表。
+        song_ids: Vec<i64>,
+    },
+    /// 将歌单载入播放队列。
+    #[command(about = "Load a playlist into the playback queue")]
+    Load {
+        /// 歌单名。
+        name: String,
+        /// 追加到队尾。
+        #[arg(long, conflicts_with = "replace")]
+        append: bool,
+        /// 替换整个队列（默认）。
+        #[arg(long, conflicts_with = "append")]
+        replace: bool,
+        /// 载入后立即播放。
+        #[arg(long)]
+        play: bool,
+    },
+    /// 预览歌单曲目。
+    #[command(about = "Preview songs in a playlist")]
+    Preview {
+        /// 歌单名。
+        name: String,
+    },
+    /// 同步 smart 歌单成员（按规则物化）。
+    #[command(about = "Sync smart playlists by materializing rule matches")]
+    Sync {
+        /// 可选歌单名。
+        name: Option<String>,
+    },
+    /// 将临时歌单提升为可见静态歌单。
     #[command(about = "Promote an ephemeral playlist into a visible static playlist")]
     Promote {
         source_key: String,
         new_name: String,
     },
+    /// 清理过期临时歌单。
     #[command(about = "Delete expired ephemeral playlists")]
     Cleanup {
         #[arg(long, default_value_t = true)]
         expired: bool,
+    },
+}
+
+/// 媒体库管理子命令。
+#[derive(Debug, Subcommand)]
+pub enum LibraryCommand {
+    /// 扫描指定目录并入库。
+    #[command(about = "Scan a directory into the library")]
+    Scan {
+        /// 待扫描根路径。
+        path: String,
+    },
+    /// 分页列出歌曲。
+    #[command(about = "List songs in the library")]
+    List {
+        /// 返回条数上限。
+        #[arg(long)]
+        limit: Option<u32>,
+        /// 跳过条数。
+        #[arg(long)]
+        offset: Option<u32>,
+    },
+    /// SmartQuery 搜索。
+    #[command(about = "Search the library with a smart query")]
+    Search {
+        /// 查询字符串。
+        query: String,
+    },
+    /// 查看单曲详情。
+    #[command(about = "Show a single song by id")]
+    Show {
+        /// 歌曲 ID。
+        id: i64,
+    },
+    /// 输出库统计。
+    #[command(about = "Print library statistics")]
+    Stats,
+    /// 预览或执行 organize（默认 dry-run / preview）。
+    #[command(
+        about = "Preview or apply library organize rules",
+        long_about = "Preview (default) or apply library organize rules. Apply renames files on disk; requires --yes. Conflict targets are not overwritten.",
+        after_help = "Examples:\n  melo library organize --preview\n  melo library organize --preview --song 12\n  melo library organize --apply --yes\n  melo library organize --apply --yes --rule anime"
+    )]
+    Organize {
+        /// 仅预览（默认行为；与 --apply 互斥）。
+        #[arg(long, conflicts_with = "apply")]
+        preview: bool,
+        /// 执行落盘移动（必须同时给 --yes）。
+        #[arg(long)]
+        apply: bool,
+        /// 确认执行 apply（防止误操作）。
+        #[arg(long)]
+        yes: bool,
+        /// 仅处理指定歌曲。
+        #[arg(long)]
+        song: Option<i64>,
+        /// 仅保留命中规则名。
+        #[arg(long)]
+        rule: Option<String>,
     },
 }
 
@@ -128,8 +342,26 @@ pub enum Command {
     Prev,
     #[command(about = "Stop the active playback session")]
     Stop,
-    #[command(about = "Fetch the current player snapshot from the daemon")]
+    #[command(
+        about = "Fetch the current player snapshot from the daemon",
+        long_about = "Fetch the current player snapshot from the daemon. For full client session restore (runtime + default mode), use `melo bootstrap` instead."
+    )]
     Status,
+    #[command(
+        about = "Fetch the client bootstrap snapshot for session restore",
+        long_about = "Fetch the low-frequency client bootstrap package (runtime playback state, default mode, source ref). Read-only: does not play, mutate queue, or start server audio. Prefer this over `db query` for restoring scene context.",
+        after_help = "Examples:\n  melo bootstrap --format json\n  melo --json bootstrap | jq '.runtime'"
+    )]
+    Bootstrap,
+    #[command(
+        about = "Inspect track-level content such as lyrics and artwork metadata",
+        long_about = "Inspect track-level content (lyrics timeline, artwork summary). Read-only and does not start server audio.",
+        after_help = "Examples:\n  melo track content --song-id 1 --format json"
+    )]
+    Track {
+        #[command(subcommand)]
+        command: TrackCommand,
+    },
     #[command(about = "Launch the terminal UI client")]
     Tui,
     #[command(
@@ -152,9 +384,12 @@ pub enum Command {
     #[command(
         about = "Scan, inspect, and organize library content",
         long_about = "Scan, inspect, and organize library content without mixing one-off ingest operations with file organization previews.",
-        after_help = "Examples:\n  melo library scan D:/Music\n  melo library organize --preview"
+        after_help = "Examples:\n  melo library scan D:/Music\n  melo library organize --preview\n  melo library organize --apply --yes"
     )]
-    Library,
+    Library {
+        #[command(subcommand)]
+        command: LibraryCommand,
+    },
     #[command(
         about = "Inspect or manipulate the in-memory playback queue",
         long_about = "Inspect or manipulate the in-memory playback queue exposed by the daemon."
@@ -164,9 +399,9 @@ pub enum Command {
         command: QueueCommand,
     },
     #[command(
-        about = "Maintain direct-open ephemeral playlists",
-        long_about = "Maintain direct-open ephemeral playlists, including promotion into visible static playlists and cleanup of expired ephemeral records.",
-        after_help = "Examples:\n  melo playlist promote D:/Music/blue-bird.mp3 Favorites\n  melo playlist cleanup"
+        about = "Maintain direct-open ephemeral playlists and manage static/smart playlists",
+        long_about = "Maintain direct-open ephemeral playlists, including promotion into visible static playlists and cleanup of expired ephemeral records. Also manage static and smart playlists: create, delete, rename, add/remove songs, load into the queue, and sync.",
+        after_help = "Examples:\n  melo playlist create Favorites\n  melo playlist load Favorites --play\n  melo playlist promote D:/Music/blue-bird.mp3 Favorites\n  melo playlist cleanup"
     )]
     Playlist {
         #[command(subcommand)]
@@ -174,15 +409,60 @@ pub enum Command {
     },
     #[command(
         about = "Inspect and maintain the Melo database",
-        long_about = "Inspect and maintain the Melo database, including path discovery, health checks, backups, and low-level maintenance tasks.",
-        after_help = "Examples:\n  melo db doctor\n  melo db backup ./backup/melo.db"
+        long_about = "Inspect and maintain the Melo database, including path discovery, health checks, backups, read-only queries, and low-level maintenance tasks.",
+        after_help = "Examples:\n  melo db doctor\n  melo db backup ./backup/melo.db\n  melo db query \"SELECT id, title FROM songs\" --limit 20\n  melo db import-beets --src ./beets.db"
     )]
     Db {
         #[command(subcommand)]
         command: DbCommand,
     },
-    #[command(about = "Print or inspect effective configuration")]
-    Config,
+    #[command(
+        about = "Inspect, edit, or validate effective configuration",
+        long_about = "Inspect, edit, or validate effective configuration. `melo config show` prints the redacted runtime config."
+    )]
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+    #[command(
+        about = "List machine-readable CLI tools for Agent/MCP discovery",
+        long_about = "Print the static tools catalog (name, args, openapi_path, playback semantics). Agents should call `melo tools --format json` before inventing commands. Prefer global `--format json` over ad-hoc flags.",
+        after_help = "Examples:\n  melo tools --format json\n  melo --json tools\n  melo tools --format json | jq '.tools[] | select(.name==\"next\") | .starts_server_audio'"
+    )]
+    Tools,
+    #[command(
+        about = "Inspect or wait on daemon runtime tasks",
+        long_about = "Inspect or wait on the single-slot runtime task store (e.g. library scan). Prefer `melo tasks wait` over blind sleep after long operations.",
+        after_help = "Examples:\n  melo tasks show --format json\n  melo tasks wait --timeout-ms 60000 --format json\n  melo tasks wait --task-id <id> --interval-ms 200"
+    )]
+    Tasks {
+        #[command(subcommand)]
+        command: TasksCommand,
+    },
+    #[command(
+        about = "Subscribe to daemon WebSocket events as NDJSON on stdout",
+        long_about = "Subscribe to library/playlists/(optional)player WebSocket streams and print one compact NDJSON line per event: {\"ok\":true,\"stream\":\"library\",\"event\":{...}}. Forces stream mode (ignores --format pretty). Prefer this over polling/sleep for library changes. Ctrl+C exits 0. Daemon down/disconnect exits 3.",
+        after_help = "Examples:\n  melo watch\n  melo watch --events library,playlists\n  melo watch --events library,player --max-events 1\n  melo watch --events library  # then run library scan in another terminal"
+    )]
+    Watch {
+        /// 事件种类：library,playlists,player（逗号分隔）。
+        #[arg(long, value_delimiter = ',', default_value = "library,playlists")]
+        events: Vec<String>,
+        /// 收到 N 条事件后退出（脚本/测试）；默认持续到 Ctrl+C。
+        #[arg(long = "max-events")]
+        max_events: Option<u64>,
+    },
+}
+
+/// 配置维护子命令。
+#[derive(Debug, Subcommand)]
+pub enum ConfigCommand {
+    #[command(about = "Print the effective configuration with secrets redacted")]
+    Show,
+    #[command(about = "Open the configuration file in $EDITOR")]
+    Edit,
+    #[command(about = "Validate the configuration file")]
+    Validate,
 }
 
 /// 数据库维护子命令。
@@ -200,4 +480,29 @@ pub enum DbCommand {
     Vacuum,
     #[command(about = "Create a database backup at the given destination")]
     Backup { dest: Option<String> },
+    /// 只读 SQL 查询，解析器拒绝非 SELECT / DDL / DML。
+    #[command(about = "Run a read-only SELECT against the Melo database")]
+    Query {
+        /// 仅允许单条 SELECT 语句。
+        sql: String,
+        /// 最大返回行数（默认 100，硬上限 10000）。
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+    },
+    /// 包装 `scripts/beets_to_melo.py` 导入 beets 库。
+    #[command(
+        name = "import-beets",
+        about = "Import a beets SQLite library via scripts/beets_to_melo.py"
+    )]
+    ImportBeets {
+        /// beets SQLite 数据库路径。
+        #[arg(long)]
+        src: String,
+        /// 目标 Melo 数据库；默认使用生效配置中的路径。
+        #[arg(long)]
+        dest: Option<String>,
+        /// 仅打印计划，不执行迁移。
+        #[arg(long, default_value_t = false)]
+        dry_run: bool,
+    },
 }

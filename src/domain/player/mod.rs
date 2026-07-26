@@ -1,8 +1,13 @@
 pub mod backend;
+pub mod client_session;
 pub mod factory;
+pub mod libmpv_backend;
 pub mod mpv_backend;
 pub mod navigation;
+pub mod output_lock;
+pub mod presence;
 pub mod queue;
+pub mod resolver;
 pub mod rodio_backend;
 pub mod runtime;
 pub mod service;

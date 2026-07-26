@@ -5,7 +5,9 @@
 path = "melo.db"
 
 [daemon]
-# Daemon 默认监听主机。
+# Daemon 默认监听主机。保持 127.0.0.1 为安全默认（仅本机）。
+# 局域网示例：host = "0.0.0.0"  —— 必须同时启用 [auth]（否则启动失败）。
+# 公网推荐：host 仍绑 127.0.0.1，由 Caddy/Nginx 反代并终结 TLS（见 docs/deploy-remote.md）。
 host = "127.0.0.1"
 # Daemon 首选基础端口。
 base_port = 38123
@@ -13,9 +15,67 @@ base_port = 38123
 port_search_limit = 32
 # 文档访问策略：disabled / local / network。
 docs = "local"
+# CORS 允许的 Origin 列表（完整 scheme+host+port）。
+# - 空 + host 为 loopback：本地 Vite/Tauri 开发谓词（dev_predicate）
+# - 空 + host 非 loopback：拒绝跨域（deny_cross_origin），须填写本列表
+# - 非空：精确 allowlist（生产 / 手机浏览器推荐）
+# 本机开发可保持空；局域网示例：
+# cors_origins = ["http://192.168.1.10:5173"]
+# 反代后示例：
+# cors_origins = ["https://music.example.com"]
+cors_origins = []
+# 局域网找服务器：优先路由器 DHCP 主机名 / 固定 IP，见 docs/service-discovery.md。
+# 二期可选 mDNS（默认关闭；当前实现可不解析下列键，保留注释作为约定）：
+# [daemon.discovery]
+# mdns = false
+# service_name = "melo"
+# # TXT 禁止含 token；发现后仍须鉴权
+
+[auth]
+# 是否启用 HTTP/WS Bearer 鉴权。默认 false，仅适合 loopback 本地开发。
+# 绑定 0.0.0.0 / 局域网 IP 时必须 enabled=true 且 token 非空，否则 daemon 拒绝启动。
+enabled = false
+# 静态 Bearer token。也可用环境变量 MELO_API_TOKEN 注入（非空时覆盖本字段并强制 enabled=true）。
+# 切勿把真实 token 提交进仓库；token 不会出现在日志或错误响应中。
+token = ""
+# 访客只读/听控 token（可选）。与 token 同时启用时：admin 全权，listener 禁扫库/整理/歌单写/关机。
+# 也可用环境变量 MELO_LISTENER_TOKEN 注入（不单独强制 enabled）。
+# listener_token = ""
+# 二期预留：password_hash = ""
+
+[logging]
+# 终端与文件日志的默认等级。
+level = "warning"
+# 终端输出格式：pretty / json。
+terminal_format = "pretty"
+# 文件输出格式：pretty / json。
+file_format = "json"
+# 是否默认启用组件前缀。
+prefix_enabled = true
+# CLI 终端前缀。
+cli_prefix = "cli"
+# Daemon 终端前缀。
+daemon_prefix = "daemon"
+
+[logging.cli]
+# 是否启用 CLI 文件日志。
+file_enabled = true
+# CLI 文件日志路径。相对路径以配置文件所在目录解析。
+file_path = "logs/cli.log"
+
+[logging.daemon]
+# 是否启用 daemon 文件日志。
+file_enabled = true
+# daemon 文件日志路径。相对路径以配置文件所在目录解析。
+file_path = "logs/daemon.log"
+# 是否允许命令通过 --daemon-log-level 临时覆盖 daemon 级别。
+# 当前阶段只对“由本次命令自动拉起的 daemon”生效。
+allow_runtime_level_override = true
 
 [player]
-# 后端选择：`auto`、`rodio`、`mpv`。
+# 后端选择：`auto`、`rodio`、`mpv_ipc`、`mpv_lib`。
+# `auto` 的优先级为：`mpv_lib -> mpv_ipc -> rodio`。
+# `mpv` 仍兼容映射到 `mpv_ipc`。
 backend = "auto"
 # 无恢复会话时的默认音量。
 volume = 100
@@ -23,6 +83,10 @@ volume = 100
 restore_last_session = true
 # 恢复后是否自动继续播放。
 resume_after_restore = false
+# 服务器出声控制权租约秒数。0=禁用互斥（单机 CLI 友好）；多设备 remote 建议 30。
+output_lock_ttl_secs = 30
+# 是否允许 POST /api/player/output/steal 强制接管（家庭默认 true）。
+output_allow_steal = true
 
 [player.mpv]
 # `mpv` 可执行文件路径。
@@ -54,9 +118,36 @@ path_dir = true
 # 当前目录临时歌单是否出现在常规列表中。
 cwd_dir = true
 
+[cli]
+# 帮助文案语言覆盖：zh-CN / en / ja。留空则跟随 LC_ALL / LANG。
+# locale = "zh-CN"
+
 [tui]
 # 是否显示底部快捷键提示。
 show_footer_hints = true
+# 是否启用鼠标操作。
+mouse_enabled = true
+
+[tui.keymap]
+# 焦点切换。
+focus_next = ["tab", "l"]
+focus_prev = ["shift+tab", "h", "esc"]
+# 列表导航。
+move_up = ["up", "k"]
+move_down = ["down", "j"]
+jump_top = ["home", ["g", "g"]]
+jump_bottom = ["end", "shift+g"]
+page_up = ["pageup"]
+page_down = ["pagedown"]
+# 通用确认与播放器控制。
+activate = ["enter"]
+toggle_playback = ["space"]
+next = [">"]
+prev = ["<"]
+cycle_repeat_mode = ["r"]
+toggle_shuffle = ["s"]
+open_help = ["?"]
+quit = ["q"]
 
 [templates.runtime.scan]
 # 目录扫描开始时输出给 CLI 的提示。
@@ -69,6 +160,25 @@ tui_active = "Scanning {{ source_label }}... {{ indexed_count }} / {{ discovered
 tui_done = "Scan complete: {{ queued_count }} tracks indexed"
 # 扫描失败后短暂显示的任务摘要。
 tui_failed = "Scan failed: {{ error_message }}"
+
+
+# ---------------------------------------------------------------------------
+# 在线歌词（官方 lrclib provider；默认全部关闭，不访问外网）
+# 详见 docs/online-lyrics-lrclib.md
+# ---------------------------------------------------------------------------
+[library.lyrics]
+# 总开关：false 时不构造任何在线 provider（离线优先）。
+online_enabled = false
+# 是否把 provider 请求/失败打到 tracing（可能含曲名；生产谨慎开启）。
+log_provider_calls = false
+
+[library.lyrics.providers.lrclib]
+# 单独启用 lrclib；须同时 online_enabled=true。
+enabled = false
+# 仅允许 http/https；禁止私网字面量 IP（loopback 仅本地 mock/调试）。
+base_url = "https://lrclib.net"
+# 单次请求超时（毫秒）。
+timeout_ms = 5000
 
 [library.organize]
 # 文件整理的基础目录。
@@ -84,3 +194,13 @@ template = "{{ artist|sanitize }}/{{ album|default('Unknown Album')|sanitize }}/
 [playlists.smart.aimer]
 query = "artist:\"Aimer\""
 description = "All songs whose artist contains Aimer"
+
+[plugins]
+# 是否在 daemon 启动时加载 Wasm 插件。
+enabled = false
+# 插件目录：可为插件根目录（含 plugin.toml），或包含多个子插件的父目录。
+dirs = ["plugins"]
+# 每次 hook 调用的指令配额（fuel）。
+fuel = 1000000
+# 插件线性内存上限（字节）。
+max_memory_bytes = 16777216

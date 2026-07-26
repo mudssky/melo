@@ -1,0 +1,43 @@
+{
+  "id": "ws-client-library-refresh",
+  "name": "ws-client-library-refresh",
+  "title": "Web 订阅库/歌单变更自动刷新",
+  "description": "接 EventBus 已有 Library/Playlist 事件，列表与详情免 F5。Wave1。",
+  "status": "completed",
+  "dev_type": "fullstack",
+  "scope": [
+    "apps/web",
+    "src/domain",
+    "src/api"
+  ],
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-iteration-roadmap",
+  "relatedFiles": [
+    "apps/web/src/api/ws.ts",
+    "apps/web/src/app/AppShell.tsx",
+    "apps/web/src/api/library.ts",
+    "apps/web/src/api/playlist.ts",
+    "src/api/ws.rs",
+    "src/domain/events.rs",
+    "src/domain/library/service.rs",
+    "src/domain/playlist/service.rs",
+    "src/daemon/server.rs"
+  ],
+  "notes": "2026-07-26: connectJsonWs + useLibraryPlaylistRealtime 400ms debounce; 83 tests; no merge dev.",
+  "meta": {
+    "horizon": "post-web-basic",
+    "wave": "1"
+  }
+}

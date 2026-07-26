@@ -1,24 +1,20 @@
-use crate::core::config::settings::{MpvSettings, PlayerSettings};
-use crate::domain::player::factory::{BackendChoice, resolve_backend_choice};
+use crate::core::config::settings::Settings;
+use crate::domain::player::factory::{BackendChoice, build_backend_for_choice};
 
 #[test]
-fn auto_prefers_mpv_when_probe_succeeds() {
-    let settings = PlayerSettings {
-        backend: "auto".to_string(),
-        mpv: MpvSettings {
-            path: "mpv".to_string(),
-            ipc_dir: "auto".to_string(),
-            extra_args: Vec::new(),
-        },
-        ..PlayerSettings::default()
-    };
-
-    let choice = resolve_backend_choice(&settings, || true).unwrap();
-    assert_eq!(choice, BackendChoice::Mpv);
+fn build_backend_for_choice_supports_mpv_lib() {
+    let settings = Settings::default();
+    let backend = build_backend_for_choice(BackendChoice::MpvLib, &settings).unwrap();
+    assert_eq!(backend.backend_name(), "mpv_lib");
 }
 
 #[test]
-fn auto_falls_back_to_rodio_when_mpv_missing() {
-    let choice = resolve_backend_choice(&PlayerSettings::default(), || false).unwrap();
-    assert_eq!(choice, BackendChoice::Rodio);
+fn build_backend_for_choice_supports_rodio_and_mpv_ipc() {
+    let settings = Settings::default();
+
+    let rodio = build_backend_for_choice(BackendChoice::Rodio, &settings).unwrap();
+    assert_eq!(rodio.backend_name(), "rodio");
+
+    let mpv = build_backend_for_choice(BackendChoice::MpvIpc, &settings).unwrap();
+    assert_eq!(mpv.backend_name(), "mpv_ipc");
 }

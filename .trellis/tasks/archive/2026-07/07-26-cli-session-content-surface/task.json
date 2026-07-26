@@ -1,0 +1,39 @@
+{
+  "id": "cli-session-content-surface",
+  "name": "cli-session-content-surface",
+  "title": "CLI 会话与曲目内容面",
+  "description": "bootstrap/status 对齐与 track content（歌词封面）CLI 暴露。A1。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-agent-cli-mcp-roadmap",
+  "relatedFiles": [
+    "src/cli/args.rs",
+    "src/cli/run.rs",
+    "src/cli/client.rs",
+    "src/cli/tools_catalog.rs",
+    "src/api/bootstrap.rs",
+    "src/api/track.rs",
+    "tests/cli_remote.rs",
+    "tests/cli_help.rs",
+    ".trellis/tasks/07-26-cli-session-content-surface/design.md",
+    ".trellis/tasks/07-26-cli-session-content-surface/implement.md"
+  ],
+  "notes": "2026-07-26: 加厚 design/implement；ApiClient bootstrap/track_content 已有。",
+  "meta": {
+    "horizon": "agent-cli-mcp"
+  }
+}

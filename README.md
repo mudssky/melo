@@ -171,6 +171,26 @@ melo daemon docs --print
 melo daemon docs --print --openapi
 ```
 
+### 日志与 verbose 诊断
+
+```bash
+melo --verbose
+melo --log-level debug status
+melo --daemon-log-level trace play
+melo --verbose --no-log-prefix D:/Music
+```
+
+说明：
+
+- `melo --verbose`
+  - 为当前命令打开更详细的启动链路日志，并在可行时把 daemon 日志镜像到当前终端
+- `--log-level <level>`
+  - 精确覆盖当前 CLI 进程的日志等级
+- `--daemon-log-level <level>`
+  - 仅对由当前命令自动拉起的 daemon 生效；不会追溯影响已经在运行的 daemon
+- `--no-log-prefix`
+  - 隐藏终端里的 `[cli]` / `[daemon]` 前缀
+
 ### 临时歌单维护
 
 ```bash
@@ -306,6 +326,7 @@ pnpm setup:dev
 
 ```bash
 pnpm qa
+pnpm verify
 pnpm qa:rs
 pnpm qa:ts
 pnpm lint:rs:fix
@@ -314,9 +335,61 @@ pnpm docs:api
 
 说明：
 
-- `pnpm qa` 会同时跑 TS 与 Rust 检查
-- Rust 侧包含 `cargo fmt`、`clippy -D warnings`、`cargo test -q`
-- 仓库当前约定在提交代码前先跑一次 `pnpm qa`
+- `pnpm qa:code` 并行跑只读的 TS/Rust format check、lint、typecheck/test（不写回文件）
+- `pnpm qa` = `qa:code` + `docs:api:check`（含 OpenAPI 契约门禁）
+- `pnpm verify` 等同 `pnpm qa`
+- 改 HTTP 路由/handler/DTO 后先 `pnpm docs:api` 再提交
+- 本地自动修复用 `pnpm format:ts` / `pnpm format:rs` / `pnpm lint:ts:fix` / `pnpm lint:rs:fix`
+- 仓库约定提交前先跑 `pnpm qa`；发版或契约相关改动再跑 `pnpm verify`
+
+## WebUI（apps/web）
+
+仓库通过 pnpm workspace 接入 React/Vite 前端壳（包名 `@melo/web`）：
+
+```bash
+# 安装依赖（根仓 + workspace）
+pnpm install
+
+# 启动 WebUI 开发服务器（默认代理 /api → http://127.0.0.1:38123）
+pnpm --filter @melo/web dev
+# 或
+pnpm web:dev
+
+# 冒烟测试 / 类型检查 / 构建
+pnpm --filter @melo/web test
+pnpm --filter @melo/web typecheck
+pnpm --filter @melo/web build
+```
+
+说明：
+
+- 样式使用 CSS Variables + CSS Modules（不引入 Tailwind）
+- daemon baseURL 读 `VITE_MELO_BASE_URL`，默认 `http://127.0.0.1:38123`
+- 开发时也可把 `VITE_MELO_BASE_URL` 设为空字符串，走 Vite `/api` proxy
+- 当前仅 AppShell + 占位路由（`/library` `/playlists` `/settings`），业务页后续任务接入
+
+## 桌面端（Tauri Sidecar）
+
+顶层 `src-tauri/` 使用 Tauri v2 打包同一套 `apps/web` 前端，并在 app 生命周期内托管 `melo` daemon sidecar。
+
+```bash
+# 构建并拷贝 sidecar 二进制（debug）后启动桌面开发
+pnpm desktop:dev
+
+# 确保 triple 二进制存在后 cargo check 壳 crate
+pnpm desktop:check
+
+# 准备 release sidecar + 打包
+pnpm desktop:build
+```
+
+说明：
+
+- 开发态 WebView 连 Vite **`http://localhost:5174`**；生产嵌入 `apps/web/dist`（`base: ./`）
+- sidecar：`melo daemon run` @ `http://127.0.0.1:38123`；端口已占用则**复用**、不二次 spawn
+- 纯 Web 仍用 `pnpm --filter @melo/web dev`（不强制桌面脚本）
+- **未签名** macOS/Windows 分发限制见 [src-tauri/README.md](./src-tauri/README.md)
+- 详细说明见 [src-tauri/README.md](./src-tauri/README.md)
 
 ## 项目文档
 

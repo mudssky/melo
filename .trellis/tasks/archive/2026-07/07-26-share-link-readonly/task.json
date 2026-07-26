@@ -1,0 +1,37 @@
+{
+  "id": "share-link-readonly",
+  "name": "share-link-readonly",
+  "title": "只读分享链接（过期）",
+  "description": "外网只读听/看库的有时限链接。P3 远景。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P3",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "src/domain/share",
+    "src/api/shares.rs",
+    "src/daemon/auth.rs",
+    "src/daemon/authz.rs",
+    "apps/web/src/features/share",
+    "apps/web/src/app/routes.tsx",
+    ".trellis/tasks/07-26-share-link-readonly/design.md",
+    ".trellis/tasks/07-26-share-link-readonly/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

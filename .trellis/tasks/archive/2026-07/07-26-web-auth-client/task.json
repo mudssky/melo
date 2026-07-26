@@ -1,0 +1,37 @@
+{
+  "id": "web-auth-client",
+  "name": "web-auth-client",
+  "title": "Web 客户端鉴权与凭证存储",
+  "description": "设置页配置 token/密码；请求与 WS 带凭证；未授权空态。依赖 daemon-auth。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "apps/web/src/api/client.ts",
+    "apps/web/src/api/ws.ts",
+    "apps/web/src/api/library.ts",
+    "apps/web/src/features/settings/ConnectionForm.tsx",
+    "apps/web/src/components/AuthBanner.tsx",
+    "apps/web/src/i18n/zh-CN.json",
+    "apps/web/src/i18n/en.json",
+    "src/daemon/auth.rs"
+  ],
+  "notes": "2026-07-26: melo.apiToken + Bearer/WS/stream query; AuthBanner; 91 tests; minimal HTTP query token on daemon; no merge.",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "web-scaffold",
+  "name": "web-scaffold",
+  "title": "WebUI 脚手架与 API 客户端",
+  "description": "Vite+React+TS 包结构、路由壳、OpenAPI/typed client、CORS/baseURL、Vitest+Biome 接入 monorepo。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-25",
+  "completedAt": "2026-07-25",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-25-web-frontend",
+  "relatedFiles": [
+    ".trellis/tasks/07-25-web-frontend/prd.md",
+    ".trellis/tasks/07-25-web-frontend/design.md",
+    "docs/openapi/melo.openapi.json",
+    "docs/superpowers/specs/2026-04-09-melo-design.md"
+  ],
+  "notes": "",
+  "meta": {
+    "horizon": "post-mvp",
+    "stack": "react-vite",
+    "source": "docs/superpowers/specs/2026-04-09-melo-design.md",
+    "ready_to_start": "true",
+    "blocks": "web-library,web-playlist-queue,web-player-shell,web-settings-i18n"
+  }
+}

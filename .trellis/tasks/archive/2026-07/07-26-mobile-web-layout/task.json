@@ -1,0 +1,35 @@
+{
+  "id": "mobile-web-layout",
+  "name": "mobile-web-layout",
+  "title": "移动 Web 布局与触控优化",
+  "description": "窄屏底栏、触控热区、安全区；不改播放语义。P2。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "apps/web/src/app/AppShell.tsx",
+    "apps/web/src/app/AppShell.module.css",
+    "apps/web/src/features/player/PlayerBar.module.css",
+    "apps/web/src/components/TrackRow.module.css",
+    "apps/web/src/styles/tokens.css",
+    "apps/web/src/styles/global.css"
+  ],
+  "notes": "2026-07-26: mobile drawer nav + safe-area PlayerBar/QueueSheet; touch 44; AppShell 5 tests; no merge.",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}
