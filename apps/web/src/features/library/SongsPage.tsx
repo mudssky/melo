@@ -8,6 +8,7 @@ import {
   type LibraryOutletContext,
   songToTrackRow,
 } from '@/features/library/LibraryLayout'
+import { usePlaybackStore } from '@/stores/playbackStore'
 
 import styles from './library.module.css'
 
@@ -17,8 +18,11 @@ import styles from './library.module.css'
  * @returns 页面节点
  */
 export function SongsPage() {
-  const { openDetail, addToQueue, queueingSongId } =
+  const { openDetail, playNow, addToQueue, queueingSongId } =
     useOutletContext<LibraryOutletContext>()
+  const currentSongId = usePlaybackStore(
+    (s) => s.snapshot.current_song?.song_id,
+  )
   const songsQuery = useSongs()
 
   const items: LibrarySongSummary[] =
@@ -80,7 +84,9 @@ export function SongsPage() {
       renderItem={(song) => (
         <TrackRow
           track={songToTrackRow(song)}
+          active={currentSongId === song.id}
           queuePending={queueingSongId === song.id}
+          onPlay={playNow}
           onAddToQueue={addToQueue}
           onOpenDetail={(track) => openDetail(track.id)}
         />

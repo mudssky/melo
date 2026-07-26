@@ -7,15 +7,27 @@ import {
   LocalAudioController,
   localAudioController,
 } from '@/features/player/localAudio'
+import { resolvePlayNowPlan } from '@/features/player/playNow'
+import {
+  clockFromSnapshot,
+  displayRemotePosition,
+  interpolateSnapshotPosition,
+} from '@/features/player/remotePosition'
 import {
   commandSeek,
+  nextQueuePlayMode,
   parsePlayerSnapshotMessage,
+  queuePlayModeToApi,
+  resolveQueuePlayMode,
 } from '@/features/player/usePlaybackSync'
 import {
   EMPTY_SNAPSHOT,
   getDurationSeconds,
   getPositionSeconds,
+  PLAYBACK_MODE_STORAGE_KEY,
+  readStoredPlaybackMode,
   usePlaybackStore,
+  writeStoredPlaybackMode,
 } from '@/stores/playbackStore'
 
 describe('formatTime', () => {
@@ -52,6 +64,107 @@ describe('playback helpers', () => {
     expect(parsed?.playback_state).toBe('playing')
     expect(parsed?.version).toBe(3)
     expect(parsePlayerSnapshotMessage('not-json')).toBeNull()
+  })
+})
+
+describe('resolvePlayNowPlan', () => {
+  it('空队列走 add-play', () => {
+    expect(resolvePlayNowPlan(EMPTY_SNAPSHOT, 1)).toEqual({ kind: 'add-play' })
+  })
+
+  it('已是当前曲走 play-index', () => {
+    const plan = resolvePlayNowPlan(
+      {
+        ...EMPTY_SNAPSHOT,
+        queue_len: 3,
+        queue_index: 1,
+        current_song: { song_id: 9, title: 'Now' },
+      },
+      9,
+    )
+    expect(plan).toEqual({ kind: 'play-index', index: 1 })
+  })
+
+  it('其他曲走 insert-play 到 current_index', () => {
+    const plan = resolvePlayNowPlan(
+      {
+        ...EMPTY_SNAPSHOT,
+        queue_len: 2,
+        queue_index: 0,
+        current_song: { song_id: 1, title: 'A' },
+      },
+      42,
+    )
+    expect(plan).toEqual({ kind: 'insert-play', index: 0 })
+  })
+})
+
+describe('remote position interpolation', () => {
+  it('playing 时按墙钟前进，pause 时冻结', () => {
+    const playing = {
+      ...EMPTY_SNAPSHOT,
+      playback_state: 'playing',
+      position_seconds: 10,
+      current_song: { song_id: 1, title: 'A', duration_seconds: 100 },
+      version: 2,
+    }
+    expect(interpolateSnapshotPosition(playing, 1_000, 1_000)).toBe(10)
+    expect(interpolateSnapshotPosition(playing, 1_000, 6_000)).toBe(15)
+
+    const paused = { ...playing, playback_state: 'paused' }
+    const clock = clockFromSnapshot(paused, 1_000)
+    expect(displayRemotePosition(clock, 9_000, 100)).toBe(10)
+  })
+})
+
+describe('queue play mode cycle', () => {
+  it('三种循环：列表→单曲→随机→列表；off 也视为列表', () => {
+    expect(resolveQueuePlayMode('off', false)).toBe('list')
+    expect(resolveQueuePlayMode('all', false)).toBe('list')
+    expect(resolveQueuePlayMode('one', false)).toBe('one')
+    expect(resolveQueuePlayMode('off', true)).toBe('shuffle')
+    expect(resolveQueuePlayMode('all', true)).toBe('shuffle')
+
+    expect(nextQueuePlayMode('list')).toBe('one')
+    expect(nextQueuePlayMode('one')).toBe('shuffle')
+    expect(nextQueuePlayMode('shuffle')).toBe('list')
+  })
+
+  it('映射 API：随机同时开列表循环', () => {
+    expect(queuePlayModeToApi('list')).toEqual({
+      repeat_mode: 'all',
+      shuffle_enabled: false,
+    })
+    expect(queuePlayModeToApi('one')).toEqual({
+      repeat_mode: 'one',
+      shuffle_enabled: false,
+    })
+    expect(queuePlayModeToApi('shuffle')).toEqual({
+      repeat_mode: 'all',
+      shuffle_enabled: true,
+    })
+  })
+})
+
+describe('playback mode storage', () => {
+  afterEach(() => {
+    localStorage.clear()
+    usePlaybackStore.getState().reset()
+  })
+
+  it('默认与非法值回退 local', () => {
+    localStorage.clear()
+    expect(readStoredPlaybackMode()).toBe('local')
+    localStorage.setItem(PLAYBACK_MODE_STORAGE_KEY, 'nope')
+    expect(readStoredPlaybackMode()).toBe('local')
+  })
+
+  it('setMode 持久化 remote/local', () => {
+    usePlaybackStore.getState().setMode('remote')
+    expect(localStorage.getItem(PLAYBACK_MODE_STORAGE_KEY)).toBe('remote')
+    expect(readStoredPlaybackMode()).toBe('remote')
+    writeStoredPlaybackMode('local')
+    expect(readStoredPlaybackMode()).toBe('local')
   })
 })
 
@@ -134,11 +247,14 @@ describe('mode-aware commands', () => {
     expect(localAudioController.getPosition()).toBe(3.5)
   })
 
-  it('setMode 在 store 中切换 remote/local', () => {
+  it('setMode 在 store 中切换 remote/local；reset 回到 local', () => {
+    expect(usePlaybackStore.getState().mode).toBe('local')
+    usePlaybackStore.getState().setMode('remote')
     expect(usePlaybackStore.getState().mode).toBe('remote')
     usePlaybackStore.getState().setMode('local')
     expect(usePlaybackStore.getState().mode).toBe('local')
     usePlaybackStore.getState().setMode('remote')
-    expect(usePlaybackStore.getState().mode).toBe('remote')
+    usePlaybackStore.getState().reset()
+    expect(usePlaybackStore.getState().mode).toBe('local')
   })
 })

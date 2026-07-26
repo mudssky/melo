@@ -245,8 +245,8 @@ describe('ConnectionForm persistence', () => {
     expect(fetchMock).toHaveBeenCalled()
     const calledUrl = String(fetchMock.mock.calls[0]?.[0])
     expect(calledUrl).toBe('http://10.0.0.2:38123/api/system/health')
-    // 未点保存时不应写入 localStorage
+    // 未点保存时不应写入 localStorage；浏览器默认同源空串
     expect(localStorage.getItem(BASE_URL_STORAGE_KEY)).toBeNull()
-    expect(getBaseUrl()).toBe(DEFAULT_MELO_BASE_URL)
+    expect(getBaseUrl()).toBe('')
   })
 })

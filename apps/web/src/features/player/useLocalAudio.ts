@@ -1,24 +1,23 @@
 import { useEffect, useState } from 'react'
 
-import { pausePlayer } from '@/api/player'
 import { usePlaybackStore } from '@/stores/playbackStore'
 
 import { localAudioController } from './localAudio'
 
 export type LocalAudioViewState = {
-  /** local 模式进度秒数。 */
+  /** 浏览器播放进度秒数。 */
   positionSeconds: number
-  /** local 模式是否正在播放。 */
+  /** 浏览器是否正在出声。 */
   playing: boolean
 }
 
 /**
- * 将 playbackStore 的 mode / current_song 同步到 HTMLAudioElement。
+ * 将 store 的 mode / current_song 与 HTMLAudio 对齐。
  *
- * remote 模式：暂停本地音频，不参与解码。
- * local 模式：按 daemon 当前曲目加载 stream，并在切歌时自动续播意图跟随。
+ * 注意：切歌/点播的 play 由 playNow 与 commandNext/Prev/Toggle 显式驱动；
+ * 本 hook **禁止**在 current_song 更新时盲目 pause，否则会打断手势内的 play()。
  *
- * @returns local 视图状态
+ * @returns 浏览器播放视图状态
  */
 export function useLocalAudio(): LocalAudioViewState {
   const mode = usePlaybackStore((s) => s.mode)
@@ -27,22 +26,21 @@ export function useLocalAudio(): LocalAudioViewState {
   )
   const volumePercent = usePlaybackStore((s) => s.snapshot.volume_percent)
   const muted = usePlaybackStore((s) => s.snapshot.muted)
-  const daemonPlaying =
-    usePlaybackStore((s) => s.snapshot.playback_state) === 'playing'
 
   const [positionSeconds, setPositionSeconds] = useState(0)
-  const [playing, setPlaying] = useState(false)
+  const [playing, setPlaying] = useState(() => localAudioController.isPlaying())
 
   useEffect(() => {
     const offPosition = localAudioController.onPosition(setPositionSeconds)
     const offPlaying = localAudioController.onPlaying(setPlaying)
+    setPlaying(localAudioController.isPlaying())
+    setPositionSeconds(localAudioController.getPosition())
     return () => {
       offPosition()
       offPlaying()
     }
   }, [])
 
-  // volume / mute 跟随快照（local 与 remote 共用 UI 控件）
   useEffect(() => {
     if (mode !== 'local') {
       return
@@ -51,29 +49,26 @@ export function useLocalAudio(): LocalAudioViewState {
     localAudioController.setMuted(muted)
   }, [mode, volumePercent, muted])
 
-  // mode 与曲目变化时加载 stream；切到 local 时尽量让 daemon 静音出声权
   useEffect(() => {
     if (mode !== 'local') {
+      // 离开浏览器模式才停本地出声
       localAudioController.pause()
       setPlaying(false)
       return
     }
-
-    // daemon 出声权让出：失败不阻塞本地播放
-    void pausePlayer().catch(() => {
-      // ignore
-    })
 
     if (currentSongId == null) {
-      localAudioController.pause()
-      setPlaying(false)
+      // 无当前曲：不在这里 pause（避免与点播竞态）；由清空队列等命令显式 pause
       return
     }
 
-    // 若此前 daemon 在播，或本地已在播，则自动续播
-    const shouldAutoplay = daemonPlaying || localAudioController.isPlaying()
-    localAudioController.loadSong(currentSongId, shouldAutoplay)
-  }, [mode, currentSongId, daemonPlaying])
+    // 仅当控制器尚未绑定该曲时同步 src；是否 play 看 intent / 已在播
+    if (localAudioController.getLoadedSongId() !== currentSongId) {
+      const shouldAutoplay =
+        localAudioController.hasPlayIntent() || localAudioController.isPlaying()
+      localAudioController.loadSong(currentSongId, shouldAutoplay)
+    }
+  }, [mode, currentSongId])
 
   return { positionSeconds, playing }
 }

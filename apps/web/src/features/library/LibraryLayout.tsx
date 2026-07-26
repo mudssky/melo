@@ -9,6 +9,7 @@ import {
 } from '@/api/library'
 import { DetailDrawer } from '@/components/DetailDrawer'
 import type { TrackRowData } from '@/components/TrackRow'
+import { executePlayNow } from '@/features/player/playNow'
 
 import styles from './library.module.css'
 
@@ -36,9 +37,11 @@ export function songToTrackRow(song: LibrarySongSummary): TrackRowData {
 export type LibraryOutletContext = {
   /** 打开详情抽屉。 */
   openDetail: (songId: number) => void
-  /** 加入队列。 */
+  /** 立即播放（Insert-as-current）。 */
+  playNow: (track: TrackRowData) => void
+  /** 加入队列（不自动播放）。 */
   addToQueue: (track: TrackRowData) => void
-  /** 当前正在入队的 song id。 */
+  /** 当前正在入队或点播的 song id。 */
   queueingSongId: number | null
   /** 状态条消息。 */
   statusMessage: string | null
@@ -113,9 +116,35 @@ export function LibraryLayout() {
     [addToQueueMutation, setStatus],
   )
 
+  /**
+   * 立即播放（Insert-as-current）。
+   *
+   * @param track 曲目
+   */
+  const playNow = useCallback(
+    (track: TrackRowData) => {
+      setQueueingSongId(track.id)
+      void executePlayNow(track.id, track.title)
+        .then((snapshot) => {
+          const title = snapshot.current_song?.title ?? track.title
+          setStatus(`正在播放 · ${title}`, false)
+          setQueueingSongId(null)
+        })
+        .catch((error: unknown) => {
+          setStatus(
+            error instanceof Error ? `播放失败：${error.message}` : '播放失败',
+            true,
+          )
+          setQueueingSongId(null)
+        })
+    },
+    [setStatus],
+  )
+
   const outletContext = useMemo<LibraryOutletContext>(
     () => ({
       openDetail,
+      playNow,
       addToQueue,
       queueingSongId,
       statusMessage,
@@ -124,6 +153,7 @@ export function LibraryLayout() {
     }),
     [
       openDetail,
+      playNow,
       addToQueue,
       queueingSongId,
       statusMessage,

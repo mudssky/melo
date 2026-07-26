@@ -119,8 +119,9 @@ describe('formatDuration', () => {
 })
 
 describe('TrackRow', () => {
-  it('渲染标题并支持加入队列回调', async () => {
+  it('主区域播放、+ 仅加入队列', async () => {
     const user = userEvent.setup()
+    const onPlay = vi.fn()
     const onAdd = vi.fn()
 
     renderWithQuery(
@@ -131,6 +132,7 @@ describe('TrackRow', () => {
           artist: 'RADWIMPS',
           durationSeconds: 537,
         }}
+        onPlay={onPlay}
         onAddToQueue={onAdd}
       />,
     )
@@ -138,6 +140,12 @@ describe('TrackRow', () => {
     expect(screen.getByText('Sparkle')).toBeInTheDocument()
     expect(screen.getByText('RADWIMPS')).toBeInTheDocument()
     expect(screen.getByText('8:57')).toBeInTheDocument()
+
+    await user.click(screen.getByTestId('track-main'))
+    expect(onPlay).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 7, title: 'Sparkle' }),
+    )
+    expect(onAdd).not.toHaveBeenCalled()
 
     await user.click(screen.getByTestId('track-add-queue'))
     expect(onAdd).toHaveBeenCalledWith(

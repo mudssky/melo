@@ -10,6 +10,8 @@ import {
   seekPlayer,
   setPlayerMode,
   setVolume,
+  skipNextTrack,
+  skipPrevTrack,
   togglePlayer,
   unmutePlayer,
 } from '@/api/player'
@@ -85,7 +87,7 @@ export async function commandToggle(): Promise<PlayerSnapshot | null> {
   if (isLocalMode()) {
     try {
       const songId = usePlaybackStore.getState().snapshot.current_song?.song_id
-      if (songId != null) {
+      if (songId != null && localAudioController.getLoadedSongId() !== songId) {
         localAudioController.loadSong(songId, false)
       }
       await localAudioController.toggle()
@@ -110,9 +112,10 @@ export async function commandPlay(): Promise<PlayerSnapshot | null> {
     try {
       const songId = usePlaybackStore.getState().snapshot.current_song?.song_id
       if (songId != null) {
-        localAudioController.loadSong(songId, false)
+        await localAudioController.loadAndPlay(songId)
+      } else {
+        await localAudioController.play()
       }
-      await localAudioController.play()
       usePlaybackStore.getState().setLastCommandError(null)
       return usePlaybackStore.getState().snapshot
     } catch (error) {
@@ -139,40 +142,56 @@ export async function commandPause(): Promise<PlayerSnapshot | null> {
 }
 
 /**
- * 下一首：队列权威仍在 daemon；local 模式随后暂停 daemon 出声。
+ * 下一首：daemon 推进队列；浏览器模式再用 stream 出声。
  *
  * @returns 命令结果快照
  */
 export async function commandNext(): Promise<PlayerSnapshot | null> {
-  const snapshot = await runPlayerCommand(() => nextTrack())
-  if (snapshot && isLocalMode()) {
-    // 让出 daemon 出声权，曲目切换由 useLocalAudio 根据 current_song 加载 stream
-    void pausePlayer().catch(() => {
-      // ignore
-    })
-    if (snapshot.current_song?.song_id != null) {
-      localAudioController.loadSong(snapshot.current_song.song_id, true)
+  if (isLocalMode()) {
+    localAudioController.prepareFromUserGesture()
+    try {
+      // 只推进队列 current，不让 mpv 抢声；再由浏览器 stream 播放
+      const snapshot = await skipNextTrack()
+      usePlaybackStore.getState().applySnapshot(snapshot)
+      const songId = snapshot.current_song?.song_id
+      if (songId != null) {
+        await localAudioController.loadAndPlay(songId)
+      }
+      usePlaybackStore.getState().setLastCommandError(null)
+      return snapshot
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '下一首失败'
+      usePlaybackStore.getState().setLastCommandError(message)
+      return null
     }
   }
-  return snapshot
+  return runPlayerCommand(() => nextTrack())
 }
 
 /**
- * 上一首：队列权威仍在 daemon；local 模式随后暂停 daemon 出声。
+ * 上一首：daemon 推进队列；浏览器模式再用 stream 出声。
  *
  * @returns 命令结果快照
  */
 export async function commandPrev(): Promise<PlayerSnapshot | null> {
-  const snapshot = await runPlayerCommand(() => prevTrack())
-  if (snapshot && isLocalMode()) {
-    void pausePlayer().catch(() => {
-      // ignore
-    })
-    if (snapshot.current_song?.song_id != null) {
-      localAudioController.loadSong(snapshot.current_song.song_id, true)
+  if (isLocalMode()) {
+    localAudioController.prepareFromUserGesture()
+    try {
+      const snapshot = await skipPrevTrack()
+      usePlaybackStore.getState().applySnapshot(snapshot)
+      const songId = snapshot.current_song?.song_id
+      if (songId != null) {
+        await localAudioController.loadAndPlay(songId)
+      }
+      usePlaybackStore.getState().setLastCommandError(null)
+      return snapshot
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '上一首失败'
+      usePlaybackStore.getState().setLastCommandError(message)
+      return null
     }
   }
-  return snapshot
+  return runPlayerCommand(() => prevTrack())
 }
 
 /**
@@ -187,8 +206,10 @@ export async function commandSeek(
   const target = Math.max(0, seconds)
   if (isLocalMode()) {
     localAudioController.seek(target)
-    usePlaybackStore.getState().setLastCommandError(null)
-    return usePlaybackStore.getState().snapshot
+    const store = usePlaybackStore.getState()
+    store.armLocalPositionGuard()
+    store.setLastCommandError(null)
+    return store.snapshot
   }
   return runPlayerCommand(() => seekPlayer(target.toFixed(3)))
 }
@@ -224,24 +245,117 @@ export async function commandToggleMute(
 }
 
 /**
- * 循环切换 repeat 模式：off → all → one → off。
+ * Web 队列播放模式（单按钮）：列表循环 → 单曲循环 → 随机循环 → 列表循环。
  *
- * @param current 当前模式
- * @returns 命令结果快照
+ * 产品取舍：不提供「顺序播完即停」。顺序停播有留存/完听边界上的道理，
+ * 但 Web 主听感按连续听歌设计，三种都是循环语义。
  */
-export function commandCycleRepeat(current: string) {
-  const next = current === 'off' ? 'all' : current === 'all' ? 'one' : 'off'
-  return runPlayerCommand(() => setPlayerMode({ repeat_mode: next }))
+export type QueuePlayMode = 'list' | 'one' | 'shuffle'
+
+/**
+ * 从快照解析当前模式。
+ * - shuffle 开 → 随机循环
+ * - repeat one → 单曲循环
+ * - 其余（含 daemon 的 off/all）→ 列表循环（Web 默认语义）
+ *
+ * @param repeatMode daemon repeat_mode
+ * @param shuffleEnabled 是否随机
+ * @returns 合并后的模式
+ */
+export function resolveQueuePlayMode(
+  repeatMode: string,
+  shuffleEnabled: boolean,
+): QueuePlayMode {
+  if (shuffleEnabled) {
+    return 'shuffle'
+  }
+  if (repeatMode === 'one') {
+    return 'one'
+  }
+  return 'list'
 }
 
 /**
- * 切换随机。
+ * 下一个队列播放模式。
  *
- * @param enabled 当前是否开启
+ * @param current 当前模式
+ * @returns 下一模式
+ */
+export function nextQueuePlayMode(current: QueuePlayMode): QueuePlayMode {
+  switch (current) {
+    case 'list':
+      return 'one'
+    case 'one':
+      return 'shuffle'
+    case 'shuffle':
+      return 'list'
+    default: {
+      const _exhaustive: never = current
+      return _exhaustive
+    }
+  }
+}
+
+/**
+ * 模式 → API（一次写 repeat + shuffle）。
+ * 随机循环同时开 list 循环，避免随到队尾停住。
+ *
+ * @param mode 目标模式
+ * @returns setPlayerMode 请求体
+ */
+export function queuePlayModeToApi(mode: QueuePlayMode): {
+  repeat_mode: string
+  shuffle_enabled: boolean
+} {
+  switch (mode) {
+    case 'list':
+      return { repeat_mode: 'all', shuffle_enabled: false }
+    case 'one':
+      return { repeat_mode: 'one', shuffle_enabled: false }
+    case 'shuffle':
+      return { repeat_mode: 'all', shuffle_enabled: true }
+    default: {
+      const _exhaustive: never = mode
+      return _exhaustive
+    }
+  }
+}
+
+/**
+ * 模式中文标签。
+ *
+ * @param mode 模式
+ * @returns 文案
+ */
+export function queuePlayModeLabel(mode: QueuePlayMode): string {
+  switch (mode) {
+    case 'list':
+      return '列表循环'
+    case 'one':
+      return '单曲循环'
+    case 'shuffle':
+      return '随机循环'
+    default: {
+      const _exhaustive: never = mode
+      return _exhaustive
+    }
+  }
+}
+
+/**
+ * 单按钮循环切换三种循环模式。
+ *
+ * @param repeatMode 当前 repeat
+ * @param shuffleEnabled 当前 shuffle
  * @returns 命令结果快照
  */
-export function commandToggleShuffle(enabled: boolean) {
-  return runPlayerCommand(() => setPlayerMode({ shuffle_enabled: !enabled }))
+export function commandCycleQueuePlayMode(
+  repeatMode: string,
+  shuffleEnabled: boolean,
+) {
+  const current = resolveQueuePlayMode(repeatMode, shuffleEnabled)
+  const next = nextQueuePlayMode(current)
+  return runPlayerCommand(() => setPlayerMode(queuePlayModeToApi(next)))
 }
 
 /**

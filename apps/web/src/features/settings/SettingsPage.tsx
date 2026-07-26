@@ -4,6 +4,7 @@ import { useT } from '@/i18n'
 import { ConfigReadonly } from './ConfigReadonly'
 import { ConnectionForm } from './ConnectionForm'
 import { LocaleSwitch } from './LocaleSwitch'
+import { PlaybackOutputForm } from './PlaybackOutputForm'
 import styles from './SettingsPage.module.css'
 
 /**
@@ -22,6 +23,7 @@ export function SettingsPage() {
       </header>
 
       <ConnectionForm />
+      <PlaybackOutputForm />
       <LocaleSwitch />
       <ConfigReadonly />
 

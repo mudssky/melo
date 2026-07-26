@@ -23,10 +23,14 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
-    strictPort: true,
+    // 局域网/主机名访问（如 http://macmini:5174）开发验收
+    host: true,
+    port: 5174,
+    strictPort: false,
+    // Vite 7 默认拦非 localhost Host；true = 允许任意 Host（仅开发）
+    allowedHosts: true,
     proxy: {
-      // 开发态把 /api 转到 daemon，避免浏览器 CORS；含 WS 升级
+      // 开发态把 /api 转到本机 daemon，避免浏览器 CORS；含 WS 升级
       '/api': {
         target: 'http://127.0.0.1:38123',
         changeOrigin: true,

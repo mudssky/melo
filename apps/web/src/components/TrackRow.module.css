@@ -19,6 +19,12 @@
 
 .rowActive {
   box-shadow: inset 3px 0 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.rowActive .title {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .main {

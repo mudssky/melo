@@ -1,27 +1,31 @@
-import { ListMusic, MonitorSpeaker, Smartphone } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ListMusic, Repeat, Repeat1, Shuffle } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import type { PlayerSnapshot } from '@/api/types'
 import { useHealth } from '@/api/useHealth'
-import {
-  getDurationSeconds,
-  getPositionSeconds,
-  usePlaybackStore,
-} from '@/stores/playbackStore'
+import { getDurationSeconds, usePlaybackStore } from '@/stores/playbackStore'
 import { Controls } from './Controls'
 import { CoverArt } from './CoverArt'
+import { localAudioController } from './localAudio'
 import styles from './PlayerBar.module.css'
 import { QueueSheet } from './QueueSheet'
+import {
+  clockFromSnapshot,
+  displayRemotePosition,
+  type RemotePositionClock,
+} from './remotePosition'
 import { SeekBar } from './SeekBar'
 import { useLocalAudio } from './useLocalAudio'
 import {
-  commandCycleRepeat,
+  commandCycleQueuePlayMode,
   commandNext,
   commandPrev,
   commandSeek,
   commandToggle,
   commandToggleMute,
-  commandToggleShuffle,
   commandVolume,
+  queuePlayModeLabel,
+  resolveQueuePlayMode,
   usePlaybackSync,
 } from './usePlaybackSync'
 import { VolumeControl } from './VolumeControl'
@@ -62,7 +66,62 @@ function useIsMini(): boolean {
 }
 
 /**
- * APlayer 取向底部播放器壳；支持 remote（daemon 出声）与 local（浏览器出声）。
+ * remote 模式展示进度：快照锚点 + rAF 插值。
+ *
+ * @param snapshot 权威快照
+ * @param enabled 是否启用
+ * @returns 插值后的秒数
+ */
+function useRemoteInterpolatedPosition(
+  snapshot: PlayerSnapshot,
+  enabled: boolean,
+): number {
+  const clockRef = useRef<RemotePositionClock>(
+    clockFromSnapshot(snapshot, performance.now()),
+  )
+  const [displaySeconds, setDisplaySeconds] = useState(() =>
+    displayRemotePosition(
+      clockRef.current,
+      performance.now(),
+      getDurationSeconds(snapshot),
+    ),
+  )
+
+  useEffect(() => {
+    clockRef.current = clockFromSnapshot(snapshot, performance.now())
+    setDisplaySeconds(
+      displayRemotePosition(
+        clockRef.current,
+        performance.now(),
+        getDurationSeconds(snapshot),
+      ),
+    )
+  }, [snapshot])
+
+  const durationSeconds = getDurationSeconds(snapshot)
+
+  useEffect(() => {
+    if (!enabled) {
+      return
+    }
+    let frame = 0
+    const tick = (now: number): void => {
+      setDisplaySeconds(
+        displayRemotePosition(clockRef.current, now, durationSeconds),
+      )
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => {
+      cancelAnimationFrame(frame)
+    }
+  }, [enabled, durationSeconds])
+
+  return displaySeconds
+}
+
+/**
+ * 底部播放器：浏览器出声 / 服务器出声。
  *
  * @returns PlayerBar 节点
  */
@@ -75,7 +134,6 @@ export function PlayerBar() {
   const mini = useIsMini()
 
   const mode = usePlaybackStore((s) => s.mode)
-  const setMode = usePlaybackStore((s) => s.setMode)
   const snapshot = usePlaybackStore((s) => s.snapshot)
   const seekPreviewSeconds = usePlaybackStore((s) => s.seekPreviewSeconds)
   const queueOpen = usePlaybackStore((s) => s.queueOpen)
@@ -87,24 +145,29 @@ export function PlayerBar() {
   const disabled = !online
 
   const duration = useMemo(() => getDurationSeconds(snapshot), [snapshot])
-  const authoritativePosition = useMemo(
-    () => getPositionSeconds(snapshot),
-    [snapshot],
+  const remoteInterpolated = useRemoteInterpolatedPosition(
+    snapshot,
+    mode === 'remote',
   )
   const positionBase =
-    mode === 'local' ? localAudio.positionSeconds : authoritativePosition
+    mode === 'local' ? localAudio.positionSeconds : remoteInterpolated
   const displayPosition =
     seekPreviewSeconds !== null ? seekPreviewSeconds : positionBase
   const isPlaying =
     mode === 'local'
       ? localAudio.playing
       : snapshot.playback_state === 'playing'
-
+  const transportPlaybackState = isPlaying ? 'playing' : 'paused'
   const title = snapshot.current_song?.title ?? '未在播放'
-  const modeLabel = mode === 'local' ? '本机浏览器' : '远端 daemon'
+  const modeLabel = mode === 'local' ? '浏览器播放' : '服务器出声'
+  const queuePlayMode = resolveQueuePlayMode(
+    snapshot.repeat_mode,
+    snapshot.shuffle_enabled,
+  )
+  const queuePlayModeText = queuePlayModeLabel(queuePlayMode)
   const meta =
     snapshot.queue_len > 0
-      ? `队列 ${snapshot.queue_len} · ${snapshot.repeat_mode}${snapshot.shuffle_enabled ? ' · 随机' : ''} · ${modeLabel}`
+      ? `队列 ${snapshot.queue_len} · ${queuePlayModeText} · ${modeLabel}`
       : `队列为空 · ${modeLabel}`
 
   /**
@@ -121,10 +184,9 @@ export function PlayerBar() {
     [setSeekPreviewSeconds],
   )
 
-  // Space 全局切换播放（焦点不在输入类控件时）
   useEffect(() => {
     /**
-     * 键盘快捷键：Space 播放/暂停。
+     * Space 播放/暂停。
      *
      * @param event 键盘事件
      * @returns 无
@@ -149,6 +211,7 @@ export function PlayerBar() {
         }
       }
       event.preventDefault()
+      localAudioController.prepareFromUserGesture()
       void commandToggle()
     }
 
@@ -194,26 +257,21 @@ export function PlayerBar() {
       <div className={styles.centerBlock}>
         {!mini ? (
           <Controls
-            playbackState={isPlaying ? 'playing' : snapshot.playback_state}
+            playbackState={transportPlaybackState}
             disabled={disabled}
             hasPrev={snapshot.has_prev}
             hasNext={snapshot.has_next}
-            repeatMode={snapshot.repeat_mode}
-            shuffleEnabled={snapshot.shuffle_enabled}
             onToggle={() => {
+              localAudioController.prepareFromUserGesture()
               void commandToggle()
             }}
             onPrev={() => {
+              localAudioController.prepareFromUserGesture()
               void commandPrev()
             }}
             onNext={() => {
+              localAudioController.prepareFromUserGesture()
               void commandNext()
-            }}
-            onCycleRepeat={() => {
-              void commandCycleRepeat(snapshot.repeat_mode)
-            }}
-            onToggleShuffle={() => {
-              void commandToggleShuffle(snapshot.shuffle_enabled)
             }}
           />
         ) : (
@@ -224,6 +282,7 @@ export function PlayerBar() {
             disabled={disabled}
             data-testid="play-pause-button"
             onClick={() => {
+              localAudioController.prepareFromUserGesture()
               void commandToggle()
             }}
           >
@@ -244,6 +303,28 @@ export function PlayerBar() {
 
       {!mini ? (
         <div className={styles.rightBlock}>
+          <button
+            type="button"
+            className={`${styles.iconButton} ${styles.iconButtonActive}`}
+            aria-label={`播放模式：${queuePlayModeText}（点击切换）`}
+            title={queuePlayModeText}
+            disabled={disabled}
+            data-testid="queue-play-mode-button"
+            onClick={() => {
+              void commandCycleQueuePlayMode(
+                snapshot.repeat_mode,
+                snapshot.shuffle_enabled,
+              )
+            }}
+          >
+            {queuePlayMode === 'shuffle' ? (
+              <Shuffle size={16} aria-hidden />
+            ) : queuePlayMode === 'one' ? (
+              <Repeat1 size={16} aria-hidden />
+            ) : (
+              <Repeat size={16} aria-hidden />
+            )}
+          </button>
           <VolumeControl
             volume={snapshot.volume_percent}
             muted={snapshot.muted}
@@ -255,24 +336,6 @@ export function PlayerBar() {
               void commandToggleMute(snapshot.muted)
             }}
           />
-          <button
-            type="button"
-            className={`${styles.iconButton} ${mode === 'local' ? styles.iconButtonActive : ''}`}
-            aria-label={
-              mode === 'local' ? '切换到远端播放' : '切换到浏览器本地播放'
-            }
-            data-testid="playback-mode-toggle"
-            disabled={disabled}
-            onClick={() => {
-              setMode(mode === 'local' ? 'remote' : 'local')
-            }}
-          >
-            {mode === 'local' ? (
-              <Smartphone size={18} aria-hidden />
-            ) : (
-              <MonitorSpeaker size={18} aria-hidden />
-            )}
-          </button>
           <button
             type="button"
             className={`${styles.iconButton} ${queueOpen ? styles.iconButtonActive : ''}`}
@@ -300,6 +363,9 @@ export function PlayerBar() {
       </span>
       <span className={styles.srOnly} data-testid="playback-mode">
         {mode}
+      </span>
+      <span className={styles.srOnly} data-testid="queue-play-mode">
+        {queuePlayMode}
       </span>
     </section>
   )

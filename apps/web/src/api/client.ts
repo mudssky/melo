@@ -1,9 +1,40 @@
 import type { ApiResponse } from './types'
 
-/** 未配置环境变量时的默认 daemon 地址。 */
+/** Node/测试等非浏览器场景的默认 daemon 地址。 */
 export const DEFAULT_MELO_BASE_URL = 'http://127.0.0.1:38123'
 /** localStorage 中用户配置的 daemon base URL 键名。 */
 export const BASE_URL_STORAGE_KEY = 'melo.baseUrl'
+
+/**
+ * 判断 host 是否为回环地址。
+ *
+ * @param hostname 主机名
+ * @returns 是否 loopback
+ */
+export function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase()
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]'
+  )
+}
+
+/**
+ * 判断 URL 是否指向回环。
+ *
+ * @param url 绝对或带 host 的 URL
+ * @returns 是否 loopback
+ */
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url, 'http://127.0.0.1')
+    return isLoopbackHost(parsed.hostname)
+  } catch {
+    return false
+  }
+}
 
 /**
  * API 业务错误（HTTP 成功但 envelope code != 0，或传输层失败）。
@@ -57,19 +88,33 @@ export function setStoredBaseUrl(url: string): void {
 /**
  * 解析 API 客户端 baseURL。
  *
- * 优先级：localStorage `melo.baseUrl` > `VITE_MELO_BASE_URL` > 默认 `http://127.0.0.1:38123`。
- * 开发态若希望走 Vite proxy，可将 `VITE_MELO_BASE_URL` 设为空字符串，且不写入 localStorage。
+ * 优先级：localStorage `melo.baseUrl` > `VITE_MELO_BASE_URL` > 浏览器默认同源空串 > Node 默认 38123。
  *
- * @returns 去掉尾部斜杠后的 baseURL
+ * 浏览器默认走**当前页面同源**（开发态 Vite 把 `/api` 代理到 daemon），这样用局域网 IP
+ * 打开页面时 stream/API 不会误打到访问者自己的 127.0.0.1。
+ * 若 storage 里存了 loopback，但页面 host 不是 loopback，则忽略该 storage（防跨机踩坑）。
+ *
+ * @returns 去掉尾部斜杠后的 baseURL；空串表示同源相对路径
  */
 export function getBaseUrl(): string {
   const stored = getStoredBaseUrl()
   if (stored !== null) {
+    if (
+      typeof window !== 'undefined' &&
+      isLoopbackUrl(stored) &&
+      !isLoopbackHost(window.location.hostname)
+    ) {
+      return ''
+    }
     return stored
   }
   const envValue = import.meta.env.VITE_MELO_BASE_URL
   if (typeof envValue === 'string') {
     return envValue.replace(/\/$/, '')
+  }
+  // 浏览器：默认同源，走 Vite proxy / 同域部署
+  if (typeof window !== 'undefined') {
+    return ''
   }
   return DEFAULT_MELO_BASE_URL
 }

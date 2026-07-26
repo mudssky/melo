@@ -262,6 +262,8 @@ describe('AppShell + PlayerBar', () => {
   })
 
   it('播放/暂停 aria-label 随状态切换', async () => {
+    // 该用例验证 remote 模式下 UI 跟随权威快照
+    usePlaybackStore.getState().setMode('remote')
     const snapshot = makeSnapshot({ playback_state: 'paused' })
     vi.stubGlobal(
       'fetch',
@@ -301,6 +303,7 @@ describe('AppShell + PlayerBar', () => {
   })
 
   it('seek 松手后调用 POST /api/player/seek', async () => {
+    usePlaybackStore.getState().setMode('remote')
     const snapshot = makeSnapshot({
       position_seconds: 10,
       current_song: {

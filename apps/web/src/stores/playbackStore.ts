@@ -8,6 +8,9 @@ export type PlaybackMode = 'remote' | 'local'
 /** 状态来源通道。 */
 export type PlaybackTransport = 'ws' | 'poll' | 'idle'
 
+/** localStorage 中记忆用户播放模式的键。 */
+export const PLAYBACK_MODE_STORAGE_KEY = 'melo.playbackMode'
+
 /** 空闲默认快照，避免 UI 对 null 分支爆炸。 */
 export const EMPTY_SNAPSHOT: PlayerSnapshot = {
   backend_name: 'unknown',
@@ -21,6 +24,43 @@ export const EMPTY_SNAPSHOT: PlayerSnapshot = {
   shuffle_enabled: false,
   version: 0,
   volume_percent: 100,
+}
+
+/**
+ * 从 localStorage 读取播放模式；非法或不可用时回退 local。
+ *
+ * @returns 播放模式
+ */
+export function readStoredPlaybackMode(): PlaybackMode {
+  if (typeof localStorage === 'undefined') {
+    return 'local'
+  }
+  try {
+    const raw = localStorage.getItem(PLAYBACK_MODE_STORAGE_KEY)
+    if (raw === 'remote' || raw === 'local') {
+      return raw
+    }
+  } catch {
+    // 隐私模式等
+  }
+  return 'local'
+}
+
+/**
+ * 持久化播放模式。
+ *
+ * @param mode 目标模式
+ * @returns 无
+ */
+export function writeStoredPlaybackMode(mode: PlaybackMode): void {
+  if (typeof localStorage === 'undefined') {
+    return
+  }
+  try {
+    localStorage.setItem(PLAYBACK_MODE_STORAGE_KEY, mode)
+  } catch {
+    // 忽略写入失败
+  }
 }
 
 type PlaybackStoreState = {
@@ -41,6 +81,11 @@ type PlaybackStoreState = {
   seekPreviewSeconds: number | null
   /** 最近一次命令错误文案（展示用，不改权威状态）。 */
   lastCommandError: string | null
+  /**
+   * local 模式下最近一次本地 seek/播放操作的时间戳；
+   * 用于忽略短暂陈旧 daemon position 对 UI 的回跳（display 侧主要靠 localAudio）。
+   */
+  localPositionGuardUntilMs: number | null
 }
 
 type PlaybackStoreActions = {
@@ -87,14 +132,21 @@ type PlaybackStoreActions = {
    */
   setLastCommandError: (message: string | null) => void
   /**
-   * 切换播放出声模式。
+   * 切换播放出声模式并持久化。
    *
    * @param mode 目标模式
    * @returns 无
    */
   setMode: (mode: PlaybackMode) => void
   /**
-   * 重置为初始状态（测试用）。
+   * 标记 local 操作后的短暂保护窗，避免陈旧快照回跳观感。
+   *
+   * @param durationMs 保护时长
+   * @returns 无
+   */
+  armLocalPositionGuard: (durationMs?: number) => void
+  /**
+   * 重置为初始状态（测试用）；模式回到默认 local 且清 storage 键由测试自行 clear。
    *
    * @returns 无
    */
@@ -104,22 +156,36 @@ type PlaybackStoreActions = {
 export type PlaybackStore = PlaybackStoreState & PlaybackStoreActions
 
 const initialState: PlaybackStoreState = {
-  mode: 'remote',
+  mode: 'local',
   snapshot: EMPTY_SNAPSHOT,
   transport: 'idle',
   wsConnected: false,
   queueOpen: false,
   seekPreviewSeconds: null,
   lastCommandError: null,
+  localPositionGuardUntilMs: null,
+}
+
+/**
+ * 创建 store 初始 mode：优先 storage，否则 local。
+ *
+ * @returns 初始状态
+ */
+function createInitialState(): PlaybackStoreState {
+  return {
+    ...initialState,
+    mode: readStoredPlaybackMode(),
+    snapshot: { ...EMPTY_SNAPSHOT },
+  }
 }
 
 /**
  * 全局播放状态 store。
  *
- * 设计约束：业务字段只接受 WS/HTTP 权威快照；本地仅保留 UI 瞬态（seek 预览、面板开关）。
+ * 设计约束：业务字段只接受 WS/HTTP 权威快照；本地仅保留 UI 瞬态（seek 预览、面板开关、mode）。
  */
 export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
-  ...initialState,
+  ...createInitialState(),
 
   applySnapshot: (snapshot) => {
     set({ snapshot, lastCommandError: null })
@@ -147,11 +213,21 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
   },
 
   setMode: (mode) => {
+    writeStoredPlaybackMode(mode)
     set({ mode })
   },
 
+  armLocalPositionGuard: (durationMs = 1500) => {
+    set({ localPositionGuardUntilMs: Date.now() + durationMs })
+  },
+
   reset: () => {
-    set({ ...initialState, snapshot: { ...EMPTY_SNAPSHOT } })
+    set({
+      ...initialState,
+      mode: 'local',
+      snapshot: { ...EMPTY_SNAPSHOT },
+      localPositionGuardUntilMs: null,
+    })
   },
 }))
 

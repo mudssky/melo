@@ -21,9 +21,11 @@ export type TrackRowProps = {
   track: TrackRowData
   /** 是否高亮（当前曲等）。 */
   active?: boolean
-  /** 加入队列中。 */
+  /** 加入队列或点播进行中。 */
   queuePending?: boolean
-  /** 点击主区域：默认加入队列。 */
+  /** 主区域点击：立即播放（Insert-as-current）。 */
+  onPlay?: (track: TrackRowData) => void
+  /** 「+」按钮：仅加入队列。 */
   onAddToQueue?: (track: TrackRowData) => void
   /** 打开详情。 */
   onOpenDetail?: (track: TrackRowData) => void
@@ -57,6 +59,7 @@ export function TrackRow({
   track,
   active = false,
   queuePending = false,
+  onPlay,
   onAddToQueue,
   onOpenDetail,
 }: TrackRowProps) {
@@ -69,9 +72,9 @@ export function TrackRow({
       <button
         type="button"
         className={styles.main}
-        onClick={() => onAddToQueue?.(track)}
+        onClick={() => onPlay?.(track)}
         disabled={queuePending}
-        aria-label={`${track.title}${track.artist ? ` · ${track.artist}` : ''}，加入队列`}
+        aria-label={`播放 ${track.title}${track.artist ? ` · ${track.artist}` : ''}`}
         data-testid="track-main"
       >
         <div className={styles.cover} aria-hidden>
@@ -99,7 +102,10 @@ export function TrackRow({
           className={`${styles.iconBtn} ${styles.iconBtnPrimary}`}
           aria-label={`将 ${track.title} 加入队列`}
           disabled={queuePending}
-          onClick={() => onAddToQueue?.(track)}
+          onClick={(event) => {
+            event.stopPropagation()
+            onAddToQueue?.(track)
+          }}
           data-testid="track-add-queue"
         >
           <ListPlus size={18} aria-hidden />
@@ -108,7 +114,10 @@ export function TrackRow({
           type="button"
           className={styles.iconBtn}
           aria-label={`查看 ${track.title} 详情`}
-          onClick={() => onOpenDetail?.(track)}
+          onClick={(event) => {
+            event.stopPropagation()
+            onOpenDetail?.(track)
+          }}
           data-testid="track-open-detail"
         >
           <Info size={18} aria-hidden />

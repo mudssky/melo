@@ -65,6 +65,24 @@ export async function prevTrack(): Promise<PlayerSnapshot> {
 }
 
 /**
+ * 下一首（只切队列，不启动服务器出声）。
+ *
+ * @returns 更新后的快照
+ */
+export async function skipNextTrack(): Promise<PlayerSnapshot> {
+  return apiPost<PlayerSnapshot>('/api/player/skip-next')
+}
+
+/**
+ * 上一首（只切队列，不启动服务器出声）。
+ *
+ * @returns 更新后的快照
+ */
+export async function skipPrevTrack(): Promise<PlayerSnapshot> {
+  return apiPost<PlayerSnapshot>('/api/player/skip-prev')
+}
+
+/**
  * 跳转到指定播放位置。
  *
  * @param target 绝对秒（数字）或相对偏移字符串（如 `+5` / `-5s`）
