@@ -156,3 +156,88 @@
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
 }
+
+.batchBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--space) * 1.25);
+  padding: calc(var(--space) * 1) calc(var(--space) * 1.25);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.batchCount {
+  font-size: 0.875rem;
+  color: var(--fg-muted);
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.batchActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+}
+
+.batchBtn,
+.batchBtnPrimary {
+  min-height: 44px;
+  padding: 0 calc(var(--space) * 1.5);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-2);
+  color: var(--fg);
+  cursor: pointer;
+  font-size: 0.875rem;
+}
+
+.batchBtnPrimary {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+
+.batchBtn:disabled,
+.batchBtnPrimary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.batchPlaylistField {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.batchSelect {
+  min-height: 44px;
+  min-width: 10rem;
+  padding: 0 calc(var(--space) * 1.25);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.listWithBatch {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space) * 1.25);
+  min-height: 0;
+}
