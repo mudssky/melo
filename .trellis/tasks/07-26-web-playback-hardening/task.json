@@ -1,0 +1,28 @@
+{
+  "id": "web-playback-hardening",
+  "name": "web-playback-hardening",
+  "title": "Web 播放状态机硬化与回归",
+  "description": "固化 local/remote 语义、断线重连、进度/切歌边界；补回归用例。Wave0。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-iteration-roadmap",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "post-web-basic"
+  }
+}

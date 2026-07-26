@@ -1,0 +1,28 @@
+{
+  "id": "organize-workflow",
+  "name": "organize-workflow",
+  "title": "Organize 日常工作流可用化",
+  "description": "preview→确认→apply 闭环与 Web/CLI 一致提示。Wave2。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-iteration-roadmap",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "post-web-basic"
+  }
+}

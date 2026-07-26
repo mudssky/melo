@@ -1,0 +1,28 @@
+{
+  "id": "official-plugin-providers",
+  "name": "official-plugin-providers",
+  "title": "官方插件/歌词源产品化",
+  "description": "在现有 Wasm/provider 边界上交付 1-2 个官方能力并文档化。Wave3。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P3",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-iteration-roadmap",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "post-web-basic"
+  }
+}

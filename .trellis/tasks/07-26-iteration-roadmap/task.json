@@ -1,0 +1,47 @@
+{
+  "id": "iteration-roadmap",
+  "name": "iteration-roadmap",
+  "title": "Melo 迭代路线图（Web 验收后）",
+  "description": "Web 基本验收后的迭代路线图：Wave0 稳听感到 Wave3 扩展；父任务只做地图与契约，不写业务代码。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-26-web-playback-hardening",
+    "07-26-api-contract-ci",
+    "07-26-acceptance-smoke",
+    "07-26-web-session-bootstrap",
+    "07-26-ws-client-library-refresh",
+    "07-26-smart-playlist-sync",
+    "07-26-library-task-progress-ui",
+    "07-26-batch-library-ops",
+    "07-26-web-lyrics-cover",
+    "07-26-organize-workflow",
+    "07-26-play-history",
+    "07-26-official-plugin-providers",
+    "07-26-desktop-tauri-pack"
+  ],
+  "parent": null,
+  "relatedFiles": [
+    "docs/roadmap-post-web-basic.md",
+    "docs/superpowers/specs/2026-04-09-melo-design.md",
+    ".trellis/tasks/07-26-iteration-roadmap/prd.md"
+  ],
+  "notes": "\n2026-07-26: 建 Wave0-3 全树并补齐 prd/design/implement；一页备忘 docs/roadmap-post-web-basic.md。",
+  "meta": {
+    "horizon": "post-web-basic",
+    "source": "acceptance-2026-07-26"
+  }
+}

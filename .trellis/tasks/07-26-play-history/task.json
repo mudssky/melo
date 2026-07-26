@@ -1,0 +1,28 @@
+{
+  "id": "play-history",
+  "name": "play-history",
+  "title": "最近播放与播放历史",
+  "description": "记录播放完成/开始，提供最近列表与一键续听入口。Wave2。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-iteration-roadmap",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "post-web-basic"
+  }
+}
