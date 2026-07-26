@@ -3,7 +3,7 @@
   "name": "web-lyrics-cover",
   "title": "Web 歌词与真封面打磨",
   "description": "播放页/详情歌词与 artwork URL 真图，失败可降级。Wave2。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "frontend",
   "scope": [
     "apps/web"
@@ -13,7 +13,7 @@
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-26",
-  "completedAt": null,
+  "completedAt": "2026-07-26",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
