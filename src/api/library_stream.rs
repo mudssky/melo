@@ -275,6 +275,10 @@ pub async fn stream_song(
     AxumPath(song_id): AxumPath<i64>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
+    // future: transcode hook — e.g. honor `?max_bitrate=` once a StreamTranscode
+    // backend exists. Unknown query keys are ignored today (forward-compatible).
+    // Range: clients (HTMLAudio) may send `Range: bytes=` for seek; we answer 206 +
+    // Accept-Ranges: bytes. Verified by `src/api/library_stream/tests.rs`.
     let repo = LibraryRepository::new(state.settings.clone());
     let record = repo
         .track_content(song_id)
