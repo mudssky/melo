@@ -4,7 +4,8 @@ use axum::http::{HeaderMap, HeaderValue, header};
 
 use crate::core::config::settings::AuthSettings;
 use crate::daemon::auth::{
-    assert_auth_for_bind, constant_time_eq, extract_bearer_token, is_authorized,
+    assert_auth_for_bind, constant_time_eq, extract_bearer_token, extract_query_token,
+    is_authorized, is_authorized_with_query,
 };
 
 #[test]
@@ -89,4 +90,30 @@ fn assert_auth_for_bind_allows_non_loopback_with_token() {
     };
     let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 38123);
     assert!(assert_auth_for_bind(addr, &auth).is_ok());
+}
+
+#[test]
+fn is_authorized_with_query_token_matches() {
+    let auth = AuthSettings {
+        enabled: true,
+        token: "secret".to_string(),
+    };
+    assert!(is_authorized_with_query(
+        &auth,
+        &HeaderMap::new(),
+        Some("secret")
+    ));
+    assert!(!is_authorized_with_query(
+        &auth,
+        &HeaderMap::new(),
+        Some("wrong")
+    ));
+}
+
+#[test]
+fn extract_query_token_decodes_percent() {
+    let uri: axum::http::Uri = "/api/library/songs/1/stream?token=sec%26ret"
+        .parse()
+        .unwrap();
+    assert_eq!(extract_query_token(&uri).as_deref(), Some("sec&ret"));
 }

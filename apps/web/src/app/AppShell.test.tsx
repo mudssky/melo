@@ -12,6 +12,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PlayerSnapshot } from '@/api/types'
 import { AppShell } from '@/app/AppShell'
+import { I18nProvider } from '@/i18n'
 import { EMPTY_SNAPSHOT, usePlaybackStore } from '@/stores/playbackStore'
 
 /**
@@ -51,6 +52,8 @@ function makeSnapshot(overrides: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
 function healthOkResponse() {
   return {
     ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'application/json' }),
     json: async () => ({
       code: 0,
       msg: 'ok',
@@ -68,6 +71,8 @@ function healthOkResponse() {
 function playerStatusResponse(snapshot: PlayerSnapshot) {
   return {
     ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'application/json' }),
     json: async () => ({
       code: 0,
       msg: 'ok',
@@ -93,7 +98,9 @@ function TestProviders({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/library']}>{children}</MemoryRouter>
+      <I18nProvider initialLocale="zh-CN">
+        <MemoryRouter initialEntries={['/library']}>{children}</MemoryRouter>
+      </I18nProvider>
     </QueryClientProvider>
   )
 }

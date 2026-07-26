@@ -3,7 +3,7 @@
   "name": "web-auth-client",
   "title": "Web 客户端鉴权与凭证存储",
   "description": "设置页配置 token/密码；请求与 WS 带凭证；未授权空态。依赖 daemon-auth。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -23,13 +23,14 @@
   "relatedFiles": [
     "apps/web/src/api/client.ts",
     "apps/web/src/api/ws.ts",
+    "apps/web/src/api/library.ts",
     "apps/web/src/features/settings/ConnectionForm.tsx",
-    "apps/web/src/features/player/localAudio.ts",
-    "apps/web/src/components/ConnectionBadge.tsx",
-    ".trellis/tasks/07-26-web-auth-client/design.md",
-    ".trellis/tasks/07-26-web-auth-client/implement.md"
+    "apps/web/src/components/AuthBanner.tsx",
+    "apps/web/src/i18n/zh-CN.json",
+    "apps/web/src/i18n/en.json",
+    "src/daemon/auth.rs"
   ],
-  "notes": "planning thickened 2026-07-26: design/implement ready to start",
+  "notes": "2026-07-26: melo.apiToken + Bearer/WS/stream query; AuthBanner; 91 tests; minimal HTTP query token on daemon; no merge.",
   "meta": {
     "horizon": "remote-multi-device"
   }

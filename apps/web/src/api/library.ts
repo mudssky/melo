@@ -7,7 +7,7 @@ import {
   useQuery,
 } from '@tanstack/react-query'
 
-import { apiGet, apiPost, resolveUrl } from './client'
+import { apiGet, apiPost, resolveUrl, withApiTokenQuery } from './client'
 import type { PlayerSnapshot, QueueItem } from './types'
 
 /** 默认分页大小，与 daemon library API 对齐。 */
@@ -154,7 +154,8 @@ export async function fetchSongDetail(
  * @returns 可请求的绝对或同源相对 URL
  */
 export function songStreamUrl(songId: number): string {
-  return resolveUrl(`/api/library/songs/${songId}/stream`)
+  // HTMLAudio 无法自定义 Authorization；鉴权开启时走 query token
+  return withApiTokenQuery(resolveUrl(`/api/library/songs/${songId}/stream`))
 }
 
 /**

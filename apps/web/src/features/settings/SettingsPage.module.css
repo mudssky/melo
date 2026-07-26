@@ -265,3 +265,31 @@
     gap: calc(var(--space) * 0.25);
   }
 }
+
+.tokenRow {
+  display: flex;
+  gap: var(--space);
+  align-items: center;
+}
+
+.tokenRow .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.fieldHint {
+  margin: calc(var(--space) * 0.5) 0 0;
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}
+
+.warningBox {
+  margin: 0;
+  padding: calc(var(--space) * 1.25) calc(var(--space) * 1.5);
+  border-radius: var(--radius-sm);
+  border: 1px solid
+    color-mix(in srgb, var(--warning, #e6a23c) 45%, var(--border));
+  background: color-mix(in srgb, var(--warning, #e6a23c) 12%, var(--surface));
+  color: var(--fg);
+  font-size: 0.875rem;
+}

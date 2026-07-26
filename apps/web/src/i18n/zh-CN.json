@@ -58,6 +58,18 @@
     "themeDarkOnly": "仅暗色（一期）",
     "statusOk": "已连接",
     "statusWarn": "检测中…",
-    "statusError": "未连接"
+    "statusError": "未连接",
+    "apiToken": "API Token",
+    "apiTokenPlaceholder": "与 daemon auth.token / MELO_API_TOKEN 一致",
+    "apiTokenHint": "保存在本浏览器 localStorage 键 melo.apiToken。完整 token 不会出现在错误条或日志中。",
+    "showToken": "显示",
+    "hideToken": "隐藏",
+    "clearToken": "清除凭证",
+    "tokenCleared": "已清除 API Token",
+    "tokenSoftWarning": "当前地址可能不是本机回环，且尚未配置 API Token。若 daemon 开启了鉴权，请填写 token。",
+    "unauthorizedBanner": "需要 API Token 才能访问受保护接口。前往设置填写凭证。",
+    "unauthorizedBannerAction": "打开设置",
+    "authConfigured": "已配置 token",
+    "authMissing": "未配置 token"
   }
 }

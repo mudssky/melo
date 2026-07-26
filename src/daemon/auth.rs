@@ -82,12 +82,113 @@ pub fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
 /// # 返回值
 /// - `bool`：鉴权关闭或 token 匹配时为 true
 pub fn is_authorized(auth: &AuthSettings, headers: &HeaderMap) -> bool {
+    is_authorized_with_query(auth, headers, None)
+}
+
+/// 判断请求是否携带正确凭证（Bearer 或 query `token`）。
+///
+/// HTMLAudio / 部分代理无法自定义 Authorization 时，允许 `?token=` 与 Bearer 同等效力。
+///
+/// # 参数
+/// - `auth`：鉴权配置
+/// - `headers`：请求头
+/// - `query_token`：URL query 中的 token（已解码）
+///
+/// # 返回值
+/// - `bool`：鉴权关闭或 token 匹配时为 true
+pub fn is_authorized_with_query(
+    auth: &AuthSettings,
+    headers: &HeaderMap,
+    query_token: Option<&str>,
+) -> bool {
     if !auth.enabled {
         return true;
     }
-    match extract_bearer_token(headers) {
-        Some(token) => constant_time_eq(token, auth.token.as_str()),
-        None => false,
+    let expected = auth.token.as_str();
+    if let Some(token) = extract_bearer_token(headers) {
+        return constant_time_eq(token, expected);
+    }
+    if let Some(token) = query_token.map(str::trim).filter(|t| !t.is_empty()) {
+        return constant_time_eq(token, expected);
+    }
+    false
+}
+
+/// 从 URI query 中提取 `token` 参数（支持基础 percent-decode）。
+///
+/// # 参数
+/// - `uri`：请求 URI
+///
+/// # 返回值
+/// - `Option<String>`：存在且非空时返回
+pub fn extract_query_token(uri: &axum::http::Uri) -> Option<String> {
+    let query = uri.query()?;
+    for pair in query.split('&') {
+        let mut parts = pair.splitn(2, '=');
+        let key = parts.next().unwrap_or("");
+        if key != "token" {
+            continue;
+        }
+        let raw = parts.next().unwrap_or("");
+        let decoded = percent_decode_query_component(raw);
+        let token = decoded.trim();
+        if !token.is_empty() {
+            return Some(token.to_string());
+        }
+    }
+    None
+}
+
+/// 基础 query 组件解码（`+` → 空格，`%HH` 十六进制）。
+///
+/// # 参数
+/// - `input`：原始 query 值
+///
+/// # 返回值
+/// - `String`：解码后字符串；非法序列时回退原文
+fn percent_decode_query_component(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                let hi = from_hex_digit(bytes[i + 1]);
+                let lo = from_hex_digit(bytes[i + 2]);
+                if let (Some(h), Some(l)) = (hi, lo) {
+                    out.push((h << 4) | l);
+                    i += 3;
+                } else {
+                    out.push(bytes[i]);
+                    i += 1;
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
+/// 解析单个十六进制半字节。
+///
+/// # 参数
+/// - `byte`：ASCII 十六进制字符
+///
+/// # 返回值
+/// - `Option<u8>`：0..=15
+fn from_hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
     }
 }
 
@@ -115,7 +216,12 @@ pub async fn auth_middleware(
     if request.method() == Method::OPTIONS {
         return next.run(request).await;
     }
-    if is_authorized(&state.settings.auth, request.headers()) {
+    let query_token = extract_query_token(request.uri());
+    if is_authorized_with_query(
+        &state.settings.auth,
+        request.headers(),
+        query_token.as_deref(),
+    ) {
         return next.run(request).await;
     }
     ApiError::unauthorized().into_response()
