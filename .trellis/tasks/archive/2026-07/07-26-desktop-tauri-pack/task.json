@@ -3,7 +3,7 @@
   "name": "desktop-tauri-pack",
   "title": "Tauri 桌面壳打包可用",
   "description": "用已稳 Web 打桌面包，sidecar/连接默认值可用。Wave3。",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": "fullstack",
   "scope": [
     "src-tauri",
@@ -15,7 +15,7 @@
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-26",
-  "completedAt": null,
+  "completedAt": "2026-07-26",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
