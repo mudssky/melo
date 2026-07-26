@@ -375,6 +375,48 @@
   font-size: 0.875rem;
 }
 
+.queueSyncError {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space);
+  padding: var(--space) calc(var(--space) * 2);
+}
+
+.queueRetryButton,
+.sessionRetryButton {
+  align-self: flex-start;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  color: var(--danger);
+  font-size: 0.75rem;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.queueRetryButton:hover,
+.sessionRetryButton:hover {
+  background: color-mix(in srgb, var(--danger) 22%, var(--surface));
+}
+
+.sessionErrorBanner {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  transform: translateX(-50%);
+  max-width: 90%;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 2px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 20%, var(--surface));
+  color: var(--danger);
+  font-size: 0.75rem;
+  pointer-events: auto;
+  z-index: 2;
+}
+
 .errorBanner {
   position: absolute;
   left: 50%;

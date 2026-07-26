@@ -9,6 +9,9 @@ export type PlaybackMode = 'remote' | 'local'
 /** 状态来源通道。 */
 export type PlaybackTransport = 'ws' | 'poll' | 'idle'
 
+/** 首屏 session 水合阶段：loading→ready/error。 */
+export type SessionPhase = 'loading' | 'ready' | 'error'
+
 /** localStorage 中记忆用户播放模式的键。 */
 export const PLAYBACK_MODE_STORAGE_KEY = 'melo.playbackMode'
 
@@ -147,6 +150,17 @@ type PlaybackStoreState = {
    * 用于忽略短暂陈旧 daemon position 对 UI 的回跳（display 侧主要靠 localAudio）。
    */
   localPositionGuardUntilMs: number | null
+  /**
+   * 首屏/刷新后是否已拿到 daemon session 快照。
+   * loading：同步中；ready：已对齐；error：bootstrap 失败可重试。
+   */
+  sessionPhase: SessionPhase
+  /** bootstrap 失败文案；ready 时为 null。 */
+  sessionError: string | null
+  /**
+   * 递增触发 usePlaybackSync 重新 HTTP bootstrap（不重连 WS 全套）。
+   */
+  bootstrapRetryToken: number
 }
 
 type PlaybackStoreActions = {
@@ -210,6 +224,25 @@ type PlaybackStoreActions = {
    */
   armLocalPositionGuard: (durationMs?: number) => void
   /**
+   * 标记 session 已与 daemon 对齐（HTTP 或 WS 任一成功即可）。
+   *
+   * @returns 无
+   */
+  markSessionReady: () => void
+  /**
+   * 标记 bootstrap 失败（仅在尚未 ready 时展示错误态）。
+   *
+   * @param message 错误文案
+   * @returns 无
+   */
+  markSessionError: (message: string) => void
+  /**
+   * 请求重新 bootstrap：清空错误并递增 retry token。
+   *
+   * @returns 无
+   */
+  requestBootstrapRetry: () => void
+  /**
    * 重置为初始状态（测试用）；模式回到默认 local 且清 storage 键由测试自行 clear。
    *
    * @returns 无
@@ -228,6 +261,9 @@ const initialState: PlaybackStoreState = {
   seekPreviewSeconds: null,
   lastCommandError: null,
   localPositionGuardUntilMs: null,
+  sessionPhase: 'loading',
+  sessionError: null,
+  bootstrapRetryToken: 0,
 }
 
 /**
@@ -343,6 +379,25 @@ export const usePlaybackStore = create<PlaybackStore>((set, get) => ({
   armLocalPositionGuard: (durationMs = LOCAL_POSITION_GUARD_MS) => {
     set({ localPositionGuardUntilMs: Date.now() + durationMs })
   },
+  markSessionReady: () => {
+    set({ sessionPhase: 'ready', sessionError: null })
+  },
+
+  markSessionError: (message) => {
+    // 已成功水合后的后台 poll 失败不降级成错误空态
+    if (get().sessionPhase === 'ready') {
+      return
+    }
+    set({ sessionPhase: 'error', sessionError: message })
+  },
+
+  requestBootstrapRetry: () => {
+    set((state) => ({
+      bootstrapRetryToken: state.bootstrapRetryToken + 1,
+      sessionPhase: 'loading',
+      sessionError: null,
+    }))
+  },
 
   reset: () => {
     set({
@@ -386,4 +441,49 @@ export function getDurationSeconds(snapshot: PlayerSnapshot): number {
     return position / fraction
   }
   return 0
+}
+
+/**
+ * 判断快照是否为空会话（无队列且无当前曲）。
+ *
+ * @param snapshot 播放快照
+ * @returns 是否空会话
+ */
+export function isEmptyPlayerSession(snapshot: PlayerSnapshot): boolean {
+  const noCurrent =
+    snapshot.current_song == null || snapshot.current_song.song_id == null
+  return snapshot.queue_len === 0 && noCurrent
+}
+
+/**
+ * local 模式 bootstrap/恢复时是否允许隐式 autoplay。
+ * 契约：永远 false；出声只来自用户手势驱动的 playNow/toggle/next/prev。
+ *
+ * @returns 恒为 false
+ */
+export function shouldAutoplayOnSessionRestore(): false {
+  return false
+}
+
+/**
+ * 队列空态/同步中文案。
+ *
+ * @param phase session 水合阶段
+ * @param isEmpty 是否空队列会话
+ * @returns 展示文案；有内容时返回 null
+ */
+export function resolveQueueEmptyMessage(
+  phase: SessionPhase,
+  isEmpty: boolean,
+): string | null {
+  if (phase === 'loading') {
+    return '正在同步上次会话…'
+  }
+  if (phase === 'error') {
+    return null
+  }
+  if (isEmpty) {
+    return '队列为空 · 从曲库添加歌曲开始播放'
+  }
+  return null
 }
