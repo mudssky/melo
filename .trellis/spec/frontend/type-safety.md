@@ -1,6 +1,7 @@
 # 类型安全
 
-> 产品 Web 使用 **严格 TypeScript**；daemon/API 契约以 **Rust DTO + OpenAPI** 为权威；根目录另有 Node 工具 TS。
+> **Web** 用严格 TypeScript；**TUI / CLI / daemon** 共用 Rust DTO + OpenAPI 权威契约。  
+> CLI 单独打包时仍依赖同一 HTTP envelope，不另起私有协议。
 
 ---
 
@@ -9,7 +10,8 @@
 | 层级 | 语言 | 类型策略 |
 |------|------|----------|
 | 产品 Web | TypeScript（`apps/web`） | `strict`、路径 `@/*`、Vite `bundler` resolution |
-| Daemon / API / TUI / CLI | Rust | Serde DTO、utoipa schema、`ApiResponse<T>` |
+| Daemon / API | Rust | Serde DTO、utoipa、`ApiResponse<T>` |
+| TUI / CLI | Rust（同 melo crate，可拆打包） | 复用 core model + `ApiClient`；CLI 不依赖 TUI 类型 |
 | Desktop shell | Rust（`src-tauri`） | Tauri commands；少而薄 |
 | Dev 工具 | TypeScript（仓库根） | 根 `tsconfig.json` NodeNext + Vitest |
 

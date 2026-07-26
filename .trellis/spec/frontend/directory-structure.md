@@ -1,24 +1,25 @@
 # 目录结构（UI / 客户端）
 
-> 产品 UI 在 **`apps/web`**；桌面壳在 **`src-tauri`**；终端客户端在 **`src/tui`** / **`src/cli`**。
+> **一等客户端**：`apps/web`（图形）、`src-tauri`（桌面壳）、`src/tui`（终端 UI）。  
+> **一等控制面**：`src/cli`（规划单独打包）。Dev wrapper 不是产品分发面。
 
 ---
 
 ## 概述
 
-| 界面 | 路径 | 技术栈 |
-|------|------|--------|
-| Web SPA | `apps/web/` | React 19 + Vite 7 + React Router 7 |
-| Desktop | `src-tauri/` | Tauri v2；WebView 加载 `apps/web`；sidecar 托管 melo daemon |
-| 终端 UI | `src/tui/` | ratatui + crossterm |
-| CLI | `src/cli/` | clap + reqwest `ApiClient` |
-| Dev wrapper | `bin/melo-dev.cjs`、`scripts/dev-cli/` | Node，非产品 UI |
+| 界面 | 路径 | 技术栈 | 产品定位 |
+|------|------|--------|----------|
+| Web SPA | `apps/web/` | React 19 + Vite 7 + React Router 7 | 图形一等 UI |
+| Desktop | `src-tauri/` | Tauri v2；WebView + sidecar daemon | 桌面一等分发 |
+| TUI | `src/tui/` | ratatui + crossterm | **终端一等 UI** |
+| CLI | `src/cli/` | clap + reqwest `ApiClient` | **控制面；单独打包** |
+| Dev wrapper | `bin/melo-dev.cjs`、`scripts/dev-cli/` | Node | 仅开发者体验 |
 
-工作区：
+工作区与清单：
 
 - `pnpm-workspace.yaml` → `packages: ['apps/web']`
 - 根 `package.json` 脚本：`web:*`、`desktop:*`、`qa`（含 `@melo/web` typecheck/test）
-- 根 `Cargo.toml`：package **`melo`**（daemon/CLI/TUI）
+- 根 `Cargo.toml`：package **`melo`**（daemon + **TUI** + **CLI** 源码同 crate；打包可拆产物）
 - `src-tauri/Cargo.toml`：**独立**桌面壳 package（非 melo domain workspace member）
 
 ---
@@ -95,7 +96,9 @@ src-tauri/
 
 ---
 
-## TUI 布局
+## TUI：`src/tui`（一等终端 UI）
+
+TUI 是完整产品交互面：曲库浏览、播放控制、歌单、keymap、封面/歌词等均在此演进，**不是** Web 的临时替代或附录。
 
 ```text
 src/tui/
@@ -107,10 +110,25 @@ src/tui/
 ├── event.rs / keymap.rs / mouse.rs
 ├── viewports.rs / playback_clock.rs
 ├── lyrics.rs / cover.rs / theme.rs
-└── ui/                 # 纯渲染 helper
+└── ui/                 # 纯渲染 helper（状态在 App，绘制在 ui）
 ```
 
-## CLI 布局
+### 组织规则（TUI）
+
+1. **渲染留在 `ui/`** — 纯 widget；IO / 订阅在 `run` / `client`。
+2. **状态在 `App`** — 视图、焦点、viewport、pending 切歌等。
+3. **经 `ApiClient` 谈 daemon** — 与 CLI 共享 `src/cli/client.rs` 时保持契约稳定。
+4. **新屏幕**扩展 `ActiveView` / focus 与 layout，而不是另起终端框架。
+
+---
+
+## CLI：`src/cli`（一等控制面 · 单独打包）
+
+CLI 服务脚本、自动化与无 TUI 场景；**产品上单独打包**（与 Desktop `.app`、可选 daemon 分发并列）。源码可暂与 melo 同 crate，但模块边界按「可拆二进制」维护：
+
+- 公共 HTTP 客户端与子命令树保持稳定
+- 避免 CLI 依赖 TUI 绘制或 crossterm 运行时
+- 退出码 / 日志 / global flags 对包装脚本友好
 
 ```text
 src/cli/
@@ -119,7 +137,11 @@ src/cli/
 ├── launch.rs / daemon.rs / observe.rs
 ```
 
-## Node 工具（非产品 UI）
+> 具体 install 产物名与 CI 打包流水线若未落仓库，以任务/发布文档为准；**规范先锁定「CLI 可独立分发」约束**。
+
+---
+
+## Node 工具（非产品分发）
 
 ```text
 bin/melo-dev.cjs
@@ -129,14 +151,18 @@ scripts/prepare-desktop-sidecar.cjs
 tests/dev-cli/*.test.ts
 ```
 
+勿与产品 CLI 混淆：Node wrapper 只服务开发安装/链接。
+
 ---
 
 ## 反模式
 
 - 在仓库根再发明第二套 React 应用目录（应落在 `apps/web`）
 - 在 `src-tauri` 实现业务曲库逻辑（业务在 melo daemon）
-- 前端或壳进程直接打开 SQLite
-- 新交互只改 TUI 却声称「产品 UI 只有终端」（Web 已是主线之一）
+- 前端、TUI 或壳进程直接打开 SQLite
+- 把 TUI 当可抛弃原型，只在 Web 实现长期能力（或反过来只做 TUI 永久丢掉 Web）
+- 让 CLI 链接 TUI/ratatui，破坏单独打包
+- 用 `bin/melo-dev.cjs` 冒充产品 CLI 分发面
 
 ---
 
@@ -144,4 +170,5 @@ tests/dev-cli/*.test.ts
 
 - `pnpm-workspace.yaml`、`package.json`（`web:*` / `desktop:*`）
 - `apps/web/`、`src-tauri/`
-- `src/tui/app.rs`、`src/cli/client.rs`
+- `src/tui/app.rs`、`src/tui/run.rs`、`src/tui/ui/`
+- `src/cli/client.rs`、`src/cli/run.rs`

@@ -1,18 +1,21 @@
 # 质量规范（UI / 客户端 / 工具）
 
-> Web 靠 **Vitest + Testing Library + Biome + tsc**；Desktop 有 **cargo check（src-tauri）**；TUI/CLI 靠 **Rust 测试 + 真机终端**。
+> **Web / TUI / CLI / Desktop 都是一等交付面**，质量门禁不可互相替代。  
+> Web：Vitest + Testing Library + Biome + tsc；TUI/CLI：Rust 测试 + 真机/脚本；Desktop：`src-tauri` check + 冒烟。
 
 ---
 
 ## 概述
 
-| 区域 | 质量手段 |
-|------|----------|
-| `@melo/web` | `pnpm --filter @melo/web test` / `typecheck`；RTL + jsdom |
-| 根 TS 工具 | `vitest`（`tests/dev-cli` 等）、Biome |
-| melo Rust | `cargo test`、clippy、rustfmt；并置 `tests.rs` |
-| Desktop | `pnpm desktop:check`；真机 `desktop:dev` 冒烟 |
-| 总门禁 | `pnpm qa`（ts + rs）；`pnpm verify` = qa + OpenAPI 漂移 |
+| 区域 | 质量手段 | 备注 |
+|------|----------|------|
+| `@melo/web` | filter `test` / `typecheck`；RTL + jsdom | 图形 UI |
+| TUI | `src/tui/**/tests.rs`、`tests/tui_*.rs`、真机终端 | **一等**；不因有 Web 而跳过 |
+| CLI | `src/cli/**/tests.rs`、`tests/cli_*.rs` | **单独打包**后仍须保持契约测试 |
+| 根 TS 工具 | vitest `tests/dev-cli`、Biome | 非产品 CLI |
+| melo 总 Rust | `cargo test`、clippy、rustfmt | 含 daemon |
+| Desktop | `pnpm desktop:check`；`desktop:dev` 冒烟 | 壳 + sidecar |
+| 总门禁 | `pnpm qa`；`pnpm verify` = qa + OpenAPI | 提交前 |
 
 ---
 
@@ -31,10 +34,12 @@
 - 优先 mock `fetch` / API，而不是起真实 daemon（单元/组件级）。
 - 不测纯 CSS 布局像素；测业务逻辑与关键契约。
 
-### TUI / CLI（Rust）
+### TUI / CLI（Rust · 一等）
 
-- 并置单元测试：`src/**/tests.rs`（`AGENTS.md`）
+- 并置单元测试：`src/tui/**/tests.rs`、`src/cli/**/tests.rs`（布局见 `AGENTS.md`）
 - 集成：`tests/cli_remote.rs`、`tests/tui_*.rs`、`tests/api_server.rs` 等
+- **TUI**：keymap、viewport、snapshot apply、非绘制纯逻辑优先单测；绘制可依赖集成/手工
+- **CLI**：子命令解析、对 daemon 的客户端行为、友好错误路径；保持**无 TUI 依赖**以便单独打包
 - 路径类失败用例使用跨平台不可用路径
 - 端口挂起时清理残留 `melo` 进程
 

@@ -1,73 +1,69 @@
-# Hook 规范
+# Hook / 组合逻辑规范
 
-> Web 使用 **React hooks** 与 **TanStack Query**。TUI 无 hooks，见附录。
+> **Web** 使用 React hooks 与 TanStack Query。  
+> **TUI** 使用 Rust 模块化组合（无 React hooks）——与 Web **同级**，不是附录翻译。
 
 ---
 
-## 概述
+## Web：React hooks
 
 | 类别 | 位置 / 示例 | 职责 |
 |------|-------------|------|
 | 播放同步 | `features/player/usePlaybackSync.ts` | WS/轮询 → `playbackStore.applySnapshot` |
-| 本地出声 | `features/player/useLocalAudio.ts`、`localAudio.ts` | browser `HTMLAudioElement` 路径 |
+| 本地出声 | `features/player/useLocalAudio.ts`、`localAudio.ts` | browser `HTMLAudioElement` |
 | 健康检查 | `api/useHealth.ts` | daemon 可达性 |
-| 服务端数据 | React Query（`main.tsx` 的 `QueryClient`） | 曲库/歌单等缓存与失效 |
-| 组合逻辑 | feature 内 `use*` | 只服务本域 UI |
+| 服务端数据 | React Query（`main.tsx` 的 `QueryClient`） | 曲库/歌单缓存与失效 |
+| 域内组合 | feature 内 `use*` | 只服务本域 UI |
 
-命名：**允许且鼓励** `useX` 前缀（React 约定）。
+命名：鼓励 `useX` 前缀。
 
----
+### 模式
 
-## 模式（Web）
+1. **数据获取** — Query + 稳定 queryKey；默认 `refetchOnWindowFocus: false`。
+2. **传输** — envelope 在 `api/client.ts`；hooks 调 `api/*`，不复制 fetch 样板。
+3. **播放** — 权威快照只经 `applySnapshot`；`usePlaybackSync` 管通道标记。
+4. **副作用** — WS/定时器/Audio 在 `useEffect` 成对清理；不在 render 相位写 localStorage。
+5. **测试** — mock fetch；纯函数与 hook 解耦。
 
-### 1. 数据获取
+### 反模式（Web）
 
-- 列表/详情类：**React Query**（`useQuery` / `useMutation`），queryKey 按资源稳定命名。
-- 默认 `refetchOnWindowFocus: false`（见 `main.tsx`），避免抢焦点刷爆 daemon。
-- 传输与 envelope 解析集中在 `api/client.ts`；hooks 调用 `api/*` 模块函数，不复制 fetch 样板。
+- 组件内裸 `fetch` 复制 envelope
+- 绕过 `api/ws.ts` 私建 WebSocket
+- 缓存全曲库永不失效
 
-### 2. 播放与实时性
+### 锚点（Web）
 
-- 权威播放快照：WS / HTTP → `applySnapshot`，**不要**在 hook 里另造第二套「真相」队列模型。
-- `usePlaybackSync` 负责通道（`transport` / `wsConnected`）与快照合并。
-- local 模式出声与 remote 共控语义以 player feature 与 store 的 `PlaybackMode` 为准。
-
-### 3. 副作用边界
-
-- 订阅 WS、定时器、`HTMLAudioElement` 的生命周期在 hook 的 `useEffect` 中成对清理。
-- 不要在 render 相位发命令或写 localStorage（设置表单的保存动作放事件处理）。
-
-### 4. 可测试性
-
-- hooks 依赖的 `fetch` / 客户端在测试中 mock（见 `AppShell.test.tsx`、feature 测试）。
-- 纯函数（如 `formatTime`）与 hook 解耦，便于 `*.test.ts` 单测。
+- `usePlaybackSync.ts`、`useLocalAudio.ts`、`api/useHealth.ts`、`main.tsx`
 
 ---
 
-## 反模式（Web）
+## TUI：组合模块（一等终端逻辑）
 
-- 在每个组件里 `useEffect` + 裸 `fetch` 复制 envelope 解析
-- hook 内直接 `new WebSocket` 却不复用 `api/ws.ts` 约定
-- 用 hook 缓存「曲库全表」且永不失效，与 daemon 扫描结果长期不一致
-- 因「旧规范」避免 `use` 前缀而改用含糊命名
+TUI **没有** React hooks；对等物是小模块 + `App` 方法，保持可测、可复用。
 
----
+| 关注点 | 模块 / 位置 | 说明 |
+|--------|-------------|------|
+| 拉数 / 订阅 | `client.rs`、`ws_client.rs`、`run.rs` | bootstrap、WS、周期 home 刷新 |
+| 状态 | `app.rs` | 视图、焦点、viewport、pending |
+| 进度外推 | `playback_clock.rs` | 减少为进度疯狂重绘 |
+| 输入 | `keymap.rs`、`mouse.rs`、`event.rs` | 序列与 Action |
+| 领域辅助 | `lyrics.rs`、`cover.rs`、`theme.rs` | 歌词/封面/主题 |
+| 列表窗口 | `viewports.rs` | 选中跟随 |
 
-## 真实锚点（Web）
+### 模式
 
-- `apps/web/src/features/player/usePlaybackSync.ts`
-- `apps/web/src/features/player/useLocalAudio.ts`
-- `apps/web/src/api/useHealth.ts`
-- `apps/web/src/main.tsx`（`QueryClient` 默认项）
+1. **副作用集中在 run/client** — 不在 `ui/` 订阅网络。
+2. **App::apply_*** — snapshot 合并的唯一入口，避免面板各自 parse。
+3. **可配置 keymap** — 用户键位走 settings，不写死魔法键散落各处。
+4. **与 CLI 共享客户端** — 经 `ApiClient` 的命令与错误语义稳定，利于 CLI 单独打包。
 
----
+### 反模式（TUI）
 
-## 附录：TUI「组合 helper」（非 React）
+- 为对齐 Web 引入 hooks 运行时或 React
+- 在绘制路径分配重资源或同步扫盘
+- 复制一份与 `App` 脱节的隐藏状态
 
-| React 概念 | TUI 等价 |
-|------------|----------|
-| effect 拉数 | `TuiClient` bootstrap + WS + `run.rs` 周期刷新 |
-| state | `App` 字段（`src/tui/app.rs`） |
-| 自定义 hooks | `lyrics` / `cover` / `keymap` / `mouse` 等模块 |
+### 锚点（TUI）
 
-TUI 侧**不要**为了对齐 Web 而引入 React；保持 Rust 模块边界。
+- `src/tui/client.rs`、`src/tui/run.rs`、`src/tui/app.rs`
+- `src/tui/keymap.rs`、`src/tui/playback_clock.rs`
