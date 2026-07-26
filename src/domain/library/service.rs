@@ -381,7 +381,7 @@ impl LibraryService {
         self.track_content(song_id).await
     }
 
-    /// 预览 organize 结果。
+    /// 预览 organize 结果（含冲突/跳过标记）。
     ///
     /// # 参数
     /// - `song_id`：可选歌曲 ID 过滤
@@ -392,13 +392,17 @@ impl LibraryService {
         &self,
         song_id: Option<i64>,
     ) -> MeloResult<Vec<OrganizePreviewRow>> {
-        let settings = Settings::load().unwrap_or_else(|_| self.settings.clone());
+        // 仅当热加载配置指向同一数据库时采用，避免测试并行污染 MELO_CONFIG。
+        let settings = match Settings::load() {
+            Ok(loaded) if loaded.database.path == self.settings.database.path => loaded,
+            _ => self.settings.clone(),
+        };
         let candidates = self.repository.organize_candidates(song_id).await?;
         let mut rows = Vec::new();
 
         for candidate in candidates {
             // 优先走 Wasm organize_match；插件 trap 已被注册表隔离。
-            if let Some(plugins) = &self.plugins {
+            let (rule_name, target_path) = if let Some(plugins) = &self.plugins {
                 let input = OrganizeMatchInput {
                     song_id: candidate.song_id,
                     source_path: candidate.source_path.clone(),
@@ -425,70 +429,160 @@ impl LibraryService {
                                 .replace('\\', "/")
                         }
                     };
-                    rows.push(OrganizePreviewRow {
-                        song_id: candidate.song_id,
-                        rule_name: format!("plugin:{plugin_name}"),
-                        source_path: candidate.source_path,
-                        target_path,
-                    });
-                    continue;
-                }
-            }
-
-            let Some(rule) = crate::domain::library::organize::choose_rule(
-                &settings.library.organize.rules,
-                &candidate,
-            ) else {
-                continue;
-            };
-            let target_path =
-                crate::domain::library::organize::render_target_path(&settings, rule, &candidate)
+                    (format!("plugin:{plugin_name}"), target_path)
+                } else {
+                    let Some(rule) = crate::domain::library::organize::choose_rule(
+                        &settings.library.organize.rules,
+                        &candidate,
+                    ) else {
+                        continue;
+                    };
+                    let target_path = crate::domain::library::organize::render_target_path(
+                        &settings, rule, &candidate,
+                    )
                     .map_err(|err| MeloError::Message(err.to_string()))?;
+                    (rule.name.clone(), target_path)
+                }
+            } else {
+                let Some(rule) = crate::domain::library::organize::choose_rule(
+                    &settings.library.organize.rules,
+                    &candidate,
+                ) else {
+                    continue;
+                };
+                let target_path = crate::domain::library::organize::render_target_path(
+                    &settings, rule, &candidate,
+                )
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+                (rule.name.clone(), target_path)
+            };
+
+            let source = std::path::Path::new(&candidate.source_path);
+            let target = std::path::Path::new(&target_path);
+            let source_missing = !source.exists();
+            let same_path = crate::domain::library::organize::paths_equal(source, target);
+            let target_exists = target.exists() && !same_path;
             rows.push(OrganizePreviewRow {
                 song_id: candidate.song_id,
-                rule_name: rule.name.clone(),
+                rule_name,
                 source_path: candidate.source_path,
                 target_path,
+                conflict: target_exists,
+                skipped: source_missing || same_path,
             });
         }
 
         Ok(rows)
     }
 
-    /// 执行 organize，并同步移动同名歌词 sidecar。
+    /// 执行 organize：逐文件移动，失败收集后继续；成功后更新 DB 并广播。
     ///
     /// # 参数
     /// - `song_id`：可选歌曲 ID 过滤
+    /// - `rule`：可选规则名过滤
     ///
     /// # 返回值
-    /// - `MeloResult<()>`：执行结果
-    pub async fn apply_organize(&self, song_id: Option<i64>) -> MeloResult<()> {
-        for row in self.preview_organize(song_id).await? {
+    /// - `MeloResult<OrganizeApplyResult>`：成功/跳过/失败汇总
+    pub async fn apply_organize(
+        &self,
+        song_id: Option<i64>,
+        rule: Option<&str>,
+    ) -> MeloResult<crate::domain::library::organize::OrganizeApplyResult> {
+        use crate::domain::library::organize::{OrganizeApplyResult, OrganizeFailure};
+
+        let mut rows = self.preview_organize(song_id).await?;
+        if let Some(rule) = rule.map(str::trim).filter(|value| !value.is_empty()) {
+            rows.retain(|row| row.rule_name == rule);
+        }
+
+        let mut applied = 0usize;
+        let mut skipped = 0usize;
+        let mut failed = Vec::new();
+
+        for row in rows {
+            if row.skipped {
+                skipped += 1;
+                continue;
+            }
+            if row.conflict {
+                failed.push(OrganizeFailure {
+                    song_id: row.song_id,
+                    source_path: row.source_path,
+                    target_path: row.target_path,
+                    error: "target_exists".to_string(),
+                });
+                continue;
+            }
+
             let source = std::path::Path::new(&row.source_path);
             let target = std::path::Path::new(&row.target_path);
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|err| MeloError::Message(err.to_string()))?;
+            if let Err(err) = std::fs::create_dir_all(
+                target.parent().unwrap_or_else(|| std::path::Path::new(".")),
+            ) {
+                failed.push(OrganizeFailure {
+                    song_id: row.song_id,
+                    source_path: row.source_path.clone(),
+                    target_path: row.target_path.clone(),
+                    error: format!("create_dir:{err}"),
+                });
+                continue;
             }
-            std::fs::rename(source, target).map_err(|err| MeloError::Message(err.to_string()))?;
+
+            if let Err(err) = std::fs::rename(source, target) {
+                failed.push(OrganizeFailure {
+                    song_id: row.song_id,
+                    source_path: row.source_path.clone(),
+                    target_path: row.target_path.clone(),
+                    error: format!("rename:{err}"),
+                });
+                continue;
+            }
 
             for (sidecar_source, sidecar_target) in
                 crate::domain::library::organize::sidecar_targets(source, target)
             {
-                if let Some(parent) = sidecar_target.parent() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|err| MeloError::Message(err.to_string()))?;
+                if !sidecar_source.exists() {
+                    continue;
                 }
-                std::fs::rename(sidecar_source, sidecar_target)
-                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                if let Some(parent) = sidecar_target.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if let Err(err) = std::fs::rename(&sidecar_source, &sidecar_target) {
+                    // sidecar 失败不回滚主文件，但记入失败原因。
+                    failed.push(OrganizeFailure {
+                        song_id: row.song_id,
+                        source_path: sidecar_source.to_string_lossy().replace('\\', "/"),
+                        target_path: sidecar_target.to_string_lossy().replace('\\', "/"),
+                        error: format!("sidecar_rename:{err}"),
+                    });
+                }
             }
 
-            self.repository
+            if let Err(err) = self
+                .repository
                 .record_organized_path(row.song_id, &row.target_path, &row.rule_name)
-                .await?;
+                .await
+            {
+                failed.push(OrganizeFailure {
+                    song_id: row.song_id,
+                    source_path: row.source_path.clone(),
+                    target_path: row.target_path.clone(),
+                    error: format!("db:{err}"),
+                });
+                continue;
+            }
+
+            applied += 1;
+            self.publish(LibraryEvent::SongUpdated {
+                song_id: row.song_id,
+            });
         }
 
-        Ok(())
+        Ok(OrganizeApplyResult {
+            applied,
+            skipped,
+            failed,
+        })
     }
 
     /// 将数据库歌曲详情记录转换为曲目内容快照。

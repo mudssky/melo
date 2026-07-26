@@ -302,15 +302,22 @@ pub enum LibraryCommand {
     /// 输出库统计。
     #[command(about = "Print library statistics")]
     Stats,
-    /// 预览或执行 organize。
-    #[command(about = "Preview or apply library organize rules")]
+    /// 预览或执行 organize（默认 dry-run / preview）。
+    #[command(
+        about = "Preview or apply library organize rules",
+        long_about = "Preview (default) or apply library organize rules. Apply renames files on disk; requires --yes. Conflict targets are not overwritten.",
+        after_help = "Examples:\n  melo library organize --preview\n  melo library organize --preview --song 12\n  melo library organize --apply --yes\n  melo library organize --apply --yes --rule anime"
+    )]
     Organize {
-        /// 仅预览（默认行为）。
+        /// 仅预览（默认行为；与 --apply 互斥）。
         #[arg(long, conflicts_with = "apply")]
         preview: bool,
-        /// 执行落盘移动。
+        /// 执行落盘移动（必须同时给 --yes）。
         #[arg(long)]
         apply: bool,
+        /// 确认执行 apply（防止误操作）。
+        #[arg(long)]
+        yes: bool,
         /// 仅处理指定歌曲。
         #[arg(long)]
         song: Option<i64>,
@@ -377,7 +384,7 @@ pub enum Command {
     #[command(
         about = "Scan, inspect, and organize library content",
         long_about = "Scan, inspect, and organize library content without mixing one-off ingest operations with file organization previews.",
-        after_help = "Examples:\n  melo library scan D:/Music\n  melo library organize --preview"
+        after_help = "Examples:\n  melo library scan D:/Music\n  melo library organize --preview\n  melo library organize --apply --yes"
     )]
     Library {
         #[command(subcommand)]
