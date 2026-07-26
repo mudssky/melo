@@ -3,7 +3,7 @@
   "name": "api-contract-ci",
   "title": "API 契约同步与 CI 门禁",
   "description": "OpenAPI/utoipa 与 handler 对齐，docs:api:check 纳入 pnpm qa。Wave0。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -20,8 +20,16 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-iteration-roadmap",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "package.json",
+    "src/api/docs.rs",
+    "docs/openapi/melo.openapi.json",
+    "scripts/api-docs/check-openapi.cjs",
+    "src/api/bootstrap.rs",
+    "src/api/source.rs",
+    "src/api/track.rs"
+  ],
+  "notes": "2026-07-26: qa includes docs:api:check; registered bootstrap/sources/tracks/runtime; openapi 60 paths green; no merge.",
   "meta": {
     "horizon": "post-web-basic"
   }

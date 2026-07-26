@@ -335,8 +335,10 @@ pnpm docs:api
 
 说明：
 
-- `pnpm qa` 并行跑只读的 TS/Rust format check、lint、typecheck/test（不写回文件）
-- `pnpm verify` = `qa` + `docs:api:check`（OpenAPI 契约校验）
+- `pnpm qa:code` 并行跑只读的 TS/Rust format check、lint、typecheck/test（不写回文件）
+- `pnpm qa` = `qa:code` + `docs:api:check`（含 OpenAPI 契约门禁）
+- `pnpm verify` 等同 `pnpm qa`
+- 改 HTTP 路由/handler/DTO 后先 `pnpm docs:api` 再提交
 - 本地自动修复用 `pnpm format:ts` / `pnpm format:rs` / `pnpm lint:ts:fix` / `pnpm lint:rs:fix`
 - 仓库约定提交前先跑 `pnpm qa`；发版或契约相关改动再跑 `pnpm verify`
 

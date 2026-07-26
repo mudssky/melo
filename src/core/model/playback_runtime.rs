@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::core::model::playback_mode::PlaybackMode;
 
 /// daemon 远端播放模式下的轻量运行时快照。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct PlaybackRuntimeSnapshot {
     /// 当前运行时快照代次。
     pub generation: u64,
@@ -30,7 +31,7 @@ pub struct PlaybackRuntimeSnapshot {
 }
 
 /// 新客户端初始化所需的低频 bootstrap 快照。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct ClientBootstrapSnapshot {
     /// 初始化时的播放运行时快照。
     pub runtime: PlaybackRuntimeSnapshot,

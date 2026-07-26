@@ -84,6 +84,23 @@ pub async fn tui_updates(
 ///
 /// # 返回值
 /// - `Response`：升级响应
+/// 升级为远端播放运行时 WebSocket 连接。
+///
+/// # 参数
+/// - `socket`：升级请求
+/// - `State(state)`：应用状态
+/// - `headers`：升级请求头
+/// - `Query(query)`：可选 token
+///
+/// # 返回值
+/// - `Response`：升级响应
+#[utoipa::path(
+    get,
+    path = "/api/ws/playback/runtime",
+    responses(
+        (status = 101, description = "升级为播放运行时快照 WebSocket 流")
+    )
+)]
 pub async fn playback_runtime_updates(
     Query(query): Query<WsAuthQuery>,
     headers: HeaderMap,
