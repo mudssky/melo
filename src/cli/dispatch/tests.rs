@@ -21,3 +21,9 @@ fn dispatch_with_known_subcommand_stays_in_clap_mode() {
     let dispatch = dispatch_args(&[OsString::from("melo"), OsString::from("play")]);
     assert_eq!(dispatch, Dispatch::Clap);
 }
+
+#[test]
+fn dispatch_tools_stays_in_clap_mode() {
+    let dispatch = dispatch_args(&[OsString::from("melo"), OsString::from("tools")]);
+    assert_eq!(dispatch, Dispatch::Clap);
+}

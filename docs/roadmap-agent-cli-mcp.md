@@ -20,9 +20,10 @@
 1. **一条协议，三张嘴**：HTTP/OpenAPI 为权威；CLI 与 MCP **只薄封装**，禁止第二套播放语义。
 2. **客户端语义不分流**：命令必须写清是否出声、是否改 queue、是否写 session（与 Web 树同一表）。
 3. **机器契约优先于人话美化**：Agent 默认 JSON + 稳定 exit；human 为可选。
-4. **可并行于 Web 树**：不阻塞听感 Wave0；共享文件按块所有权拆分。
-5. **父任务只做地图与契约**，子任务可开工才 `task.py start`。
-6. **`db query` 是旁路**：运维/深查可用；日常曲库读写走 API（与 frontend 规范一致，旁路写进 skill）。
+4. **Agent 先读目录再调命令**：优先 `melo tools --format json`（同源 `src/cli/tools_catalog.rs`，MCP 禁止另起私有表）。
+5. **可并行于 Web 树**：不阻塞听感 Wave0；共享文件按块所有权拆分。
+6. **父任务只做地图与契约**，子任务可开工才 `task.py start`。
+7. **`db query` 是旁路**：运维/深查可用；日常曲库读写走 API（与 frontend 规范一致，旁路写进 skill）。
 
 ## 分期（Wave）
 

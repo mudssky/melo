@@ -40,6 +40,7 @@ pub fn dispatch_args(args: &[OsString]) -> Dispatch {
             | "playlist"
             | "db"
             | "config"
+            | "tools"
             | "-h"
             | "--help"
             | "-V"
