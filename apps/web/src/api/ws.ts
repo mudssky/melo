@@ -3,6 +3,12 @@ import { getBaseUrl } from './client'
 /** 播放器快照 WebSocket 路径。 */
 export const PLAYER_WS_PATH = '/api/ws/player'
 
+/** 媒体库事件 WebSocket 路径。 */
+export const LIBRARY_WS_PATH = '/api/ws/library'
+
+/** 歌单事件 WebSocket 路径。 */
+export const PLAYLISTS_WS_PATH = '/api/ws/playlists'
+
 /** 初始重连延迟（毫秒）。 */
 export const WS_RECONNECT_BASE_MS = 500
 
@@ -27,14 +33,10 @@ export function resolveWsUrl(path: string = PLAYER_WS_PATH): string {
   }
 
   try {
-    const url = new URL(base)
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    url.pathname = normalized
-    url.search = ''
-    url.hash = ''
-    return url.toString()
+    const httpUrl = new URL(base)
+    const wsProtocol = httpUrl.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${wsProtocol}//${httpUrl.host}${normalized}`
   } catch {
-    // base 非法时退回相对路径（让浏览器按当前 origin 解析）
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     return `${protocol}//${window.location.host}${normalized}`
   }
@@ -43,10 +45,10 @@ export function resolveWsUrl(path: string = PLAYER_WS_PATH): string {
 /**
  * 计算指数退避重连延迟。
  *
- * @param attempt 从 0 开始的失败次数
+ * @param attempt 已失败次数（从 0 起）
  * @param baseMs 基础延迟
  * @param maxMs 上限
- * @returns 延迟毫秒数
+ * @returns 带 jitter 的延迟毫秒
  */
 export function computeReconnectDelay(
   attempt: number,
@@ -54,13 +56,12 @@ export function computeReconnectDelay(
   maxMs: number = WS_RECONNECT_MAX_MS,
 ): number {
   const exp = Math.min(maxMs, baseMs * 2 ** Math.max(0, attempt))
-  // 轻微抖动，避免多标签同时重连
-  const jitter = Math.floor(Math.random() * Math.min(250, baseMs))
+  const jitter = exp * 0.2 * Math.random()
   return Math.min(maxMs, exp + jitter)
 }
 
-/** WebSocket 生命周期回调。 */
-export type PlayerWsHandlers = {
+/** JSON 文本帧 WebSocket 生命周期回调。 */
+export type JsonWsHandlers = {
   /** 连接成功。 */
   onOpen?: () => void
   /** 收到文本帧（已是 JSON 字符串）。 */
@@ -71,30 +72,35 @@ export type PlayerWsHandlers = {
   onError?: (error: Event) => void
 }
 
+/** 播放器 WS 回调（与 JsonWsHandlers 同形，保留历史导出名）。 */
+export type PlayerWsHandlers = JsonWsHandlers
+
 /** 可停止的 WS 会话句柄。 */
-export type PlayerWsSession = {
+export type JsonWsSession = {
   /** 主动关闭并停止重连。 */
   close: () => void
 }
 
+/** 播放器 WS 会话句柄（与 JsonWsSession 同形）。 */
+export type PlayerWsSession = JsonWsSession
+
 /**
- * 建立带指数退避自动重连的播放器 WebSocket。
+ * 建立带指数退避自动重连的 JSON WebSocket。
  *
+ * @param path WS 路径
  * @param handlers 生命周期回调
- * @param options 可选覆盖 path / WebSocket 构造器（测试注入）
+ * @param options 可选 WebSocket 构造器（测试注入）
  * @returns 会话句柄
  */
-export function connectPlayerWs(
-  handlers: PlayerWsHandlers,
+export function connectJsonWs(
+  path: string,
+  handlers: JsonWsHandlers,
   options?: {
-    /** WS 路径 */
-    path?: string
     /** 可注入的 WebSocket 实现 */
     WebSocketImpl?: typeof WebSocket
   },
-): PlayerWsSession {
+): JsonWsSession {
   const WebSocketImpl = options?.WebSocketImpl ?? WebSocket
-  const path = options?.path ?? PLAYER_WS_PATH
 
   let socket: WebSocket | null = null
   let closedByUser = false
@@ -183,4 +189,62 @@ export function connectPlayerWs(
       socket = null
     },
   }
+}
+
+/**
+ * 建立带指数退避自动重连的播放器 WebSocket。
+ *
+ * @param handlers 生命周期回调
+ * @param options 可选覆盖 path / WebSocket 构造器（测试注入）
+ * @returns 会话句柄
+ */
+export function connectPlayerWs(
+  handlers: JsonWsHandlers,
+  options?: {
+    /** WS 路径 */
+    path?: string
+    /** 可注入的 WebSocket 实现 */
+    WebSocketImpl?: typeof WebSocket
+  },
+): JsonWsSession {
+  if (options?.WebSocketImpl) {
+    return connectJsonWs(options.path ?? PLAYER_WS_PATH, handlers, {
+      WebSocketImpl: options.WebSocketImpl,
+    })
+  }
+  return connectJsonWs(options?.path ?? PLAYER_WS_PATH, handlers)
+}
+
+/**
+ * 订阅媒体库变更事件。
+ *
+ * @param handlers 生命周期回调
+ * @param options 可注入 WebSocket
+ * @returns 会话句柄
+ */
+export function connectLibraryWs(
+  handlers: JsonWsHandlers,
+  options?: {
+    /** 可注入的 WebSocket 实现 */
+    WebSocketImpl?: typeof WebSocket
+  },
+): JsonWsSession {
+  return connectJsonWs(LIBRARY_WS_PATH, handlers, options)
+}
+
+/**
+ * 订阅歌单变更事件。
+ *
+ * @param handlers 生命周期回调
+ * @param options 可注入 WebSocket
+ * @returns 会话句柄
+ */
+export function connectPlaylistWs(
+  handlers: JsonWsHandlers,
+  options?: {
+    /** 可注入的 WebSocket 实现 */
+    WebSocketImpl?: typeof WebSocket
+  },
+): JsonWsSession {
+  return connectJsonWs(PLAYLISTS_WS_PATH, handlers, options)
 }
