@@ -2,10 +2,10 @@
   "id": "play-history",
   "name": "play-history",
   "title": "最近播放与播放历史",
-  "description": "记录播放完成/开始，提供最近列表与一键续听入口。Wave2。",
+  "description": "记录听过的曲子，提供最近播放入口与简单历史列表。",
   "status": "planning",
-  "dev_type": "fullstack",
-  "scope": ["src/domain", "src/api", "apps/web", "src/core/db"],
+  "dev_type": null,
+  "scope": null,
   "package": null,
   "priority": "P2",
   "creator": "muddssky",
@@ -19,21 +19,23 @@
   "pr_url": null,
   "subtasks": [],
   "children": [],
-  "parent": "07-26-iteration-roadmap",
+  "parent": "07-26-remote-multi-device",
   "relatedFiles": [
-    "src/core/db/migrations",
+    "src/core/db/migrations/m20260726_000006_play_history.rs",
+    "src/core/db/entities/play_history.rs",
+    "src/core/db/migrator.rs",
+    "src/domain/library/play_history.rs",
     "src/domain/player/service.rs",
-    "src/domain/library/repository.rs",
+    "src/daemon/app.rs",
     "src/api/library.rs",
     "src/api/docs.rs",
     "src/daemon/server.rs",
-    "apps/web/src/api/library.ts",
-    "apps/web/src/features/library/RecentPage.tsx",
-    "apps/web/src/app/routes.tsx"
+    "tests/play_history.rs",
+    ".trellis/tasks/07-26-play-history/design.md",
+    ".trellis/tasks/07-26-play-history/implement.md"
   ],
-  "notes": "",
+  "notes": "implemented 2026-07-26: play_history table + touch on play/select + GET /api/library/recent; Web page deferred; no merge",
   "meta": {
-    "horizon": "post-web-basic",
-    "wave": "2"
+    "horizon": "remote-multi-device"
   }
 }
