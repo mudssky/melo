@@ -6,6 +6,7 @@ import { getStoredApiToken } from '@/api/client'
 import { useHealth } from '@/api/useHealth'
 import { AuthBanner } from '@/components/AuthBanner'
 import { useLibraryPlaylistRealtime } from '@/features/library/libraryRealtime'
+import { TaskProgressBanner } from '@/features/library/TaskProgressBanner'
 import { PlayerBar } from '@/features/player'
 
 import styles from './AppShell.module.css'
@@ -117,6 +118,7 @@ export function AppShell({ children }: AppShellProps) {
       <Sidebar />
       <div className={styles.mainColumn}>
         <AuthBanner />
+        <TaskProgressBanner />
         <main className={styles.main}>{children}</main>
       </div>
       <PlayerBar />

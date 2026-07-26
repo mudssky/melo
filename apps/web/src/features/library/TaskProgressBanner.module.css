@@ -1,0 +1,133 @@
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(var(--space) * 1.25);
+  margin: 0 calc(var(--space) * 2);
+  margin-top: calc(var(--space) * 1.25);
+  padding: calc(var(--space) * 1.25) calc(var(--space) * 1.5);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--surface);
+  font-size: 0.875rem;
+}
+
+.bannerActive {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-soft));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.bannerSuccess {
+  border-color: color-mix(in srgb, #22c55e 40%, var(--border-soft));
+  background: color-mix(in srgb, #22c55e 12%, var(--surface));
+}
+
+.bannerError {
+  border-color: color-mix(in srgb, #ef4444 45%, var(--border-soft));
+  background: color-mix(in srgb, #ef4444 12%, var(--surface));
+}
+
+.bannerMuted {
+  color: var(--fg-muted);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space) * 0.5);
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space);
+}
+
+.phase {
+  font-weight: 600;
+}
+
+.kind,
+.source,
+.counts,
+.current {
+  color: var(--fg-muted);
+}
+
+.source,
+.current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.error {
+  color: #b91c1c;
+  word-break: break-word;
+}
+
+.barTrack {
+  margin-top: calc(var(--space) * 0.5);
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 200ms ease-out;
+}
+
+.barIndeterminate {
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    color-mix(in srgb, var(--accent) 45%, var(--surface-2)) 50%,
+    var(--surface-2) 100%
+  );
+  background-size: 200% 100%;
+  animation: task-progress-slide 1.2s linear infinite;
+}
+
+@keyframes task-progress-slide {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barIndeterminate {
+    animation: none;
+  }
+
+  .barFill {
+    transition: none;
+  }
+}
+
+.dismiss {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 calc(var(--space) * 1.25);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--surface-2);
+  color: var(--fg);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dismiss:hover {
+  background: var(--surface);
+}
