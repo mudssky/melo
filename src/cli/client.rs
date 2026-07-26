@@ -427,6 +427,40 @@ impl ApiClient {
         .await
     }
 
+    /// 选择远端队列索引但不启动服务器出声（Web local / Agent 用）。
+    ///
+    /// # 参数
+    /// - `index`：目标索引
+    ///
+    /// # 返回值
+    /// - `MeloResult<PlayerSnapshot>`：最新快照（current 已更新）
+    pub async fn queue_select(&self, index: usize) -> MeloResult<PlayerSnapshot> {
+        self.post_json_with_body("/api/queue/select", serde_json::json!({ "index": index }))
+            .await
+    }
+
+    /// 切到下一首但不启动服务器出声。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<PlayerSnapshot>`：最新快照
+    pub async fn skip_next(&self) -> MeloResult<PlayerSnapshot> {
+        self.post_json("/api/player/skip-next").await
+    }
+
+    /// 切到上一首但不启动服务器出声。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<PlayerSnapshot>`：最新快照
+    pub async fn skip_prev(&self) -> MeloResult<PlayerSnapshot> {
+        self.post_json("/api/player/skip-prev").await
+    }
+
     /// 删除远端队列中的某一项。
     ///
     /// # 参数

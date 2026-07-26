@@ -54,8 +54,10 @@ pub enum QueueCommand {
     Move { from: usize, to: usize },
     #[command(about = "Clear the entire queue")]
     Clear,
-    #[command(about = "Play a queue item by index")]
+    #[command(about = "Play a queue item by index (starts server audio)")]
     Play { index: usize },
+    #[command(about = "Select a queue item by index without starting server audio")]
+    Select { index: usize },
 }
 
 /// 播放模式相关子命令。
@@ -88,6 +90,16 @@ pub enum PlayerCommand {
         #[command(subcommand)]
         command: PlayerModeCommand,
     },
+    #[command(
+        name = "skip-next",
+        about = "Skip to the next queue item without starting server audio"
+    )]
+    SkipNext,
+    #[command(
+        name = "skip-prev",
+        about = "Skip to the previous queue item without starting server audio"
+    )]
+    SkipPrev,
 }
 
 /// Daemon 生命周期相关子命令。
