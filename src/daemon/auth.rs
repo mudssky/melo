@@ -125,8 +125,7 @@ pub fn resolve_role(auth: &AuthSettings, presented: &str) -> Option<AuthRole> {
     if !auth.token.is_empty() && constant_time_eq(presented, auth.token.as_str()) {
         return Some(AuthRole::Admin);
     }
-    if !auth.listener_token.is_empty()
-        && constant_time_eq(presented, auth.listener_token.as_str())
+    if !auth.listener_token.is_empty() && constant_time_eq(presented, auth.listener_token.as_str())
     {
         return Some(AuthRole::Listener);
     }
@@ -445,14 +444,50 @@ where
     F: FnOnce(WebSocket, AppState) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
+    // WS 建连成功后刷新 presence（若带 X-Melo-Client-Id）。
+    let presence_client_id = crate::api::playback_scope::optional_client_id(headers)
+        .ok()
+        .flatten();
+    let ua_short = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .map(|ua| {
+            let trimmed = ua.trim();
+            if trimmed.chars().count() <= 64 {
+                trimmed.to_string()
+            } else {
+                trimmed.chars().take(64).collect()
+            }
+        });
+
     match decide_ws_auth(&state.settings.auth, headers, query_token) {
-        WsAuthDecision::Allow => socket.on_upgrade(move |websocket| handler(websocket, state)),
+        WsAuthDecision::Allow => {
+            if let Some(client_id) = presence_client_id.clone() {
+                state.presence.hello(
+                    &client_id,
+                    None,
+                    None,
+                    ua_short.clone(),
+                    std::time::Instant::now(),
+                );
+            }
+            socket.on_upgrade(move |websocket| handler(websocket, state))
+        }
         WsAuthDecision::Deny => ApiError::unauthorized().into_response(),
         WsAuthDecision::PendingFirstFrame => {
             let auth = state.settings.auth.clone();
             socket.on_upgrade(move |mut websocket| async move {
                 if !wait_first_frame_auth(&mut websocket, &auth).await {
                     return;
+                }
+                if let Some(client_id) = presence_client_id {
+                    state.presence.hello(
+                        &client_id,
+                        None,
+                        None,
+                        ua_short,
+                        std::time::Instant::now(),
+                    );
                 }
                 handler(websocket, state).await;
             })
