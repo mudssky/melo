@@ -74,6 +74,10 @@ volume = 100
 restore_last_session = true
 # 恢复后是否自动继续播放。
 resume_after_restore = false
+# 服务器出声控制权租约秒数。0=禁用互斥（单机 CLI 友好）；多设备 remote 建议 30。
+output_lock_ttl_secs = 30
+# 是否允许 POST /api/player/output/steal 强制接管（家庭默认 true）。
+output_allow_steal = true
 
 [player.mpv]
 # `mpv` 可执行文件路径。

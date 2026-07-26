@@ -323,8 +323,36 @@ pub struct PlayerSettings {
     pub restore_last_session: bool,
     /// 恢复后是否自动继续播放。
     pub resume_after_restore: bool,
+    /// 服务器出声控制权租约秒数；`0` 表示禁用互斥锁。
+    #[serde(default = "default_output_lock_ttl_secs")]
+    pub output_lock_ttl_secs: u64,
+    /// 是否允许 `steal` 强制接管出声控制权。
+    #[serde(default = "default_output_allow_steal")]
+    pub output_allow_steal: bool,
     /// MPV 后端配置。
     pub mpv: MpvSettings,
+}
+
+/// 默认出声锁租约：30 秒。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `u64`：秒
+fn default_output_lock_ttl_secs() -> u64 {
+    30
+}
+
+/// 默认允许家庭场景 steal。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `bool`：是否允许
+fn default_output_allow_steal() -> bool {
+    true
 }
 
 impl Default for PlayerSettings {
@@ -335,6 +363,8 @@ impl Default for PlayerSettings {
             default_mode: PlaybackMode::Ordered,
             restore_last_session: true,
             resume_after_restore: false,
+            output_lock_ttl_secs: default_output_lock_ttl_secs(),
+            output_allow_steal: default_output_allow_steal(),
             mpv: MpvSettings::default(),
         }
     }
@@ -777,6 +807,10 @@ impl Settings {
             .set_default("player.restore_last_session", true)
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("player.resume_after_restore", false)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("player.output_lock_ttl_secs", 30)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("player.output_allow_steal", true)
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("player.mpv.path", "mpv")
             .map_err(|err| MeloError::Message(err.to_string()))?

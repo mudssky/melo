@@ -72,7 +72,7 @@ pub async fn play(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     state
         .player
         .play()
@@ -94,7 +94,7 @@ pub async fn pause(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     state
         .player
         .pause()
@@ -116,7 +116,7 @@ pub async fn toggle(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     state
         .player
         .toggle()
@@ -138,7 +138,7 @@ pub async fn stop(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     state
         .player
         .stop()
@@ -160,7 +160,7 @@ pub async fn next(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     state
         .player
         .next()
@@ -182,7 +182,7 @@ pub async fn prev(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     state
         .player
         .prev()
@@ -273,7 +273,7 @@ pub async fn set_volume(
     headers: HeaderMap,
     Json(request): Json<PlayerVolumeRequest>,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     state
         .player
         .set_volume_percent(request.volume_percent)
@@ -295,7 +295,7 @@ pub async fn mute(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     state
         .player
         .mute()
@@ -317,7 +317,7 @@ pub async fn unmute(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     state
         .player
         .unmute()
@@ -415,7 +415,7 @@ pub async fn seek(
     headers: HeaderMap,
     Json(request): Json<SeekRequest>,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
-    reject_client_output_scope(&headers)?;
+    ensure_server_output_control(&state, &headers)?;
     let snapshot = state.player.snapshot().await;
     let current = snapshot.position_seconds.unwrap_or(0.0);
     let absolute = parse_seek_target(&request.target, current).map_err(ApiError::from)?;
@@ -428,17 +428,29 @@ pub async fn seek(
         .map_err(ApiError::from)
 }
 
-/// client 域拒绝服务器出声类控制。
+/// client 域拒绝服务器出声；server 域且带 client_id 时校验出声锁。
 ///
 /// # 参数
+/// - `state`：应用状态
 /// - `headers`：请求头
 ///
 /// # 返回值
-/// - `Result<(), ApiError>`：Server 域为 Ok；Client 域为 409
-fn reject_client_output_scope(headers: &HeaderMap) -> Result<(), ApiError> {
+/// - `Result<(), ApiError>`
+fn ensure_server_output_control(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
     match resolve_playback_scope(headers)? {
-        PlaybackScope::Server => Ok(()),
         PlaybackScope::Client(_) => Err(ApiError::client_scope_no_server_output()),
+        PlaybackScope::Server => {
+            let client_id = crate::api::playback_scope::optional_client_id(headers)?;
+            state
+                .output_lock
+                .ensure_controller(
+                    client_id.as_deref(),
+                    std::time::Instant::now(),
+                    state.settings.player.output_lock_ttl_secs,
+                )
+                .map_err(ApiError::from)?;
+            Ok(())
+        }
     }
 }
 

@@ -62,6 +62,7 @@ pub fn resolve_safe_audio_path(stored_path: &str) -> Result<PathBuf, ApiError> {
             status: StatusCode::FORBIDDEN,
             code: 1403,
             msg: "stream_path_traversal".to_string(),
+            data: None,
         });
     }
 
@@ -69,6 +70,7 @@ pub fn resolve_safe_audio_path(stored_path: &str) -> Result<PathBuf, ApiError> {
         status: StatusCode::NOT_FOUND,
         code: 1404,
         msg: "stream_file_missing".to_string(),
+        data: None,
     })?;
 
     // canonicalize 后再次防御：确保解析结果仍不包含 `..`
@@ -80,6 +82,7 @@ pub fn resolve_safe_audio_path(stored_path: &str) -> Result<PathBuf, ApiError> {
             status: StatusCode::FORBIDDEN,
             code: 1403,
             msg: "stream_path_traversal".to_string(),
+            data: None,
         });
     }
 
@@ -88,6 +91,7 @@ pub fn resolve_safe_audio_path(stored_path: &str) -> Result<PathBuf, ApiError> {
             status: StatusCode::NOT_FOUND,
             code: 1404,
             msg: "stream_file_missing".to_string(),
+            data: None,
         });
     }
 
@@ -202,6 +206,7 @@ fn range_not_satisfiable(file_size: u64) -> ApiError {
         status: StatusCode::RANGE_NOT_SATISFIABLE,
         code: 1416,
         msg: format!("stream_range_unsatisfiable:{file_size}"),
+        data: None,
     }
 }
 
@@ -279,6 +284,7 @@ pub async fn stream_song(
             status: StatusCode::NOT_FOUND,
             code: 1404,
             msg: format!("song_not_found:{song_id}"),
+            data: None,
         })?;
 
     let path = resolve_safe_audio_path(&record.path)?;
@@ -286,6 +292,7 @@ pub async fn stream_song(
         status: StatusCode::NOT_FOUND,
         code: 1404,
         msg: "stream_file_missing".to_string(),
+        data: None,
     })?;
     let file_size = metadata.len();
     let content_type = guess_content_type(&path);

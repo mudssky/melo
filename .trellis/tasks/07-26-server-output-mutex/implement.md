@@ -59,11 +59,12 @@ cargo test -p melo -- output_lock
 
 ## 完成定义
 
-- [ ] 互斥 API 与 409 稳定 code  
-- [ ] 出声写路径全覆盖（清单在 PR）  
-- [ ] local 不受影响  
-- [ ] 租约/steal 可测  
-- [ ] relatedFiles 更新  
+- [x] 互斥 API 与 409 稳定 code  
+- [x] 出声写路径全覆盖（play/pause/toggle/stop/next/prev/seek/volume/mute/unmute + queue/play）  
+- [x] local 不受影响  
+- [x] 租约/steal 可测  
+- [ ] Web remote acquire/heartbeat UI（本 worker 范围 defer）  
+- [x] relatedFiles 更新  
 
 ## 回滚
 
