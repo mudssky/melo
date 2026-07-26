@@ -158,6 +158,25 @@ tui_done = "Scan complete: {{ queued_count }} tracks indexed"
 # 扫描失败后短暂显示的任务摘要。
 tui_failed = "Scan failed: {{ error_message }}"
 
+
+# ---------------------------------------------------------------------------
+# 在线歌词（官方 lrclib provider；默认全部关闭，不访问外网）
+# 详见 docs/online-lyrics-lrclib.md
+# ---------------------------------------------------------------------------
+[library.lyrics]
+# 总开关：false 时不构造任何在线 provider（离线优先）。
+online_enabled = false
+# 是否把 provider 请求/失败打到 tracing（可能含曲名；生产谨慎开启）。
+log_provider_calls = false
+
+[library.lyrics.providers.lrclib]
+# 单独启用 lrclib；须同时 online_enabled=true。
+enabled = false
+# 仅允许 http/https；禁止私网字面量 IP（loopback 仅本地 mock/调试）。
+base_url = "https://lrclib.net"
+# 单次请求超时（毫秒）。
+timeout_ms = 5000
+
 [library.organize]
 # 文件整理的基础目录。
 base_dir = "D:/Library"

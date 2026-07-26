@@ -2,7 +2,10 @@ use crate::core::config::settings::{
     LibraryLyricsProvidersSettings, LibraryLyricsSettings, LibrarySettings, LrclibProviderSettings,
     Settings,
 };
-use crate::domain::library::lyrics::lrclib::LrclibProvider;
+use crate::domain::library::lyrics::lrclib::{
+    LrclibProvider, LrclibTrackPayload, ensure_request_matches_base,
+    validate_lyrics_provider_base_url,
+};
 use crate::domain::library::lyrics::provider::{
     LyricsProvider, enabled_providers, fetch_from_enabled_providers,
 };
@@ -130,4 +133,156 @@ async fn lrclib_provider_maps_payload_fields() {
     let provider = LrclibProvider::from_settings(&LrclibProviderSettings::default(), false);
     assert_eq!(provider.name(), "lrclib");
     assert_eq!(LyricsSourceKind::Provider.as_str(), "provider");
+}
+
+#[test]
+fn validate_base_url_accepts_https_lrclib() {
+    let url = validate_lyrics_provider_base_url("https://lrclib.net")
+        .expect("lrclib default must be valid");
+    assert_eq!(url.host_str(), Some("lrclib.net"));
+}
+
+#[test]
+fn validate_base_url_rejects_credentials_and_file_scheme() {
+    assert!(validate_lyrics_provider_base_url("https://user:pass@lrclib.net").is_err());
+    assert!(validate_lyrics_provider_base_url("file:///etc/passwd").is_err());
+    assert!(validate_lyrics_provider_base_url("https://169.254.169.254").is_err());
+    assert!(validate_lyrics_provider_base_url("https://10.0.0.1").is_err());
+}
+
+#[test]
+fn validate_base_url_allows_loopback_for_mock() {
+    assert!(validate_lyrics_provider_base_url("http://127.0.0.1:9").is_ok());
+}
+
+#[test]
+fn ensure_request_matches_base_blocks_host_escape() {
+    let base = validate_lyrics_provider_base_url("https://lrclib.net").unwrap();
+    let evil = reqwest::Url::parse("https://evil.example/api/get").unwrap();
+    assert!(ensure_request_matches_base(&base, &evil).is_err());
+    let ok = reqwest::Url::parse("https://lrclib.net/api/get?x=1").unwrap();
+    assert!(ensure_request_matches_base(&base, &ok).is_ok());
+}
+
+#[test]
+fn map_payload_prefers_non_empty_lyrics() {
+    assert!(
+        LrclibProvider::map_payload(LrclibTrackPayload {
+            plain_lyrics: Some("  ".into()),
+            synced_lyrics: None,
+        })
+        .is_none()
+    );
+    let hit = LrclibProvider::map_payload(LrclibTrackPayload {
+        plain_lyrics: Some("hello".into()),
+        synced_lyrics: Some("[00:01.00]hi".into()),
+    })
+    .expect("hit");
+    assert_eq!(hit.source_name, "lrclib");
+    assert_eq!(hit.plain.as_deref(), Some("hello"));
+}
+
+#[tokio::test]
+async fn lrclib_provider_fetch_success_against_mock_server() {
+    use axum::{Json, Router, routing::get};
+    use serde_json::json;
+    use tokio::net::TcpListener;
+
+    let app = Router::new()
+        .route(
+            "/api/get",
+            get(|| async {
+                Json(json!({
+                    "plainLyrics": "line one\nline two",
+                    "syncedLyrics": "[00:01.00]line one"
+                }))
+            }),
+        )
+        .route("/api/search", get(|| async { Json(json!([])) }));
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("serve");
+    });
+
+    // 等 listener 就绪
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+
+    let base = format!("http://{addr}");
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(2))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let provider = LrclibProvider::new_with_client(base, client, false);
+    let result = provider
+        .fetch("Artist", "Title", Some(200.0))
+        .await
+        .expect("fetch ok")
+        .expect("lyrics hit");
+    assert_eq!(result.plain.as_deref(), Some("line one\nline two"));
+    assert!(
+        result
+            .synced_lrc
+            .as_ref()
+            .is_some_and(|s| s.contains("line one"))
+    );
+}
+
+#[tokio::test]
+async fn lrclib_provider_http_error_is_classified() {
+    use axum::{Router, http::StatusCode, routing::get};
+    use tokio::net::TcpListener;
+
+    let app = Router::new()
+        .route(
+            "/api/get",
+            get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+        )
+        .route(
+            "/api/search",
+            get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+        );
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("serve");
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+
+    let base = format!("http://{addr}");
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(2))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let provider = LrclibProvider::new_with_client(base, client, false);
+    let err = provider
+        .fetch("A", "B", None)
+        .await
+        .expect_err("5xx on get should error before search soft-fail... or search returns None");
+    // get_exact returns Err on 500; fetch propagates
+    let msg = err.to_string();
+    assert!(
+        msg.contains("lrclib_http_500") || msg.contains("500"),
+        "unexpected err: {msg}"
+    );
+}
+
+#[tokio::test]
+async fn fetch_from_enabled_providers_degrades_on_provider_error() {
+    // 启用开关但 base 指向 closed port → 错误被吞成 Ok(None)
+    let mut settings = Settings::default();
+    settings.library.lyrics.online_enabled = true;
+    settings.library.lyrics.providers.lrclib.enabled = true;
+    settings.library.lyrics.providers.lrclib.base_url = "http://127.0.0.1:1".into();
+    settings.library.lyrics.providers.lrclib.timeout_ms = 200;
+    settings.library.lyrics.log_provider_calls = false;
+
+    let result = fetch_from_enabled_providers(&settings, "A", "B", None)
+        .await
+        .expect("must not bubble provider transport errors");
+    assert!(result.is_none());
 }
