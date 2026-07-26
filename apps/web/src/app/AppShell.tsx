@@ -2,7 +2,9 @@ import { Library, ListMusic, Settings } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 
+import { getStoredApiToken } from '@/api/client'
 import { useHealth } from '@/api/useHealth'
+import { AuthBanner } from '@/components/AuthBanner'
 import { useLibraryPlaylistRealtime } from '@/features/library/libraryRealtime'
 import { PlayerBar } from '@/features/player'
 
@@ -16,6 +18,8 @@ import styles from './AppShell.module.css'
 function TopBar() {
   const health = useHealth()
   const online = health.isSuccess && health.data.status.length > 0
+
+  const hasToken = getStoredApiToken() != null
 
   return (
     <header className={styles.topbar}>
@@ -33,6 +37,13 @@ function TopBar() {
             : online
               ? `在线 · ${health.data.instance_id}`
               : '未连接 daemon'}
+        </span>
+        <span
+          className={styles.authHint}
+          data-testid="auth-token-status"
+          data-configured={hasToken ? 'true' : 'false'}
+        >
+          {hasToken ? '已配置 token' : '未配置 token'}
         </span>
       </div>
     </header>
@@ -104,7 +115,10 @@ export function AppShell({ children }: AppShellProps) {
     <div className={styles.shell} data-testid="app-shell">
       <TopBar />
       <Sidebar />
-      <main className={styles.main}>{children}</main>
+      <div className={styles.mainColumn}>
+        <AuthBanner />
+        <main className={styles.main}>{children}</main>
+      </div>
       <PlayerBar />
     </div>
   )

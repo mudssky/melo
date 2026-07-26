@@ -58,6 +58,18 @@
     "themeDarkOnly": "Dark only (v1)",
     "statusOk": "Connected",
     "statusWarn": "Checking…",
-    "statusError": "Disconnected"
+    "statusError": "Disconnected",
+    "apiToken": "API token",
+    "apiTokenPlaceholder": "Same as daemon auth.token / MELO_API_TOKEN",
+    "apiTokenHint": "Stored in this browser as melo.apiToken. Full tokens never appear in error banners or logs.",
+    "showToken": "Show",
+    "hideToken": "Hide",
+    "clearToken": "Clear token",
+    "tokenCleared": "API token cleared",
+    "tokenSoftWarning": "This host may not be loopback and no API token is set. If the daemon has auth enabled, add a token.",
+    "unauthorizedBanner": "An API token is required for protected endpoints. Open Settings to add credentials.",
+    "unauthorizedBannerAction": "Open settings",
+    "authConfigured": "Token configured",
+    "authMissing": "No token"
   }
 }

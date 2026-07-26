@@ -1,4 +1,4 @@
-import { getBaseUrl } from './client'
+import { getBaseUrl, getStoredApiToken } from './client'
 
 /** 播放器快照 WebSocket 路径。 */
 export const PLAYER_WS_PATH = '/api/ws/player'
@@ -27,19 +27,28 @@ export function resolveWsUrl(path: string = PLAYER_WS_PATH): string {
   const normalized = path.startsWith('/') ? path : `/${path}`
   const base = getBaseUrl()
 
+  let url: string
   if (!base) {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    return `${protocol}//${window.location.host}${normalized}`
+    url = `${protocol}//${window.location.host}${normalized}`
+  } else {
+    try {
+      const httpUrl = new URL(base)
+      const wsProtocol = httpUrl.protocol === 'https:' ? 'wss:' : 'ws:'
+      url = `${wsProtocol}//${httpUrl.host}${normalized}`
+    } catch {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      url = `${protocol}//${window.location.host}${normalized}`
+    }
   }
 
-  try {
-    const httpUrl = new URL(base)
-    const wsProtocol = httpUrl.protocol === 'https:' ? 'wss:' : 'ws:'
-    return `${wsProtocol}//${httpUrl.host}${normalized}`
-  } catch {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    return `${protocol}//${window.location.host}${normalized}`
+  // 浏览器 WebSocket 无法自定义 Authorization；与 daemon WS query token 对齐
+  const token = getStoredApiToken()
+  if (!token) {
+    return url
   }
+  const sep = url.includes('?') ? '&' : '?'
+  return `${url}${sep}token=${encodeURIComponent(token)}`
 }
 
 /**

@@ -10,9 +10,10 @@ import type { ReactElement, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  API_TOKEN_STORAGE_KEY,
   BASE_URL_STORAGE_KEY,
-  DEFAULT_MELO_BASE_URL,
   getBaseUrl,
+  getStoredApiToken,
   getStoredBaseUrl,
 } from '@/api/client'
 import { ConnectionForm } from '@/features/settings/ConnectionForm'
@@ -248,5 +249,50 @@ describe('ConnectionForm persistence', () => {
     // 未点保存时不应写入 localStorage；浏览器默认同源空串
     expect(localStorage.getItem(BASE_URL_STORAGE_KEY)).toBeNull()
     expect(getBaseUrl()).toBe('')
+  })
+})
+
+describe('ConnectionForm API token', () => {
+  it('保存 token 到 melo.apiToken 且反馈不含 token 明文', async () => {
+    const fetchMock = mockFetchByUrl([
+      {
+        match: '/api/system/health',
+        body: {
+          code: 0,
+          msg: 'ok',
+          data: { status: 'ok', instance_id: 'probe-1' },
+        },
+      },
+    ])
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderWithProviders(<ConnectionForm />)
+
+    const secret = 'unit-test-secret-token-xyz'
+    fireEvent.change(screen.getByTestId('api-token-input'), {
+      target: { value: secret },
+    })
+    fireEvent.click(screen.getByTestId('save-connection-button'))
+
+    await waitFor(() => {
+      expect(localStorage.getItem(API_TOKEN_STORAGE_KEY)).toBe(secret)
+    })
+    expect(getStoredApiToken()).toBe(secret)
+    const feedback = screen.getByTestId('connection-feedback')
+    expect(feedback).toHaveTextContent('Saved')
+    expect(feedback.textContent?.includes(secret)).toBe(false)
+  })
+
+  it('清除凭证移除 melo.apiToken', async () => {
+    localStorage.setItem(API_TOKEN_STORAGE_KEY, 'to-clear')
+    renderWithProviders(<ConnectionForm />)
+    fireEvent.click(screen.getByTestId('clear-token-button'))
+    await waitFor(() => {
+      expect(localStorage.getItem(API_TOKEN_STORAGE_KEY)).toBeNull()
+    })
+    expect(getStoredApiToken()).toBeNull()
+    expect(screen.getByTestId('connection-feedback').textContent).not.toContain(
+      'to-clear',
+    )
   })
 })

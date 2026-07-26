@@ -2,11 +2,17 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 
 import {
+  clearStoredApiToken,
   DEFAULT_MELO_BASE_URL,
   getBaseUrl,
+  getStoredApiToken,
   getStoredBaseUrl,
+  isLoopbackUrl,
+  setStoredApiToken,
   setStoredBaseUrl,
 } from '@/api/client'
+import { libraryKeys } from '@/api/library'
+import { playlistKeys } from '@/api/playlist'
 import { probeHealth, systemConfigQueryKey } from '@/api/system'
 import { healthQueryKey } from '@/api/useHealth'
 import { useT } from '@/i18n'
@@ -19,9 +25,10 @@ type ProbeState =
   | { kind: 'ok'; detail: string }
   | { kind: 'error'; detail: string }
   | { kind: 'saved' }
+  | { kind: 'cleared' }
 
 /**
- * Daemon 连接表单：编辑 base URL、测试连接、持久化到 localStorage。
+ * Daemon 连接表单：base URL + API Token、测试连接、持久化。
  *
  * @returns 表单节点
  */
@@ -31,10 +38,29 @@ export function ConnectionForm() {
   const [baseUrl, setBaseUrl] = useState(
     () => getStoredBaseUrl() ?? getBaseUrl(),
   )
+  const [apiToken, setApiToken] = useState(() => getStoredApiToken() ?? '')
+  const [showToken, setShowToken] = useState(false)
   const [probe, setProbe] = useState<ProbeState>({ kind: 'idle' })
 
+  const nonLoopbackWithoutToken =
+    baseUrl.trim().length > 0 &&
+    !isLoopbackUrl(baseUrl.trim() || DEFAULT_MELO_BASE_URL) &&
+    apiToken.trim().length === 0
+
   /**
-   * 测试当前输入框中的地址是否可达。
+   * 失效依赖连接/鉴权的查询缓存。
+   *
+   * @returns 无
+   */
+  function invalidateConnectionQueries(): void {
+    void queryClient.invalidateQueries({ queryKey: healthQueryKey })
+    void queryClient.invalidateQueries({ queryKey: systemConfigQueryKey })
+    void queryClient.invalidateQueries({ queryKey: libraryKeys.all })
+    void queryClient.invalidateQueries({ queryKey: playlistKeys.all })
+  }
+
+  /**
+   * 测试当前输入框中的地址是否可达（health 匿名，不强制 token）。
    *
    * @returns Promise<void>
    */
@@ -56,18 +82,32 @@ export function ConnectionForm() {
   }
 
   /**
-   * 保存 base URL 并失效依赖连接的查询。
+   * 保存 base URL 与 token 并失效依赖连接的查询。
    *
    * @param event 表单提交事件
+   * @returns 无
    */
   function handleSave(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     const next = baseUrl.trim() || DEFAULT_MELO_BASE_URL
     setStoredBaseUrl(next)
     setBaseUrl(next)
+    setStoredApiToken(apiToken)
+    setApiToken(getStoredApiToken() ?? '')
     setProbe({ kind: 'saved' })
-    void queryClient.invalidateQueries({ queryKey: healthQueryKey })
-    void queryClient.invalidateQueries({ queryKey: systemConfigQueryKey })
+    invalidateConnectionQueries()
+  }
+
+  /**
+   * 清除 token（保留 base URL）。
+   *
+   * @returns 无
+   */
+  function handleClearToken(): void {
+    clearStoredApiToken()
+    setApiToken('')
+    setProbe({ kind: 'cleared' })
+    invalidateConnectionQueries()
   }
 
   return (
@@ -99,6 +139,49 @@ export function ConnectionForm() {
           />
         </label>
 
+        <label className={styles.field}>
+          <span className={styles.label}>{t('apiToken')}</span>
+          <div className={styles.tokenRow}>
+            <input
+              className={styles.input}
+              name="apiToken"
+              type={showToken ? 'text' : 'password'}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={t('apiTokenPlaceholder')}
+              value={apiToken}
+              onChange={(event) => {
+                setApiToken(event.target.value)
+                if (probe.kind !== 'idle') {
+                  setProbe({ kind: 'idle' })
+                }
+              }}
+              data-testid="api-token-input"
+            />
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => {
+                setShowToken((prev) => !prev)
+              }}
+              data-testid="toggle-token-visibility"
+            >
+              {showToken ? t('hideToken') : t('showToken')}
+            </button>
+          </div>
+          <span className={styles.fieldHint}>{t('apiTokenHint')}</span>
+        </label>
+
+        {nonLoopbackWithoutToken ? (
+          <p
+            className={styles.warningBox}
+            role="status"
+            data-testid="token-soft-warning"
+          >
+            {t('tokenSoftWarning')}
+          </p>
+        ) : null}
+
         <div className={styles.actions}>
           <button
             type="button"
@@ -112,6 +195,14 @@ export function ConnectionForm() {
             {probe.kind === 'testing' ? t('testing') : t('testConnection')}
           </button>
           <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={handleClearToken}
+            data-testid="clear-token-button"
+          >
+            {t('clearToken')}
+          </button>
+          <button
             type="submit"
             className={styles.primaryButton}
             data-testid="save-connection-button"
@@ -123,7 +214,8 @@ export function ConnectionForm() {
 
       {probe.kind === 'ok' ||
       probe.kind === 'error' ||
-      probe.kind === 'saved' ? (
+      probe.kind === 'saved' ||
+      probe.kind === 'cleared' ? (
         <p
           className={
             probe.kind === 'error' ? styles.feedbackError : styles.feedbackOk
@@ -131,7 +223,11 @@ export function ConnectionForm() {
           data-testid="connection-feedback"
           role="status"
         >
-          {probe.kind === 'saved' ? t('saved') : probe.detail}
+          {probe.kind === 'saved'
+            ? t('saved')
+            : probe.kind === 'cleared'
+              ? t('tokenCleared')
+              : probe.detail}
         </p>
       ) : null}
     </section>
