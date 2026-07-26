@@ -39,6 +39,25 @@ pub struct PlaylistLoadResult {
     pub played: bool,
 }
 
+/// smart 歌单同步结果（domain → API/CLI）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmartSyncResult {
+    /// 同步目标名；全量同步时为 None。
+    pub name: Option<String>,
+    /// 固定 `smart`。
+    pub kind: String,
+    /// 无成员 diff 时为 true（语义=unchanged，非功能未实现）。
+    pub noop: bool,
+    /// 新增成员数。
+    pub added: usize,
+    /// 移除成员数。
+    pub removed: usize,
+    /// 同步后总成员数（全量时为各 smart total 之和）。
+    pub total: usize,
+    /// `synced` 或 `unchanged`。
+    pub message: String,
+}
+
 /// 歌单服务，统一处理 static 与 smart 两种来源。
 #[derive(Clone)]
 pub struct PlaylistService {
@@ -284,11 +303,13 @@ impl PlaylistService {
     /// # 返回
     /// - `MeloResult<Vec<PlaylistSummary>>`：统一歌单摘要
     pub async fn list_all(&self) -> MeloResult<Vec<PlaylistSummary>> {
+        // 已物化的 smart 行不在此重复列出；smart 统一从配置叠加。
         let mut playlists = self
             .repository
             .list_visible()
             .await?
             .into_iter()
+            .filter(|playlist| playlist.kind != "smart")
             .map(|playlist| PlaylistSummary {
                 name: playlist.name,
                 kind: playlist.kind,
@@ -438,5 +459,111 @@ impl PlaylistService {
     /// - `MeloResult<Vec<QueueItem>>`：来源曲目列表
     pub async fn source_tracks(&self, name: &str) -> MeloResult<Vec<QueueItem>> {
         self.queue_items(name).await
+    }
+
+    /// 同步单个或全部 smart 歌单成员到 DB。
+    ///
+    /// - `None`：同步配置中全部 smart
+    /// - `Some(name)`：仅同步该名；非 smart 返回 `playlist_not_smart`
+    ///
+    /// # 参数
+    /// - `name`：可选歌单名
+    ///
+    /// # 返回值
+    /// - `MeloResult<SmartSyncResult>`：聚合或单次同步结果
+    pub async fn sync_smart(&self, name: Option<&str>) -> MeloResult<SmartSyncResult> {
+        let settings = self.current_settings()?;
+        match name {
+            Some(name) => {
+                if !settings.playlists.smart.contains_key(name) {
+                    // 静态/未知名：明确拒绝，禁止假装成功。
+                    if self.repository.find_by_name(name).await?.is_some() {
+                        return Err(MeloError::Message("playlist_not_smart".to_string()));
+                    }
+                    return Err(MeloError::Message("playlist_not_found".to_string()));
+                }
+                self.sync_one_smart(name, &settings).await
+            }
+            None => {
+                let mut added = 0usize;
+                let mut removed = 0usize;
+                let mut total = 0usize;
+                let mut any_change = false;
+                let names: Vec<String> = settings.playlists.smart.keys().cloned().collect();
+                if names.is_empty() {
+                    return Ok(SmartSyncResult {
+                        name: None,
+                        kind: "smart".to_string(),
+                        noop: true,
+                        added: 0,
+                        removed: 0,
+                        total: 0,
+                        message: "unchanged".to_string(),
+                    });
+                }
+                for smart_name in &names {
+                    let one = self.sync_one_smart(smart_name, &settings).await?;
+                    added += one.added;
+                    removed += one.removed;
+                    total += one.total;
+                    if !one.noop {
+                        any_change = true;
+                    }
+                }
+                Ok(SmartSyncResult {
+                    name: None,
+                    kind: "smart".to_string(),
+                    noop: !any_change,
+                    added,
+                    removed,
+                    total,
+                    message: if any_change {
+                        "synced".to_string()
+                    } else {
+                        "unchanged".to_string()
+                    },
+                })
+            }
+        }
+    }
+
+    /// 同步单个 smart 歌单。
+    ///
+    /// # 参数
+    /// - `name`：smart 名
+    /// - `settings`：含 smart 定义的配置
+    ///
+    /// # 返回值
+    /// - `MeloResult<SmartSyncResult>`：同步结果
+    async fn sync_one_smart(&self, name: &str, settings: &Settings) -> MeloResult<SmartSyncResult> {
+        let definition = settings
+            .playlists
+            .smart
+            .get(name)
+            .ok_or_else(|| MeloError::Message("playlist_not_smart".to_string()))?;
+        let query = SmartQuery::parse(&definition.query)?;
+        let songs = self.library_repository.list_by_query(&query).await?;
+        let song_ids: Vec<i64> = songs.into_iter().map(|song| song.id).collect();
+        let diff = self
+            .repository
+            .materialize_smart_members(name, &song_ids)
+            .await?;
+        let noop = diff.added == 0 && diff.removed == 0;
+        if !noop {
+            self.publish_mutated(name, "smart", PlaylistMutationAction::Synced);
+        }
+        Ok(SmartSyncResult {
+            name: Some(name.to_string()),
+            kind: "smart".to_string(),
+            noop,
+            added: diff.added,
+            removed: diff.removed,
+            total: diff.total,
+            message: if noop {
+                "unchanged".to_string()
+            } else {
+                "synced".to_string()
+            },
+        })
     }
 }

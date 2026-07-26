@@ -126,10 +126,9 @@ pub async fn run_playlist_command(
             }
             let response: PlaylistSyncResponse =
                 post_json(client, &path, &serde_json::json!({})).await?;
-            // 一期明确提示 smart sync 为 no-op。
             emit_success(&response)?;
             if response.noop {
-                eprintln!("note: smart playlist sync is a no-op in phase 1 (config-driven)");
+                eprintln!("note: smart playlist sync unchanged (no member diff)");
             }
         }
         PlaylistCommand::Promote {

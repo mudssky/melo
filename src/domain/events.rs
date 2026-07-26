@@ -32,6 +32,8 @@ pub enum PlaylistMutationAction {
     Added,
     /// 从歌单移除歌曲。
     Removed,
+    /// smart 歌单按规则同步成员。
+    Synced,
 }
 
 /// 歌单变更事件（经 `/api/ws/playlists` 推送）。

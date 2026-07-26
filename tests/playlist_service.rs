@@ -185,3 +185,60 @@ async fn playlist_service_delete_rename_remove_and_load() {
         Err(melo::core::error::MeloError::Message(message)) if message == "playlist_not_found"
     ));
 }
+
+#[tokio::test]
+async fn playlist_service_sync_smart_materializes_and_is_idempotent() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let playlist_service = harness
+        .playlist_service()
+        .with_events(melo::domain::events::EventBus::new());
+
+    harness
+        .seed_song("Brave Shine", "Aimer", "Brave Shine", 2015)
+        .await;
+    harness
+        .seed_song("I beg you", "Aimer", "Penny Rain", 2019)
+        .await;
+    harness
+        .seed_song("Blue Bird", "Ikimono-gakari", "Blue Bird", 2008)
+        .await;
+
+    harness
+        .write_config(
+            r#"
+        [playlists.smart.aimer]
+        query = 'artist:"Aimer"'
+        "#,
+        )
+        .await;
+
+    let first = playlist_service.sync_smart(Some("aimer")).await.unwrap();
+    assert_eq!(first.kind, "smart");
+    assert!(!first.noop);
+    assert_eq!(first.added, 2);
+    assert_eq!(first.removed, 0);
+    assert_eq!(first.total, 2);
+    assert_eq!(first.message, "synced");
+
+    // 第二次无 diff
+    let second = playlist_service.sync_smart(Some("aimer")).await.unwrap();
+    assert!(second.noop);
+    assert_eq!(second.added, 0);
+    assert_eq!(second.removed, 0);
+    assert_eq!(second.total, 2);
+    assert_eq!(second.message, "unchanged");
+
+    // 静态名拒绝
+    playlist_service
+        .create_static("Favorites", None)
+        .await
+        .unwrap();
+    let err = playlist_service
+        .sync_smart(Some("Favorites"))
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        melo::core::error::MeloError::Message(message) if message == "playlist_not_smart"
+    ));
+}

@@ -185,7 +185,12 @@ async fn playlist_api_crud_load_and_sync() {
     assert_eq!(sync.status(), StatusCode::OK);
     let sync_body = to_bytes(sync.into_body(), usize::MAX).await.unwrap();
     let sync_data = data_from_body(&sync_body);
-    assert_eq!(sync_data["noop"], true);
+    assert_eq!(sync_data["kind"], "smart");
+    assert_eq!(sync_data["noop"], false);
+    assert_eq!(sync_data["message"], "synced");
+    assert_eq!(sync_data["added"], 2);
+    assert_eq!(sync_data["removed"], 0);
+    assert_eq!(sync_data["total"], 2);
 
     let delete = app
         .clone()
