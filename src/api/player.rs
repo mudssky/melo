@@ -169,6 +169,46 @@ pub async fn prev(
         .map_err(ApiError::from)
 }
 
+/// 切到下一首但不启动后端出声（浏览器播放模式）。
+///
+/// # 参数
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Json<PlayerSnapshot>`：最新快照
+#[utoipa::path(post, path = "/api/player/skip-next", responses((status = 200, body = crate::api::response::ApiResponse<crate::core::model::player::PlayerSnapshot>), (status = 409, body = crate::api::response::ApiResponse<serde_json::Value>), (status = 500, body = crate::api::response::ApiResponse<serde_json::Value>)))]
+pub async fn skip_next(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
+    state
+        .player
+        .skip_next()
+        .await
+        .map(ApiResponse::ok)
+        .map(Json)
+        .map_err(ApiError::from)
+}
+
+/// 切到上一首但不启动后端出声（浏览器播放模式）。
+///
+/// # 参数
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Json<PlayerSnapshot>`：最新快照
+#[utoipa::path(post, path = "/api/player/skip-prev", responses((status = 200, body = crate::api::response::ApiResponse<crate::core::model::player::PlayerSnapshot>), (status = 409, body = crate::api::response::ApiResponse<serde_json::Value>), (status = 500, body = crate::api::response::ApiResponse<serde_json::Value>)))]
+pub async fn skip_prev(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
+    state
+        .player
+        .skip_prev()
+        .await
+        .map(ApiResponse::ok)
+        .map(Json)
+        .map_err(ApiError::from)
+}
+
 /// 请求 daemon 调整音量。
 ///
 /// # 参数

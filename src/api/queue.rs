@@ -154,6 +154,37 @@ pub async fn play_index(
         .map_err(ApiError::from)
 }
 
+/// 选择指定队列索引但不启动后端出声（供浏览器播放模式）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `request`：索引请求
+///
+/// # 返回值
+/// - `Json<PlayerSnapshot>`：最新播放器快照
+#[utoipa::path(
+    post,
+    path = "/api/queue/select",
+    request_body = QueueIndexRequest,
+    responses(
+        (status = 200, body = crate::api::response::ApiResponse<PlayerSnapshot>),
+        (status = 400, body = crate::api::response::ApiResponse<serde_json::Value>),
+        (status = 500, body = crate::api::response::ApiResponse<serde_json::Value>)
+    )
+)]
+pub async fn select_index(
+    State(state): State<AppState>,
+    Json(request): Json<QueueIndexRequest>,
+) -> Result<Json<ApiResponse<PlayerSnapshot>>, ApiError> {
+    state
+        .player
+        .select_index(request.index)
+        .await
+        .map(ApiResponse::ok)
+        .map(Json)
+        .map_err(ApiError::from)
+}
+
 /// 删除指定队列项。
 ///
 /// # 参数

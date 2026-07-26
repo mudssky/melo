@@ -520,6 +520,40 @@ impl PlayerService {
         self.play().await
     }
 
+    /// 切到下一首但**不**启动后端出声（Web 浏览器播放用）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<PlayerSnapshot>`：最新快照
+    pub async fn skip_next(&self) -> MeloResult<PlayerSnapshot> {
+        let next_index = {
+            let session = self.session.lock().await;
+            Self::navigation(&session)
+                .next_index(session.repeat_mode, session.shuffle_enabled)
+                .ok_or_else(|| MeloError::Message("queue has no next item".to_string()))?
+        };
+        self.select_index(next_index).await
+    }
+
+    /// 切到上一首但**不**启动后端出声（Web 浏览器播放用）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<PlayerSnapshot>`：最新快照
+    pub async fn skip_prev(&self) -> MeloResult<PlayerSnapshot> {
+        let prev_index = {
+            let session = self.session.lock().await;
+            Self::navigation(&session)
+                .prev_index(session.repeat_mode, session.shuffle_enabled)
+                .ok_or_else(|| MeloError::Message("queue has no previous item".to_string()))?
+        };
+        self.select_index(prev_index).await
+    }
+
     /// 选择指定队列项并立即播放。
     ///
     /// # 参数
@@ -535,6 +569,35 @@ impl PlayerService {
             .map_err(|_| MeloError::Message("queue index out of range".to_string()))?;
         drop(session);
         self.play().await
+    }
+
+    /// 仅选择队列索引并更新 current，不启动后端出声。
+    ///
+    /// 供 Web 浏览器播放模式使用：队列权威仍在 daemon，真正解码由客户端 HTMLAudio + stream 完成。
+    ///
+    /// # 参数
+    /// - `index`：目标索引
+    ///
+    /// # 返回值
+    /// - `MeloResult<PlayerSnapshot>`：最新快照（playback 为 Paused，后端会话已停止）
+    pub async fn select_index(&self, index: usize) -> MeloResult<PlayerSnapshot> {
+        let mut session = self.session.lock().await;
+        session
+            .queue
+            .play_index(index)
+            .map_err(|_| MeloError::Message("queue index out of range".to_string()))?;
+
+        if let Some(active) = session.active_session.take() {
+            let _ = active.handle.stop();
+        }
+        // 不进入 Playing，避免服务器扬声器抢声；Web 端自行 stream 播放
+        session.playback_state = PlaybackState::Paused;
+        session.position_seconds = Some(0.0);
+        session.last_error = None;
+        let snapshot = self.publish_locked(&mut session)?;
+        drop(session);
+        self.bind_runtime_receiver(None);
+        Ok(snapshot)
     }
 
     /// 清空整个播放队列，并将播放器重置为空闲态。

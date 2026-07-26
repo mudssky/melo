@@ -68,6 +68,14 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::player::prev),
         )
         .route(
+            "/api/player/skip-next",
+            axum::routing::post(crate::api::player::skip_next),
+        )
+        .route(
+            "/api/player/skip-prev",
+            axum::routing::post(crate::api::player::skip_prev),
+        )
+        .route(
             "/api/player/volume",
             axum::routing::post(crate::api::player::set_volume),
         )
@@ -102,6 +110,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/queue/play",
             axum::routing::post(crate::api::queue::play_index),
+        )
+        .route(
+            "/api/queue/select",
+            axum::routing::post(crate::api::queue::select_index),
         )
         .route(
             "/api/queue/remove",
