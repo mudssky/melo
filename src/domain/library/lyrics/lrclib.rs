@@ -49,12 +49,13 @@ pub fn validate_lyrics_provider_base_url(raw: &str) -> MeloResult<Url> {
             "lrclib_base_url_host_missing".to_string(),
         ));
     };
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        if !ip.is_loopback() && is_non_global_ip(ip) {
-            return Err(MeloError::Message(format!(
-                "lrclib_base_url_private_ip_denied:{host}"
-            )));
-        }
+    if let Ok(ip) = host.parse::<IpAddr>()
+        && !ip.is_loopback()
+        && is_non_global_ip(ip)
+    {
+        return Err(MeloError::Message(format!(
+            "lrclib_base_url_private_ip_denied:{host}"
+        )));
     }
     Ok(url)
 }

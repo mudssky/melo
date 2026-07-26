@@ -227,6 +227,7 @@ export function QueueSheet({
                     type="button"
                     className={styles.queueIconButton}
                     aria-label={`播放第 ${row.index + 1} 首`}
+                    title="播放此曲"
                     disabled={pending}
                     data-testid={`queue-play-icon-${row.index}`}
                     onClick={() => {
@@ -239,6 +240,7 @@ export function QueueSheet({
                     type="button"
                     className={styles.queueIconButton}
                     aria-label={`上移 ${row.title}`}
+                    title="上移"
                     disabled={pending || !canMoveUp}
                     data-testid={`queue-move-up-${row.index}`}
                     onClick={() => {
@@ -255,6 +257,7 @@ export function QueueSheet({
                     type="button"
                     className={styles.queueIconButton}
                     aria-label={`下移 ${row.title}`}
+                    title="下移"
                     disabled={pending || !canMoveDown}
                     data-testid={`queue-move-down-${row.index}`}
                     onClick={() => {
@@ -270,7 +273,8 @@ export function QueueSheet({
                   <button
                     type="button"
                     className={styles.queueIconButton}
-                    aria-label={`移除 ${row.title}`}
+                    aria-label={`从队列移除 ${row.title}`}
+                    title="从队列移除"
                     disabled={pending}
                     data-testid={`queue-remove-${row.index}`}
                     onClick={() => {

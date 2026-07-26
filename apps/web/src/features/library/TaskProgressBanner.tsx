@@ -19,10 +19,10 @@ export type TaskProgressBannerViewProps = {
 }
 
 /**
- * 扫库等 runtime 任务进度横幅（纯展示）。
+ * 运行时任务 / 查询提示：固定悬浮 toast，不挤压页面布局。
  *
  * @param props 展示属性
- * @returns banner 节点或 null
+ * @returns toast 节点或 null
  */
 export function TaskProgressBannerView({
   task,
@@ -36,13 +36,27 @@ export function TaskProgressBannerView({
 
   if (!task && queryError) {
     return (
-      <div
-        className={`${styles.banner} ${styles.bannerMuted}`}
-        role="status"
-        data-testid="task-progress-banner"
-        data-phase="query-error"
-      >
-        <span>任务状态：{queryError}</span>
+      <div className={styles.toastHost} data-testid="task-progress-toast-host">
+        <div
+          className={`${styles.toast} ${styles.toastMuted}`}
+          role="status"
+          aria-live="polite"
+          data-testid="task-progress-banner"
+          data-phase="query-error"
+        >
+          <div className={styles.main}>
+            <span className={styles.phase}>提示</span>
+            <span className={styles.mutedText}>任务状态：{queryError}</span>
+          </div>
+          <button
+            type="button"
+            className={styles.dismiss}
+            onClick={onDismiss}
+            data-testid="task-progress-dismiss"
+          >
+            关闭
+          </button>
+        </div>
       </div>
     )
   }
@@ -56,65 +70,70 @@ export function TaskProgressBannerView({
   const isFailed = task.phase === 'failed'
   const isCompleted = task.phase === 'completed'
   const tone = isFailed
-    ? styles.bannerError
+    ? styles.toastError
     : isCompleted
-      ? styles.bannerSuccess
-      : styles.bannerActive
+      ? styles.toastSuccess
+      : styles.toastActive
 
   return (
-    <div
-      className={`${styles.banner} ${tone}`}
-      role="status"
-      aria-live="polite"
-      data-testid="task-progress-banner"
-      data-phase={task.phase}
-      data-task-id={task.task_id}
-    >
-      <div className={styles.main}>
-        <div className={styles.titleRow}>
-          <strong className={styles.phase}>{phaseLabel}</strong>
-          <span className={styles.kind}>
-            {task.kind === 'library_scan' ? '媒体库扫描' : task.kind}
-          </span>
-          {task.source_label ? (
-            <span className={styles.source} title={task.source_label}>
-              {task.source_label}
+    <div className={styles.toastHost} data-testid="task-progress-toast-host">
+      <div
+        className={`${styles.toast} ${tone}`}
+        role="status"
+        aria-live="polite"
+        data-testid="task-progress-banner"
+        data-phase={task.phase}
+        data-task-id={task.task_id}
+      >
+        <div className={styles.main}>
+          <div className={styles.titleRow}>
+            <strong className={styles.phase}>{phaseLabel}</strong>
+            <span className={styles.kind}>
+              {task.kind === 'library_scan' ? '媒体库扫描' : task.kind}
             </span>
+            {task.source_label ? (
+              <span className={styles.source} title={task.source_label}>
+                {task.source_label}
+              </span>
+            ) : null}
+          </div>
+          <div className={styles.counts} data-testid="task-progress-counts">
+            已索引 {task.indexed_count}
+            {task.discovered_count > 0
+              ? ` / 发现 ${task.discovered_count}`
+              : ''}
+            {task.queued_count > 0 ? ` · 入队 ${task.queued_count}` : ''}
+            {percent != null ? ` · ${percent}%` : ''}
+          </div>
+          {task.current_item_name ? (
+            <div className={styles.current} title={task.current_item_name}>
+              当前：{task.current_item_name}
+            </div>
           ) : null}
+          {isFailed && task.last_error ? (
+            <div className={styles.error} data-testid="task-progress-error">
+              {task.last_error}
+            </div>
+          ) : null}
+          {percent != null ? (
+            <div
+              className={styles.barTrack}
+              aria-hidden
+              data-testid="task-progress-bar"
+            >
+              <div
+                className={styles.barFill}
+                style={{ width: `${percent}%` }}
+              />
+            </div>
+          ) : (
+            <div
+              className={`${styles.barTrack} ${styles.barIndeterminate}`}
+              aria-hidden
+              data-testid="task-progress-bar"
+            />
+          )}
         </div>
-        <div className={styles.counts} data-testid="task-progress-counts">
-          已索引 {task.indexed_count}
-          {task.discovered_count > 0 ? ` / 发现 ${task.discovered_count}` : ''}
-          {task.queued_count > 0 ? ` · 入队 ${task.queued_count}` : ''}
-          {percent != null ? ` · ${percent}%` : ''}
-        </div>
-        {task.current_item_name ? (
-          <div className={styles.current} title={task.current_item_name}>
-            当前：{task.current_item_name}
-          </div>
-        ) : null}
-        {isFailed && task.last_error ? (
-          <div className={styles.error} data-testid="task-progress-error">
-            {task.last_error}
-          </div>
-        ) : null}
-        {percent != null ? (
-          <div
-            className={styles.barTrack}
-            aria-hidden
-            data-testid="task-progress-bar"
-          >
-            <div className={styles.barFill} style={{ width: `${percent}%` }} />
-          </div>
-        ) : (
-          <div
-            className={`${styles.barTrack} ${styles.barIndeterminate}`}
-            aria-hidden
-            data-testid="task-progress-bar"
-          />
-        )}
-      </div>
-      {(isFailed || isCompleted) && (
         <button
           type="button"
           className={styles.dismiss}
@@ -123,15 +142,15 @@ export function TaskProgressBannerView({
         >
           关闭
         </button>
-      )}
+      </div>
     </div>
   )
 }
 
 /**
- * 挂载用容器：订阅 runtime task 并渲染横幅。
+ * 挂载用容器：订阅 runtime task 并渲染悬浮 toast。
  *
- * @returns banner 节点
+ * @returns toast 节点
  */
 export function TaskProgressBanner() {
   const { task, visible, dismiss, queryError } = useRuntimeTaskBanner()

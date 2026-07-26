@@ -19,6 +19,10 @@ export type LibrarySongSummary = {
   id: number
   /** 标题。 */
   title: string
+  /** 艺术家名（可能为空）。 */
+  artist?: string | null
+  /** 时长（秒）。 */
+  duration_seconds?: number | null
   /** 歌词来源类型。 */
   lyrics_source_kind: string
 }

@@ -281,22 +281,22 @@ pub async fn stream_song(
     // backend exists. Unknown query keys are ignored today (forward-compatible).
     // Range: clients (HTMLAudio) may send `Range: bytes=` for seek; we answer 206 +
     // Accept-Ranges: bytes. Verified by `src/api/library_stream/tests.rs`.
-    if let Some(share) = principal.share.as_ref() {
-        if share.scope_kind == "playlist" {
-            let name = share
-                .scope_ref
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(ApiError::forbidden)?;
-            let allowed = state
-                .shares
-                .playlist_contains_song(name, song_id)
-                .await
-                .map_err(ApiError::from)?;
-            if !allowed {
-                return Err(ApiError::forbidden());
-            }
+    if let Some(share) = principal.share.as_ref()
+        && share.scope_kind == "playlist"
+    {
+        let name = share
+            .scope_ref
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(ApiError::forbidden)?;
+        let allowed = state
+            .shares
+            .playlist_contains_song(name, song_id)
+            .await
+            .map_err(ApiError::from)?;
+        if !allowed {
+            return Err(ApiError::forbidden());
         }
     }
     let repo = LibraryRepository::new(state.settings.clone());

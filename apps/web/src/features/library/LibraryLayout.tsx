@@ -31,6 +31,8 @@ export function songToTrackRow(song: LibrarySongSummary): TrackRowData {
   return {
     id: song.id,
     title: song.title,
+    artist: song.artist ?? null,
+    durationSeconds: song.duration_seconds ?? null,
   }
 }
 

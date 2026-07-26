@@ -94,9 +94,7 @@ describe('TaskProgressBannerView', () => {
     )
     expect(screen.getByTestId('task-progress-counts')).toHaveTextContent('40%')
     expect(screen.getByText(/当前：a.flac/)).toBeInTheDocument()
-    expect(
-      screen.queryByTestId('task-progress-dismiss'),
-    ).not.toBeInTheDocument()
+    expect(screen.getByTestId('task-progress-dismiss')).toBeInTheDocument()
   })
 
   it('Failed 展示错误并可 dismiss', async () => {
@@ -141,5 +139,25 @@ describe('TaskProgressBannerView', () => {
       />,
     )
     expect(screen.queryByTestId('task-progress-banner')).not.toBeInTheDocument()
+  })
+
+  it('queryError 悬浮 toast 可关闭', async () => {
+    const user = userEvent.setup()
+    const onDismiss = vi.fn()
+    render(
+      <TaskProgressBannerView
+        task={null}
+        visible={false}
+        onDismiss={onDismiss}
+        queryError="HTTP 404"
+      />,
+    )
+    expect(screen.getByTestId('task-progress-banner')).toHaveAttribute(
+      'data-phase',
+      'query-error',
+    )
+    expect(screen.getByTestId('task-progress-toast-host')).toBeInTheDocument()
+    await user.click(screen.getByTestId('task-progress-dismiss'))
+    expect(onDismiss).toHaveBeenCalled()
   })
 })

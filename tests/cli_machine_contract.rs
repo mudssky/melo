@@ -1,5 +1,4 @@
 use assert_cmd::Command;
-use predicates::prelude::*;
 use tokio::net::TcpListener;
 
 /// `--format json` 下 status 输出为可 jq 的 compact JSON。

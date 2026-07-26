@@ -5,7 +5,7 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { apiGet } from './client'
+import { ApiClientError, apiGet } from './client'
 import { connectJsonWs, type JsonWsSession } from './ws'
 
 /** 运行时任务种类。 */
@@ -62,6 +62,9 @@ export const TASK_POLL_ACTIVE_MS = 1200
 
 /** 完成后自动 dismiss 延迟（毫秒）。 */
 export const TASK_COMPLETED_AUTO_DISMISS_MS = 4000
+
+/** 查询错误 toast 自动消失毫秒。 */
+export const TASK_QUERY_ERROR_AUTO_DISMISS_MS = 5000
 
 /** TUI WebSocket 路径（可选推送 active_task）。 */
 export const TUI_WS_PATH = '/api/ws/tui'
@@ -214,12 +217,28 @@ export function parseTuiActiveTask(
 export function useTasksCurrent(): UseQueryResult<TasksCurrentResponse, Error> {
   return useQuery({
     queryKey: taskKeys.current(),
-    queryFn: fetchTasksCurrent,
+    queryFn: async (): Promise<TasksCurrentResponse> => {
+      try {
+        return await fetchTasksCurrent()
+      } catch (error) {
+        // 旧 daemon / 未部署路由：视为无任务，避免顶部 404 刷屏
+        if (error instanceof ApiClientError && error.code === 404) {
+          return { task: null }
+        }
+        throw error
+      }
+    },
     refetchInterval: (query) => {
       const phase = query.state.data?.task?.phase
       return isRuntimeTaskActive(phase)
         ? TASK_POLL_ACTIVE_MS
         : TASK_POLL_IDLE_MS
+    },
+    retry: (count, error) => {
+      if (error instanceof ApiClientError && error.code === 404) {
+        return false
+      }
+      return count < 2
     },
   })
 }
@@ -303,10 +322,39 @@ export function useRuntimeTaskBanner(): UseRuntimeTaskBannerResult {
     }
   }, [task, dismissedId])
 
+  const [queryErrorDismissed, setQueryErrorDismissed] = useState(false)
+  const queryErrorRaw =
+    query.isError && query.error instanceof Error
+      ? query.error.message
+      : query.isError
+        ? '任务状态不可用'
+        : null
+
+  // 新错误出现时允许再次展示
+  useEffect(() => {
+    if (query.isError) {
+      setQueryErrorDismissed(false)
+    }
+  }, [query.isError])
+
+  // 查询错误自动消失
+  useEffect(() => {
+    if (!queryErrorRaw || queryErrorDismissed) {
+      return
+    }
+    const timer = setTimeout(() => {
+      setQueryErrorDismissed(true)
+    }, TASK_QUERY_ERROR_AUTO_DISMISS_MS)
+    return () => {
+      clearTimeout(timer)
+    }
+  }, [queryErrorRaw, queryErrorDismissed])
+
   const dismiss = useCallback(() => {
     if (task?.task_id) {
       setDismissedId(task.task_id)
     }
+    setQueryErrorDismissed(true)
   }, [task?.task_id])
 
   const visible =
@@ -318,11 +366,6 @@ export function useRuntimeTaskBanner(): UseRuntimeTaskBannerResult {
     task: visible ? task : null,
     visible,
     dismiss,
-    queryError:
-      query.isError && query.error instanceof Error
-        ? query.error.message
-        : query.isError
-          ? '任务状态不可用'
-          : null,
+    queryError: queryErrorRaw && !queryErrorDismissed ? queryErrorRaw : null,
   }
 }

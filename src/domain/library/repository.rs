@@ -21,6 +21,10 @@ pub struct SongRecord {
     pub id: i64,
     /// 标题。
     pub title: String,
+    /// 艺术家名（可能为空）。
+    pub artist: Option<String>,
+    /// 时长（秒）。
+    pub duration_seconds: Option<f64>,
     /// 歌词文本。
     pub lyrics: Option<String>,
     /// 歌词来源类型。
@@ -409,11 +413,35 @@ impl LibraryRepository {
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
+        // 预取艺术家名映射，避免逐首 N+1。
+        let artist_ids: Vec<i64> = models
+            .iter()
+            .filter_map(|m| m.artist_id)
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .collect();
+        let mut artist_map: std::collections::HashMap<i64, String> =
+            std::collections::HashMap::new();
+        if !artist_ids.is_empty() {
+            let artists = artists::Entity::find()
+                .filter(artists::Column::Id.is_in(artist_ids))
+                .all(&connection)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            for a in artists {
+                artist_map.insert(a.id, a.name);
+            }
+        }
+
         Ok(models
             .into_iter()
             .map(|model| SongRecord {
                 id: model.id,
                 title: model.title,
+                artist: model
+                    .artist_id
+                    .and_then(|aid| artist_map.get(&aid).cloned()),
+                duration_seconds: model.duration_seconds,
                 lyrics: model.lyrics,
                 lyrics_source_kind: model.lyrics_source_kind,
             })
@@ -729,7 +757,8 @@ impl LibraryRepository {
         let connection = connect(&self.settings).await?;
         let (where_sql, params) = crate::domain::library::query::build_song_search_sql(query);
         let sql = format!(
-            "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind
+            "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
+                    songs.duration_seconds, artists.name AS artist
              FROM songs
              LEFT JOIN artists ON artists.id = songs.artist_id
              LEFT JOIN albums ON albums.id = songs.album_id
@@ -751,6 +780,8 @@ impl LibraryRepository {
                 Ok(SongRecord {
                     id: row.try_get("", "id")?,
                     title: row.try_get("", "title")?,
+                    artist: row.try_get("", "artist").ok(),
+                    duration_seconds: row.try_get("", "duration_seconds").ok(),
                     lyrics: row.try_get("", "lyrics")?,
                     lyrics_source_kind: row.try_get("", "lyrics_source_kind")?,
                 })

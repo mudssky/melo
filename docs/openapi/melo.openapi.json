@@ -2413,6 +2413,60 @@
         }
       }
     },
+    "/api/system/clients": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "列出活跃客户端 presence。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<ApiResponse<ClientPresenceListResponse>>`：列表",
+        "operationId": "clients_list",
+        "responses": {
+          "200": {
+            "description": "在线客户端列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClientPresenceListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/clients/hello": {
+      "post": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "登记或刷新客户端 presence。",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：可选 User-Agent\n- `request`：hello 体\n\n# 返回值\n- `Json<ApiResponse<ClientPresenceItem>>`：登记后的快照",
+        "operationId": "clients_hello",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientHelloRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "presence 已登记",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ClientPresenceItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/system/config": {
       "get": {
         "tags": [
@@ -2824,6 +2878,106 @@
               "runtime": {
                 "$ref": "#/components/schemas/PlaybackRuntimeSnapshot",
                 "description": "初始化时的播放运行时快照。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ClientPresenceItem": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "在线客户端列表项。",
+            "required": [
+              "client_id",
+              "last_seen_age_ms",
+              "holds_output_lock"
+            ],
+            "properties": {
+              "client_id": {
+                "type": "string",
+                "description": "客户端 ID。"
+              },
+              "holds_output_lock": {
+                "type": "boolean",
+                "description": "是否持有服务器出声锁。"
+              },
+              "last_seen_age_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "距上次心跳的毫秒数。",
+                "minimum": 0
+              },
+              "mode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "播放模式。"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "自报名称。"
+              },
+              "user_agent_short": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "User-Agent 短摘要。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ClientPresenceListResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "在线客户端列表响应。",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ClientPresenceItem"
+                },
+                "description": "活跃客户端（未过 TTL）。"
               }
             }
           },
@@ -4718,6 +4872,95 @@
           }
         }
       },
+      "ClientHelloRequest": {
+        "type": "object",
+        "description": "客户端 hello 请求体。",
+        "required": [
+          "client_id"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "客户端 ID（UUID 等）。"
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "播放模式：`local` / `remote`。"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "自报名称。"
+          }
+        }
+      },
+      "ClientPresenceItem": {
+        "type": "object",
+        "description": "在线客户端列表项。",
+        "required": [
+          "client_id",
+          "last_seen_age_ms",
+          "holds_output_lock"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "客户端 ID。"
+          },
+          "holds_output_lock": {
+            "type": "boolean",
+            "description": "是否持有服务器出声锁。"
+          },
+          "last_seen_age_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "距上次心跳的毫秒数。",
+            "minimum": 0
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "播放模式。"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "自报名称。"
+          },
+          "user_agent_short": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "User-Agent 短摘要。"
+          }
+        }
+      },
+      "ClientPresenceListResponse": {
+        "type": "object",
+        "description": "在线客户端列表响应。",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientPresenceItem"
+            },
+            "description": "活跃客户端（未过 TTL）。"
+          }
+        }
+      },
       "CreateShareRequest": {
         "type": "object",
         "description": "创建分享请求。",
@@ -5463,6 +5706,21 @@
           "lyrics_source_kind"
         ],
         "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺术家名（可能为空）。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长（秒）。"
+          },
           "id": {
             "type": "integer",
             "format": "int64",

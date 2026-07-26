@@ -1,5 +1,5 @@
+import { isAdminRole, useMe } from '@/api/system'
 import { ConnectionBadge } from '@/components/ConnectionBadge'
-import { useMe, isAdminRole } from '@/api/system'
 import { useT } from '@/i18n'
 
 import { ConfigReadonly } from './ConfigReadonly'
@@ -29,7 +29,8 @@ export function SettingsPage() {
 
       {authEnabled ? (
         <p className={styles.sectionHint} data-testid="auth-role-badge">
-          {t('authRole')}: {role === 'listener' ? t('roleListener') : t('roleAdmin')}
+          {t('authRole')}:{' '}
+          {role === 'listener' ? t('roleListener') : t('roleAdmin')}
           {!canAdmin ? ` — ${t('listenerReadonlyHint')}` : ''}
         </p>
       ) : null}

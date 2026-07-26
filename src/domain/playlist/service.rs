@@ -119,6 +119,16 @@ impl PlaylistService {
     }
 
     fn current_settings(&self) -> MeloResult<Settings> {
+        // 测试 harness 把 config.toml 写在数据库同目录；优先读该文件，
+        // 避免并行测试通过全局 MELO_CONFIG 互相踩踏。
+        if let Some(parent) = self.settings.database.path.parent() {
+            let local_config = parent.join("config.toml");
+            if local_config.is_file()
+                && let Ok(settings) = Settings::load_from_path(&local_config)
+            {
+                return Ok(settings);
+            }
+        }
         match Settings::load() {
             Ok(settings) => Ok(settings),
             Err(_) => Ok(self.settings.clone()),

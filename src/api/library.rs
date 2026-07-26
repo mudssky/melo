@@ -99,6 +99,10 @@ pub struct LibrarySongSummary {
     pub id: i64,
     /// 标题。
     pub title: String,
+    /// 艺术家名（可能为空）。
+    pub artist: Option<String>,
+    /// 时长（秒）。
+    pub duration_seconds: Option<f64>,
     /// 歌词来源类型。
     pub lyrics_source_kind: String,
 }
@@ -390,6 +394,8 @@ pub async fn list_songs(
         .map(|song| LibrarySongSummary {
             id: song.id,
             title: song.title,
+            artist: song.artist,
+            duration_seconds: song.duration_seconds,
             lyrics_source_kind: song.lyrics_source_kind,
         })
         .collect::<Vec<_>>();
@@ -541,6 +547,8 @@ pub async fn search(
         .map(|song| LibrarySongSummary {
             id: song.id,
             title: song.title,
+            artist: song.artist,
+            duration_seconds: song.duration_seconds,
             lyrics_source_kind: song.lyrics_source_kind,
         })
         .collect::<Vec<_>>();
