@@ -2,13 +2,19 @@ import { useEffect, useState } from 'react'
 
 import { usePlaybackStore } from '@/stores/playbackStore'
 
-import { localAudioController } from './localAudio'
+import { localAudioController, type StreamLoadPhase } from './localAudio'
 
 export type LocalAudioViewState = {
   /** 浏览器播放进度秒数。 */
   positionSeconds: number
   /** 浏览器是否正在出声。 */
   playing: boolean
+  /** stream 加载阶段。 */
+  streamPhase: StreamLoadPhase
+  /** stream/播放错误文案。 */
+  streamError: string | null
+  /** 手动重试当前 stream。 */
+  retryStream: () => void
 }
 
 /**
@@ -56,15 +62,27 @@ export function useLocalAudio(): LocalAudioViewState {
 
   const [positionSeconds, setPositionSeconds] = useState(0)
   const [playing, setPlaying] = useState(() => localAudioController.isPlaying())
+  const [streamPhase, setStreamPhase] = useState<StreamLoadPhase>(() =>
+    localAudioController.getStreamPhase(),
+  )
+  const [streamError, setStreamError] = useState<string | null>(() =>
+    localAudioController.getLastPlayError(),
+  )
 
   useEffect(() => {
     const offPosition = localAudioController.onPosition(setPositionSeconds)
     const offPlaying = localAudioController.onPlaying(setPlaying)
+    const offStreamError = localAudioController.onStreamError(setStreamError)
+    const offStreamPhase = localAudioController.onStreamPhase(setStreamPhase)
     setPlaying(localAudioController.isPlaying())
     setPositionSeconds(localAudioController.getPosition())
+    setStreamPhase(localAudioController.getStreamPhase())
+    setStreamError(localAudioController.getLastPlayError())
     return () => {
       offPosition()
       offPlaying()
+      offStreamError()
+      offStreamPhase()
     }
   }, [])
 
@@ -105,5 +123,13 @@ export function useLocalAudio(): LocalAudioViewState {
     }
   }, [mode, currentSongId])
 
-  return { positionSeconds, playing }
+  return {
+    positionSeconds,
+    playing,
+    streamPhase,
+    streamError,
+    retryStream: () => {
+      localAudioController.retryLoad()
+    },
+  }
 }

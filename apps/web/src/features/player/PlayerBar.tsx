@@ -133,6 +133,8 @@ function useRemoteInterpolatedPosition(
 export function PlayerBar() {
   usePlaybackSync()
   const localAudio = useLocalAudio()
+  const streamError = localAudio.streamError
+  const streamPhase = localAudio.streamPhase
 
   const health = useHealth()
   const online = health.isSuccess && health.data.status.length > 0
@@ -378,7 +380,30 @@ export function PlayerBar() {
         </div>
       ) : null}
 
-      {sessionPhase === 'error' && sessionError ? (
+      {mode === 'local' && streamError ? (
+        <div
+          className={styles.sessionErrorBanner}
+          role="status"
+          aria-live="polite"
+          data-testid="stream-load-error"
+          data-phase={streamPhase}
+        >
+          <span>{streamError}</span>
+          {streamPhase === 'failed' || streamPhase === 'retrying' ? (
+            <button
+              type="button"
+              className={styles.sessionRetryButton}
+              data-testid="stream-load-retry"
+              onClick={() => {
+                localAudioController.prepareFromUserGesture()
+                localAudio.retryStream()
+              }}
+            >
+              重试
+            </button>
+          ) : null}
+        </div>
+      ) : sessionPhase === 'error' && sessionError ? (
         <div
           className={styles.sessionErrorBanner}
           role="status"

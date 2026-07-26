@@ -17,7 +17,10 @@
     "prev": "上一首",
     "queue": "队列",
     "volume": "音量",
-    "placeholder": "播放器壳 — 后续任务接入"
+    "placeholder": "播放器壳 — 后续任务接入",
+    "streamFailed": "音频流加载失败",
+    "streamRetry": "重试加载",
+    "streamRetrying": "正在重试加载…"
   },
   "library": {
     "title": "音乐库",

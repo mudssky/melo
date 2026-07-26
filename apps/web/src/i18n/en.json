@@ -17,7 +17,10 @@
     "prev": "Previous",
     "queue": "Queue",
     "volume": "Volume",
-    "placeholder": "Player shell — wired in a later task"
+    "placeholder": "Player shell — wired in a later task",
+    "streamFailed": "Audio stream failed",
+    "streamRetry": "Retry stream",
+    "streamRetrying": "Retrying stream…"
   },
   "library": {
     "title": "Library",
