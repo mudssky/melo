@@ -86,13 +86,15 @@ function isLocalMode(): boolean {
 export async function commandToggle(): Promise<PlayerSnapshot | null> {
   if (isLocalMode()) {
     try {
-      const songId = usePlaybackStore.getState().snapshot.current_song?.song_id
+      const store = usePlaybackStore.getState()
+      const songId = store.snapshot.current_song?.song_id
       if (songId != null && localAudioController.getLoadedSongId() !== songId) {
         localAudioController.loadSong(songId, false)
       }
       await localAudioController.toggle()
-      usePlaybackStore.getState().setLastCommandError(null)
-      return usePlaybackStore.getState().snapshot
+      store.armLocalPositionGuard()
+      store.setLastCommandError(null)
+      return store.snapshot
     } catch (error) {
       const message = error instanceof Error ? error.message : '本地播放失败'
       usePlaybackStore.getState().setLastCommandError(message)
@@ -110,14 +112,16 @@ export async function commandToggle(): Promise<PlayerSnapshot | null> {
 export async function commandPlay(): Promise<PlayerSnapshot | null> {
   if (isLocalMode()) {
     try {
-      const songId = usePlaybackStore.getState().snapshot.current_song?.song_id
+      const store = usePlaybackStore.getState()
+      const songId = store.snapshot.current_song?.song_id
       if (songId != null) {
         await localAudioController.loadAndPlay(songId)
       } else {
         await localAudioController.play()
       }
-      usePlaybackStore.getState().setLastCommandError(null)
-      return usePlaybackStore.getState().snapshot
+      store.armLocalPositionGuard()
+      store.setLastCommandError(null)
+      return store.snapshot
     } catch (error) {
       const message = error instanceof Error ? error.message : '本地播放失败'
       usePlaybackStore.getState().setLastCommandError(message)
@@ -152,12 +156,14 @@ export async function commandNext(): Promise<PlayerSnapshot | null> {
     try {
       // 只推进队列 current，不让 mpv 抢声；再由浏览器 stream 播放
       const snapshot = await skipNextTrack()
-      usePlaybackStore.getState().applySnapshot(snapshot)
+      const store = usePlaybackStore.getState()
+      store.applySnapshot(snapshot)
+      store.armLocalPositionGuard()
       const songId = snapshot.current_song?.song_id
       if (songId != null) {
         await localAudioController.loadAndPlay(songId)
       }
-      usePlaybackStore.getState().setLastCommandError(null)
+      store.setLastCommandError(null)
       return snapshot
     } catch (error) {
       const message = error instanceof Error ? error.message : '下一首失败'
@@ -178,12 +184,14 @@ export async function commandPrev(): Promise<PlayerSnapshot | null> {
     localAudioController.prepareFromUserGesture()
     try {
       const snapshot = await skipPrevTrack()
-      usePlaybackStore.getState().applySnapshot(snapshot)
+      const store = usePlaybackStore.getState()
+      store.applySnapshot(snapshot)
+      store.armLocalPositionGuard()
       const songId = snapshot.current_song?.song_id
       if (songId != null) {
         await localAudioController.loadAndPlay(songId)
       }
-      usePlaybackStore.getState().setLastCommandError(null)
+      store.setLastCommandError(null)
       return snapshot
     } catch (error) {
       const message = error instanceof Error ? error.message : '上一首失败'
@@ -359,12 +367,51 @@ export function commandCycleQueuePlayMode(
 }
 
 /**
+ * 将 HTTP/WS 快照写入 store 并标记 session 已水合。
+ * bootstrap 与后续推送共用；不触发任何出声命令。
+ *
+ * @param snapshot daemon 权威快照
+ * @returns 无
+ */
+export function applyHydratedSnapshot(snapshot: PlayerSnapshot): void {
+  const { applySnapshot, markSessionReady } = usePlaybackStore.getState()
+  applySnapshot(snapshot)
+  markSessionReady()
+}
+
+/**
+ * 执行一次 HTTP bootstrap：拉 status → 写入完整 queue/current/modes。
+ * 失败时仅在尚未 ready 时写入 sessionError（不调用 play）。
+ *
+ * @param fetchStatus 可注入的 status 拉取函数（测试用）
+ * @returns 成功时的快照；失败返回 null
+ */
+export async function bootstrapPlayerSession(
+  fetchStatus: () => Promise<PlayerSnapshot> = fetchPlayerStatus,
+): Promise<PlayerSnapshot | null> {
+  try {
+    const snapshot = await fetchStatus()
+    applyHydratedSnapshot(snapshot)
+    return snapshot
+  } catch (error) {
+    const message =
+      error instanceof Error && error.message
+        ? error.message
+        : '无法同步播放会话，请重试'
+    usePlaybackStore.getState().markSessionError(message)
+    return null
+  }
+}
+
+/**
  * 订阅 WS + 3s 轮询降级，把权威快照写入 playbackStore。
  *
  * 规则：
- * - 挂载时先 HTTP bootstrap 一次
+ * - 挂载时先 HTTP bootstrap 一次（完整 queue/current/modes）
  * - WS 连通时以 WS 为权威，停止轮询
  * - WS 断开后启用 3s `/api/player/status` 轮询
+ * - bootstrap **从不**调用 commandPlay / 隐式出声
+ * - bootstrapRetryToken 变化时重试 HTTP bootstrap（不重建 WS）
  *
  * @returns 无
  */
@@ -372,15 +419,63 @@ export function usePlaybackSync(): void {
   const applySnapshot = usePlaybackStore((s) => s.applySnapshot)
   const setTransport = usePlaybackStore((s) => s.setTransport)
   const setWsConnected = usePlaybackStore((s) => s.setWsConnected)
+  const markSessionReady = usePlaybackStore((s) => s.markSessionReady)
+  const markSessionError = usePlaybackStore((s) => s.markSessionError)
+  const bootstrapRetryToken = usePlaybackStore((s) => s.bootstrapRetryToken)
 
   const wsConnectedRef = useRef(false)
+
+  // HTTP bootstrap / 重试：与 WS 生命周期解耦，避免重试时重建连接
+  useEffect(() => {
+    let disposed = false
+    // 依赖 bootstrapRetryToken：requestBootstrapRetry 时重跑 HTTP bootstrap
+    void bootstrapRetryToken
+
+    const runBootstrap = async (): Promise<void> => {
+      try {
+        const snapshot = await fetchPlayerStatus()
+        if (disposed) {
+          return
+        }
+        applySnapshot(snapshot)
+        markSessionReady()
+        if (!wsConnectedRef.current) {
+          setTransport('poll')
+        }
+      } catch (error) {
+        if (disposed) {
+          return
+        }
+        if (!wsConnectedRef.current) {
+          setTransport('idle')
+        }
+        const message =
+          error instanceof Error && error.message
+            ? error.message
+            : '无法同步播放会话，请重试'
+        markSessionError(message)
+      }
+    }
+
+    void runBootstrap()
+
+    return () => {
+      disposed = true
+    }
+  }, [
+    applySnapshot,
+    bootstrapRetryToken,
+    markSessionError,
+    markSessionReady,
+    setTransport,
+  ])
 
   useEffect(() => {
     let disposed = false
     let pollTimer: ReturnType<typeof setInterval> | null = null
 
     /**
-     * 拉取一次 HTTP 状态并写入 store。
+     * 拉取一次 HTTP 状态并写入 store（WS 降级轮询用）。
      *
      * @returns 无
      */
@@ -391,6 +486,7 @@ export function usePlaybackSync(): void {
           return
         }
         applySnapshot(snapshot)
+        markSessionReady()
         if (!wsConnectedRef.current) {
           setTransport('poll')
         }
@@ -428,9 +524,6 @@ export function usePlaybackSync(): void {
       }
     }
 
-    // 首屏立即同步
-    void pollOnce()
-
     const session = connectPlayerWs({
       onOpen: () => {
         if (disposed) {
@@ -448,6 +541,7 @@ export function usePlaybackSync(): void {
         const snapshot = parsePlayerSnapshotMessage(raw)
         if (snapshot) {
           applySnapshot(snapshot)
+          markSessionReady()
           setTransport('ws')
         }
       },
@@ -461,7 +555,7 @@ export function usePlaybackSync(): void {
       },
     })
 
-    // 初始尚未 open 时先轮询兜底
+    // 初始尚未 open 时先轮询兜底（与独立 bootstrap effect 并行；合并逻辑幂等）
     startPolling()
 
     return () => {
@@ -471,5 +565,5 @@ export function usePlaybackSync(): void {
       wsConnectedRef.current = false
       setWsConnected(false)
     }
-  }, [applySnapshot, setTransport, setWsConnected])
+  }, [applySnapshot, markSessionReady, setTransport, setWsConnected])
 }

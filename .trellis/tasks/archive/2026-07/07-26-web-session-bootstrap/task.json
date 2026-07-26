@@ -3,15 +3,17 @@
   "name": "web-session-bootstrap",
   "title": "Web 打开即恢复播放现场",
   "description": "首屏对齐 session/queue/模式/位置，少空队列。Wave1。",
-  "status": "planning",
+  "status": "completed",
   "dev_type": "frontend",
-  "scope": ["apps/web"],
+  "scope": [
+    "apps/web"
+  ],
   "package": null,
   "priority": "P1",
   "creator": "muddssky",
   "assignee": "muddssky",
   "createdAt": "2026-07-26",
-  "completedAt": null,
+  "completedAt": "2026-07-26",
   "branch": null,
   "base_branch": "master",
   "worktree_path": null,
@@ -29,7 +31,7 @@
     "apps/web/src/api/player.ts",
     "src/domain/player/session_store.rs"
   ],
-  "notes": "",
+  "notes": "2026-07-26: sessionPhase 水合 + 安静恢复 + 失败重试；71 tests pass。未 merge dev。",
   "meta": {
     "horizon": "post-web-basic",
     "wave": "1"

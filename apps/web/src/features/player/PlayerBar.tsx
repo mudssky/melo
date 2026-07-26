@@ -3,7 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { PlayerSnapshot } from '@/api/types'
 import { useHealth } from '@/api/useHealth'
-import { getDurationSeconds, usePlaybackStore } from '@/stores/playbackStore'
+import {
+  getDurationSeconds,
+  isEmptyPlayerSession,
+  usePlaybackStore,
+} from '@/stores/playbackStore'
 import { Controls } from './Controls'
 import { CoverArt } from './CoverArt'
 import { localAudioController } from './localAudio'
@@ -141,6 +145,9 @@ export function PlayerBar() {
   const setSeekPreviewSeconds = usePlaybackStore((s) => s.setSeekPreviewSeconds)
   const lastCommandError = usePlaybackStore((s) => s.lastCommandError)
   const transport = usePlaybackStore((s) => s.transport)
+  const sessionPhase = usePlaybackStore((s) => s.sessionPhase)
+  const sessionError = usePlaybackStore((s) => s.sessionError)
+  const requestBootstrapRetry = usePlaybackStore((s) => s.requestBootstrapRetry)
 
   const disabled = !online
 
@@ -158,17 +165,26 @@ export function PlayerBar() {
       ? localAudio.playing
       : snapshot.playback_state === 'playing'
   const transportPlaybackState = isPlaying ? 'playing' : 'paused'
-  const title = snapshot.current_song?.title ?? '未在播放'
+  const title =
+    snapshot.current_song?.title ??
+    (sessionPhase === 'loading' ? '同步中…' : '未在播放')
   const modeLabel = mode === 'local' ? '浏览器播放' : '服务器出声'
   const queuePlayMode = resolveQueuePlayMode(
     snapshot.repeat_mode,
     snapshot.shuffle_enabled,
   )
   const queuePlayModeText = queuePlayModeLabel(queuePlayMode)
+  const emptySession = isEmptyPlayerSession(snapshot)
   const meta =
-    snapshot.queue_len > 0
-      ? `队列 ${snapshot.queue_len} · ${queuePlayModeText} · ${modeLabel}`
-      : `队列为空 · ${modeLabel}`
+    sessionPhase === 'loading'
+      ? `正在同步上次会话 · ${modeLabel}`
+      : sessionPhase === 'error'
+        ? `会话同步失败 · ${modeLabel}`
+        : snapshot.queue_len > 0
+          ? `队列 ${snapshot.queue_len} · ${queuePlayModeText} · ${modeLabel}`
+          : emptySession
+            ? `队列为空 · ${modeLabel}`
+            : `队列 ${snapshot.queue_len} · ${queuePlayModeText} · ${modeLabel}`
 
   /**
    * 提交 seek 并结束预览。
@@ -352,12 +368,34 @@ export function PlayerBar() {
         </div>
       ) : null}
 
-      {lastCommandError ? (
+      {sessionPhase === 'error' && sessionError ? (
+        <div
+          className={styles.sessionErrorBanner}
+          role="status"
+          aria-live="polite"
+          data-testid="session-sync-error"
+        >
+          <span>{sessionError}</span>
+          <button
+            type="button"
+            className={styles.sessionRetryButton}
+            data-testid="session-sync-retry"
+            onClick={() => {
+              requestBootstrapRetry()
+            }}
+          >
+            重试
+          </button>
+        </div>
+      ) : lastCommandError ? (
         <div className={styles.errorBanner} role="status" aria-live="polite">
           {lastCommandError}
         </div>
       ) : null}
 
+      <span className={styles.srOnly} data-testid="session-phase">
+        {sessionPhase}
+      </span>
       <span className={styles.srOnly} data-testid="transport-mode">
         {transport}
       </span>
