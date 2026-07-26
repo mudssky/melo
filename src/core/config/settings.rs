@@ -83,17 +83,20 @@ impl Default for DaemonSettings {
     }
 }
 
-/// API 鉴权配置（静态 Bearer token）。
+/// API 鉴权配置（静态 Bearer token + 可选 listener）。
 ///
-/// `MELO_API_TOKEN` 非空时会在加载阶段覆盖 `token`，并强制 `enabled=true`，
-/// 避免部署只注入密钥却忘记打开鉴权开关。
+/// - `token`：admin 主密钥；`MELO_API_TOKEN` 非空时覆盖并强制 `enabled=true`
+/// - `listener_token`：访客只读/听控密钥；`MELO_LISTENER_TOKEN` 可覆盖
+/// - 仅配置 `token` 时行为与一期完全兼容（一律 admin）
 #[derive(Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct AuthSettings {
     /// 是否启用 HTTP/WS 鉴权。
     pub enabled: bool,
-    /// 静态 Bearer token；勿写入日志或错误响应。
+    /// Admin Bearer token；勿写入日志或错误响应。
     pub token: String,
+    /// Listener Bearer token（可选）；空表示未配置访客档。
+    pub listener_token: String,
 }
 
 impl std::fmt::Debug for AuthSettings {
@@ -101,6 +104,14 @@ impl std::fmt::Debug for AuthSettings {
         f.debug_struct("AuthSettings")
             .field("enabled", &self.enabled)
             .field("token", &if self.token.is_empty() { "" } else { "***" })
+            .field(
+                "listener_token",
+                &if self.listener_token.is_empty() {
+                    ""
+                } else {
+                    "***"
+                },
+            )
             .finish()
     }
 }
@@ -855,6 +866,8 @@ impl Settings {
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("auth.token", "")
             .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("auth.listener_token", "")
+            .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("plugins.dirs", vec!["plugins".to_string()])
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("plugins.fuel", 1_000_000u64)
@@ -882,6 +895,13 @@ impl Settings {
             if !token.is_empty() {
                 settings.auth.token = token.to_string();
                 settings.auth.enabled = true;
+            }
+        }
+        // 访客 token 不单独强制 enabled；须配合 admin token / 配置启用。
+        if let Ok(token) = std::env::var("MELO_LISTENER_TOKEN") {
+            let token = token.trim();
+            if !token.is_empty() {
+                settings.auth.listener_token = token.to_string();
             }
         }
 

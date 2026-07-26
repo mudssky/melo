@@ -143,7 +143,7 @@
         "tags": [
           "crate::api::library"
         ],
-        "summary": "执行 organize。",
+        "summary": "执行 organize（逐文件；失败进入 failed 列表，不中断整批）。",
         "description": "# 参数\n- `state`：应用状态\n- `request`：organize 请求\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryOrganizeApplyResponse>>, ApiError>`：执行结果",
         "operationId": "organize_apply",
         "requestBody": {
@@ -195,6 +195,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_LibraryOrganizePreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/recent": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "列出最近播放（按 played_at 倒序）。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：limit\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryRecentResponse>>, ApiError>`：最近列表",
+        "operationId": "list_recent",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "返回条数上限（默认 50，最大 500）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "最近播放列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryRecentResponse"
                 }
               }
             }
@@ -687,6 +725,186 @@
             }
           },
           "500": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/output/acquire": {
+      "post": {
+        "tags": [
+          "crate::api::player_output"
+        ],
+        "summary": "申请或续租出声控制权。",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：须含 `X-Melo-Client-Id`\n- `request`：可选 name\n\n# 返回值\n- `Json<ApiResponse<OutputLockStatusResponse>>`",
+        "operationId": "output_acquire",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutputAcquireRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OutputLockStatusResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/output/heartbeat": {
+      "post": {
+        "tags": [
+          "crate::api::player_output"
+        ],
+        "summary": "心跳续租。",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：持有者 client_id\n\n# 返回值\n- `Json<ApiResponse<OutputLockStatusResponse>>`",
+        "operationId": "output_heartbeat",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OutputLockStatusResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/output/release": {
+      "post": {
+        "tags": [
+          "crate::api::player_output"
+        ],
+        "summary": "释放出声控制权。",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：须含持有者 client_id\n\n# 返回值\n- `Json<ApiResponse<OutputLockStatusResponse>>`",
+        "operationId": "output_release",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OutputLockStatusResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/output/status": {
+      "get": {
+        "tags": [
+          "crate::api::player_output"
+        ],
+        "summary": "查询出声锁状态。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<ApiResponse<OutputLockStatusResponse>>`",
+        "operationId": "output_status",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OutputLockStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/player/output/steal": {
+      "post": {
+        "tags": [
+          "crate::api::player_output"
+        ],
+        "summary": "强制接管出声控制权。",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：新持有者 client_id\n- `request`：可选 name\n\n# 返回值\n- `Json<ApiResponse<OutputLockStatusResponse>>`",
+        "operationId": "output_steal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutputAcquireRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OutputLockStatusResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "",
             "content": {
               "application/json": {
@@ -1305,14 +1523,14 @@
         "tags": [
           "crate::api::playlist"
         ],
-        "summary": "同步 smart 歌单（一期为配置驱动 no-op）。",
+        "summary": "同步 smart 歌单：按规则物化成员并返回 diff。",
         "description": "# 参数\n- `state`：应用状态\n- `query`：可选 name\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistSyncResponse>>, ApiError>`：同步结果",
         "operationId": "sync",
         "parameters": [
           {
             "name": "name",
             "in": "query",
-            "description": "可选歌单名",
+            "description": "可选 smart 歌单名",
             "required": false,
             "schema": {
               "type": "string"
@@ -1326,6 +1544,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_PlaylistSyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
                 }
               }
             }
@@ -2125,6 +2363,31 @@
         ]
       }
     },
+    "/api/system/me": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "返回当前 token 对应角色，供 Web 藏写入口。",
+        "description": "# 参数\n- `state`：应用状态\n- `principal`：中间件注入的主体\n\n# 返回值\n- `Json<ApiResponse<MeResponse>>`：角色信息",
+        "operationId": "me",
+        "responses": {
+          "200": {
+            "description": "当前鉴权主体",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证"
+          }
+        }
+      }
+    },
     "/api/system/shutdown": {
       "post": {
         "tags": [
@@ -2701,12 +2964,26 @@
             "type": "object",
             "description": "organize 执行响应。",
             "required": [
-              "applied"
+              "applied",
+              "skipped",
+              "failed"
             ],
             "properties": {
               "applied": {
                 "type": "integer",
-                "description": "实际移动的文件数。",
+                "description": "实际移动成功数。",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LibraryOrganizeFailureItem"
+                },
+                "description": "文件级失败列表。"
+              },
+              "skipped": {
+                "type": "integer",
+                "description": "跳过数。",
                 "minimum": 0
               }
             }
@@ -2734,7 +3011,8 @@
             "type": "object",
             "description": "organize 预览响应。",
             "required": [
-              "items"
+              "items",
+              "summary"
             ],
             "properties": {
               "items": {
@@ -2743,6 +3021,45 @@
                   "$ref": "#/components/schemas/LibraryOrganizePreviewItem"
                 },
                 "description": "预览行列表。"
+              },
+              "summary": {
+                "$ref": "#/components/schemas/LibraryOrganizeSummary",
+                "description": "汇总统计。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryRecentResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "最近播放列表响应。",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LibraryRecentItem"
+                },
+                "description": "按 played_at 倒序的条目。"
               }
             }
           },
@@ -2956,6 +3273,43 @@
           }
         }
       },
+      "ApiResponse_MeResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "当前鉴权主体（角色）响应。",
+            "required": [
+              "role",
+              "auth_enabled"
+            ],
+            "properties": {
+              "auth_enabled": {
+                "type": "boolean",
+                "description": "是否启用了鉴权。"
+              },
+              "role": {
+                "type": "string",
+                "description": "当前角色：`admin` 或 `listener`；鉴权关闭时为 `admin`。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_OpenResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -2989,6 +3343,61 @@
               "source_label": {
                 "type": "string",
                 "description": "启动上下文标签。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_OutputLockStatusResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "出声锁状态响应。",
+            "required": [
+              "allow_steal"
+            ],
+            "properties": {
+              "allow_steal": {
+                "type": "boolean",
+                "description": "是否允许 steal。"
+              },
+              "expires_in_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "剩余租约毫秒。",
+                "minimum": 0
+              },
+              "holder_client_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "持有者 client_id。"
+              },
+              "holder_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "持有者展示名。"
               }
             }
           },
@@ -3501,26 +3910,49 @@
           },
           "data": {
             "type": "object",
-            "description": "同步响应（一期 smart 为配置驱动 no-op）。",
+            "description": "同步 smart 歌单响应。",
             "required": [
+              "kind",
               "noop",
+              "added",
+              "removed",
+              "total",
               "message"
             ],
             "properties": {
+              "added": {
+                "type": "integer",
+                "description": "新增成员数。",
+                "minimum": 0
+              },
+              "kind": {
+                "type": "string",
+                "description": "歌单类型（固定 smart）。"
+              },
               "message": {
                 "type": "string",
-                "description": "对调用方的说明。"
+                "description": "`synced` 或 `unchanged`。"
               },
               "name": {
                 "type": [
                   "string",
                   "null"
                 ],
-                "description": "同步目标；空表示全部。"
+                "description": "同步目标；空表示全部 smart。"
               },
               "noop": {
                 "type": "boolean",
-                "description": "是否为 no-op。"
+                "description": "无 diff 时为 true（语义 unchanged，非功能未实现）。"
+              },
+              "removed": {
+                "type": "integer",
+                "description": "移除成员数。",
+                "minimum": 0
+              },
+              "total": {
+                "type": "integer",
+                "description": "同步后总成员数。",
+                "minimum": 0
               }
             }
           },
@@ -4263,13 +4695,56 @@
         "type": "object",
         "description": "organize 执行响应。",
         "required": [
-          "applied"
+          "applied",
+          "skipped",
+          "failed"
         ],
         "properties": {
           "applied": {
             "type": "integer",
-            "description": "实际移动的文件数。",
+            "description": "实际移动成功数。",
             "minimum": 0
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryOrganizeFailureItem"
+            },
+            "description": "文件级失败列表。"
+          },
+          "skipped": {
+            "type": "integer",
+            "description": "跳过数。",
+            "minimum": 0
+          }
+        }
+      },
+      "LibraryOrganizeFailureItem": {
+        "type": "object",
+        "description": "organize 单文件失败。",
+        "required": [
+          "song_id",
+          "source_path",
+          "target_path",
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "错误原因。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "source_path": {
+            "type": "string",
+            "description": "源路径。"
+          },
+          "target_path": {
+            "type": "string",
+            "description": "目标路径。"
           }
         }
       },
@@ -4280,12 +4755,22 @@
           "song_id",
           "rule_name",
           "source_path",
-          "target_path"
+          "target_path",
+          "conflict",
+          "skipped"
         ],
         "properties": {
+          "conflict": {
+            "type": "boolean",
+            "description": "目标已存在冲突。"
+          },
           "rule_name": {
             "type": "string",
             "description": "命中规则名。"
+          },
+          "skipped": {
+            "type": "boolean",
+            "description": "无需移动（同路径或源缺失）。"
           },
           "song_id": {
             "type": "integer",
@@ -4306,7 +4791,8 @@
         "type": "object",
         "description": "organize 预览响应。",
         "required": [
-          "items"
+          "items",
+          "summary"
         ],
         "properties": {
           "items": {
@@ -4315,6 +4801,10 @@
               "$ref": "#/components/schemas/LibraryOrganizePreviewItem"
             },
             "description": "预览行列表。"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/LibraryOrganizeSummary",
+            "description": "汇总统计。"
           }
         }
       },
@@ -4339,6 +4829,38 @@
           }
         }
       },
+      "LibraryOrganizeSummary": {
+        "type": "object",
+        "description": "organize 预览汇总。",
+        "required": [
+          "total",
+          "movable",
+          "conflicts",
+          "skipped"
+        ],
+        "properties": {
+          "conflicts": {
+            "type": "integer",
+            "description": "冲突行数。",
+            "minimum": 0
+          },
+          "movable": {
+            "type": "integer",
+            "description": "可移动行数（无冲突且不跳过）。",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "description": "跳过行数。",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "description": "预览总行数。",
+            "minimum": 0
+          }
+        }
+      },
       "LibraryPageQuery": {
         "type": "object",
         "description": "分页查询参数。",
@@ -4360,6 +4882,95 @@
             "format": "int32",
             "description": "跳过条数。",
             "minimum": 0
+          }
+        }
+      },
+      "LibraryRecentItem": {
+        "type": "object",
+        "description": "最近播放单项。",
+        "required": [
+          "song_id",
+          "title",
+          "played_at",
+          "path"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺术家。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长秒。"
+          },
+          "path": {
+            "type": "string",
+            "description": "文件路径。"
+          },
+          "played_at": {
+            "type": "string",
+            "description": "最近播放时间。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选来源。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          }
+        }
+      },
+      "LibraryRecentQuery": {
+        "type": "object",
+        "description": "最近播放查询参数。",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "返回条数上限（默认 50，最大 500）。",
+            "minimum": 0
+          }
+        }
+      },
+      "LibraryRecentResponse": {
+        "type": "object",
+        "description": "最近播放列表响应。",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRecentItem"
+            },
+            "description": "按 played_at 倒序的条目。"
           }
         }
       },
@@ -4578,6 +5189,24 @@
           }
         }
       },
+      "MeResponse": {
+        "type": "object",
+        "description": "当前鉴权主体（角色）响应。",
+        "required": [
+          "role",
+          "auth_enabled"
+        ],
+        "properties": {
+          "auth_enabled": {
+            "type": "boolean",
+            "description": "是否启用了鉴权。"
+          },
+          "role": {
+            "type": "string",
+            "description": "当前角色：`admin` 或 `listener`；鉴权关闭时为 `admin`。"
+          }
+        }
+      },
       "NowPlayingSong": {
         "type": "object",
         "description": "当前正在播放的歌曲摘要。",
@@ -4643,6 +5272,55 @@
           "source_label": {
             "type": "string",
             "description": "启动上下文标签。"
+          }
+        }
+      },
+      "OutputAcquireRequest": {
+        "type": "object",
+        "description": "申请出声控制权请求。",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选展示名。"
+          }
+        }
+      },
+      "OutputLockStatusResponse": {
+        "type": "object",
+        "description": "出声锁状态响应。",
+        "required": [
+          "allow_steal"
+        ],
+        "properties": {
+          "allow_steal": {
+            "type": "boolean",
+            "description": "是否允许 steal。"
+          },
+          "expires_in_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "剩余租约毫秒。",
+            "minimum": 0
+          },
+          "holder_client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "持有者 client_id。"
+          },
+          "holder_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "持有者展示名。"
           }
         }
       },
@@ -5304,26 +5982,49 @@
       },
       "PlaylistSyncResponse": {
         "type": "object",
-        "description": "同步响应（一期 smart 为配置驱动 no-op）。",
+        "description": "同步 smart 歌单响应。",
         "required": [
+          "kind",
           "noop",
+          "added",
+          "removed",
+          "total",
           "message"
         ],
         "properties": {
+          "added": {
+            "type": "integer",
+            "description": "新增成员数。",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "description": "歌单类型（固定 smart）。"
+          },
           "message": {
             "type": "string",
-            "description": "对调用方的说明。"
+            "description": "`synced` 或 `unchanged`。"
           },
           "name": {
             "type": [
               "string",
               "null"
             ],
-            "description": "同步目标；空表示全部。"
+            "description": "同步目标；空表示全部 smart。"
           },
           "noop": {
             "type": "boolean",
-            "description": "是否为 no-op。"
+            "description": "无 diff 时为 true（语义 unchanged，非功能未实现）。"
+          },
+          "removed": {
+            "type": "integer",
+            "description": "移除成员数。",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "description": "同步后总成员数。",
+            "minimum": 0
           }
         }
       },

@@ -34,6 +34,10 @@
   },
   "settings": {
     "title": "设置",
+    "authRole": "当前角色",
+    "roleAdmin": "管理员",
+    "roleListener": "访客（listener）",
+    "listenerReadonlyHint": "无法扫库/整理/改写歌单；服务端强制 403",
     "connection": "连接",
     "baseUrl": "Daemon 地址",
     "baseUrlHint": "保存在本浏览器 localStorage 键 melo.baseUrl。仅在依赖 Vite 代理时可留空。",

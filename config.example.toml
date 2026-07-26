@@ -38,6 +38,9 @@ enabled = false
 # 静态 Bearer token。也可用环境变量 MELO_API_TOKEN 注入（非空时覆盖本字段并强制 enabled=true）。
 # 切勿把真实 token 提交进仓库；token 不会出现在日志或错误响应中。
 token = ""
+# 访客只读/听控 token（可选）。与 token 同时启用时：admin 全权，listener 禁扫库/整理/歌单写/关机。
+# 也可用环境变量 MELO_LISTENER_TOKEN 注入（不单独强制 enabled）。
+# listener_token = ""
 # 二期预留：password_hash = ""
 
 [logging]

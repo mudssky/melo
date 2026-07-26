@@ -13,7 +13,11 @@ import {
 } from '@/api/client'
 import { libraryKeys } from '@/api/library'
 import { playlistKeys } from '@/api/playlist'
-import { probeHealth, systemConfigQueryKey } from '@/api/system'
+import {
+  probeHealth,
+  systemConfigQueryKey,
+  systemMeQueryKey,
+} from '@/api/system'
 import { healthQueryKey } from '@/api/useHealth'
 import { useT } from '@/i18n'
 
@@ -55,6 +59,7 @@ export function ConnectionForm() {
   function invalidateConnectionQueries(): void {
     void queryClient.invalidateQueries({ queryKey: healthQueryKey })
     void queryClient.invalidateQueries({ queryKey: systemConfigQueryKey })
+    void queryClient.invalidateQueries({ queryKey: systemMeQueryKey })
     void queryClient.invalidateQueries({ queryKey: libraryKeys.all })
     void queryClient.invalidateQueries({ queryKey: playlistKeys.all })
   }

@@ -86,6 +86,22 @@ impl ApiError {
         }
     }
 
+    /// 创建已认证但无权限错误（HTTP 403 / code=1403）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：统一 forbidden envelope
+    pub fn forbidden() -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            code: 1403,
+            msg: "forbidden".to_string(),
+            data: None,
+        }
+    }
+
     /// 客户端域不允许服务器出声控制（HTTP 409 / code=1409）。
     ///
     /// # 参数
