@@ -5,7 +5,7 @@
   "identifier": "dev.mudssky.melo",
   "build": {
     "frontendDist": "../apps/web/dist",
-    "devUrl": "http://localhost:5173",
+    "devUrl": "http://localhost:5174",
     "beforeDevCommand": "pnpm --filter @melo/web dev",
     "beforeBuildCommand": "pnpm --filter @melo/web build"
   },
@@ -16,7 +16,7 @@
         "title": "Melo",
         "width": 1200,
         "height": 800,
-        "minWidth": 900,
+        "minWidth": 390,
         "minHeight": 600,
         "resizable": true,
         "fullscreen": false,

@@ -208,9 +208,26 @@ export function clearStoredApiToken(): void {
 }
 
 /**
+ * 是否运行在 Tauri WebView（桌面壳）。
+ *
+ * @returns boolean
+ */
+export function isTauriRuntime(): boolean {
+  if (typeof window === 'undefined') {
+    return false
+  }
+  const w = window as Window & {
+    __TAURI_INTERNALS__?: unknown
+    __TAURI__?: unknown
+  }
+  return Boolean(w.__TAURI_INTERNALS__ || w.__TAURI__)
+}
+
+/**
  * 解析 API 客户端 baseURL。
  *
- * 优先级：localStorage `melo.baseUrl` > `VITE_MELO_BASE_URL` > 浏览器默认同源空串 > Node 默认 38123。
+ * 优先级：localStorage `melo.baseUrl` > `VITE_MELO_BASE_URL` >
+ * Tauri 默认 38123 > 浏览器默认同源空串（Vite proxy）> Node 默认 38123。
  *
  * @returns 去掉尾部斜杠后的 baseURL；空串表示同源相对路径
  */
@@ -227,8 +244,12 @@ export function getBaseUrl(): string {
     return stored
   }
   const envValue = import.meta.env.VITE_MELO_BASE_URL
-  if (typeof envValue === 'string') {
+  if (typeof envValue === 'string' && envValue.length > 0) {
     return envValue.replace(/\/$/, '')
+  }
+  // 桌面壳：asset/自定义协议下不能走空 base 的相对 /api
+  if (typeof window !== 'undefined' && isTauriRuntime()) {
+    return DEFAULT_MELO_BASE_URL
   }
   if (typeof window !== 'undefined') {
     return ''

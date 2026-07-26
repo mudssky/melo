@@ -6,15 +6,17 @@
  *   node scripts/prepare-desktop-sidecar.cjs
  *   node scripts/prepare-desktop-sidecar.cjs --release
  *   node scripts/prepare-desktop-sidecar.cjs --skip-build
+ *   node scripts/prepare-desktop-sidecar.cjs --ensure   # 已有 triple 文件则跳过
  */
 
 const { spawnSync } = require('node:child_process')
-const { copyFileSync, existsSync, mkdirSync } = require('node:fs')
+const { copyFileSync, existsSync, mkdirSync, chmodSync } = require('node:fs')
 const { join } = require('node:path')
 
 const rootDir = join(__dirname, '..')
 const release = process.argv.includes('--release')
 const skipBuild = process.argv.includes('--skip-build')
+const ensureOnly = process.argv.includes('--ensure')
 const profile = release ? 'release' : 'debug'
 
 /**
@@ -38,11 +40,34 @@ function hostTriple() {
 }
 
 /**
+ * 解析源/目标路径。
+ *
+ * @returns {{ triple: string, sourcePath: string, targetPath: string, binariesDir: string }}
+ */
+function resolvePaths() {
+  const triple = hostTriple()
+  const isWindows = triple.includes('windows')
+  const sourceName = isWindows ? 'melo.exe' : 'melo'
+  const targetName = isWindows ? `melo-${triple}.exe` : `melo-${triple}`
+  const sourcePath = join(rootDir, 'target', profile, sourceName)
+  const binariesDir = join(rootDir, 'src-tauri', 'binaries')
+  const targetPath = join(binariesDir, targetName)
+  return { triple, sourcePath, targetPath, binariesDir }
+}
+
+/**
  * 可选地构建 melo，再拷贝到 src-tauri/binaries。
  *
  * @returns {void}
  */
 function main() {
+  const { triple, sourcePath, targetPath, binariesDir } = resolvePaths()
+
+  if (ensureOnly && existsSync(targetPath)) {
+    console.log(`[desktop] ensure ok: ${targetPath}`)
+    return
+  }
+
   if (!skipBuild) {
     const args = ['build', '--bin', 'melo']
     if (release) {
@@ -58,15 +83,6 @@ function main() {
     }
   }
 
-  const triple = hostTriple()
-  const isWindows = triple.includes('windows')
-  const sourceName = isWindows ? 'melo.exe' : 'melo'
-  const targetName = isWindows ? `melo-${triple}.exe` : `melo-${triple}`
-
-  const sourcePath = join(rootDir, 'target', profile, sourceName)
-  const binariesDir = join(rootDir, 'src-tauri', 'binaries')
-  const targetPath = join(binariesDir, targetName)
-
   if (!existsSync(sourcePath)) {
     throw new Error(
       `missing built binary: ${sourcePath}\nrun cargo build first or drop --skip-build`,
@@ -75,6 +91,13 @@ function main() {
 
   mkdirSync(binariesDir, { recursive: true })
   copyFileSync(sourcePath, targetPath)
+  try {
+    // 保证可执行（从 copy 继承通常已可；显式一下）
+    chmodSync(targetPath, 0o755)
+  } catch {
+    // Windows 等可忽略
+  }
+  console.log(`[desktop] host triple=${triple}`)
   console.log(`[desktop] copied ${sourcePath} -> ${targetPath}`)
 }
 
