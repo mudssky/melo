@@ -71,6 +71,28 @@ pub enum TrackCommand {
     },
 }
 
+/// 异步 runtime task 相关子命令。
+#[derive(Debug, Subcommand)]
+pub enum TasksCommand {
+    #[command(about = "Show the current runtime task snapshot (or null when idle)")]
+    Show,
+    #[command(
+        about = "Wait until the current runtime task finishes or the daemon is idle",
+        long_about = "Poll GET /api/tasks/current until phase is completed/failed, the task slot clears, or timeout. Default: already-idle is success (reason=idle) so agents do not hang after scan ends. Optional --task-id fails if another task is active."
+    )]
+    Wait {
+        /// 最长等待毫秒；超时 exit 1。
+        #[arg(long = "timeout-ms", default_value_t = 120_000)]
+        timeout_ms: u64,
+        /// 轮询间隔毫秒。
+        #[arg(long = "interval-ms", default_value_t = 300)]
+        interval_ms: u64,
+        /// 仅等待指定 task_id；与当前任务不一致时失败。
+        #[arg(long = "task-id")]
+        task_id: Option<String>,
+    },
+}
+
 /// 播放模式相关子命令。
 #[derive(Debug, Subcommand)]
 pub enum PlayerModeCommand {
@@ -401,6 +423,15 @@ pub enum Command {
         after_help = "Examples:\n  melo tools --format json\n  melo --json tools\n  melo tools --format json | jq '.tools[] | select(.name==\"next\") | .starts_server_audio'"
     )]
     Tools,
+    #[command(
+        about = "Inspect or wait on daemon runtime tasks",
+        long_about = "Inspect or wait on the single-slot runtime task store (e.g. library scan). Prefer `melo tasks wait` over blind sleep after long operations.",
+        after_help = "Examples:\n  melo tasks show --format json\n  melo tasks wait --timeout-ms 60000 --format json\n  melo tasks wait --task-id <id> --interval-ms 200"
+    )]
+    Tasks {
+        #[command(subcommand)]
+        command: TasksCommand,
+    },
 }
 
 /// 配置维护子命令。

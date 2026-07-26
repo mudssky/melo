@@ -130,7 +130,7 @@ pub fn list_tools_catalog() -> ToolsCatalog {
 /// # 返回值
 /// - `Vec<ToolSpec>`：工具列表
 pub fn all_tools() -> Vec<ToolSpec> {
-    let mut tools = Vec::with_capacity(56);
+    let mut tools = Vec::with_capacity(64);
     tools.extend(playback_tools());
     tools.extend(session_content_tools());
     tools.extend(queue_tools());
@@ -139,6 +139,7 @@ pub fn all_tools() -> Vec<ToolSpec> {
     tools.extend(playlist_tools());
     tools.extend(daemon_tools());
     tools.extend(db_tools());
+    tools.extend(runtime_task_tools());
     tools.extend(meta_tools());
     tools
 }
@@ -856,6 +857,49 @@ fn db_tools() -> Vec<ToolSpec> {
         t.side_effects = vec!["reads_sqlite_directly".into()];
         t
     }]
+}
+
+/// runtime task show/wait（与 Web/TUI 同源单槽 store）。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `Vec<ToolSpec>`
+fn runtime_task_tools() -> Vec<ToolSpec> {
+    vec![
+        {
+            let mut t = tool(
+                "tasks.show",
+                "melo tasks show",
+                "Show current runtime task snapshot or null when idle",
+            );
+            t.openapi_path = Some("/api/tasks/current".into());
+            t.http_method = Some("GET".into());
+            t.needs_daemon = true;
+            t.starts_server_audio = false;
+            t.side_effects = vec!["read_only_runtime_task".into()];
+            t
+        },
+        {
+            let mut t = tool(
+                "tasks.wait",
+                "melo tasks wait [--timeout-ms N] [--interval-ms N] [--task-id ID]",
+                "Poll until runtime task completes, fails, clears, or times out (idle default success)",
+            );
+            t.args = vec![
+                ArgSpec::new("timeout_ms", "u64", false),
+                ArgSpec::new("interval_ms", "u64", false),
+                ArgSpec::new("task_id", "string", false),
+            ];
+            t.openapi_path = Some("/api/tasks/current".into());
+            t.http_method = Some("GET".into());
+            t.needs_daemon = true;
+            t.starts_server_audio = false;
+            t.side_effects = vec!["polls_runtime_task".into()];
+            t
+        },
+    ]
 }
 
 /// 元命令（catalog 自身）。

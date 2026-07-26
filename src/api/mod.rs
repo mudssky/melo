@@ -12,6 +12,7 @@ pub mod queue;
 pub mod response;
 pub mod source;
 pub mod system;
+pub mod tasks;
 pub mod track;
 pub mod tui;
 pub mod ws;

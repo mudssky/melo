@@ -43,6 +43,7 @@ pub fn dispatch_args(args: &[OsString]) -> Dispatch {
             | "db"
             | "config"
             | "tools"
+            | "tasks"
             | "-h"
             | "--help"
             | "-V"

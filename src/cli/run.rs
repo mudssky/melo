@@ -1,10 +1,11 @@
 use crate::cli::args::{
     CliArgs, Command, DaemonCommand, DbCommand, LibraryCommand, PlayerCommand, PlayerModeCommand,
-    PlaylistCommand, QueueCommand, TrackCommand,
+    PlaylistCommand, QueueCommand, TasksCommand, TrackCommand,
 };
 use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon, print_unavailable_and_error};
 use crate::cli::output::{emit_success, set_format};
-use crate::core::error::MeloResult;
+use crate::cli::tasks_wait::{WaitDecision, decide_wait_outcome, is_matching_task};
+use crate::core::error::{MeloError, MeloResult};
 
 /// 解析命令行参数并交给后续子命令实现。
 ///
@@ -637,10 +638,105 @@ async fn run_clap(
             // 静态表，不依赖 daemon；供 Agent/MCP 发现命令与出声语义。
             emit_success(&crate::cli::tools_catalog::list_tools_catalog())?;
         }
+        Some(Command::Tasks {
+            command: TasksCommand::Show,
+        }) => match observe_read_only_daemon().await? {
+            ObservedDaemon::Running { client, .. } => {
+                let task = client.tasks_current().await?;
+                emit_success(&serde_json::json!({
+                    "ok": true,
+                    "task": task,
+                }))?;
+            }
+            ObservedDaemon::Unavailable { reason, hint } => {
+                return Err(print_unavailable_and_error(&reason, &hint));
+            }
+        },
+        Some(Command::Tasks {
+            command:
+                TasksCommand::Wait {
+                    timeout_ms,
+                    interval_ms,
+                    task_id,
+                },
+        }) => {
+            run_tasks_wait(timeout_ms, interval_ms, task_id.as_deref()).await?;
+        }
         _ => {}
     }
 
     Ok(())
+}
+
+/// 轮询当前 runtime task 直至完成/失败/空闲/超时。
+///
+/// 默认：启动时 current 已为 None → 立即成功 `reason=idle`。
+///
+/// # 参数
+/// - `timeout_ms`：最长等待毫秒
+/// - `interval_ms`：轮询间隔毫秒
+/// - `expected_task_id`：可选期望 task_id
+///
+/// # 返回值
+/// - `MeloResult<()>`：成功已 emit；失败返回错误供 A0 envelope
+async fn run_tasks_wait(
+    timeout_ms: u64,
+    interval_ms: u64,
+    expected_task_id: Option<&str>,
+) -> MeloResult<()> {
+    let client = match observe_read_only_daemon().await? {
+        ObservedDaemon::Running { client, .. } => client,
+        ObservedDaemon::Unavailable { reason, hint } => {
+            return Err(print_unavailable_and_error(&reason, &hint));
+        }
+    };
+
+    let timeout = std::time::Duration::from_millis(timeout_ms.max(1));
+    let interval = std::time::Duration::from_millis(interval_ms.max(1));
+    let started = std::time::Instant::now();
+    let mut saw_matching_task = false;
+
+    loop {
+        let task = client.tasks_current().await?;
+        if is_matching_task(task.as_ref(), expected_task_id) {
+            saw_matching_task = true;
+        }
+
+        match decide_wait_outcome(task.as_ref(), expected_task_id, saw_matching_task) {
+            WaitDecision::Continue => {}
+            WaitDecision::SuccessIdle => {
+                emit_success(&serde_json::json!({
+                    "ok": true,
+                    "task": null,
+                    "reason": "idle",
+                }))?;
+                return Ok(());
+            }
+            WaitDecision::Success { task } => {
+                emit_success(&serde_json::json!({
+                    "ok": true,
+                    "task": task,
+                }))?;
+                return Ok(());
+            }
+            WaitDecision::Failed { message } => {
+                return Err(MeloError::Message(format!("runtime_task_failed:{message}")));
+            }
+            WaitDecision::MismatchedTask { expected, actual } => {
+                return Err(MeloError::Message(format!(
+                    "api_error:1:task_id_mismatch:expected={expected}:actual={actual}"
+                )));
+            }
+        }
+
+        if started.elapsed() >= timeout {
+            return Err(MeloError::Message(format!(
+                "timeout:runtime_task_wait:timeout_ms={timeout_ms}"
+            )));
+        }
+
+        tokio::time::sleep(interval).await;
+    }
 }
 
 /// 生成目录扫描启动阶段要输出给 CLI 的提示行。

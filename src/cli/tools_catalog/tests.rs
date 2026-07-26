@@ -90,3 +90,16 @@ fn bootstrap_and_track_content_are_read_only_no_audio() {
     assert!(!content.starts_server_audio);
     assert_eq!(content.openapi_path.as_deref(), Some("/api/tracks/content"));
 }
+
+#[test]
+fn tasks_show_and_wait_are_read_only_no_audio() {
+    let show = find_tool("tasks.show").expect("tasks.show");
+    assert!(show.needs_daemon);
+    assert!(!show.starts_server_audio);
+    assert_eq!(show.openapi_path.as_deref(), Some("/api/tasks/current"));
+
+    let wait = find_tool("tasks.wait").expect("tasks.wait");
+    assert!(wait.needs_daemon);
+    assert!(!wait.starts_server_audio);
+    assert!(wait.side_effects.iter().any(|s| s.contains("poll")));
+}
