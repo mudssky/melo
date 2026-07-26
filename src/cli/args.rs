@@ -354,6 +354,12 @@ pub enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    #[command(
+        about = "List machine-readable CLI tools for Agent/MCP discovery",
+        long_about = "Print the static tools catalog (name, args, openapi_path, playback semantics). Agents should call `melo tools --format json` before inventing commands. Prefer global `--format json` over ad-hoc flags.",
+        after_help = "Examples:\n  melo tools --format json\n  melo --json tools\n  melo tools --format json | jq '.tools[] | select(.name==\"next\") | .starts_server_audio'"
+    )]
+    Tools,
 }
 
 /// 配置维护子命令。

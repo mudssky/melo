@@ -592,6 +592,10 @@ async fn run_clap(
         Some(Command::Config { command }) => {
             crate::cli::config::run_config_command(command).await?;
         }
+        Some(Command::Tools) => {
+            // 静态表，不依赖 daemon；供 Agent/MCP 发现命令与出声语义。
+            emit_success(&crate::cli::tools_catalog::list_tools_catalog())?;
+        }
         _ => {}
     }
 
