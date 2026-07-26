@@ -12,6 +12,33 @@ export type LocalAudioViewState = {
 }
 
 /**
+ * current_song 变化时如何驱动 local audio 的纯决策（禁止盲目 pause）。
+ *
+ * @param loadedSongId 控制器已绑定的 songId
+ * @param currentSongId 快照当前曲；null/undefined 表示无当前曲
+ * @param hasPlayIntent 用户是否希望出声
+ * @param isPlaying 控制器是否正在播
+ * @returns load 计划；`null` 表示不动（含「无当前曲也不 pause」）
+ */
+export function resolveLocalSongLoadPlan(
+  loadedSongId: number | null,
+  currentSongId: number | null | undefined,
+  hasPlayIntent: boolean,
+  isPlaying: boolean,
+): { songId: number; autoplay: boolean } | null {
+  if (currentSongId == null) {
+    return null
+  }
+  if (loadedSongId === currentSongId) {
+    return null
+  }
+  return {
+    songId: currentSongId,
+    autoplay: hasPlayIntent || isPlaying,
+  }
+}
+
+/**
  * 将 store 的 mode / current_song 与 HTMLAudio 对齐。
  *
  * 注意：切歌/点播的 play 由 playNow 与 commandNext/Prev/Toggle 显式驱动；
@@ -57,16 +84,14 @@ export function useLocalAudio(): LocalAudioViewState {
       return
     }
 
-    if (currentSongId == null) {
-      // 无当前曲：不在这里 pause（避免与点播竞态）；由清空队列等命令显式 pause
-      return
-    }
-
-    // 仅当控制器尚未绑定该曲时同步 src；是否 play 看 intent / 已在播
-    if (localAudioController.getLoadedSongId() !== currentSongId) {
-      const shouldAutoplay =
-        localAudioController.hasPlayIntent() || localAudioController.isPlaying()
-      localAudioController.loadSong(currentSongId, shouldAutoplay)
+    const plan = resolveLocalSongLoadPlan(
+      localAudioController.getLoadedSongId(),
+      currentSongId,
+      localAudioController.hasPlayIntent(),
+      localAudioController.isPlaying(),
+    )
+    if (plan) {
+      localAudioController.loadSong(plan.songId, plan.autoplay)
     }
   }, [mode, currentSongId])
 

@@ -3,7 +3,7 @@
   "name": "web-playback-hardening",
   "title": "Web 播放状态机硬化与回归",
   "description": "固化 local/remote 语义、断线重连、进度/切歌边界；补回归用例。Wave0。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
