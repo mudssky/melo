@@ -432,6 +432,19 @@ pub enum Command {
         #[command(subcommand)]
         command: TasksCommand,
     },
+    #[command(
+        about = "Subscribe to daemon WebSocket events as NDJSON on stdout",
+        long_about = "Subscribe to library/playlists/(optional)player WebSocket streams and print one compact NDJSON line per event: {\"ok\":true,\"stream\":\"library\",\"event\":{...}}. Forces stream mode (ignores --format pretty). Prefer this over polling/sleep for library changes. Ctrl+C exits 0. Daemon down/disconnect exits 3.",
+        after_help = "Examples:\n  melo watch\n  melo watch --events library,playlists\n  melo watch --events library,player --max-events 1\n  melo watch --events library  # then run library scan in another terminal"
+    )]
+    Watch {
+        /// 事件种类：library,playlists,player（逗号分隔）。
+        #[arg(long, value_delimiter = ',', default_value = "library,playlists")]
+        events: Vec<String>,
+        /// 收到 N 条事件后退出（脚本/测试）；默认持续到 Ctrl+C。
+        #[arg(long = "max-events")]
+        max_events: Option<u64>,
+    },
 }
 
 /// 配置维护子命令。

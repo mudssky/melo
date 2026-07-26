@@ -103,3 +103,16 @@ fn tasks_show_and_wait_are_read_only_no_audio() {
     assert!(!wait.starts_server_audio);
     assert!(wait.side_effects.iter().any(|s| s.contains("poll")));
 }
+
+#[test]
+fn watch_is_long_running_read_only_stream() {
+    let watch = find_tool("watch").expect("watch");
+    assert!(watch.needs_daemon);
+    assert!(!watch.starts_server_audio);
+    assert!(
+        watch
+            .side_effects
+            .iter()
+            .any(|s| s == "long_running_stream")
+    );
+}

@@ -130,7 +130,7 @@ pub fn list_tools_catalog() -> ToolsCatalog {
 /// # 返回值
 /// - `Vec<ToolSpec>`：工具列表
 pub fn all_tools() -> Vec<ToolSpec> {
-    let mut tools = Vec::with_capacity(64);
+    let mut tools = Vec::with_capacity(72);
     tools.extend(playback_tools());
     tools.extend(session_content_tools());
     tools.extend(queue_tools());
@@ -140,6 +140,7 @@ pub fn all_tools() -> Vec<ToolSpec> {
     tools.extend(daemon_tools());
     tools.extend(db_tools());
     tools.extend(runtime_task_tools());
+    tools.extend(watch_tools());
     tools.extend(meta_tools());
     tools
 }
@@ -900,6 +901,33 @@ fn runtime_task_tools() -> Vec<ToolSpec> {
             t
         },
     ]
+}
+
+/// 长连接事件订阅（NDJSON）。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `Vec<ToolSpec>`
+fn watch_tools() -> Vec<ToolSpec> {
+    vec![{
+        let mut t = tool(
+            "watch",
+            "melo watch [--events library,playlists[,player]] [--max-events N]",
+            "Subscribe to daemon WS events and print NDJSON lines (long-running stream)",
+        );
+        t.args = vec![
+            ArgSpec::new("events", "string[]", false).with_summary("library,playlists,player"),
+            ArgSpec::new("max_events", "u64", false).with_summary("exit after N events"),
+        ];
+        t.openapi_path = Some("/api/ws/library".into());
+        t.http_method = Some("GET".into());
+        t.needs_daemon = true;
+        t.starts_server_audio = false;
+        t.side_effects = vec!["long_running_stream".into()];
+        t
+    }]
 }
 
 /// 元命令（catalog 自身）。

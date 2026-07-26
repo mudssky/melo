@@ -662,6 +662,10 @@ async fn run_clap(
         }) => {
             run_tasks_wait(timeout_ms, interval_ms, task_id.as_deref()).await?;
         }
+        Some(Command::Watch { events, max_events }) => {
+            // 流式 NDJSON：不走 emit_success 数组包装。
+            crate::cli::watch::run_watch(&events, max_events).await?;
+        }
         _ => {}
     }
 
