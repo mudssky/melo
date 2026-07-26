@@ -63,6 +63,12 @@ pub struct DaemonSettings {
     pub port_search_limit: u16,
     /// docs 对外可见性策略。
     pub docs: DaemonDocsMode,
+    /// 显式 CORS 允许的 Origin 列表（含 scheme/host/port）。
+    ///
+    /// - 非空：精确 allowlist（生产推荐）
+    /// - 空且 host 为 loopback：使用本地 Vite/Tauri 开发谓词
+    /// - 空且 host 非 loopback：拒绝跨域，迫使运维填写列表
+    pub cors_origins: Vec<String>,
 }
 
 impl Default for DaemonSettings {
@@ -72,6 +78,7 @@ impl Default for DaemonSettings {
             base_port: 38123,
             port_search_limit: 32,
             docs: DaemonDocsMode::Local,
+            cors_origins: Vec::new(),
         }
     }
 }
@@ -740,6 +747,8 @@ impl Settings {
             .set_default("daemon.port_search_limit", 32)
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("daemon.docs", DaemonDocsMode::Local.as_str())
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("daemon.cors_origins", Vec::<String>::new())
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("logging.level", LoggingLevel::Warning.as_str())
             .map_err(|err| MeloError::Message(err.to_string()))?

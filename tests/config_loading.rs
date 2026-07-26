@@ -348,3 +348,28 @@ fn settings_auth_debug_redacts_token() {
     assert!(rendered.contains("***"));
     assert!(!rendered.contains("super-secret"));
 }
+
+#[test]
+fn settings_load_daemon_cors_origins_allowlist() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("config.toml");
+    fs::write(
+        &path,
+        r#"
+[daemon]
+host = "0.0.0.0"
+cors_origins = ["https://music.example.com", "http://192.168.1.10:5173"]
+"#,
+    )
+    .unwrap();
+
+    let settings = Settings::load_from_path(&path).unwrap();
+    assert_eq!(settings.daemon.host, "0.0.0.0");
+    assert_eq!(
+        settings.daemon.cors_origins,
+        vec![
+            "https://music.example.com".to_string(),
+            "http://192.168.1.10:5173".to_string()
+        ]
+    );
+}

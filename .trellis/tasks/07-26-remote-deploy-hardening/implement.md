@@ -60,11 +60,11 @@ cargo test -p melo -- cors
 
 ## 完成定义
 
-- [ ] cors 可配置且生产不会反射任意 Origin  
-- [ ] 文档一页可跟做 + Caddy 示例  
-- [ ] 启动日志无 secret  
-- [ ] 与 auth 硬规则交叉说明完整  
-- [ ] relatedFiles 更新  
+- [x] cors 可配置且生产不会反射任意 Origin  
+- [x] 文档一页可跟做 + Caddy 示例  
+- [x] 启动日志无 secret  
+- [x] 与 auth 硬规则交叉说明完整  
+- [x] relatedFiles 更新  
 
 ## 完成非目标
 

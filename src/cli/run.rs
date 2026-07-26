@@ -717,6 +717,14 @@ async fn run_daemon_server() -> MeloResult<()> {
     let listener_addr = listener
         .local_addr()
         .map_err(|err| crate::core::error::MeloError::Message(err.to_string()))?;
+    let cors_mode = crate::daemon::server::resolve_cors_mode(&settings.daemon);
+    tracing::info!(
+        target: "melo::daemon",
+        bind = %listener_addr,
+        auth_enabled = settings.auth.enabled,
+        cors_mode = cors_mode.as_str(),
+        "daemon_listening"
+    );
     let state = crate::daemon::app::AppState::new().await?;
     let shutdown_state = state.clone();
     crate::daemon::registry::store_registration(&state.daemon_registration(listener_addr)).await?;

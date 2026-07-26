@@ -5,7 +5,9 @@
 path = "melo.db"
 
 [daemon]
-# Daemon 默认监听主机。
+# Daemon 默认监听主机。保持 127.0.0.1 为安全默认（仅本机）。
+# 局域网示例：host = "0.0.0.0"  —— 必须同时启用 [auth]（否则启动失败）。
+# 公网推荐：host 仍绑 127.0.0.1，由 Caddy/Nginx 反代并终结 TLS（见 docs/deploy-remote.md）。
 host = "127.0.0.1"
 # Daemon 首选基础端口。
 base_port = 38123
@@ -13,6 +15,15 @@ base_port = 38123
 port_search_limit = 32
 # 文档访问策略：disabled / local / network。
 docs = "local"
+# CORS 允许的 Origin 列表（完整 scheme+host+port）。
+# - 空 + host 为 loopback：本地 Vite/Tauri 开发谓词（dev_predicate）
+# - 空 + host 非 loopback：拒绝跨域（deny_cross_origin），须填写本列表
+# - 非空：精确 allowlist（生产 / 手机浏览器推荐）
+# 本机开发可保持空；局域网示例：
+# cors_origins = ["http://192.168.1.10:5173"]
+# 反代后示例：
+# cors_origins = ["https://music.example.com"]
+cors_origins = []
 
 [auth]
 # 是否启用 HTTP/WS Bearer 鉴权。默认 false，仅适合 loopback 本地开发。
