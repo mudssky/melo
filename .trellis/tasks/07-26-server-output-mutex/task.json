@@ -1,0 +1,28 @@
+{
+  "id": "server-output-mutex",
+  "name": "server-output-mutex",
+  "title": "服务器出声控制权互斥",
+  "description": "remote 出声同时仅一 controller；UI 显示占用方；抢权策略。P1。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

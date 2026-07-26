@@ -1,0 +1,28 @@
+{
+  "id": "remote-deploy-hardening",
+  "name": "remote-deploy-hardening",
+  "title": "远端部署绑定/CORS/TLS 文档与开关",
+  "description": "bind 面、CORS、反代 TLS 生产约定与配置项；不含自签 CA 产品。P0 文档+最小配置。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

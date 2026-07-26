@@ -1,0 +1,28 @@
+{
+  "id": "service-discovery-mdns",
+  "name": "service-discovery-mdns",
+  "title": "局域网服务发现（mDNS/文档主机名）",
+  "description": "可选 mDNS 广播或固定主机名文档；Web 可发现基址。P2。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

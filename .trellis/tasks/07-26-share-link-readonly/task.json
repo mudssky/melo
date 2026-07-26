@@ -1,0 +1,28 @@
+{
+  "id": "share-link-readonly",
+  "name": "share-link-readonly",
+  "title": "只读分享链接（过期）",
+  "description": "外网只读听/看库的有时限链接。P3 远景。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P3",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

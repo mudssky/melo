@@ -1,0 +1,28 @@
+{
+  "id": "guest-permission-tiers",
+  "name": "guest-permission-tiers",
+  "title": "访客只读与主人权限分级",
+  "description": "token 角色：listen-only vs admin（扫库/整理）。P3。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P3",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

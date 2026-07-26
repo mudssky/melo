@@ -1,0 +1,28 @@
+{
+  "id": "daemon-auth",
+  "name": "daemon-auth",
+  "title": "Daemon API 鉴权（Token/密码）",
+  "description": "HTTP/WS 强制鉴权；禁止无认证绑非 loopback；配置与错误码。远端多设备 P0。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}

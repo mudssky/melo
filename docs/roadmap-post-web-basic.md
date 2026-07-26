@@ -55,3 +55,16 @@ Wave3：Web/库稳后再做
 **本树不重复立项「再实现一遍」**，只跟进验收后的下一刀：硬化、接线、产品深度。
 
 详细契约与文件归属见父任务 `prd.md` / `design.md` / `implement.md`。
+
+## 并行轨：Agent / CLI / MCP
+
+控制面与 Agent 面**不在本树实现**，见：
+
+- 备忘：`docs/roadmap-agent-cli-mcp.md`
+- 任务树：`.trellis/tasks/07-26-agent-cli-mcp-roadmap/`
+
+与本树共享播放出声语义表与 OpenAPI；`src/cli/**` / MCP 由该树独占文件所有权。
+
+## 相关
+
+- 远端多设备：`docs/roadmap-remote-multi-device.md`（`07-26-remote-multi-device`）
