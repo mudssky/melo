@@ -13,6 +13,8 @@ const DAEMON_PROBE_TIMEOUT_MS: u64 = 500;
 pub struct ApiClient {
     client: reqwest::Client,
     base_url: String,
+    /// 可选 Bearer token（来自 MELO_API_TOKEN）。
+    api_token: Option<String>,
 }
 
 impl ApiClient {
@@ -27,6 +29,7 @@ impl ApiClient {
         Self {
             client: build_client(None),
             base_url,
+            api_token: api_token_from_env(),
         }
     }
 
@@ -43,6 +46,7 @@ impl ApiClient {
                 DAEMON_PROBE_TIMEOUT_MS,
             ))),
             base_url,
+            api_token: api_token_from_env(),
         }
     }
 
@@ -84,6 +88,20 @@ impl ApiClient {
         &self.base_url
     }
 
+    /// 在请求上附加 Authorization Bearer（若配置了 token）。
+    ///
+    /// # 参数
+    /// - `request`：原始请求构造器
+    ///
+    /// # 返回值
+    /// - `reqwest::RequestBuilder`：可能带鉴权头的请求
+    fn with_auth(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        match &self.api_token {
+            Some(token) => request.header("Authorization", format!("Bearer {token}")),
+            None => request,
+        }
+    }
+
     /// 发送请求并统一解包 API 响应壳。
     ///
     /// # 参数
@@ -95,7 +113,8 @@ impl ApiClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        let response = request
+        let response = self
+            .with_auth(request)
             .send()
             .await
             .map_err(|err| MeloError::Message(format!("error sending request: {err}")))?;
@@ -139,7 +158,8 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<()>`：调用结果
     async fn send_and_decode_empty(&self, request: reqwest::RequestBuilder) -> MeloResult<()> {
-        let response = request
+        let response = self
+            .with_auth(request)
             .send()
             .await
             .map_err(|err| MeloError::Message(format!("error sending request: {err}")))?;
@@ -535,4 +555,18 @@ fn build_client(timeout: Option<std::time::Duration>) -> reqwest::Client {
     }
 
     builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+/// 从环境变量读取可选 API token。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `Option<String>`：非空 `MELO_API_TOKEN` 时返回 Some
+fn api_token_from_env() -> Option<String> {
+    std::env::var("MELO_API_TOKEN")
+        .ok()
+        .map(|token| token.trim().to_string())
+        .filter(|token| !token.is_empty())
 }

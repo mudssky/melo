@@ -1,0 +1,92 @@
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+use axum::http::{HeaderMap, HeaderValue, header};
+
+use crate::core::config::settings::AuthSettings;
+use crate::daemon::auth::{
+    assert_auth_for_bind, constant_time_eq, extract_bearer_token, is_authorized,
+};
+
+#[test]
+fn constant_time_eq_matches_equal_tokens() {
+    assert!(constant_time_eq("secret", "secret"));
+    assert!(!constant_time_eq("secret", "Secret"));
+    assert!(!constant_time_eq("secret", "secre"));
+}
+
+#[test]
+fn extract_bearer_token_parses_header() {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::AUTHORIZATION,
+        HeaderValue::from_static("Bearer abc123"),
+    );
+    assert_eq!(extract_bearer_token(&headers), Some("abc123"));
+}
+
+#[test]
+fn is_authorized_short_circuits_when_disabled() {
+    let auth = AuthSettings {
+        enabled: false,
+        token: "secret".to_string(),
+    };
+    assert!(is_authorized(&auth, &HeaderMap::new()));
+}
+
+#[test]
+fn is_authorized_requires_matching_bearer_when_enabled() {
+    let auth = AuthSettings {
+        enabled: true,
+        token: "secret".to_string(),
+    };
+    assert!(!is_authorized(&auth, &HeaderMap::new()));
+
+    let mut wrong = HeaderMap::new();
+    wrong.insert(
+        header::AUTHORIZATION,
+        HeaderValue::from_static("Bearer wrong"),
+    );
+    assert!(!is_authorized(&auth, &wrong));
+
+    let mut ok = HeaderMap::new();
+    ok.insert(
+        header::AUTHORIZATION,
+        HeaderValue::from_static("Bearer secret"),
+    );
+    assert!(is_authorized(&auth, &ok));
+}
+
+#[test]
+fn assert_auth_for_bind_allows_loopback_without_auth() {
+    let auth = AuthSettings::default();
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 38123);
+    assert!(assert_auth_for_bind(addr, &auth).is_ok());
+}
+
+#[test]
+fn assert_auth_for_bind_rejects_non_loopback_without_auth() {
+    let auth = AuthSettings::default();
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 38123);
+    let err = assert_auth_for_bind(addr, &auth).unwrap_err().to_string();
+    assert!(err.contains("auth_required_for_non_loopback_bind"));
+}
+
+#[test]
+fn assert_auth_for_bind_rejects_enabled_empty_token_on_lan() {
+    let auth = AuthSettings {
+        enabled: true,
+        token: "   ".to_string(),
+    };
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)), 38123);
+    assert!(assert_auth_for_bind(addr, &auth).is_err());
+}
+
+#[test]
+fn assert_auth_for_bind_allows_non_loopback_with_token() {
+    let auth = AuthSettings {
+        enabled: true,
+        token: "secret".to_string(),
+    };
+    let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 38123);
+    assert!(assert_auth_for_bind(addr, &auth).is_ok());
+}

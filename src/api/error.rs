@@ -63,6 +63,21 @@ impl ApiError {
             msg: msg.into(),
         }
     }
+
+    /// 创建未授权错误（HTTP 401 / code=1401）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：统一 unauthorized envelope，不回显期望 token
+    pub fn unauthorized() -> Self {
+        Self {
+            status: StatusCode::UNAUTHORIZED,
+            code: 1401,
+            msg: "unauthorized".to_string(),
+        }
+    }
 }
 
 impl From<MeloError> for ApiError {

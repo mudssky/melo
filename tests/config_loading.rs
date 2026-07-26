@@ -281,3 +281,70 @@ jump_top = ["home", ["g", "g"]]
         melo::core::config::settings::TuiBindingSpec::Chord("tab".to_string())
     );
 }
+
+#[test]
+fn settings_auth_defaults_to_disabled_empty_token() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("config.toml");
+    fs::write(&path, "[database]\npath = \"melo.db\"\n").unwrap();
+    let settings = Settings::load_from_path(&path).unwrap();
+    assert!(!settings.auth.enabled);
+    assert_eq!(settings.auth.token, "");
+}
+
+#[test]
+fn settings_load_auth_section_from_toml() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("config.toml");
+    fs::write(
+        &path,
+        r#"
+[auth]
+enabled = true
+token = "from-file"
+"#,
+    )
+    .unwrap();
+    let settings = Settings::load_from_path(&path).unwrap();
+    assert!(settings.auth.enabled);
+    assert_eq!(settings.auth.token, "from-file");
+}
+
+#[test]
+fn settings_melo_api_token_env_overrides_and_enables_auth() {
+    let _guard = env_lock();
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("config.toml");
+    fs::write(
+        &path,
+        r#"
+[auth]
+enabled = false
+token = "from-file"
+"#,
+    )
+    .unwrap();
+
+    // SAFETY: 测试串行持有 env_lock，避免并行污染。
+    unsafe {
+        std::env::set_var("MELO_API_TOKEN", "from-env");
+    }
+    let settings = Settings::load_from_path(&path).unwrap();
+    unsafe {
+        std::env::remove_var("MELO_API_TOKEN");
+    }
+
+    assert!(settings.auth.enabled);
+    assert_eq!(settings.auth.token, "from-env");
+}
+
+#[test]
+fn settings_auth_debug_redacts_token() {
+    let auth = melo::core::config::settings::AuthSettings {
+        enabled: true,
+        token: "super-secret".to_string(),
+    };
+    let rendered = format!("{auth:?}");
+    assert!(rendered.contains("***"));
+    assert!(!rendered.contains("super-secret"));
+}

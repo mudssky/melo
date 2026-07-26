@@ -8,7 +8,9 @@ use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
+use crate::api::error::ApiError;
 use crate::daemon::app::AppState;
+use crate::daemon::auth::{auth_middleware, is_authorized};
 
 /// 构建 daemon 路由。
 ///
@@ -18,14 +20,17 @@ use crate::daemon::app::AppState;
 /// # 返回值
 /// - `Router`：Axum 路由
 pub fn router(state: AppState) -> Router {
-    let mut router = Router::new()
+    // health 保持匿名，便于反代探活。
+    let public = Router::new().route(
+        "/api/system/health",
+        axum::routing::get(crate::api::system::health),
+    );
+
+    // HTTP 业务路由走 Bearer 中间件；WS 在 handler 内按统一三通道鉴权。
+    let protected = Router::new()
         .route(
             "/api/bootstrap",
             axum::routing::get(crate::api::bootstrap::show),
-        )
-        .route(
-            "/api/system/health",
-            axum::routing::get(crate::api::system::health),
         )
         .route(
             "/api/system/status",
@@ -165,7 +170,6 @@ pub fn router(state: AppState) -> Router {
             "/api/playlists/{name}/load",
             axum::routing::post(crate::api::playlist::load),
         )
-        // /api/library/* — owned by phase1-library-surface
         .route(
             "/api/library/scan",
             axum::routing::post(crate::api::library::scan),
@@ -231,6 +235,12 @@ pub fn router(state: AppState) -> Router {
             "/api/tracks/refresh",
             axum::routing::get(crate::api::track::refresh),
         )
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ));
+
+    let websocket = Router::new()
         .route(
             "/api/ws/player",
             axum::routing::get(crate::api::ws::player_updates),
@@ -250,7 +260,11 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/ws/playlists",
             axum::routing::get(crate::api::ws::playlist_updates),
-        )
+        );
+
+    let mut router = public
+        .merge(protected)
+        .merge(websocket)
         .layer(build_cors_layer())
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
@@ -310,7 +324,6 @@ fn build_cors_layer() -> CorsLayer {
 ///
 /// # 参数
 /// - `state`：应用状态
-/// - `addr`：连接来源地址
 /// - `request`：原始请求
 /// - `next`：后续中间件
 ///
@@ -332,8 +345,17 @@ async fn docs_guard(State(state): State<AppState>, request: Request, next: Next)
             if !addr.ip().is_loopback() {
                 return StatusCode::FORBIDDEN.into_response();
             }
+            // local 模式：loopback 可匿名查看 docs，即使 auth.enabled。
             next.run(request).await
         }
-        crate::core::config::settings::DaemonDocsMode::Network => next.run(request).await,
+        crate::core::config::settings::DaemonDocsMode::Network => {
+            // network 模式：鉴权开启时要求 Bearer，避免 schema 暴露管理面。
+            if state.settings.auth.enabled
+                && !is_authorized(&state.settings.auth, request.headers())
+            {
+                return ApiError::unauthorized().into_response();
+            }
+            next.run(request).await
+        }
     }
 }

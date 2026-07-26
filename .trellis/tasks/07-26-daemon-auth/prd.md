@@ -27,12 +27,12 @@
 - 改出声 skip/select 语义
 
 ## 验收
-- [ ] enabled 时无 token → 401
-- [ ] 正确 token → 200
-- [ ] health 在 enabled 下仍可匿名
-- [ ] 非 loopback + enabled=false 或空 token → **启动失败**
-- [ ] WS 拒绝无凭证连接（按 design 通道）
-- [ ] 集成测试 + OpenAPI scheme
+- [x] enabled 时无 token → 401
+- [x] 正确 token → 200
+- [x] health 在 enabled 下仍可匿名
+- [x] 非 loopback + enabled=false 或空 token → **启动失败**
+- [x] WS 拒绝无凭证连接（按 design 通道）
+- [x] 集成测试 + OpenAPI scheme
 
 ## 参考
 - 父 design §1–2  

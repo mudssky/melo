@@ -76,6 +76,28 @@ impl Default for DaemonSettings {
     }
 }
 
+/// API 鉴权配置（静态 Bearer token）。
+///
+/// `MELO_API_TOKEN` 非空时会在加载阶段覆盖 `token`，并强制 `enabled=true`，
+/// 避免部署只注入密钥却忘记打开鉴权开关。
+#[derive(Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AuthSettings {
+    /// 是否启用 HTTP/WS 鉴权。
+    pub enabled: bool,
+    /// 静态 Bearer token；勿写入日志或错误响应。
+    pub token: String,
+}
+
+impl std::fmt::Debug for AuthSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthSettings")
+            .field("enabled", &self.enabled)
+            .field("token", &if self.token.is_empty() { "" } else { "***" })
+            .finish()
+    }
+}
+
 /// 日志等级配置。
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -650,6 +672,9 @@ pub struct Settings {
     /// Daemon 配置。
     #[serde(default)]
     pub daemon: DaemonSettings,
+    /// API 鉴权配置。
+    #[serde(default)]
+    pub auth: AuthSettings,
     /// 日志配置。
     #[serde(default)]
     pub logging: LoggingSettings,
@@ -783,6 +808,10 @@ impl Settings {
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("plugins.enabled", false)
             .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("auth.enabled", false)
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .set_default("auth.token", "")
+            .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("plugins.dirs", vec!["plugins".to_string()])
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("plugins.fuel", 1_000_000u64)
@@ -803,6 +832,15 @@ impl Settings {
             });
         settings.database.path = Utf8PathBuf::from_path_buf(resolved_db)
             .map_err(|_| MeloError::Message("database path must be utf-8".to_string()))?;
+
+        // 部署注入密钥时自动启用鉴权；仅覆盖 token 会留下 enabled=false 的危险窗口。
+        if let Ok(token) = std::env::var("MELO_API_TOKEN") {
+            let token = token.trim();
+            if !token.is_empty() {
+                settings.auth.token = token.to_string();
+                settings.auth.enabled = true;
+            }
+        }
 
         Ok(settings)
     }
