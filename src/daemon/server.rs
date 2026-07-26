@@ -203,6 +203,26 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::player::seek),
         )
         .route(
+            "/api/player/output/status",
+            axum::routing::get(crate::api::player_output::output_status),
+        )
+        .route(
+            "/api/player/output/acquire",
+            axum::routing::post(crate::api::player_output::output_acquire),
+        )
+        .route(
+            "/api/player/output/release",
+            axum::routing::post(crate::api::player_output::output_release),
+        )
+        .route(
+            "/api/player/output/heartbeat",
+            axum::routing::post(crate::api::player_output::output_heartbeat),
+        )
+        .route(
+            "/api/player/output/steal",
+            axum::routing::post(crate::api::player_output::output_steal),
+        )
+        .route(
             "/api/queue/add",
             axum::routing::post(crate::api::queue::add),
         )

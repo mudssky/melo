@@ -57,6 +57,23 @@ pub fn resolve_playback_scope(headers: &HeaderMap) -> Result<PlaybackScope, ApiE
     }
 }
 
+/// 读取可选的 `X-Melo-Client-Id`（校验通过才返回）。
+///
+/// # 参数
+/// - `headers`：HTTP 请求头
+///
+/// # 返回值
+/// - `Result<Option<String>, ApiError>`：无头为 None；非法为 400
+pub fn optional_client_id(headers: &HeaderMap) -> Result<Option<String>, ApiError> {
+    match header_str(headers, HEADER_CLIENT_ID)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(id) => Ok(Some(validate_client_id(id)?)),
+        None => Ok(None),
+    }
+}
+
 /// 校验 client_id 长度与字符集（宽松 UUID/可打印标识）。
 ///
 /// # 参数

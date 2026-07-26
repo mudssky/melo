@@ -6,6 +6,7 @@ pub mod library_stream;
 pub mod open;
 pub mod playback_scope;
 pub mod player;
+pub mod player_output;
 pub mod playlist;
 pub mod queue;
 pub mod response;

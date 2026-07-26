@@ -6,6 +6,7 @@ use axum::{
 
 use crate::api::response::ApiResponse;
 use crate::core::error::MeloError;
+use crate::domain::player::output_lock::{OutputHolder, OutputLockError};
 
 /// HTTP API 统一错误。
 #[derive(Debug, Clone)]
@@ -16,6 +17,8 @@ pub struct ApiError {
     pub code: i32,
     /// 对调用方稳定的错误消息。
     pub msg: String,
+    /// 可选附加数据（如 output lock holder）。
+    pub data: Option<serde_json::Value>,
 }
 
 impl ApiError {
@@ -31,6 +34,7 @@ impl ApiError {
             status: StatusCode::BAD_REQUEST,
             code: 1001,
             msg: msg.into(),
+            data: None,
         }
     }
 
@@ -46,6 +50,7 @@ impl ApiError {
             status: StatusCode::BAD_REQUEST,
             code: 1302,
             msg: msg.into(),
+            data: None,
         }
     }
 
@@ -61,6 +66,7 @@ impl ApiError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             code: 1599,
             msg: msg.into(),
+            data: None,
         }
     }
 
@@ -76,6 +82,7 @@ impl ApiError {
             status: StatusCode::UNAUTHORIZED,
             code: 1401,
             msg: "unauthorized".to_string(),
+            data: None,
         }
     }
 
@@ -91,6 +98,49 @@ impl ApiError {
             status: StatusCode::CONFLICT,
             code: 1409,
             msg: "client_scope_no_server_output".to_string(),
+            data: None,
+        }
+    }
+
+    /// 服务器出声锁被他人持有或未持有（HTTP 409 / code=1423）。
+    ///
+    /// # 参数
+    /// - `holder`：可选持有者
+    /// - `expires_in_ms`：可选剩余租约
+    ///
+    /// # 返回值
+    /// - `Self`：含 holder 短信息的 envelope
+    pub fn output_lock_held(holder: Option<&OutputHolder>, expires_in_ms: Option<u64>) -> Self {
+        Self {
+            status: StatusCode::CONFLICT,
+            code: 1423,
+            msg: "output_lock_held".to_string(),
+            data: Some(serde_json::json!({
+                "holder_client_id": holder.map(|h| h.client_id.clone()),
+                "holder_name": holder.and_then(|h| h.name.clone()),
+                "expires_in_ms": expires_in_ms,
+            })),
+        }
+    }
+
+    /// 禁止 steal（HTTP 403 / code=1424）。
+    ///
+    /// # 参数
+    /// - `holder`：当前持有者
+    /// - `expires_in_ms`：剩余租约
+    ///
+    /// # 返回值
+    /// - `Self`：稳定 envelope
+    pub fn output_steal_forbidden(holder: &OutputHolder, expires_in_ms: u64) -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            code: 1424,
+            msg: "output_steal_forbidden".to_string(),
+            data: Some(serde_json::json!({
+                "holder_client_id": holder.client_id,
+                "holder_name": holder.name,
+                "expires_in_ms": expires_in_ms,
+            })),
         }
     }
 }
@@ -105,28 +155,63 @@ impl From<MeloError> for ApiError {
                 status: StatusCode::CONFLICT,
                 code: 1201,
                 msg: message,
+                data: None,
             },
             MeloError::Message(message) if message == "queue index out of range" => Self {
                 status: StatusCode::BAD_REQUEST,
                 code: 1102,
                 msg: "invalid_queue_index".to_string(),
+                data: None,
             },
             MeloError::Message(message) if message == "queue is empty" => Self {
                 status: StatusCode::CONFLICT,
                 code: 1201,
                 msg: "queue_empty".to_string(),
+                data: None,
             },
             MeloError::Message(message) if message == "queue has no next item" => Self {
                 status: StatusCode::CONFLICT,
                 code: 1202,
                 msg: "queue_no_next".to_string(),
+                data: None,
             },
             MeloError::Message(message) if message == "queue has no previous item" => Self {
                 status: StatusCode::CONFLICT,
                 code: 1202,
                 msg: "queue_no_prev".to_string(),
+                data: None,
             },
             MeloError::Message(message) => Self::internal(message),
+        }
+    }
+}
+
+impl From<OutputLockError> for ApiError {
+    fn from(value: OutputLockError) -> Self {
+        match value {
+            OutputLockError::HeldByOther {
+                holder,
+                expires_in_ms,
+            }
+            | OutputLockError::NotController {
+                holder: Some(holder),
+                expires_in_ms: Some(expires_in_ms),
+            } => Self::output_lock_held(Some(&holder), Some(expires_in_ms)),
+            OutputLockError::NotController {
+                holder,
+                expires_in_ms,
+            } => Self::output_lock_held(holder.as_ref(), expires_in_ms),
+            OutputLockError::StealForbidden {
+                holder,
+                expires_in_ms,
+            } => Self::output_steal_forbidden(&holder, expires_in_ms),
+            OutputLockError::NotHolder => Self {
+                status: StatusCode::CONFLICT,
+                code: 1423,
+                msg: "output_lock_not_holder".to_string(),
+                data: None,
+            },
+            OutputLockError::Poisoned => Self::internal("output_lock_poisoned"),
         }
     }
 }
@@ -138,7 +223,7 @@ impl IntoResponse for ApiError {
             Json(ApiResponse::<serde_json::Value> {
                 code: self.code,
                 msg: self.msg,
-                data: None,
+                data: self.data,
             }),
         )
             .into_response()

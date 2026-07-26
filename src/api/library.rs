@@ -357,6 +357,7 @@ pub async fn show_song(
             status: axum::http::StatusCode::NOT_FOUND,
             code: 1404,
             msg: format!("song_not_found:{song_id}"),
+            data: None,
         })?;
 
     Ok(Json(ApiResponse::ok(LibrarySongDetail {
@@ -640,6 +641,7 @@ pub async fn song_lyrics(
                 status: axum::http::StatusCode::NOT_FOUND,
                 code: 1404,
                 msg,
+                data: None,
             }
         } else {
             ApiError::from(err)
@@ -702,6 +704,7 @@ pub async fn artwork(
             status: axum::http::StatusCode::NOT_FOUND,
             code: 1404,
             msg: format!("artwork_not_found:{owner_kind}:{owner_id}"),
+            data: None,
         })?;
 
     Ok(Json(ApiResponse::ok(LibraryArtworkResponse {
@@ -760,6 +763,7 @@ pub async fn song_artwork(
             status: StatusCode::NOT_FOUND,
             code: 1404,
             msg: format!("artwork_not_found:song:{song_id}"),
+            data: None,
         })?;
 
     let range_header = headers

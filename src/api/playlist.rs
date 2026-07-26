@@ -170,6 +170,7 @@ fn map_playlist_error(err: crate::core::error::MeloError) -> ApiError {
                 status: axum::http::StatusCode::NOT_FOUND,
                 code: 1404,
                 msg: "playlist_not_found".to_string(),
+                data: None,
             }
         }
         crate::core::error::MeloError::Message(message) if message == "playlist_conflict" => {
@@ -177,6 +178,7 @@ fn map_playlist_error(err: crate::core::error::MeloError) -> ApiError {
                 status: axum::http::StatusCode::CONFLICT,
                 code: 1409,
                 msg: "playlist_conflict".to_string(),
+                data: None,
             }
         }
         crate::core::error::MeloError::Message(message) if message == "playlist_empty" => {
@@ -184,6 +186,7 @@ fn map_playlist_error(err: crate::core::error::MeloError) -> ApiError {
                 status: axum::http::StatusCode::CONFLICT,
                 code: 1409,
                 msg: "playlist_empty".to_string(),
+                data: None,
             }
         }
         other => ApiError::from(other),
@@ -268,6 +271,7 @@ pub async fn show(
             status: axum::http::StatusCode::NOT_FOUND,
             code: 1404,
             msg: "playlist_not_found".to_string(),
+            data: None,
         })?;
 
     let songs = state

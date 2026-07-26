@@ -198,13 +198,24 @@ pub async fn play_index(
     Json(request): Json<QueueIndexRequest>,
 ) -> Result<Json<ApiResponse<PlayerSnapshot>>, ApiError> {
     match resolve_playback_scope(&headers)? {
-        PlaybackScope::Server => state
-            .player
-            .play_index(request.index)
-            .await
-            .map(ApiResponse::ok)
-            .map(Json)
-            .map_err(ApiError::from),
+        PlaybackScope::Server => {
+            let client_id = crate::api::playback_scope::optional_client_id(&headers)?;
+            state
+                .output_lock
+                .ensure_controller(
+                    client_id.as_deref(),
+                    std::time::Instant::now(),
+                    state.settings.player.output_lock_ttl_secs,
+                )
+                .map_err(ApiError::from)?;
+            state
+                .player
+                .play_index(request.index)
+                .await
+                .map(ApiResponse::ok)
+                .map(Json)
+                .map_err(ApiError::from)
+        }
         PlaybackScope::Client(_) => Err(ApiError::client_scope_no_server_output()),
     }
 }
