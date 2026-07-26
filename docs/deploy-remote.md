@@ -2,7 +2,8 @@
 
 > 与 `docs/roadmap-remote-multi-device.md`、任务 `07-26-remote-deploy-hardening` / `07-26-daemon-auth` 配套。  
 > **默认安全**：`daemon.host = 127.0.0.1`，鉴权关闭仅适合本机开发。  
-> **找服务器 / 主机名**：见 [`docs/service-discovery.md`](./service-discovery.md)（发现仍须 token）。
+> **找服务器 / 主机名**：见 [`docs/service-discovery.md`](./service-discovery.md)（发现仍须 token）。  
+> **只读分享链**：见 [`docs/share-links.md`](./share-links.md)。
 
 ## 1. 威胁模型（先选场景）
 

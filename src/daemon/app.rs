@@ -173,6 +173,8 @@ pub struct AppState {
     pub library: LibraryService,
     /// 歌单服务。
     pub playlists: PlaylistService,
+    /// 只读分享链接服务。
+    pub shares: crate::domain::share::ShareService,
     /// 直接打开服务。
     pub open: Arc<crate::domain::open::service::OpenService>,
     /// 库/歌单领域事件总线。
@@ -275,6 +277,7 @@ impl AppState {
             .with_events(events.clone())
             .with_plugins(Arc::clone(&plugins));
         let playlists = PlaylistService::new(settings.clone()).with_events(events.clone());
+        let shares = crate::domain::share::ShareService::new(settings.clone());
         let runtime_tasks = Arc::new(crate::daemon::tasks::RuntimeTaskStore::new());
         let playback_context =
             Arc::new(crate::daemon::playback_context::PlayingPlaylistStore::default());
@@ -296,6 +299,7 @@ impl AppState {
             settings,
             library: library.clone(),
             playlists,
+            shares,
             open,
             events,
             plugins,

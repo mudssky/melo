@@ -78,10 +78,7 @@ fn resolve_role_prefers_admin_over_listener() {
         listener_token: "listen-tok".to_string(),
     };
     assert_eq!(resolve_role(&auth, "admin-tok"), Some(AuthRole::Admin));
-    assert_eq!(
-        resolve_role(&auth, "listen-tok"),
-        Some(AuthRole::Listener)
-    );
+    assert_eq!(resolve_role(&auth, "listen-tok"), Some(AuthRole::Listener));
     assert_eq!(resolve_role(&auth, "nope"), None);
 }
 

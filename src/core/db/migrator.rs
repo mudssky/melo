@@ -20,6 +20,7 @@ impl MigratorTrait for Migrator {
             Box::new(crate::core::db::migrations::m20260725_000004_player_session_modes::Migration),
             Box::new(crate::core::db::migrations::m20260726_000005_song_timed_lines::Migration),
             Box::new(crate::core::db::migrations::m20260726_000006_play_history::Migration),
+            Box::new(crate::core::db::migrations::m20260726_000007_share_links::Migration),
         ]
     }
 }

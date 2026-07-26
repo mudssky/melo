@@ -10,6 +10,7 @@ pub mod player_output;
 pub mod playlist;
 pub mod queue;
 pub mod response;
+pub mod shares;
 pub mod source;
 pub mod system;
 pub mod tasks;

@@ -120,6 +120,10 @@ pub struct MeResponse {
     pub role: String,
     /// 是否启用了鉴权。
     pub auth_enabled: bool,
+    /// 分享链 id（非分享主体时为 null）。
+    pub share_id: Option<String>,
+    /// 分享 scope kind。
+    pub share_scope: Option<String>,
 }
 
 /// 返回当前 token 对应角色，供 Web 藏写入口。
@@ -145,6 +149,8 @@ pub async fn me(
     Json(ApiResponse::ok(MeResponse {
         role: principal.role.as_str().to_string(),
         auth_enabled: state.settings.auth.enabled,
+        share_id: principal.share.as_ref().map(|s| s.id.clone()),
+        share_scope: principal.share.as_ref().map(|s| s.scope_kind.clone()),
     }))
 }
 
