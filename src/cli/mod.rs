@@ -10,6 +10,7 @@ pub mod import_beets;
 pub mod launch;
 pub mod library;
 pub mod observe;
+pub mod output;
 pub mod playlist;
 pub mod run;
 

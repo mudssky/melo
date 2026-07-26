@@ -3,6 +3,7 @@ use crate::cli::args::{
     PlaylistCommand, QueueCommand,
 };
 use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon, print_unavailable_and_error};
+use crate::cli::output::{emit_success, set_format};
 use crate::core::error::MeloResult;
 
 /// 解析命令行参数并交给后续子命令实现。
@@ -26,6 +27,7 @@ pub async fn run() -> MeloResult<()> {
 /// # 返回
 /// - `MeloResult<()>`：执行结果
 pub async fn run_prepared(prepared: crate::cli::global_flags::PreparedArgs) -> MeloResult<()> {
+    set_format(prepared.output_format);
     tracing::info!(target: "melo::cli::startup", "loading_settings");
     let raw_args = prepared.clap_args.clone();
     match crate::cli::dispatch::dispatch_args(&prepared.dispatch_args) {
@@ -189,14 +191,10 @@ async fn run_clap(
                 client, docs_url, ..
             } => {
                 let snapshot = client.status().await?;
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "snapshot": snapshot,
-                        "docs": docs_url,
-                    }))
-                    .unwrap()
-                );
+                emit_success(&serde_json::json!({
+                    "snapshot": snapshot,
+                    "docs": docs_url,
+                }))?;
             }
             ObservedDaemon::Unavailable { reason, hint } => {
                 return Err(print_unavailable_and_error(&reason, &hint));
@@ -207,33 +205,33 @@ async fn run_clap(
                 .await?
                 .post_json("/api/player/play")
                 .await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Pause) => {
             let snapshot = daemon_client()
                 .await?
                 .post_json("/api/player/pause")
                 .await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Toggle) => {
             let snapshot = daemon_client()
                 .await?
                 .post_json("/api/player/toggle")
                 .await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Next) => {
             let snapshot = daemon_client().await?.post_json("/api/player/next").await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Prev) => {
             let snapshot = daemon_client().await?.post_json("/api/player/prev").await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Stop) => {
             let snapshot = daemon_client().await?.post_json("/api/player/stop").await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Tui) => {
             let settings = crate::core::config::settings::Settings::load()?;
@@ -264,19 +262,19 @@ async fn run_clap(
             command: PlayerCommand::Volume { value },
         }) => {
             let snapshot = daemon_client().await?.player_volume(value).await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Player {
             command: PlayerCommand::Mute,
         }) => {
             let snapshot = daemon_client().await?.player_mute().await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Player {
             command: PlayerCommand::Unmute,
         }) => {
             let snapshot = daemon_client().await?.player_unmute().await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Player {
             command: PlayerCommand::Seek { target },
@@ -285,7 +283,7 @@ async fn run_clap(
                 .await?
                 .post_json_with_body("/api/player/seek", serde_json::json!({ "target": target }))
                 .await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Player {
             command:
@@ -295,7 +293,7 @@ async fn run_clap(
         }) => match observe_read_only_daemon().await? {
             ObservedDaemon::Running { client, .. } => {
                 let snapshot = client.player_mode_show().await?;
-                println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+                emit_success(&snapshot)?;
             }
             ObservedDaemon::Unavailable { reason, hint } => {
                 return Err(print_unavailable_and_error(&reason, &hint));
@@ -308,7 +306,7 @@ async fn run_clap(
                 },
         }) => {
             let snapshot = daemon_client().await?.player_mode_repeat(&mode).await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Player {
             command:
@@ -320,7 +318,7 @@ async fn run_clap(
                 .await?
                 .player_mode_shuffle(parse_bool_flag(&enabled))
                 .await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Queue {
             command: QueueCommand::Add { song_ids },
@@ -338,14 +336,14 @@ async fn run_clap(
                 .await?
                 .post_json_with_body("/api/queue/add", serde_json::json!({ "items": items }))
                 .await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Queue {
             command: QueueCommand::Show,
         }) => match observe_read_only_daemon().await? {
             ObservedDaemon::Running { client, .. } => {
                 let snapshot = client.queue_show().await?;
-                println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+                emit_success(&snapshot)?;
             }
             ObservedDaemon::Unavailable { reason, hint } => {
                 return Err(print_unavailable_and_error(&reason, &hint));
@@ -355,25 +353,25 @@ async fn run_clap(
             command: QueueCommand::Remove { index },
         }) => {
             let snapshot = daemon_client().await?.queue_remove(index).await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Queue {
             command: QueueCommand::Move { from, to },
         }) => {
             let snapshot = daemon_client().await?.queue_move(from, to).await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Queue {
             command: QueueCommand::Clear,
         }) => {
             let snapshot = daemon_client().await?.queue_clear().await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Queue {
             command: QueueCommand::Play { index },
         }) => {
             let snapshot = daemon_client().await?.queue_play_index(index).await?;
-            println!("{}", serde_json::to_string_pretty(&snapshot).unwrap());
+            emit_success(&snapshot)?;
         }
         Some(Command::Library { command }) => {
             let client = match &command {
@@ -544,17 +542,13 @@ async fn run_clap(
                     "orphan_count": orphan_count,
                 })
             };
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&serde_json::json!({
-                    "ok": ok,
-                    "path": settings.database.path.as_str(),
-                    "detail": detail,
-                    "session": session_report,
-                    "covers": covers,
-                }))
-                .unwrap()
-            );
+            emit_success(&serde_json::json!({
+                "ok": ok,
+                "path": settings.database.path.as_str(),
+                "detail": detail,
+                "session": session_report,
+                "covers": covers,
+            }))?;
             if !ok {
                 return Err(crate::core::error::MeloError::Message(detail));
             }
