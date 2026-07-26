@@ -39,3 +39,11 @@ fn dispatch_bootstrap_and_track_stay_in_clap_mode() {
         Dispatch::Clap
     );
 }
+
+#[test]
+fn dispatch_watch_stays_in_clap_mode() {
+    assert_eq!(
+        dispatch_args(&[OsString::from("melo"), OsString::from("watch")]),
+        Dispatch::Clap
+    );
+}

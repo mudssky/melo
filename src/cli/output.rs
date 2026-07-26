@@ -354,6 +354,7 @@ fn is_usage_message(raw: &str) -> bool {
     raw.starts_with("missing_")
         || raw.starts_with("unsupported_log_level:")
         || raw.starts_with("unsupported_output_format:")
+        || raw.starts_with("unsupported_watch_event_kind:")
         || raw.contains("requires at least one")
         || raw.starts_with("only ")
         || raw.starts_with("SQL must not")
