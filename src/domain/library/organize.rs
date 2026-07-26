@@ -12,6 +12,34 @@ pub struct OrganizePreviewRow {
     pub source_path: String,
     /// 目标路径。
     pub target_path: String,
+    /// 目标已存在且与源不同（冲突，apply 将跳过/失败）。
+    pub conflict: bool,
+    /// 源与目标相同或源文件缺失，无需移动。
+    pub skipped: bool,
+}
+
+/// 单文件 apply 失败。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrganizeFailure {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 源路径。
+    pub source_path: String,
+    /// 目标路径。
+    pub target_path: String,
+    /// 稳定错误原因。
+    pub error: String,
+}
+
+/// apply 汇总结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrganizeApplyResult {
+    /// 成功移动数。
+    pub applied: usize,
+    /// 跳过数（同路径 / 无源）。
+    pub skipped: usize,
+    /// 失败行。
+    pub failed: Vec<OrganizeFailure>,
 }
 
 /// 选择首条命中的 organize 规则。
@@ -108,4 +136,21 @@ pub fn render_target_path(
         .join(format!("{relative}.{extension}"))
         .to_string_lossy()
         .into_owned())
+}
+
+/// 比较两个路径是否指向同一位置（规范化字符串）。
+///
+/// # 参数
+/// - `left`：路径 A
+/// - `right`：路径 B
+///
+/// # 返回值
+/// - `bool`：是否视为同一路径
+pub fn paths_equal(left: &std::path::Path, right: &std::path::Path) -> bool {
+    let normalize = |path: &std::path::Path| -> String {
+        path.to_string_lossy()
+            .replace('\\', "/")
+            .to_ascii_lowercase()
+    };
+    normalize(left) == normalize(right)
 }

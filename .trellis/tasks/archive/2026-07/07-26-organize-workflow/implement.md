@@ -42,8 +42,8 @@ melo library organize apply --yes   # 仅在实验库
 - 回滚：文件需用户自行；DB `record_organized_path` 可再扫修复。
 
 ## 完成定义
-- [ ] 文档一条龙可跟做
-- [ ] apply 前必须 preview 或显式 --yes 策略写清
-- [ ] 失败有文件级原因（或明确「原子全失败」语义）
-- [ ] 测试覆盖 preview/apply 边角
-- [ ] 不引入自动定时整理
+- [x] 文档一条龙可跟做（`docs/organize-workflow.md`）
+- [x] apply 前必须 preview 或显式 --yes 策略写清
+- [x] 失败有文件级原因（`failed[]` 继续批处理）
+- [x] 测试覆盖 preview/apply 冲突与 summary
+- [x] 不引入自动定时整理

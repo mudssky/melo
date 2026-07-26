@@ -184,6 +184,23 @@ pub struct LibraryOrganizePreviewItem {
     pub source_path: String,
     /// 目标路径。
     pub target_path: String,
+    /// 目标已存在冲突。
+    pub conflict: bool,
+    /// 无需移动（同路径或源缺失）。
+    pub skipped: bool,
+}
+
+/// organize 预览汇总。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryOrganizeSummary {
+    /// 预览总行数。
+    pub total: usize,
+    /// 可移动行数（无冲突且不跳过）。
+    pub movable: usize,
+    /// 冲突行数。
+    pub conflicts: usize,
+    /// 跳过行数。
+    pub skipped: usize,
 }
 
 /// organize 预览响应。
@@ -191,13 +208,32 @@ pub struct LibraryOrganizePreviewItem {
 pub struct LibraryOrganizePreviewResponse {
     /// 预览行列表。
     pub items: Vec<LibraryOrganizePreviewItem>,
+    /// 汇总统计。
+    pub summary: LibraryOrganizeSummary,
+}
+
+/// organize 单文件失败。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryOrganizeFailureItem {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 源路径。
+    pub source_path: String,
+    /// 目标路径。
+    pub target_path: String,
+    /// 错误原因。
+    pub error: String,
 }
 
 /// organize 执行响应。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct LibraryOrganizeApplyResponse {
-    /// 实际移动的文件数。
+    /// 实际移动成功数。
     pub applied: usize,
+    /// 跳过数。
+    pub skipped: usize,
+    /// 文件级失败列表。
+    pub failed: Vec<LibraryOrganizeFailureItem>,
 }
 
 /// 时间轴歌词行。
@@ -623,6 +659,8 @@ pub async fn organize_preview(
             rule_name: row.rule_name,
             source_path: row.source_path,
             target_path: row.target_path,
+            conflict: row.conflict,
+            skipped: row.skipped,
         })
         .collect::<Vec<_>>();
 
@@ -635,12 +673,23 @@ pub async fn organize_preview(
         items.retain(|item| item.rule_name == rule);
     }
 
+    let summary = LibraryOrganizeSummary {
+        total: items.len(),
+        movable: items
+            .iter()
+            .filter(|item| !item.conflict && !item.skipped)
+            .count(),
+        conflicts: items.iter().filter(|item| item.conflict).count(),
+        skipped: items.iter().filter(|item| item.skipped).count(),
+    };
+
     Ok(Json(ApiResponse::ok(LibraryOrganizePreviewResponse {
         items,
+        summary,
     })))
 }
 
-/// 执行 organize。
+/// 执行 organize（逐文件；失败进入 failed 列表，不中断整批）。
 ///
 /// # 参数
 /// - `state`：应用状态
@@ -660,31 +709,25 @@ pub async fn organize_apply(
     State(state): State<AppState>,
     Json(request): Json<LibraryOrganizeRequest>,
 ) -> Result<Json<ApiResponse<LibraryOrganizeApplyResponse>>, ApiError> {
-    let preview = state
+    let result = state
         .library
-        .preview_organize(request.song_id)
-        .await
-        .map_err(ApiError::from)?;
-    let applied = if let Some(rule) = request
-        .rule
-        .as_ref()
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-    {
-        preview.iter().filter(|row| row.rule_name == rule).count()
-    } else {
-        preview.len()
-    };
-
-    // rule 仅用于统计/预览过滤；真正落盘仍走 domain 的 apply 语义（按 song_id 维度）。
-    state
-        .library
-        .apply_organize(request.song_id)
+        .apply_organize(request.song_id, request.rule.as_deref())
         .await
         .map_err(ApiError::from)?;
 
     Ok(Json(ApiResponse::ok(LibraryOrganizeApplyResponse {
-        applied,
+        applied: result.applied,
+        skipped: result.skipped,
+        failed: result
+            .failed
+            .into_iter()
+            .map(|item| LibraryOrganizeFailureItem {
+                song_id: item.song_id,
+                source_path: item.source_path,
+                target_path: item.target_path,
+                error: item.error,
+            })
+            .collect(),
     })))
 }
 

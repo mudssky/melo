@@ -50,6 +50,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
         LibraryCommand::Organize {
             preview,
             apply,
+            yes,
             song,
             rule,
         } => {
@@ -57,15 +58,40 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
                 song_id: song,
                 rule,
             };
-            // 默认 preview；仅 --apply 时执行落盘。
+            // 默认 preview；仅 --apply 时执行落盘，且必须 --yes。
             if apply && !preview {
+                if !yes {
+                    return Err(MeloError::Message(
+                        "organize_apply_requires_yes: run --preview first, then --apply --yes"
+                            .to_string(),
+                    ));
+                }
                 let response: LibraryOrganizeApplyResponse =
                     post_json(client, "/api/library/organize/apply", &body).await?;
                 emit_success(&response)?;
+                eprintln!(
+                    "note: organize applied={} skipped={} failed={}",
+                    response.applied,
+                    response.skipped,
+                    response.failed.len()
+                );
+                for fail in &response.failed {
+                    eprintln!(
+                        "note: failed song_id={} error={} source={}",
+                        fail.song_id, fail.error, fail.source_path
+                    );
+                }
             } else {
                 let response: LibraryOrganizePreviewResponse =
                     post_json(client, "/api/library/organize/preview", &body).await?;
                 emit_success(&response)?;
+                eprintln!(
+                    "note: organize preview total={} movable={} conflicts={} skipped={} (apply needs --apply --yes)",
+                    response.summary.total,
+                    response.summary.movable,
+                    response.summary.conflicts,
+                    response.summary.skipped
+                );
             }
         }
     }

@@ -1,0 +1,40 @@
+{
+  "id": "organize-workflow",
+  "name": "organize-workflow",
+  "title": "Organize 日常工作流可用化",
+  "description": "organize 形成 preview→确认→apply 闭环，失败可解释，文档可跟做。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": "2026-07-26",
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-remote-multi-device",
+  "relatedFiles": [
+    "src/domain/library/service.rs",
+    "src/domain/library/organize.rs",
+    "src/api/library.rs",
+    "src/api/docs.rs",
+    "src/cli/args.rs",
+    "src/cli/library/run.rs",
+    "src/cli/tools_catalog.rs",
+    "docs/organize-workflow.md",
+    "tests/organize_rules.rs",
+    ".trellis/tasks/07-26-organize-workflow/design.md",
+    ".trellis/tasks/07-26-organize-workflow/implement.md"
+  ],
+  "notes": "implemented 2026-07-26: preview summary+conflict, apply per-file failed[], CLI --yes, docs/organize-workflow.md; Web deferred; no merge",
+  "meta": {
+    "horizon": "remote-multi-device"
+  }
+}
