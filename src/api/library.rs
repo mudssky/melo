@@ -57,6 +57,41 @@ pub struct LibrarySearchQuery {
     pub offset: Option<u32>,
 }
 
+/// 最近播放查询参数。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema, IntoParams)]
+pub struct LibraryRecentQuery {
+    /// 返回条数上限（默认 50，最大 500）。
+    pub limit: Option<u32>,
+}
+
+/// 最近播放单项。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryRecentItem {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 标题。
+    pub title: String,
+    /// 艺术家。
+    pub artist: Option<String>,
+    /// 专辑。
+    pub album: Option<String>,
+    /// 最近播放时间。
+    pub played_at: String,
+    /// 时长秒。
+    pub duration_seconds: Option<f64>,
+    /// 文件路径。
+    pub path: String,
+    /// 可选来源。
+    pub source: Option<String>,
+}
+
+/// 最近播放列表响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryRecentResponse {
+    /// 按 played_at 倒序的条目。
+    pub items: Vec<LibraryRecentItem>,
+}
+
 /// 歌曲摘要。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct LibrarySongSummary {
@@ -513,6 +548,48 @@ pub async fn stats(
         artists,
         albums,
     })))
+}
+
+/// 列出最近播放（按 played_at 倒序）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `query`：limit
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibraryRecentResponse>>, ApiError>`：最近列表
+#[utoipa::path(
+    get,
+    path = "/api/library/recent",
+    params(LibraryRecentQuery),
+    responses(
+        (status = 200, description = "最近播放列表", body = crate::api::response::ApiResponse<LibraryRecentResponse>)
+    )
+)]
+pub async fn list_recent(
+    State(state): State<AppState>,
+    Query(query): Query<LibraryRecentQuery>,
+) -> Result<Json<ApiResponse<LibraryRecentResponse>>, ApiError> {
+    let limit = query.limit.unwrap_or(DEFAULT_LIMIT) as usize;
+    let repo =
+        crate::domain::library::play_history::PlayHistoryRepository::new(state.settings.clone());
+    let items = repo
+        .list_recent(limit)
+        .await
+        .map_err(ApiError::from)?
+        .into_iter()
+        .map(|item| LibraryRecentItem {
+            song_id: item.song_id,
+            title: item.title,
+            artist: item.artist,
+            album: item.album,
+            played_at: item.played_at,
+            duration_seconds: item.duration_seconds,
+            path: item.path,
+            source: item.source,
+        })
+        .collect();
+    Ok(Json(ApiResponse::ok(LibraryRecentResponse { items })))
 }
 
 /// 预览 organize 结果。

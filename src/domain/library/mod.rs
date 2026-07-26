@@ -4,6 +4,7 @@ pub mod lofty_reader;
 pub mod lyrics;
 pub mod metadata;
 pub mod organize;
+pub mod play_history;
 pub mod query;
 pub mod repository;
 pub mod service;

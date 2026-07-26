@@ -79,6 +79,9 @@ pub struct PlayerService {
     runtime_binding_tx: mpsc::UnboundedSender<Option<PlaybackRuntimeReceiver>>,
     runtime_binding_rx: StdMutex<Option<mpsc::UnboundedReceiver<Option<PlaybackRuntimeReceiver>>>>,
     runtime_events_started: AtomicBool,
+    /// 可选播放历史仓储；未安装时不写库。
+    play_history:
+        StdMutex<Option<Arc<crate::domain::library::play_history::PlayHistoryRepository>>>,
 }
 
 impl PlayerService {
@@ -121,7 +124,49 @@ impl PlayerService {
             runtime_binding_tx,
             runtime_binding_rx: StdMutex::new(Some(runtime_binding_rx)),
             runtime_events_started: AtomicBool::new(false),
+            play_history: StdMutex::new(None),
         }
+    }
+
+    /// 安装播放历史仓储（异步写入，失败仅日志）。
+    ///
+    /// # 参数
+    /// - `repo`：播放历史仓储
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn install_play_history(
+        &self,
+        repo: Arc<crate::domain::library::play_history::PlayHistoryRepository>,
+    ) {
+        if let Ok(mut guard) = self.play_history.lock() {
+            *guard = Some(repo);
+        }
+    }
+
+    /// 异步记录当前曲到播放历史（不阻塞切歌路径）。
+    ///
+    /// # 参数
+    /// - `song_id`：歌曲 ID
+    ///
+    /// # 返回值
+    /// - 无
+    fn schedule_play_history(&self, song_id: i64) {
+        if song_id <= 0 {
+            return;
+        }
+        let repo = match self.play_history.lock() {
+            Ok(guard) => guard.clone(),
+            Err(_) => None,
+        };
+        let Some(repo) = repo else {
+            return;
+        };
+        tokio::spawn(async move {
+            if let Err(err) = repo.touch_play(song_id, Some("player")).await {
+                tracing::warn!(error = %err, song_id, "play_history_record_failed");
+            }
+        });
     }
 
     /// 创建播放器快照订阅器。
@@ -374,9 +419,11 @@ impl PlayerService {
         session.playback_state = PlaybackState::Playing;
         session.last_error = None;
         session.position_seconds = Some(0.0);
+        let song_id = current.song_id;
         let snapshot = self.publish_locked(&mut session)?;
         drop(session);
         self.bind_runtime_receiver(runtime_receiver);
+        self.schedule_play_history(song_id);
         Ok(snapshot)
     }
 
@@ -594,9 +641,13 @@ impl PlayerService {
         session.playback_state = PlaybackState::Paused;
         session.position_seconds = Some(0.0);
         session.last_error = None;
+        let song_id = session.queue.current().map(|item| item.song_id);
         let snapshot = self.publish_locked(&mut session)?;
         drop(session);
         self.bind_runtime_receiver(None);
+        if let Some(song_id) = song_id {
+            self.schedule_play_history(song_id);
+        }
         Ok(snapshot)
     }
 

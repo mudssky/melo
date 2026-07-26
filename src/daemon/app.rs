@@ -261,6 +261,9 @@ impl AppState {
         F: FnOnce(Settings) -> LibraryService,
     {
         let player = Arc::new(PlayerService::new_with_notice(backend, backend_notice));
+        player.install_play_history(Arc::new(
+            crate::domain::library::play_history::PlayHistoryRepository::new(settings.clone()),
+        ));
         player.start_runtime_event_loop();
         player.start_progress_loop();
         let events = EventBus::new();

@@ -41,8 +41,8 @@ pnpm --filter @melo/web exec vitest run src/features/library
 - 回滚：migration down（若支持）或忽略表；卸钩子与路由。
 
 ## 完成定义
-- [ ] 播放/切歌后出现在最近（去重窗口内更新时间）
-- [ ] 列表倒序；可 playNow/入队
-- [ ] 上限与级联删除行为有测
-- [ ] OpenAPI 已登记
-- [ ] 无云同步/社交范围蔓延
+- [x] 播放/切歌后出现在最近（每歌一行 upsert played_at）
+- [ ] Web 列表 playNow/入队（本 worker defer）
+- [x] 上限与级联删除行为有测
+- [x] OpenAPI 已登记
+- [x] 无云同步/社交范围蔓延

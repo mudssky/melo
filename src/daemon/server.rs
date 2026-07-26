@@ -337,6 +337,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::library::stats),
         )
         .route(
+            "/api/library/recent",
+            axum::routing::get(crate::api::library::list_recent),
+        )
+        .route(
             "/api/library/organize/preview",
             axum::routing::post(crate::api::library::organize_preview),
         )
