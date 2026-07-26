@@ -1,6 +1,8 @@
+use std::net::IpAddr;
+
 use axum::Router;
 use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{HeaderValue, Method, StatusCode};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -9,8 +11,108 @@ use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
 use crate::api::error::ApiError;
+use crate::core::config::settings::DaemonSettings;
 use crate::daemon::app::AppState;
 use crate::daemon::auth::{auth_middleware, is_authorized};
+
+/// CORS 解析模式（启动日志与 allowlist 状态机共用）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CorsMode {
+    /// `daemon.cors_origins` 非空：精确匹配 allowlist。
+    Allowlist,
+    /// 空列表 + loopback host：本地 Vite/Tauri 开发谓词。
+    DevPredicate,
+    /// 空列表 + 非 loopback host：拒绝跨域。
+    DenyCrossOrigin,
+}
+
+impl CorsMode {
+    /// 返回稳定的日志标签。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `&'static str`：`allowlist` / `dev_predicate` / `deny_cross_origin`
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Allowlist => "allowlist",
+            Self::DevPredicate => "dev_predicate",
+            Self::DenyCrossOrigin => "deny_cross_origin",
+        }
+    }
+}
+
+/// 根据 daemon 配置解析 CORS 模式。
+///
+/// # 参数
+/// - `daemon`：daemon 配置
+///
+/// # 返回值
+/// - `CorsMode`：当前应使用的 CORS 策略
+pub fn resolve_cors_mode(daemon: &DaemonSettings) -> CorsMode {
+    if !daemon.cors_origins.is_empty() {
+        return CorsMode::Allowlist;
+    }
+    if is_loopback_host(&daemon.host) {
+        CorsMode::DevPredicate
+    } else {
+        CorsMode::DenyCrossOrigin
+    }
+}
+
+/// 判断配置 host 是否视为 loopback（含 `localhost`）。
+///
+/// # 参数
+/// - `host`：`daemon.host` 文本
+///
+/// # 返回值
+/// - `bool`：loopback 时为 true
+pub fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim();
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
+}
+
+/// 判断 Origin 在给定模式下是否允许。
+///
+/// # 参数
+/// - `mode`：CORS 模式
+/// - `allowlist`：配置的 origin 列表
+/// - `origin`：请求 Origin
+///
+/// # 返回值
+/// - `bool`：允许时为 true
+pub fn is_cors_origin_allowed(mode: CorsMode, allowlist: &[String], origin: &str) -> bool {
+    match mode {
+        CorsMode::Allowlist => allowlist.iter().any(|item| item == origin),
+        CorsMode::DevPredicate => is_dev_cors_origin(origin),
+        CorsMode::DenyCrossOrigin => false,
+    }
+}
+
+/// 本地开发 Origin 谓词（Vite / Tauri / 空 origin 壳）。
+///
+/// # 参数
+/// - `origin`：请求 Origin
+///
+/// # 返回值
+/// - `bool`：匹配开发白名单时为 true
+pub fn is_dev_cors_origin(origin: &str) -> bool {
+    origin.starts_with("http://localhost")
+        || origin.starts_with("https://localhost")
+        || origin.starts_with("http://127.0.0.1")
+        || origin.starts_with("https://127.0.0.1")
+        || origin.starts_with("http://tauri.localhost")
+        || origin.starts_with("https://tauri.localhost")
+        || origin.starts_with("tauri://")
+        || origin.starts_with("asset://")
+        || origin == "null"
+}
 
 /// 构建 daemon 路由。
 ///
@@ -265,7 +367,7 @@ pub fn router(state: AppState) -> Router {
     let mut router = public
         .merge(protected)
         .merge(websocket)
-        .layer(build_cors_layer())
+        .layer(build_cors_layer(&state.settings.daemon))
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
 
@@ -282,30 +384,30 @@ pub fn router(state: AppState) -> Router {
     router
 }
 
-/// 构建允许本地 Web / Tauri WebView 跨域访问的 CORS 层。
-///
-/// daemon 默认只绑 loopback，放宽 origin 便于 dev Vite 与桌面壳共用同一 API。
+/// 构建 CORS 层（allowlist / 开发谓词 / 拒绝跨域）。
 ///
 /// # 参数
-/// - 无
+/// - `daemon`：daemon 配置（host + cors_origins）
 ///
 /// # 返回值
 /// - `CorsLayer`：已配置 methods/headers/origin 的中间件
-fn build_cors_layer() -> CorsLayer {
-    let allow_origin = AllowOrigin::predicate(|origin: &HeaderValue, _| {
-        let Ok(origin) = origin.to_str() else {
-            return false;
-        };
-        origin.starts_with("http://localhost")
-            || origin.starts_with("https://localhost")
-            || origin.starts_with("http://127.0.0.1")
-            || origin.starts_with("https://127.0.0.1")
-            || origin.starts_with("http://tauri.localhost")
-            || origin.starts_with("https://tauri.localhost")
-            || origin.starts_with("tauri://")
-            || origin.starts_with("asset://")
-            || origin == "null"
-    });
+fn build_cors_layer(daemon: &DaemonSettings) -> CorsLayer {
+    let mode = resolve_cors_mode(daemon);
+    let allowlist = daemon.cors_origins.clone();
+    let allow_origin = match mode {
+        CorsMode::Allowlist => {
+            let values: Vec<HeaderValue> = allowlist
+                .iter()
+                .filter_map(|origin| HeaderValue::from_str(origin).ok())
+                .collect();
+            AllowOrigin::list(values)
+        }
+        CorsMode::DevPredicate => AllowOrigin::predicate(|origin: &HeaderValue, _| {
+            origin.to_str().map(is_dev_cors_origin).unwrap_or(false)
+        }),
+        // 空列表：不反射任何 Origin，迫使运维填写 cors_origins。
+        CorsMode::DenyCrossOrigin => AllowOrigin::list(Vec::<HeaderValue>::new()),
+    };
 
     CorsLayer::new()
         .allow_origin(allow_origin)
@@ -317,7 +419,12 @@ fn build_cors_layer() -> CorsLayer {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers(tower_http::cors::Any)
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::ACCEPT,
+            HeaderName::from_static("x-melo-client-id"),
+        ])
 }
 
 /// 为 docs 与 openapi 路由执行访问控制。
@@ -359,3 +466,6 @@ async fn docs_guard(State(state): State<AppState>, request: Request, next: Next)
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

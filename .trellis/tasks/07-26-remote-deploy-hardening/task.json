@@ -23,13 +23,16 @@
   "relatedFiles": [
     "src/core/config/settings.rs",
     "src/daemon/server.rs",
+    "src/daemon/server/tests.rs",
+    "src/cli/run.rs",
     "docs/deploy-remote.md",
     "docs/roadmap-remote-multi-device.md",
     "config.example.toml",
+    "tests/config_loading.rs",
     ".trellis/tasks/07-26-remote-deploy-hardening/design.md",
     ".trellis/tasks/07-26-remote-deploy-hardening/implement.md"
   ],
-  "notes": "planning thickened 2026-07-26: design/implement ready to start",
+  "notes": "implemented 2026-07-26: cors_origins state machine + deploy-remote.md + startup log; no merge to dev",
   "meta": {
     "horizon": "remote-multi-device"
   }

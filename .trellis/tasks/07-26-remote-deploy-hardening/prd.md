@@ -24,7 +24,7 @@
 - 改 SQLite 路径策略
 
 ## 验收
-- [ ] example + docs 可跟做：局域网两设备打开 Web
-- [ ] 错误 Origin 在生产 cors 模式下被拒（浏览器预检失败可观察）
-- [ ] 默认 host 仍 loopback；文档禁止「无 auth 的 0.0.0.0」
-- [ ] 与 daemon-auth 启动失败场景在文档有排障表
+- [x] example + docs 可跟做：局域网两设备打开 Web
+- [x] 错误 Origin 在生产 cors 模式下被拒（浏览器预检失败可观察）
+- [x] 默认 host 仍 loopback；文档禁止「无 auth 的 0.0.0.0」
+- [x] 与 daemon-auth 启动失败场景在文档有排障表

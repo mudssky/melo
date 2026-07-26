@@ -55,4 +55,9 @@ mobile / mdns / stream（体验，可并行）
 guest / share-link（最后）
 ```
 
+## 部署文档
+
+- 局域网 / 反代 TLS 操作清单：[`docs/deploy-remote.md`](./deploy-remote.md)  
+  （bind、CORS allowlist、Caddy、与 `auth_required_for_non_loopback` 排障）
+
 细节与契约见父任务 `prd.md` / `design.md` / `implement.md`。
