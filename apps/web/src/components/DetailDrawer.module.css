@@ -156,3 +156,38 @@
   color: var(--fg);
   cursor: pointer;
 }
+
+.coverSection {
+  display: flex;
+  justify-content: center;
+  padding: calc(var(--space) * 1) 0;
+}
+
+.coverSection :global([data-testid="cover-art"]) {
+  width: 160px;
+  height: 160px;
+  max-width: 100%;
+}
+
+.timedLyrics {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space) * 0.75);
+  font-size: 0.875rem;
+}
+
+.timedLyrics li {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: var(--space);
+  align-items: baseline;
+}
+
+.timedStamp {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+}

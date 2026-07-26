@@ -79,6 +79,28 @@ export type LibraryStatsResponse = {
   albums: number
 }
 
+/** 时间轴歌词行。 */
+export type TimedLyricLine = {
+  /** 时间戳（秒）。 */
+  timestamp_seconds: number
+  /** 歌词文本。 */
+  text: string
+}
+
+/** 歌曲歌词响应。 */
+export type LibraryLyricsResponse = {
+  /** 歌曲 ID。 */
+  song_id: number
+  /** 纯文本歌词（兼容字段）。 */
+  lyrics?: string | null
+  /** 纯文本歌词。 */
+  plain?: string | null
+  /** 时间轴歌词。 */
+  timed: TimedLyricLine[]
+  /** 歌词来源类型。 */
+  lyrics_source_kind: string
+}
+
 /** 队列追加请求体。 */
 export type QueueAddRequest = {
   /** 待追加的队列项。 */
@@ -91,6 +113,7 @@ export const libraryKeys = {
   stats: () => [...libraryKeys.all, 'stats'] as const,
   songs: (limit: number) => [...libraryKeys.all, 'songs', { limit }] as const,
   song: (id: number) => [...libraryKeys.all, 'song', id] as const,
+  lyrics: (id: number) => [...libraryKeys.all, 'lyrics', id] as const,
   artists: () => [...libraryKeys.all, 'artists'] as const,
   albums: () => [...libraryKeys.all, 'albums'] as const,
   search: (query: string, limit: number) =>
@@ -156,6 +179,29 @@ export async function fetchSongDetail(
 export function songStreamUrl(songId: number): string {
   // HTMLAudio 无法自定义 Authorization；鉴权开启时走 query token
   return withApiTokenQuery(resolveUrl(`/api/library/songs/${songId}/stream`))
+}
+
+/**
+ * 构造歌曲封面 URL（供 <img> 使用；鉴权走 query token）。
+ *
+ * @param songId 歌曲 ID
+ * @returns 可请求的 artwork URL
+ */
+export function songArtworkUrl(songId: number): string {
+  // <img> 无法自定义 Authorization；与 stream 同策略
+  return withApiTokenQuery(resolveUrl(`/api/library/songs/${songId}/artwork`))
+}
+
+/**
+ * 拉取歌曲歌词（plain / timed）。
+ *
+ * @param songId 歌曲 ID
+ * @returns 歌词响应
+ */
+export async function fetchSongLyrics(
+  songId: number,
+): Promise<LibraryLyricsResponse> {
+  return apiGet<LibraryLyricsResponse>(`/api/library/songs/${songId}/lyrics`)
 }
 
 /**
