@@ -99,14 +99,14 @@ cargo test -p melo -- daemon
 
 ## 完成定义
 
-- [ ] `auth.enabled=true` 时无/错 token → **401** + 稳定 code  
-- [ ] 正确 Bearer → 业务 200  
-- [ ] health 在 enabled 下仍可匿名  
-- [ ] 非 loopback + 未启用/空 token → **拒绝启动**  
-- [ ] WS 与 HTTP 同一 token 语义（三种通道按 design）  
-- [ ] OpenAPI 含 security；token 不出现在日志断言（测或 code review 清单）  
-- [ ] 下游 `web-auth-client` 可按本文对接，无歧义  
-- [ ] relatedFiles 已回写 task.json  
+- [x] `auth.enabled=true` 时无/错 token → **401** + 稳定 code  
+- [x] 正确 Bearer → 业务 200  
+- [x] health 在 enabled 下仍可匿名  
+- [x] 非 loopback + 未启用/空 token → **拒绝启动**  
+- [x] WS 与 HTTP 同一 token 语义（三种通道按 design）  
+- [x] OpenAPI 含 security；token 不出现在日志断言（测或 code review 清单）  
+- [x] 下游 `web-auth-client` 可按本文对接，无歧义  
+- [x] relatedFiles 已回写 task.json  
 
 ## 回滚
 

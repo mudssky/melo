@@ -711,6 +711,8 @@ async fn run_daemon_server() -> MeloResult<()> {
         )
         .await?
     };
+    // 非 loopback 必须启用鉴权且 token 非空，否则拒绝启动。
+    crate::daemon::auth::assert_auth_for_bind(bind_addr, &settings.auth)?;
     let listener = tokio::net::TcpListener::bind(bind_addr)
         .await
         .map_err(|err| crate::core::error::MeloError::Message(err.to_string()))?;

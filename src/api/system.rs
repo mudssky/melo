@@ -43,6 +43,7 @@ pub struct DaemonStatusResponse {
 #[utoipa::path(
     get,
     path = "/api/system/health",
+    security(()),
     responses(
         (status = 200, description = "daemon 健康状态", body = crate::api::response::ApiResponse<HealthResponse>)
     )

@@ -14,6 +14,15 @@ port_search_limit = 32
 # 文档访问策略：disabled / local / network。
 docs = "local"
 
+[auth]
+# 是否启用 HTTP/WS Bearer 鉴权。默认 false，仅适合 loopback 本地开发。
+# 绑定 0.0.0.0 / 局域网 IP 时必须 enabled=true 且 token 非空，否则 daemon 拒绝启动。
+enabled = false
+# 静态 Bearer token。也可用环境变量 MELO_API_TOKEN 注入（非空时覆盖本字段并强制 enabled=true）。
+# 切勿把真实 token 提交进仓库；token 不会出现在日志或错误响应中。
+token = ""
+# 二期预留：password_hash = ""
+
 [logging]
 # 终端与文件日志的默认等级。
 level = "warning"

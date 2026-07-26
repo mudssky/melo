@@ -1,11 +1,20 @@
-use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
 use axum::response::Response;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::daemon::app::AppState;
+use crate::daemon::auth::upgrade_websocket;
 use crate::domain::events::{LibraryEvent, PlaylistEvent};
+
+/// WebSocket 鉴权 query 参数（浏览器难设自定义头时使用）。
+#[derive(Debug, Default, Deserialize)]
+pub struct WsAuthQuery {
+    /// 与 HTTP Bearer 相同的静态 token。
+    pub token: Option<String>,
+}
 
 /// 升级为播放器快照 WebSocket 连接。
 ///
@@ -22,8 +31,19 @@ use crate::domain::events::{LibraryEvent, PlaylistEvent};
         (status = 101, description = "升级为播放器快照 WebSocket 流")
     )
 )]
-pub async fn player_updates(socket: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    socket.on_upgrade(move |websocket| stream_player_snapshots(websocket, state))
+pub async fn player_updates(
+    Query(query): Query<WsAuthQuery>,
+    headers: HeaderMap,
+    socket: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> Response {
+    upgrade_websocket(
+        socket,
+        state,
+        &headers,
+        query.token.as_deref(),
+        stream_player_snapshots,
+    )
 }
 
 /// 升级为 TUI 聚合快照 WebSocket 连接。
@@ -41,8 +61,19 @@ pub async fn player_updates(socket: WebSocketUpgrade, State(state): State<AppSta
         (status = 101, description = "升级为 TUI 聚合状态 WebSocket 流")
     )
 )]
-pub async fn tui_updates(socket: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    socket.on_upgrade(move |websocket| stream_tui_snapshots(websocket, state))
+pub async fn tui_updates(
+    Query(query): Query<WsAuthQuery>,
+    headers: HeaderMap,
+    socket: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> Response {
+    upgrade_websocket(
+        socket,
+        state,
+        &headers,
+        query.token.as_deref(),
+        stream_tui_snapshots,
+    )
 }
 
 /// 升级为轻量播放运行时 WebSocket 连接。
@@ -54,10 +85,18 @@ pub async fn tui_updates(socket: WebSocketUpgrade, State(state): State<AppState>
 /// # 返回值
 /// - `Response`：升级响应
 pub async fn playback_runtime_updates(
+    Query(query): Query<WsAuthQuery>,
+    headers: HeaderMap,
     socket: WebSocketUpgrade,
     State(state): State<AppState>,
 ) -> Response {
-    socket.on_upgrade(move |websocket| stream_playback_runtime(websocket, state))
+    upgrade_websocket(
+        socket,
+        state,
+        &headers,
+        query.token.as_deref(),
+        stream_playback_runtime,
+    )
 }
 
 /// 升级为媒体库变更 WebSocket 连接。
@@ -75,8 +114,19 @@ pub async fn playback_runtime_updates(
         (status = 101, description = "升级为媒体库变更事件 WebSocket 流")
     )
 )]
-pub async fn library_updates(socket: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    socket.on_upgrade(move |websocket| stream_library_events(websocket, state))
+pub async fn library_updates(
+    Query(query): Query<WsAuthQuery>,
+    headers: HeaderMap,
+    socket: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> Response {
+    upgrade_websocket(
+        socket,
+        state,
+        &headers,
+        query.token.as_deref(),
+        stream_library_events,
+    )
 }
 
 /// 升级为歌单变更 WebSocket 连接。
@@ -94,8 +144,19 @@ pub async fn library_updates(socket: WebSocketUpgrade, State(state): State<AppSt
         (status = 101, description = "升级为歌单变更事件 WebSocket 流")
     )
 )]
-pub async fn playlist_updates(socket: WebSocketUpgrade, State(state): State<AppState>) -> Response {
-    socket.on_upgrade(move |websocket| stream_playlist_events(websocket, state))
+pub async fn playlist_updates(
+    Query(query): Query<WsAuthQuery>,
+    headers: HeaderMap,
+    socket: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> Response {
+    upgrade_websocket(
+        socket,
+        state,
+        &headers,
+        query.token.as_deref(),
+        stream_playlist_events,
+    )
 }
 
 /// 持续向客户端发送播放器快照。

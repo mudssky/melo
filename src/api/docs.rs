@@ -1,4 +1,28 @@
-use utoipa::OpenApi;
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi};
+
+/// 注入 HttpBearer 安全方案。
+struct BearerSecurityAddon;
+
+impl Modify for BearerSecurityAddon {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        if let Some(components) = openapi.components.as_mut() {
+            components.add_security_scheme(
+                "bearerAuth",
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .bearer_format("token")
+                        .description(Some(
+                            "静态 Bearer token（config auth.token 或环境变量 MELO_API_TOKEN）"
+                                .to_string(),
+                        ))
+                        .build(),
+                ),
+            );
+        }
+    }
+}
 
 /// Melo daemon HTTP API 的 OpenAPI 聚合定义。
 #[derive(OpenApi)]
@@ -144,6 +168,10 @@ use utoipa::OpenApi;
         title = "Melo API",
         version = env!("CARGO_PKG_VERSION"),
         description = "Melo daemon 的命令型 HTTP API"
+    ),
+    modifiers(&BearerSecurityAddon),
+    security(
+        ("bearerAuth" = [])
     )
 )]
 pub struct MeloOpenApi;
