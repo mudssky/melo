@@ -4,8 +4,8 @@
   "title": "Web 打开即恢复播放现场",
   "description": "首屏对齐 session/queue/模式/位置，少空队列。Wave1。",
   "status": "planning",
-  "dev_type": null,
-  "scope": null,
+  "dev_type": "frontend",
+  "scope": ["apps/web"],
   "package": null,
   "priority": "P1",
   "creator": "muddssky",
@@ -20,9 +20,18 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-iteration-roadmap",
-  "relatedFiles": [],
+  "relatedFiles": [
+    "apps/web/src/features/player/usePlaybackSync.ts",
+    "apps/web/src/stores/playbackStore.ts",
+    "apps/web/src/features/player/QueueSheet.tsx",
+    "apps/web/src/features/player/useLocalAudio.ts",
+    "apps/web/src/features/player/PlayerBar.tsx",
+    "apps/web/src/api/player.ts",
+    "src/domain/player/session_store.rs"
+  ],
   "notes": "",
   "meta": {
-    "horizon": "post-web-basic"
+    "horizon": "post-web-basic",
+    "wave": "1"
   }
 }

@@ -4,8 +4,8 @@
   "title": "最近播放与播放历史",
   "description": "记录播放完成/开始，提供最近列表与一键续听入口。Wave2。",
   "status": "planning",
-  "dev_type": null,
-  "scope": null,
+  "dev_type": "fullstack",
+  "scope": ["src/domain", "src/api", "apps/web", "src/core/db"],
   "package": null,
   "priority": "P2",
   "creator": "muddssky",
@@ -20,9 +20,20 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-iteration-roadmap",
-  "relatedFiles": [],
+  "relatedFiles": [
+    "src/core/db/migrations",
+    "src/domain/player/service.rs",
+    "src/domain/library/repository.rs",
+    "src/api/library.rs",
+    "src/api/docs.rs",
+    "src/daemon/server.rs",
+    "apps/web/src/api/library.ts",
+    "apps/web/src/features/library/RecentPage.tsx",
+    "apps/web/src/app/routes.tsx"
+  ],
   "notes": "",
   "meta": {
-    "horizon": "post-web-basic"
+    "horizon": "post-web-basic",
+    "wave": "2"
   }
 }

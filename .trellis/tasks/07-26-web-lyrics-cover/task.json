@@ -4,8 +4,8 @@
   "title": "Web 歌词与真封面打磨",
   "description": "播放页/详情歌词与 artwork URL 真图，失败可降级。Wave2。",
   "status": "planning",
-  "dev_type": null,
-  "scope": null,
+  "dev_type": "frontend",
+  "scope": ["apps/web"],
   "package": null,
   "priority": "P2",
   "creator": "muddssky",
@@ -20,9 +20,19 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-iteration-roadmap",
-  "relatedFiles": [],
+  "relatedFiles": [
+    "apps/web/src/features/player/CoverArt.tsx",
+    "apps/web/src/features/player/PlayerBar.tsx",
+    "apps/web/src/features/player/PlayerBar.module.css",
+    "apps/web/src/components/DetailDrawer.tsx",
+    "apps/web/src/api/library.ts",
+    "src/api/library.rs",
+    "src/domain/library/cover_cache.rs",
+    "src/domain/library/lyrics.rs"
+  ],
   "notes": "",
   "meta": {
-    "horizon": "post-web-basic"
+    "horizon": "post-web-basic",
+    "wave": "2"
   }
 }

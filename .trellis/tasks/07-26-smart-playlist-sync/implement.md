@@ -1,15 +1,55 @@
-# 实施：Smart playlist sync
+# 实施：Smart 歌单真实 sync
+
+## 依赖
+- `SmartQuery` / `list_by_query` / `preview` 已可用（`src/domain/playlist/query.rs`、repository）。
+- EventBus `PlaylistEvent`（`src/domain/events.rs`）。
+- 父契约：仅 smart；0 变更可 noop 但语义是 unchanged。
+- 并行：`ws-client-library-refresh` 消费事件；本任务负责 publish。
+- OpenAPI：改 `PlaylistSyncResponse` 后跑 docs 检查。
 
 ## 步骤
-1. 定位 smart 存储与 preview 实现，复用查询。
-2. 实现 service `sync_smart(name)`。
-3. 改 API/CLI 去掉 no-op。
-4. 测 preview 与 sync 一致性。
-5. 文档更新 help 文案。
-6. `pnpm qa`。
+1. 读 `PlaylistRepository`：确认 smart 是否已有 DB 行；设计物化策略（create-if-missing kind=smart）。
+2. 实现 `PlaylistService::sync_smart(name: Option<&str>)`：
+   - None = 同步配置中全部 smart；
+   - Some = 单名；静态名报错。
+3. diff members 事务写；`publish` mutated；返回 added/removed/total。
+4. 改 `src/api/playlist.rs` sync handler；去掉 phase1 恒 true。
+5. 改 CLI help 与 `run.rs` 提示；JSON 打印新字段。
+6. 集成测：配置 smart query 夹具库 → sync → preview/list entries 一致 → 再 sync unchanged。
+7. Web：详情页同步按钮 + mutation hook（`apps/web/src/api/playlist.ts`）。
+8. `pnpm docs:api:check`；相关 `cargo test`。
 
-## 文件
-- `src/domain/playlist/**`
-- `src/api/playlist.rs`
-- `src/cli/playlist/**`
-- 可选 web playlists UI
+## 主要文件
+| 路径 | 动作 |
+|---|---|
+| `src/domain/playlist/service.rs` | sync_smart |
+| `src/domain/playlist/repository.rs` | 物化/diff |
+| `src/domain/playlist/query.rs` | 复用 |
+| `src/api/playlist.rs` | 响应与 handler |
+| `src/api/docs.rs` | schema |
+| `src/cli/playlist/run.rs` / `args.rs` | UX |
+| `src/domain/events.rs` | 若需新 action 变体 |
+| `apps/web/src/features/playlists/PlaylistDetailPage.tsx` | 按钮 |
+| `apps/web/src/api/playlist.ts` | client |
+| `**/playlist*tests*` | 测 |
+
+## 验证
+```bash
+cargo test playlist
+cargo test sync_smart
+pnpm docs:api:check
+pnpm --filter @melo/web exec vitest run src/features/playlists
+# 手动：配置 smart → curl -X POST /api/playlists/sync?name=... → 看 added/total
+```
+
+## 风险
+- 大事务锁库：单 playlist 事务；失败回滚。
+- 回滚代码可恢复 no-op **禁止**作为长期状态；应用修复前可 feature gate 但不默认。
+
+## 完成定义
+- [ ] smart sync 后成员与规则一致（物化或等价可测断言）
+- [ ] 响应含 added/removed/total；0 变更语义为 unchanged
+- [ ] 静态调 sync 明确错误
+- [ ] CLI/HTTP/Web 一致
+- [ ] 变更后 Playlist 事件可被订阅
+- [ ] 集成测试通过；OpenAPI 更新

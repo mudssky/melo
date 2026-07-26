@@ -4,8 +4,8 @@
   "title": "扫库与运行时任务进度 UI",
   "description": "Web/TUI 展示 scan/runtime task 进度与失败。Wave1。",
   "status": "planning",
-  "dev_type": null,
-  "scope": null,
+  "dev_type": "fullstack",
+  "scope": ["apps/web", "src/api"],
   "package": null,
   "priority": "P2",
   "creator": "muddssky",
@@ -20,9 +20,21 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-iteration-roadmap",
-  "relatedFiles": [],
+  "relatedFiles": [
+    "apps/web/src/features/library/TaskProgressBanner.tsx",
+    "apps/web/src/features/library/LibraryLayout.tsx",
+    "apps/web/src/app/AppShell.tsx",
+    "apps/web/src/api/ws.ts",
+    "apps/web/src/api/system.ts",
+    "src/core/model/runtime_task.rs",
+    "src/daemon/tasks.rs",
+    "src/api/ws.rs",
+    "src/api/tui.rs",
+    "src/core/model/tui.rs"
+  ],
   "notes": "",
   "meta": {
-    "horizon": "post-web-basic"
+    "horizon": "post-web-basic",
+    "wave": "1"
   }
 }

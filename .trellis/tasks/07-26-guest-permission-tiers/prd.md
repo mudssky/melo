@@ -2,21 +2,27 @@
 
 ## 状态
 **planning · 远景 · P3**  
-**依赖**：daemon-auth
+**硬依赖**：`07-26-daemon-auth`
 
 ## 目标
-至少两档 token/角色：listen-only vs admin（扫库/整理/配置）。
+至少两档：**listener**（听/看库/播）vs **admin**（扫库/整理/改配置/分享管理）。用多 token 或 token→role 映射，无需完整 RBAC 产品。
 
 ## In scope
-- 角色模型与路由授权表
-- 配置多 token 或 token→role 映射
-- Web 按角色藏按钮
-- 测试矩阵
+- 配置：`auth.tokens` 列表 `{ token, role }` 或 `auth.token`=admin + `auth.listener_token`  
+- 路由授权表（见 design）  
+- 中间件：鉴权后插入 `Role` 扩展；handler 或 layer 拒权 → **403** `code=1403` `forbidden`  
+- Web：按角色藏「扫描/设置写/整理」入口  
+- 测试矩阵：listener 调 scan → 403；admin → 200  
 
 ## Out of scope
-- 完整 RBAC UI
-- LDAP
+- LDAP/OIDC、完整 UI 用户管理、每歌单 ACL  
+- 分享链（→ share-link-readonly，可复用 role=listener 子集）
 
 ## 验收
-- [ ] listen token 无法 scan
-- [ ] admin 全功能
+- [ ] listener 无法 scan/organize/改敏感 config  
+- [ ] listener 可 list 歌曲 + stream + 有限播放  
+- [ ] admin 全功能  
+- [ ] 单 token 旧配置 = admin 兼容  
+
+## 顺序
+auth →（本任务）→ share-link 可依赖 listener 语义。

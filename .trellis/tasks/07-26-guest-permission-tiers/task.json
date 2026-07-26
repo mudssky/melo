@@ -20,8 +20,17 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "src/core/config/settings.rs",
+    "src/daemon/auth.rs",
+    "src/daemon/authz.rs",
+    "src/api/library.rs",
+    "src/api/system.rs",
+    "apps/web/src/features/settings/SettingsPage.tsx",
+    ".trellis/tasks/07-26-guest-permission-tiers/design.md",
+    ".trellis/tasks/07-26-guest-permission-tiers/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }

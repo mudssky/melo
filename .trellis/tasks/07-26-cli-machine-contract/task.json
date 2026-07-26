@@ -1,0 +1,28 @@
+{
+  "id": "cli-machine-contract",
+  "name": "cli-machine-contract",
+  "title": "CLI 机器可读契约",
+  "description": "全局 format/json、结构化错误、稳定退出码；Agent/MCP 共用输出契约。A0。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-agent-cli-mcp-roadmap",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "horizon": "agent-cli-mcp"
+  }
+}

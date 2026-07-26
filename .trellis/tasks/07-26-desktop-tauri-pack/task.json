@@ -4,8 +4,8 @@
   "title": "Tauri 桌面壳打包可用",
   "description": "用已稳 Web 打桌面包，sidecar/连接默认值可用。Wave3。",
   "status": "planning",
-  "dev_type": null,
-  "scope": null,
+  "dev_type": "fullstack",
+  "scope": ["src-tauri", "scripts", "docs"],
   "package": null,
   "priority": "P3",
   "creator": "muddssky",
@@ -20,9 +20,17 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-iteration-roadmap",
-  "relatedFiles": [],
+  "relatedFiles": [
+    "src-tauri/tauri.conf.json",
+    "src-tauri/src/lib.rs",
+    "src-tauri/Cargo.toml",
+    "scripts/prepare-desktop-sidecar.cjs",
+    "package.json",
+    "apps/web/src/features/settings/ConnectionForm.tsx"
+  ],
   "notes": "",
   "meta": {
-    "horizon": "post-web-basic"
+    "horizon": "post-web-basic",
+    "wave": "3"
   }
 }

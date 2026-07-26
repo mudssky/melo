@@ -20,8 +20,16 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "apps/web/src/api/client.ts",
+    "apps/web/src/api/ws.ts",
+    "apps/web/src/features/settings/ConnectionForm.tsx",
+    "apps/web/src/features/player/localAudio.ts",
+    "apps/web/src/components/ConnectionBadge.tsx",
+    ".trellis/tasks/07-26-web-auth-client/design.md",
+    ".trellis/tasks/07-26-web-auth-client/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }

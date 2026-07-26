@@ -20,8 +20,16 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "docs/service-discovery.md",
+    "docs/deploy-remote.md",
+    "docs/roadmap-remote-multi-device.md",
+    "src/core/config/settings.rs",
+    "apps/web/src/features/settings/ConnectionForm.tsx",
+    ".trellis/tasks/07-26-service-discovery-mdns/design.md",
+    ".trellis/tasks/07-26-service-discovery-mdns/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }

@@ -1,0 +1,40 @@
+{
+  "id": "cli-playback-semantic-parity",
+  "name": "cli-playback-semantic-parity",
+  "title": "CLI 播放语义对齐 select/skip",
+  "description": "暴露 queue select 与 player skip-next/prev（不出声），与 Web local 契约一致。A1。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-agent-cli-mcp-roadmap",
+  "relatedFiles": [
+    "src/cli/args.rs",
+    "src/cli/client.rs",
+    "src/cli/run.rs",
+    "src/cli/tools_catalog.rs",
+    "src/api/queue.rs",
+    "src/api/player.rs",
+    "tests/cli_remote.rs",
+    "tests/cli_control_plane.rs",
+    "tests/cli_help.rs",
+    ".trellis/tasks/07-26-cli-playback-semantic-parity/design.md",
+    ".trellis/tasks/07-26-cli-playback-semantic-parity/implement.md"
+  ],
+  "notes": "2026-07-26: 加厚 design/implement；HTTP select/skip 已存在，仅 CLI 绑定。",
+  "meta": {
+    "horizon": "agent-cli-mcp"
+  }
+}

@@ -20,8 +20,15 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "apps/web/src/features/player/localAudio.ts",
+    "apps/web/src/features/player/useLocalAudio.ts",
+    "apps/web/src/features/player/PlayerBar.tsx",
+    "src/api/library_stream.rs",
+    ".trellis/tasks/07-26-stream-resilience-bandwidth/design.md",
+    ".trellis/tasks/07-26-stream-resilience-bandwidth/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }

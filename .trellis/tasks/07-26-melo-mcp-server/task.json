@@ -1,0 +1,39 @@
+{
+  "id": "melo-mcp-server",
+  "name": "melo-mcp-server",
+  "title": "Melo MCP Server",
+  "description": "stdio MCP，工具映射 OpenAPI/ApiClient，不第二套业务语义。A3。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "07-26-agent-cli-mcp-roadmap",
+  "relatedFiles": [
+    "src/bin/melo_mcp.rs",
+    "src/mcp/mod.rs",
+    "src/mcp/tools.rs",
+    "src/cli/client.rs",
+    "src/cli/tools_catalog.rs",
+    "Cargo.toml",
+    "docs/mcp.md",
+    "tests/mcp_smoke.rs",
+    ".trellis/tasks/07-26-melo-mcp-server/design.md",
+    ".trellis/tasks/07-26-melo-mcp-server/implement.md"
+  ],
+  "notes": "2026-07-26: 加厚 design/implement；硬依赖 A0+A1，入口 melo-mcp/stdio。",
+  "meta": {
+    "horizon": "agent-cli-mcp"
+  }
+}

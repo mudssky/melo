@@ -4,21 +4,22 @@
 **planning · Wave2 · P2**
 
 ## 目标
-记录用户听过的曲子，提供「最近播放」入口与简单历史列表，便于续听。
+记录听过的曲子，提供「最近播放」入口与简单历史列表，便于续听。
 
 ## In scope
-- 存储：SQLite 表或等价（song_id、played_at、source）
-- 写入时机：开始播或播完（design 定一种，推荐 **开始播防刷** 带去重窗口）
-- API：list recent
-- Web：最近播放页或库入口
-- 上限与清理（如 500 条）
+- SQLite `play_history`（或每歌一行 upsert）
+- 写入：current 切换；去重窗口
+- `GET /api/library/recent`
+- Web 最近页 + 入队/playNow
+- 上限（如 500）与清理
 
 ## Out of scope
-- 听歌报告社交化
+- 听歌社交/scrobble 网络
 - 跨设备云同步
+- 改 session/queue 持久化模型
 
 ## 验收
 - [ ] 播放后出现在最近
 - [ ] 列表倒序
 - [ ] 可一键 playNow/入队
-- [ ] 测试写入与列表
+- [ ] 测试写入、去重与列表

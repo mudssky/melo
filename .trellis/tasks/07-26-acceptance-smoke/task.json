@@ -4,8 +4,8 @@
   "title": "一键验收冒烟脚本",
   "description": "固定起 daemon+web+曲库路径的冒烟剧本，覆盖点歌/上下首/循环。Wave0。",
   "status": "planning",
-  "dev_type": null,
-  "scope": null,
+  "dev_type": "fullstack",
+  "scope": ["scripts", "docs"],
   "package": null,
   "priority": "P1",
   "creator": "muddssky",
@@ -20,9 +20,18 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-iteration-roadmap",
-  "relatedFiles": [],
+  "relatedFiles": [
+    "scripts/acceptance/smoke-playback.sh",
+    "scripts/acceptance/README.md",
+    "scripts/acceptance/fixtures.env.example",
+    "docs/roadmap-post-web-basic.md",
+    "src/api/system.rs",
+    "src/api/queue.rs",
+    "src/api/player.rs"
+  ],
   "notes": "",
   "meta": {
-    "horizon": "post-web-basic"
+    "horizon": "post-web-basic",
+    "wave": "0"
   }
 }

@@ -20,8 +20,16 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "src/core/config/settings.rs",
+    "src/daemon/server.rs",
+    "docs/deploy-remote.md",
+    "docs/roadmap-remote-multi-device.md",
+    "config.example.toml",
+    ".trellis/tasks/07-26-remote-deploy-hardening/design.md",
+    ".trellis/tasks/07-26-remote-deploy-hardening/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }

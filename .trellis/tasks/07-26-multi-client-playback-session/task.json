@@ -20,8 +20,19 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "src/domain/player/client_session.rs",
+    "src/domain/player/service.rs",
+    "src/daemon/app.rs",
+    "src/api/queue.rs",
+    "src/api/player.rs",
+    "apps/web/src/api/client.ts",
+    "apps/web/src/features/player/playNow.ts",
+    "apps/web/src/stores/playbackStore.ts",
+    ".trellis/tasks/07-26-multi-client-playback-session/design.md",
+    ".trellis/tasks/07-26-multi-client-playback-session/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }

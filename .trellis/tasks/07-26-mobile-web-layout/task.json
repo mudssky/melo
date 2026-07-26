@@ -20,8 +20,16 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "apps/web/src/app/AppShell.tsx",
+    "apps/web/src/features/player/PlayerBar.tsx",
+    "apps/web/src/features/player/QueueSheet.tsx",
+    "apps/web/src/components/TrackRow.tsx",
+    "apps/web/src/styles",
+    ".trellis/tasks/07-26-mobile-web-layout/design.md",
+    ".trellis/tasks/07-26-mobile-web-layout/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }

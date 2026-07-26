@@ -20,8 +20,17 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "src/domain/player/output_lock.rs",
+    "src/domain/player/service.rs",
+    "src/api/player.rs",
+    "src/core/config/settings.rs",
+    "apps/web/src/api/player.ts",
+    "apps/web/src/features/player/PlayerBar.tsx",
+    ".trellis/tasks/07-26-server-output-mutex/design.md",
+    ".trellis/tasks/07-26-server-output-mutex/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }

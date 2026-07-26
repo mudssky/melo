@@ -20,8 +20,17 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "src/domain/share",
+    "src/api/shares.rs",
+    "src/daemon/auth.rs",
+    "src/daemon/authz.rs",
+    "apps/web/src/features/share",
+    "apps/web/src/app/routes.tsx",
+    ".trellis/tasks/07-26-share-link-readonly/design.md",
+    ".trellis/tasks/07-26-share-link-readonly/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }

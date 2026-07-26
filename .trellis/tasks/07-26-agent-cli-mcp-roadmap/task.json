@@ -1,0 +1,44 @@
+{
+  "id": "agent-cli-mcp-roadmap",
+  "name": "agent-cli-mcp-roadmap",
+  "title": "Agent/CLI/MCP 控制面路线图",
+  "description": "并行于 Web 听感树的 Agent 控制面：CLI 机器契约、能力对齐、MCP、skill；父任务只做地图与契约。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "muddssky",
+  "assignee": "muddssky",
+  "createdAt": "2026-07-26",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-26-cli-machine-contract",
+    "07-26-cli-tools-catalog",
+    "07-26-cli-playback-semantic-parity",
+    "07-26-cli-session-content-surface",
+    "07-26-cli-async-tasks-surface",
+    "07-26-cli-events-watch",
+    "07-26-melo-mcp-server",
+    "07-26-melo-agent-skill"
+  ],
+  "parent": null,
+  "relatedFiles": [
+    "docs/roadmap-agent-cli-mcp.md",
+    "docs/roadmap-post-web-basic.md",
+    ".trellis/tasks/07-26-agent-cli-mcp-roadmap/prd.md",
+    "src/cli/args.rs",
+    "src/cli/client.rs"
+  ],
+  "notes": "2026-07-26: 建 A0-A3 全树（8 子任务）+ docs/roadmap-agent-cli-mcp.md；并行顺序写入 implement。",
+  "meta": {
+    "horizon": "agent-cli-mcp",
+    "source": "cli-audit-2026-07-26"
+  }
+}

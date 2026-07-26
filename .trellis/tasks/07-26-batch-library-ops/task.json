@@ -4,8 +4,8 @@
   "title": "库多选批量入队/入歌单",
   "description": "Songs/Search 多选，批量 queue add 与 playlist add。Wave2。",
   "status": "planning",
-  "dev_type": null,
-  "scope": null,
+  "dev_type": "frontend",
+  "scope": ["apps/web"],
   "package": null,
   "priority": "P2",
   "creator": "muddssky",
@@ -20,9 +20,21 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-iteration-roadmap",
-  "relatedFiles": [],
+  "relatedFiles": [
+    "apps/web/src/components/TrackRow.tsx",
+    "apps/web/src/features/library/SongsPage.tsx",
+    "apps/web/src/features/library/SearchPage.tsx",
+    "apps/web/src/features/library/LibraryLayout.tsx",
+    "apps/web/src/features/library/library.test.tsx",
+    "apps/web/src/api/queue.ts",
+    "apps/web/src/api/playlist.ts",
+    "apps/web/src/api/library.ts",
+    "src/api/queue.rs",
+    "src/api/playlist.rs"
+  ],
   "notes": "",
   "meta": {
-    "horizon": "post-web-basic"
+    "horizon": "post-web-basic",
+    "wave": "2"
   }
 }

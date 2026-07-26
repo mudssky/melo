@@ -4,8 +4,8 @@
   "title": "Web 订阅库/歌单变更自动刷新",
   "description": "接 EventBus 已有 Library/Playlist 事件，列表与详情免 F5。Wave1。",
   "status": "planning",
-  "dev_type": null,
-  "scope": null,
+  "dev_type": "fullstack",
+  "scope": ["apps/web", "src/domain", "src/api"],
   "package": null,
   "priority": "P1",
   "creator": "muddssky",
@@ -20,9 +20,20 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-iteration-roadmap",
-  "relatedFiles": [],
+  "relatedFiles": [
+    "apps/web/src/api/ws.ts",
+    "apps/web/src/app/AppShell.tsx",
+    "apps/web/src/api/library.ts",
+    "apps/web/src/api/playlist.ts",
+    "src/api/ws.rs",
+    "src/domain/events.rs",
+    "src/domain/library/service.rs",
+    "src/domain/playlist/service.rs",
+    "src/daemon/server.rs"
+  ],
   "notes": "",
   "meta": {
-    "horizon": "post-web-basic"
+    "horizon": "post-web-basic",
+    "wave": "1"
   }
 }

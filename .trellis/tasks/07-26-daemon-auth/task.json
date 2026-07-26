@@ -20,8 +20,19 @@
   "subtasks": [],
   "children": [],
   "parent": "07-26-remote-multi-device",
-  "relatedFiles": [],
-  "notes": "",
+  "relatedFiles": [
+    "src/core/config/settings.rs",
+    "src/daemon/auth.rs",
+    "src/daemon/server.rs",
+    "src/daemon/mod.rs",
+    "src/api/error.rs",
+    "src/cli/run.rs",
+    "src/cli/client.rs",
+    "config.example.toml",
+    ".trellis/tasks/07-26-daemon-auth/design.md",
+    ".trellis/tasks/07-26-daemon-auth/implement.md"
+  ],
+  "notes": "planning thickened 2026-07-26: design/implement ready to start",
   "meta": {
     "horizon": "remote-multi-device"
   }
