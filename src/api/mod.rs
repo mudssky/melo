@@ -4,6 +4,7 @@ pub mod error;
 pub mod library;
 pub mod library_stream;
 pub mod open;
+pub mod playback_scope;
 pub mod player;
 pub mod playlist;
 pub mod queue;

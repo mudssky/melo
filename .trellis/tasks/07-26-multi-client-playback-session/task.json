@@ -22,17 +22,21 @@
   "parent": "07-26-remote-multi-device",
   "relatedFiles": [
     "src/domain/player/client_session.rs",
-    "src/domain/player/service.rs",
+    "src/domain/player/client_session/tests.rs",
+    "src/domain/player/mod.rs",
     "src/daemon/app.rs",
+    "src/api/playback_scope.rs",
+    "src/api/playback_scope/tests.rs",
     "src/api/queue.rs",
     "src/api/player.rs",
-    "apps/web/src/api/client.ts",
-    "apps/web/src/features/player/playNow.ts",
-    "apps/web/src/stores/playbackStore.ts",
+    "src/api/error.rs",
+    "src/api/mod.rs",
+    "tests/client_session_api.rs",
+    "docs/roadmap-remote-multi-device.md",
     ".trellis/tasks/07-26-multi-client-playback-session/design.md",
     ".trellis/tasks/07-26-multi-client-playback-session/implement.md"
   ],
-  "notes": "planning thickened 2026-07-26: design/implement ready to start",
+  "notes": "implemented 2026-07-26 daemon-side: ClientSessionRegistry + header scope routing; Web client deferred; no merge",
   "meta": {
     "horizon": "remote-multi-device"
   }

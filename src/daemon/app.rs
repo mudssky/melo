@@ -161,6 +161,8 @@ impl crate::domain::library::metadata::MetadataReader for FixtureMetadataReader 
 pub struct AppState {
     /// 播放服务。
     pub player: Arc<PlayerService>,
+    /// 多客户端 local 播放会话（内存）。
+    pub client_sessions: Arc<crate::domain::player::client_session::ClientSessionRegistry>,
     /// 全局配置。
     pub settings: Settings,
     /// 媒体库服务。
@@ -279,6 +281,9 @@ impl AppState {
         ));
         Self {
             player,
+            client_sessions: Arc::new(
+                crate::domain::player::client_session::ClientSessionRegistry::new(),
+            ),
             settings,
             library: library.clone(),
             playlists,

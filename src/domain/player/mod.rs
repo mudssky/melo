@@ -1,4 +1,5 @@
 pub mod backend;
+pub mod client_session;
 pub mod factory;
 pub mod libmpv_backend;
 pub mod mpv_backend;

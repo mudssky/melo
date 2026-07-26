@@ -60,4 +60,6 @@ guest / share-link（最后）
 - 局域网 / 反代 TLS 操作清单：[`docs/deploy-remote.md`](./deploy-remote.md)  
   （bind、CORS allowlist、Caddy、与 `auth_required_for_non_loopback` 排障）
 
+- 每客户端 local 队列隔离：daemon 支持 `X-Melo-Client-Id` / `X-Melo-Playback-Target`（`multi-client-playback-session`）
+
 细节与契约见父任务 `prd.md` / `design.md` / `implement.md`。
