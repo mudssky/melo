@@ -5,6 +5,7 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use tokio_util::sync::CancellationToken;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
@@ -197,7 +198,7 @@ pub fn router(state: AppState) -> Router {
         );
 
     // HTTP 业务路由走 Bearer 中间件；WS 在 handler 内按统一三通道鉴权。
-    let protected = Router::new()
+    let protected_api = Router::new()
         .route(
             "/api/bootstrap",
             axum::routing::get(crate::api::bootstrap::show),
@@ -622,11 +623,18 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/tracks/refresh",
             axum::routing::get(crate::api::track::refresh),
-        )
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth_middleware,
-        ));
+        );
+
+    // 供 daemon 内置 Streamable HTTP `/mcp` 在进程内直调的 API 路由（调用方已在 `/mcp` 入口完成外层鉴权）。
+    let in_process_api = public
+        .clone()
+        .merge(protected_api.clone())
+        .with_state(state.clone());
+
+    let protected = protected_api.layer(middleware::from_fn_with_state(
+        state.clone(),
+        auth_middleware,
+    ));
 
     let websocket = Router::new()
         .route(
@@ -654,10 +662,37 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::ws::audio_meter_updates),
         );
 
-    let mut router = public
+    let mut api_and_ws = public
         .merge(protected)
         .merge(websocket)
-        .layer(middleware::map_response(normalize_rejection))
+        .layer(middleware::map_response(normalize_rejection));
+
+    if state.settings.mcp.http_enabled {
+        let cancel_token = CancellationToken::new();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            let mut shutdown_rx = state.subscribe_shutdown();
+            let cancel_on_shutdown = cancel_token.clone();
+            handle.spawn(async move {
+                loop {
+                    if *shutdown_rx.borrow() || shutdown_rx.changed().await.is_err() {
+                        cancel_on_shutdown.cancel();
+                        break;
+                    }
+                }
+            });
+        }
+        let mcp_service = crate::mcp::build_streamable_http_service(in_process_api, cancel_token);
+        let mcp_router = Router::new()
+            .route_service("/mcp", mcp_service.clone())
+            .route_service("/mcp/", mcp_service)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth_middleware,
+            ));
+        api_and_ws = api_and_ws.merge(mcp_router);
+    }
+
+    let mut router = api_and_ws
         .fallback(crate::daemon::web_ui::serve_web_ui)
         .layer(build_cors_layer(&state.settings.daemon))
         // 不记录带媒体票据的 query，也不采集 Authorization/Cookie。
@@ -723,6 +758,7 @@ fn build_cors_layer(daemon: &DaemonSettings) -> CorsLayer {
         .allow_credentials(true)
         .expose_headers([
             HeaderName::from_static(MEDIA_TICKET_HEADER),
+            HeaderName::from_static("mcp-session-id"),
             header::ACCEPT_RANGES,
             header::CONTENT_RANGE,
             header::CONTENT_LENGTH,
@@ -742,6 +778,9 @@ fn build_cors_layer(daemon: &DaemonSettings) -> CorsLayer {
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
             header::ACCEPT,
+            HeaderName::from_static("mcp-session-id"),
+            HeaderName::from_static("mcp-protocol-version"),
+            HeaderName::from_static("last-event-id"),
             HeaderName::from_static("x-melo-client-id"),
             HeaderName::from_static("x-melo-playback-target"),
             header::RANGE,

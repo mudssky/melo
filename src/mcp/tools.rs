@@ -291,10 +291,12 @@ fn default_import_action() -> String {
     "import_to_library".to_string()
 }
 
-/// 基于官方 `rmcp` 的 Melo MCP 服务端。
+/// 基于官方 `rmcp` 的 Melo MCP 服务端（stdio 与 daemon Streamable HTTP 共用同一套工具实现）。
 #[derive(Clone)]
 pub struct MeloMcpServer {
     tool_router: ToolRouter<Self>,
+    /// 可选固定客户端（daemon 内置 HTTP `/mcp` 传入进程内 `ApiClient`；stdio 模式为 `None` 按需发现）。
+    fixed_client: Option<ApiClient>,
 }
 
 impl Default for MeloMcpServer {
@@ -312,7 +314,7 @@ impl Default for MeloMcpServer {
 
 #[tool_router]
 impl MeloMcpServer {
-    /// 创建 `MeloMcpServer` 并初始化 10 个高内聚意图工具路由。
+    /// 创建 `MeloMcpServer` 并初始化 10 个高内聚意图工具路由（stdio 模式按需发现 daemon）。
     ///
     /// # 参数
     /// - 无
@@ -322,6 +324,21 @@ impl MeloMcpServer {
     pub fn new() -> Self {
         Self {
             tool_router: Self::tool_router(),
+            fixed_client: None,
+        }
+    }
+
+    /// 使用指定 `ApiClient` 创建 `MeloMcpServer`（供 daemon 内置 HTTP `/mcp` 进程内直调）。
+    ///
+    /// # 参数
+    /// - `client`：预绑定的 API 客户端（通常为 `ApiClient::in_process(...)`）
+    ///
+    /// # 返回值
+    /// - `Self`：绑定指定客户端的完整 MCP 服务实例
+    pub fn with_client(client: ApiClient) -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+            fixed_client: Some(client),
         }
     }
 
@@ -336,6 +353,19 @@ impl MeloMcpServer {
         self.tool_router.list_all()
     }
 
+    /// 解析可用 `ApiClient` 并执行异步工具回调。
+    async fn run_with_client<F, Fut>(&self, f: F) -> MeloResult<Value>
+    where
+        F: FnOnce(ApiClient) -> Fut,
+        Fut: std::future::Future<Output = MeloResult<Value>>,
+    {
+        let client = match &self.fixed_client {
+            Some(client) => client.clone(),
+            None => resolve_mcp_client().await?,
+        };
+        f(client).await
+    }
+
     #[tool(
         name = "melo_status",
         description = "查询 Melo daemon 健康、当前播放与队列状态，以及可选的音频引擎规格（采样率/位深/独占模式）与任务快照。starts_server_audio=false."
@@ -344,27 +374,28 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<StatusToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            let player = client.status().await?;
-            let daemon = client.daemon_status().await.ok();
-            let audio = if input.include_audio {
-                client.get_json::<Value>("/api/audio/status").await.ok()
-            } else {
-                None
-            };
-            let tasks = if input.include_tasks {
-                client.tasks_current().await.ok()
-            } else {
-                None
-            };
-            Ok(json!({
-                "daemon": daemon,
-                "player": player,
-                "audio": audio,
-                "tasks": tasks,
-            }))
-        })
-        .await;
+        let out = self
+            .run_with_client(|client| async move {
+                let player = client.status().await?;
+                let daemon = client.daemon_status().await.ok();
+                let audio = if input.include_audio {
+                    client.get_json::<Value>("/api/audio/status").await.ok()
+                } else {
+                    None
+                };
+                let tasks = if input.include_tasks {
+                    client.tasks_current().await.ok()
+                } else {
+                    None
+                };
+                Ok(json!({
+                    "daemon": daemon,
+                    "player": player,
+                    "audio": audio,
+                    "tasks": tasks,
+                }))
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 
@@ -376,54 +407,55 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<LibrarySearchToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            let page = input.page.unwrap_or(1).max(1);
-            let page_size = input.page_size.unwrap_or(20).clamp(1, 200);
-            let offset = (page - 1)
-                .checked_mul(page_size)
-                .and_then(|n| u32::try_from(n).ok())
-                .ok_or_else(|| MeloError::Message("page out of range".into()))?;
-            match input.action.as_str() {
-                "search" => {
-                    let q = input.query.unwrap_or_default();
-                    let encoded = urlencoding_component(&q);
-                    client
+        let out = self
+            .run_with_client(|client| async move {
+                let page = input.page.unwrap_or(1).max(1);
+                let page_size = input.page_size.unwrap_or(20).clamp(1, 200);
+                let offset = (page - 1)
+                    .checked_mul(page_size)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .ok_or_else(|| MeloError::Message("page out of range".into()))?;
+                match input.action.as_str() {
+                    "search" => {
+                        let q = input.query.unwrap_or_default();
+                        let encoded = urlencoding_component(&q);
+                        client
                         .get_json::<Value>(&format!(
                             "/api/library/search?query={encoded}&limit={page_size}&offset={offset}"
                         ))
                         .await
-                }
-                "list" => {
-                    client
-                        .get_json::<Value>(&format!(
-                            "/api/library/songs?limit={page_size}&offset={offset}"
-                        ))
-                        .await
-                }
-                "stats" => client.get_json::<Value>("/api/library/stats").await,
-                "scan" => {
-                    if input.paths.is_empty() {
-                        return Err(MeloError::Message(
-                            "paths is required when action=scan".to_string(),
-                        ));
                     }
-                    let mut results = Vec::new();
-                    for path in input.paths {
-                        let body = crate::api::library::LibraryScanRequest { path };
-                        results.push(
-                            client
-                                .post_json_data::<Value>("/api/library/scan", json!(body))
-                                .await?,
-                        );
+                    "list" => {
+                        client
+                            .get_json::<Value>(&format!(
+                                "/api/library/songs?limit={page_size}&offset={offset}"
+                            ))
+                            .await
                     }
-                    Ok(json!(results))
+                    "stats" => client.get_json::<Value>("/api/library/stats").await,
+                    "scan" => {
+                        if input.paths.is_empty() {
+                            return Err(MeloError::Message(
+                                "paths is required when action=scan".to_string(),
+                            ));
+                        }
+                        let mut results = Vec::new();
+                        for path in input.paths {
+                            let body = crate::api::library::LibraryScanRequest { path };
+                            results.push(
+                                client
+                                    .post_json_data::<Value>("/api/library/scan", json!(body))
+                                    .await?,
+                            );
+                        }
+                        Ok(json!(results))
+                    }
+                    other => Err(MeloError::Message(format!(
+                        "unsupported library action: {other}"
+                    ))),
                 }
-                other => Err(MeloError::Message(format!(
-                    "unsupported library action: {other}"
-                ))),
-            }
-        })
-        .await;
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 
@@ -435,56 +467,57 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<PlaybackControlToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            let snap = match input.action.as_str() {
-                "play" => client.post_json("/api/player/play").await?,
-                "pause" => client.post_json("/api/player/pause").await?,
-                "toggle" => client.post_json("/api/player/toggle").await?,
-                "stop" => client.post_json("/api/player/stop").await?,
-                "next" => client.post_json("/api/player/next").await?,
-                "prev" => client.post_json("/api/player/prev").await?,
-                "skip_next" => client.skip_next().await?,
-                "skip_prev" => client.skip_prev().await?,
-                "mute" => client.player_mute().await?,
-                "unmute" => client.player_unmute().await?,
-                "volume" => {
-                    let v = input.volume.ok_or_else(|| {
-                        MeloError::Message("volume (0..=100) is required".to_string())
-                    })?;
-                    client.player_volume(v.min(100)).await?
-                }
-                "seek" => {
-                    let pos = input.position_seconds.ok_or_else(|| {
-                        MeloError::Message("position_seconds is required".to_string())
-                    })?;
-                    client
-                        .post_json_with_body(
-                            "/api/player/seek",
-                            json!({ "target": pos.max(0.0).to_string() }),
-                        )
-                        .await?
-                }
-                "mode" => {
-                    let mut body = serde_json::Map::new();
-                    if let Some(repeat) = input.repeat {
-                        body.insert("repeat_mode".to_string(), json!(repeat));
+        let out = self
+            .run_with_client(|client| async move {
+                let snap = match input.action.as_str() {
+                    "play" => client.post_json("/api/player/play").await?,
+                    "pause" => client.post_json("/api/player/pause").await?,
+                    "toggle" => client.post_json("/api/player/toggle").await?,
+                    "stop" => client.post_json("/api/player/stop").await?,
+                    "next" => client.post_json("/api/player/next").await?,
+                    "prev" => client.post_json("/api/player/prev").await?,
+                    "skip_next" => client.skip_next().await?,
+                    "skip_prev" => client.skip_prev().await?,
+                    "mute" => client.player_mute().await?,
+                    "unmute" => client.player_unmute().await?,
+                    "volume" => {
+                        let v = input.volume.ok_or_else(|| {
+                            MeloError::Message("volume (0..=100) is required".to_string())
+                        })?;
+                        client.player_volume(v.min(100)).await?
                     }
-                    if let Some(shuffle) = input.shuffle {
-                        body.insert("shuffle_enabled".to_string(), json!(shuffle));
+                    "seek" => {
+                        let pos = input.position_seconds.ok_or_else(|| {
+                            MeloError::Message("position_seconds is required".to_string())
+                        })?;
+                        client
+                            .post_json_with_body(
+                                "/api/player/seek",
+                                json!({ "target": pos.max(0.0).to_string() }),
+                            )
+                            .await?
                     }
-                    client
-                        .post_json_with_body("/api/player/mode", Value::Object(body))
-                        .await?
-                }
-                other => {
-                    return Err(MeloError::Message(format!(
-                        "unsupported playback action: {other}"
-                    )));
-                }
-            };
-            Ok(serde_json::to_value(snap).unwrap_or(Value::Null))
-        })
-        .await;
+                    "mode" => {
+                        let mut body = serde_json::Map::new();
+                        if let Some(repeat) = input.repeat {
+                            body.insert("repeat_mode".to_string(), json!(repeat));
+                        }
+                        if let Some(shuffle) = input.shuffle {
+                            body.insert("shuffle_enabled".to_string(), json!(shuffle));
+                        }
+                        client
+                            .post_json_with_body("/api/player/mode", Value::Object(body))
+                            .await?
+                    }
+                    other => {
+                        return Err(MeloError::Message(format!(
+                            "unsupported playback action: {other}"
+                        )));
+                    }
+                };
+                Ok(serde_json::to_value(snap).unwrap_or(Value::Null))
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 
@@ -496,68 +529,69 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<QueueManageToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            let snap = match input.action.as_str() {
-                "show" => client.queue_show().await?,
-                "clear" => client.queue_clear().await?,
-                "add" => {
-                    client
-                        .post_json_with_body(
-                            "/api/queue/add",
-                            json!(QueueAddRequest::Ids {
-                                song_ids: input.song_ids
-                            }),
-                        )
-                        .await?
-                }
-                "insert" => {
-                    let index = input.index.unwrap_or(0);
-                    client
-                        .post_json_with_body(
-                            "/api/queue/insert",
-                            json!(QueueInsertRequest::Ids {
-                                song_ids: input.song_ids,
-                                index
-                            }),
-                        )
-                        .await?
-                }
-                "play_index" => {
-                    let index = input.index.ok_or_else(|| {
-                        MeloError::Message("index is required for play_index".to_string())
-                    })?;
-                    client.queue_play_index(index).await?
-                }
-                "select_index" => {
-                    let index = input.index.ok_or_else(|| {
-                        MeloError::Message("index is required for select_index".to_string())
-                    })?;
-                    client.queue_select(index).await?
-                }
-                "remove" => {
-                    let index = input.index.ok_or_else(|| {
-                        MeloError::Message("index is required for remove".to_string())
-                    })?;
-                    client.queue_remove(index).await?
-                }
-                "move" => {
-                    let from = input.from.ok_or_else(|| {
-                        MeloError::Message("from is required for move".to_string())
-                    })?;
-                    let to = input
-                        .to
-                        .ok_or_else(|| MeloError::Message("to is required for move".to_string()))?;
-                    client.queue_move(from, to).await?
-                }
-                other => {
-                    return Err(MeloError::Message(format!(
-                        "unsupported queue action: {other}"
-                    )));
-                }
-            };
-            Ok(serde_json::to_value(snap).unwrap_or(Value::Null))
-        })
-        .await;
+        let out = self
+            .run_with_client(|client| async move {
+                let snap = match input.action.as_str() {
+                    "show" => client.queue_show().await?,
+                    "clear" => client.queue_clear().await?,
+                    "add" => {
+                        client
+                            .post_json_with_body(
+                                "/api/queue/add",
+                                json!(QueueAddRequest::Ids {
+                                    song_ids: input.song_ids
+                                }),
+                            )
+                            .await?
+                    }
+                    "insert" => {
+                        let index = input.index.unwrap_or(0);
+                        client
+                            .post_json_with_body(
+                                "/api/queue/insert",
+                                json!(QueueInsertRequest::Ids {
+                                    song_ids: input.song_ids,
+                                    index
+                                }),
+                            )
+                            .await?
+                    }
+                    "play_index" => {
+                        let index = input.index.ok_or_else(|| {
+                            MeloError::Message("index is required for play_index".to_string())
+                        })?;
+                        client.queue_play_index(index).await?
+                    }
+                    "select_index" => {
+                        let index = input.index.ok_or_else(|| {
+                            MeloError::Message("index is required for select_index".to_string())
+                        })?;
+                        client.queue_select(index).await?
+                    }
+                    "remove" => {
+                        let index = input.index.ok_or_else(|| {
+                            MeloError::Message("index is required for remove".to_string())
+                        })?;
+                        client.queue_remove(index).await?
+                    }
+                    "move" => {
+                        let from = input.from.ok_or_else(|| {
+                            MeloError::Message("from is required for move".to_string())
+                        })?;
+                        let to = input.to.ok_or_else(|| {
+                            MeloError::Message("to is required for move".to_string())
+                        })?;
+                        client.queue_move(from, to).await?
+                    }
+                    other => {
+                        return Err(MeloError::Message(format!(
+                            "unsupported queue action: {other}"
+                        )));
+                    }
+                };
+                Ok(serde_json::to_value(snap).unwrap_or(Value::Null))
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 
@@ -569,89 +603,92 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<PlaylistManageToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            match input.action.as_str() {
-                "list" => client.get_json::<Value>("/api/playlists").await,
-                "sync" => client.post_json_typed::<Value>("/api/playlists/sync").await,
-                "show" => {
-                    let name = require_name(input.name)?;
-                    client
-                        .get_json::<Value>(&format!(
-                            "/api/playlists/{}",
-                            urlencoding_component(&name)
-                        ))
-                        .await
-                }
-                "create" => {
-                    if input.query.is_some() {
-                        return Err(MeloError::Message("smart_playlist_requires_config".into()));
+        let out = self
+            .run_with_client(|client| async move {
+                match input.action.as_str() {
+                    "list" => client.get_json::<Value>("/api/playlists").await,
+                    "sync" => client.post_json_typed::<Value>("/api/playlists/sync").await,
+                    "show" => {
+                        let name = require_name(input.name)?;
+                        client
+                            .get_json::<Value>(&format!(
+                                "/api/playlists/{}",
+                                urlencoding_component(&name)
+                            ))
+                            .await
                     }
-                    let name = require_name(input.name)?;
-                    client
-                        .post_json_data::<Value>(
-                            "/api/playlists",
-                            json!(crate::api::playlist::PlaylistCreateRequest {
-                                name,
-                                description: None
-                            }),
-                        )
-                        .await
+                    "create" => {
+                        if input.query.is_some() {
+                            return Err(MeloError::Message(
+                                "smart_playlist_requires_config".into(),
+                            ));
+                        }
+                        let name = require_name(input.name)?;
+                        client
+                            .post_json_data::<Value>(
+                                "/api/playlists",
+                                json!(crate::api::playlist::PlaylistCreateRequest {
+                                    name,
+                                    description: None
+                                }),
+                            )
+                            .await
+                    }
+                    "rename" => {
+                        let name = require_name(input.name)?;
+                        let new_name = input.new_name.ok_or_else(|| {
+                            MeloError::Message("new_name is required for rename".to_string())
+                        })?;
+                        client
+                            .post_json_data::<Value>(
+                                &format!("/api/playlists/{}/rename", urlencoding_component(&name)),
+                                json!({ "name": new_name }),
+                            )
+                            .await
+                    }
+                    "delete" => {
+                        let name = require_name(input.name)?;
+                        client
+                            .delete_json::<Value>(&format!(
+                                "/api/playlists/{}",
+                                urlencoding_component(&name)
+                            ))
+                            .await
+                    }
+                    "add_songs" => {
+                        let name = require_name(input.name)?;
+                        client
+                            .post_json_data::<Value>(
+                                &format!("/api/playlists/{}/add", urlencoding_component(&name)),
+                                json!({ "song_ids": input.song_ids }),
+                            )
+                            .await
+                    }
+                    "remove_songs" => {
+                        let name = require_name(input.name)?;
+                        client
+                            .post_json_data::<Value>(
+                                &format!("/api/playlists/{}/remove", urlencoding_component(&name)),
+                                json!({ "song_ids": input.song_ids }),
+                            )
+                            .await
+                    }
+                    "load" => {
+                        let name = require_name(input.name)?;
+                        client
+                            .post_json_typed::<Value>(&format!(
+                                "/api/playlists/{}/load?play={}",
+                                urlencoding_component(&name),
+                                input.autoplay
+                            ))
+                            .await
+                    }
+                    other => Err(MeloError::Message(format!(
+                        "unsupported playlist action: {other}"
+                    ))),
                 }
-                "rename" => {
-                    let name = require_name(input.name)?;
-                    let new_name = input.new_name.ok_or_else(|| {
-                        MeloError::Message("new_name is required for rename".to_string())
-                    })?;
-                    client
-                        .post_json_data::<Value>(
-                            &format!("/api/playlists/{}/rename", urlencoding_component(&name)),
-                            json!({ "name": new_name }),
-                        )
-                        .await
-                }
-                "delete" => {
-                    let name = require_name(input.name)?;
-                    client
-                        .delete_json::<Value>(&format!(
-                            "/api/playlists/{}",
-                            urlencoding_component(&name)
-                        ))
-                        .await
-                }
-                "add_songs" => {
-                    let name = require_name(input.name)?;
-                    client
-                        .post_json_data::<Value>(
-                            &format!("/api/playlists/{}/add", urlencoding_component(&name)),
-                            json!({ "song_ids": input.song_ids }),
-                        )
-                        .await
-                }
-                "remove_songs" => {
-                    let name = require_name(input.name)?;
-                    client
-                        .post_json_data::<Value>(
-                            &format!("/api/playlists/{}/remove", urlencoding_component(&name)),
-                            json!({ "song_ids": input.song_ids }),
-                        )
-                        .await
-                }
-                "load" => {
-                    let name = require_name(input.name)?;
-                    client
-                        .post_json_typed::<Value>(&format!(
-                            "/api/playlists/{}/load?play={}",
-                            urlencoding_component(&name),
-                            input.autoplay
-                        ))
-                        .await
-                }
-                other => Err(MeloError::Message(format!(
-                    "unsupported playlist action: {other}"
-                ))),
-            }
-        })
-        .await;
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 
@@ -663,34 +700,38 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<TrackInspectToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            // 刷新先于读取详情，避免同一个结果混用新旧快照；请求的字段失败必须可见。
-            let operation = if input.refresh { "refresh" } else { "content" };
-            let content = client
-                .get_json::<Value>(&format!(
-                    "/api/tracks/{operation}?song_id={}",
-                    input.song_id
-                ))
-                .await?;
-            let lyrics = if input.include_lyrics {
-                Some(
-                    client
-                        .get_json::<Value>(&format!("/api/library/songs/{}/lyrics", input.song_id))
-                        .await?,
-                )
-            } else {
-                None
-            };
-            let detail = client
-                .get_json::<Value>(&format!("/api/library/songs/{}", input.song_id))
-                .await?;
-            Ok(json!({
-                "detail": detail,
-                "content": content,
-                "lyrics": lyrics,
-            }))
-        })
-        .await;
+        let out = self
+            .run_with_client(|client| async move {
+                // 刷新先于读取详情，避免同一个结果混用新旧快照；请求的字段失败必须可见。
+                let operation = if input.refresh { "refresh" } else { "content" };
+                let content = client
+                    .get_json::<Value>(&format!(
+                        "/api/tracks/{operation}?song_id={}",
+                        input.song_id
+                    ))
+                    .await?;
+                let lyrics = if input.include_lyrics {
+                    Some(
+                        client
+                            .get_json::<Value>(&format!(
+                                "/api/library/songs/{}/lyrics",
+                                input.song_id
+                            ))
+                            .await?,
+                    )
+                } else {
+                    None
+                };
+                let detail = client
+                    .get_json::<Value>(&format!("/api/library/songs/{}", input.song_id))
+                    .await?;
+                Ok(json!({
+                    "detail": detail,
+                    "content": content,
+                    "lyrics": lyrics,
+                }))
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 
@@ -702,23 +743,24 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<TrackUpdateTagsToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            client
-                .patch_json_data::<Value>(
-                    &format!("/api/library/songs/{}/tags", input.song_id),
-                    json!({
-                        "title": input.title,
-                        "artist": input.artist,
-                        "album": input.album,
-                        "genre": input.genre,
-                        "track_no": input.track_no,
-                        "disc_no": input.disc_no,
-                        "lyrics": input.lyrics,
-                    }),
-                )
-                .await
-        })
-        .await;
+        let out = self
+            .run_with_client(|client| async move {
+                client
+                    .patch_json_data::<Value>(
+                        &format!("/api/library/songs/{}/tags", input.song_id),
+                        json!({
+                            "title": input.title,
+                            "artist": input.artist,
+                            "album": input.album,
+                            "genre": input.genre,
+                            "track_no": input.track_no,
+                            "disc_no": input.disc_no,
+                            "lyrics": input.lyrics,
+                        }),
+                    )
+                    .await
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 
@@ -730,30 +772,31 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<AudioOutputToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            match input.action.as_str() {
-                "status" => {
-                    let devices = client.get_json::<Value>("/api/audio/devices").await?;
-                    let status = client.get_json::<Value>("/api/audio/status").await?;
-                    Ok(json!({ "status": status, "devices": devices }))
+        let out = self
+            .run_with_client(|client| async move {
+                match input.action.as_str() {
+                    "status" => {
+                        let devices = client.get_json::<Value>("/api/audio/devices").await?;
+                        let status = client.get_json::<Value>("/api/audio/status").await?;
+                        Ok(json!({ "status": status, "devices": devices }))
+                    }
+                    "configure" => {
+                        client
+                            .post_json_data::<Value>(
+                                "/api/audio/config",
+                                json!({
+                                    "exclusive_mode": input.exclusive_mode,
+                                    "output_device": input.output_device,
+                                }),
+                            )
+                            .await
+                    }
+                    other => Err(MeloError::Message(format!(
+                        "unsupported audio output action: {other}"
+                    ))),
                 }
-                "configure" => {
-                    client
-                        .post_json_data::<Value>(
-                            "/api/audio/config",
-                            json!({
-                                "exclusive_mode": input.exclusive_mode,
-                                "output_device": input.output_device,
-                            }),
-                        )
-                        .await
-                }
-                other => Err(MeloError::Message(format!(
-                    "unsupported audio output action: {other}"
-                ))),
-            }
-        })
-        .await;
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 
@@ -765,85 +808,88 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<PluginDiscoverToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            match input.action.as_str() {
-                "list" => client.get_json::<Value>("/api/plugins").await,
-                "search_tracks" => {
-                    let query = input.query.ok_or_else(|| {
-                        MeloError::Message("query is required for search_tracks".to_string())
-                    })?;
-                    client
-                        .post_json_data::<Value>(
-                            "/api/plugins/search",
-                            json!({
-                                "plugin_id": input.plugin_id,
-                                "query": query,
-                                "artist": input.artist,
-                                "album": input.album,
-                                "limit": input.limit,
-                            }),
-                        )
-                        .await
+        let out = self
+            .run_with_client(|client| async move {
+                match input.action.as_str() {
+                    "list" => client.get_json::<Value>("/api/plugins").await,
+                    "search_tracks" => {
+                        let query = input.query.ok_or_else(|| {
+                            MeloError::Message("query is required for search_tracks".to_string())
+                        })?;
+                        client
+                            .post_json_data::<Value>(
+                                "/api/plugins/search",
+                                json!({
+                                    "plugin_id": input.plugin_id,
+                                    "query": query,
+                                    "artist": input.artist,
+                                    "album": input.album,
+                                    "limit": input.limit,
+                                }),
+                            )
+                            .await
+                    }
+                    "search_lyrics" => {
+                        let title = input.query.ok_or_else(|| {
+                            MeloError::Message(
+                                "query (track title) is required for search_lyrics".to_string(),
+                            )
+                        })?;
+                        client
+                            .post_json_data::<Value>(
+                                "/api/plugins/lyrics",
+                                json!({
+                                    "plugin_id": input.plugin_id,
+                                    "title": title,
+                                    "artist": input.artist,
+                                    "album": input.album,
+                                }),
+                            )
+                            .await
+                    }
+                    "scrape_metadata" => {
+                        let title = input.query.ok_or_else(|| {
+                            MeloError::Message(
+                                "query (track title) is required for scrape_metadata".to_string(),
+                            )
+                        })?;
+                        client
+                            .post_json_data::<Value>(
+                                "/api/plugins/metadata",
+                                json!({
+                                    "plugin_id": input.plugin_id,
+                                    "title": title,
+                                    "artist": input.artist,
+                                    "album": input.album,
+                                }),
+                            )
+                            .await
+                    }
+                    "import_playlist" => {
+                        let plugin_id = input.plugin_id.ok_or_else(|| {
+                            MeloError::Message(
+                                "plugin_id is required for import_playlist".to_string(),
+                            )
+                        })?;
+                        let url_or_id = input.query.ok_or_else(|| {
+                            MeloError::Message("query (playlist url_or_id) is required".to_string())
+                        })?;
+                        client
+                            .post_json_data::<Value>(
+                                "/api/plugins/playlist/import",
+                                json!({
+                                    "plugin_id": plugin_id,
+                                    "url_or_id": url_or_id,
+                                }),
+                            )
+                            .await
+                    }
+                    other => Err(MeloError::Message(format!(
+                        "unsupported plugin discover action: {other}"
+                    ))),
                 }
-                "search_lyrics" => {
-                    let title = input.query.ok_or_else(|| {
-                        MeloError::Message(
-                            "query (track title) is required for search_lyrics".to_string(),
-                        )
-                    })?;
-                    client
-                        .post_json_data::<Value>(
-                            "/api/plugins/lyrics",
-                            json!({
-                                "plugin_id": input.plugin_id,
-                                "title": title,
-                                "artist": input.artist,
-                                "album": input.album,
-                            }),
-                        )
-                        .await
-                }
-                "scrape_metadata" => {
-                    let title = input.query.ok_or_else(|| {
-                        MeloError::Message(
-                            "query (track title) is required for scrape_metadata".to_string(),
-                        )
-                    })?;
-                    client
-                        .post_json_data::<Value>(
-                            "/api/plugins/metadata",
-                            json!({
-                                "plugin_id": input.plugin_id,
-                                "title": title,
-                                "artist": input.artist,
-                                "album": input.album,
-                            }),
-                        )
-                        .await
-                }
-                "import_playlist" => {
-                    let plugin_id = input.plugin_id.ok_or_else(|| {
-                        MeloError::Message("plugin_id is required for import_playlist".to_string())
-                    })?;
-                    let url_or_id = input.query.ok_or_else(|| {
-                        MeloError::Message("query (playlist url_or_id) is required".to_string())
-                    })?;
-                    client
-                        .post_json_data::<Value>(
-                            "/api/plugins/playlist/import",
-                            json!({
-                                "plugin_id": plugin_id,
-                                "url_or_id": url_or_id,
-                            }),
-                        )
-                        .await
-                }
-                other => Err(MeloError::Message(format!(
-                    "unsupported plugin discover action: {other}"
-                ))),
-            }
-        })
-        .await;
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 
@@ -855,56 +901,59 @@ impl MeloMcpServer {
         &self,
         Parameters(input): Parameters<PluginImportTrackToolInput>,
     ) -> Result<CallToolResult, McpError> {
-        let out = run_with_client(|client| async move {
-            match input.action.as_str() {
-                "cache_stream" => {
-                    client
-                        .post_json_data::<Value>(
-                            "/api/plugins/stream/cache",
-                            json!({
-                                "plugin_id": input.plugin_id,
-                                "track_id": input.track_id,
-                                "preferred_quality": input.preferred_quality,
-                            }),
-                        )
-                        .await
+        let out = self
+            .run_with_client(|client| async move {
+                match input.action.as_str() {
+                    "cache_stream" => {
+                        client
+                            .post_json_data::<Value>(
+                                "/api/plugins/stream/cache",
+                                json!({
+                                    "plugin_id": input.plugin_id,
+                                    "track_id": input.track_id,
+                                    "preferred_quality": input.preferred_quality,
+                                }),
+                            )
+                            .await
+                    }
+                    "import_to_library" => {
+                        let title = input.title.ok_or_else(|| {
+                            MeloError::Message(
+                                "title is required for import_to_library".to_string(),
+                            )
+                        })?;
+                        let track = PluginTrack {
+                            id: input.track_id,
+                            title,
+                            artist: input.artist.unwrap_or_default(),
+                            album: input.album.unwrap_or_default(),
+                            duration_seconds: None,
+                            cover_url: input.cover_url,
+                            track_number: None,
+                            year: None,
+                            genre: None,
+                            available_qualities: Vec::new(),
+                            plugin_id: Some(input.plugin_id.clone()),
+                        };
+                        client
+                            .post_json_data::<Value>(
+                                "/api/plugins/import",
+                                json!({
+                                    "plugin_id": input.plugin_id,
+                                    "track": track,
+                                    "preferred_quality": input.preferred_quality,
+                                    "metadata_plugin_id": input.metadata_plugin_id,
+                                    "lyrics_plugin_id": input.lyrics_plugin_id,
+                                }),
+                            )
+                            .await
+                    }
+                    other => Err(MeloError::Message(format!(
+                        "unsupported plugin import action: {other}"
+                    ))),
                 }
-                "import_to_library" => {
-                    let title = input.title.ok_or_else(|| {
-                        MeloError::Message("title is required for import_to_library".to_string())
-                    })?;
-                    let track = PluginTrack {
-                        id: input.track_id,
-                        title,
-                        artist: input.artist.unwrap_or_default(),
-                        album: input.album.unwrap_or_default(),
-                        duration_seconds: None,
-                        cover_url: input.cover_url,
-                        track_number: None,
-                        year: None,
-                        genre: None,
-                        available_qualities: Vec::new(),
-                        plugin_id: Some(input.plugin_id.clone()),
-                    };
-                    client
-                        .post_json_data::<Value>(
-                            "/api/plugins/import",
-                            json!({
-                                "plugin_id": input.plugin_id,
-                                "track": track,
-                                "preferred_quality": input.preferred_quality,
-                                "metadata_plugin_id": input.metadata_plugin_id,
-                                "lyrics_plugin_id": input.lyrics_plugin_id,
-                            }),
-                        )
-                        .await
-                }
-                other => Err(MeloError::Message(format!(
-                    "unsupported plugin import action: {other}"
-                ))),
-            }
-        })
-        .await;
+            })
+            .await;
         Ok(to_tool_result(out))
     }
 }
@@ -926,22 +975,6 @@ impl ServerHandler for MeloMcpServer {
                  Use skip_next/skip_prev or select_index when changing current track silently (starts_server_audio=false).",
             )
     }
-}
-
-/// 发现可用 daemon 并执行异步回调。
-///
-/// # 参数
-/// - `f`：接收已发现 `ApiClient` 并返回 JSON 结果的异步闭包
-///
-/// # 返回值
-/// - `MeloResult<Value>`：业务 JSON 数据或清晰错误
-async fn run_with_client<F, Fut>(f: F) -> MeloResult<Value>
-where
-    F: FnOnce(ApiClient) -> Fut,
-    Fut: std::future::Future<Output = MeloResult<Value>>,
-{
-    let client = resolve_mcp_client().await?;
-    f(client).await
 }
 
 /// 发现当前可用的 Melo daemon 客户端（优先 `MELO_BASE_URL`，否则读本机 daemon 注册表）。

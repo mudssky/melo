@@ -17,8 +17,8 @@
 
 ## Checklist（获批开工后实施）
 
-- [ ] 核对当前 `rmcp` 版本 Streamable HTTP Axum 集成特性并启用对应 Cargo feature
-- [ ] 在 `melo daemon` 路由中挂载 `/mcp` 端点，复用现有 Bearer Token 鉴权中间件与配置开关
-- [ ] 保持 stdio `melo-mcp` 与 HTTP `/mcp` 共享同一套 `MeloMcpServer` 工具注册与只读保护行为
-- [ ] 补齐集成测试（未鉴权拦截、合法 Token 列表工具与调用校验）并通过 `pnpm qa`
-- [ ] 补充 MCPHub / Claude Code HTTP MCP 接入配置示例（含 `melo-control` Skill 说明更新）
+- [x] 核对当前 `rmcp` 版本 Streamable HTTP Axum 集成特性并启用对应 Cargo feature
+- [x] 在 `melo daemon` 路由中挂载 `/mcp` 端点，复用现有 Bearer Token 鉴权中间件与配置开关
+- [x] 保持 stdio `melo-mcp` 与 HTTP `/mcp` 共享同一套 `MeloMcpServer` 工具注册与只读保护行为
+- [x] 补齐集成测试（未鉴权拦截、合法 Token 列表工具与调用校验）并通过 `pnpm qa`
+- [x] 补充 MCPHub / Claude Code HTTP MCP 接入配置示例（含 `melo-control` Skill 说明更新）

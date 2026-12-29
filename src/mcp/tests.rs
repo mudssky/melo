@@ -26,3 +26,27 @@ fn rmcp_server_exposes_exact_ten_cohesive_v2_tools() {
             .contains("starts_server_audio=false")
     );
 }
+
+#[test]
+fn in_process_mcp_server_matches_stdio_tool_surface_and_default_enabled() {
+    let settings = crate::core::config::settings::Settings::default();
+    assert!(
+        settings.mcp.http_enabled,
+        "[mcp] http_enabled 默认应开启，便于 daemon 启动后直接被远程客户端/MCPHub 接入"
+    );
+
+    let stdio_names: Vec<String> = MeloMcpServer::new()
+        .registered_tools()
+        .into_iter()
+        .map(|t| t.name.into_owned())
+        .collect();
+    let in_process = MeloMcpServer::with_client(crate::cli::client::ApiClient::in_process(
+        axum::Router::new(),
+    ));
+    let http_names: Vec<String> = in_process
+        .registered_tools()
+        .into_iter()
+        .map(|t| t.name.into_owned())
+        .collect();
+    assert_eq!(stdio_names, http_names);
+}

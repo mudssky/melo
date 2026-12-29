@@ -32,7 +32,7 @@ struct EmbeddedWebAssets;
 /// - `Response`：静态文件内容、`index.html` 回退页或 404
 pub async fn serve_web_ui(State(state): State<AppState>, method: Method, uri: Uri) -> Response {
     let path = uri.path();
-    if path == "/api" || path.starts_with("/api/") {
+    if path == "/api" || path.starts_with("/api/") || path == "/mcp" || path.starts_with("/mcp/") {
         return StatusCode::NOT_FOUND.into_response();
     }
     if method != Method::GET && method != Method::HEAD {

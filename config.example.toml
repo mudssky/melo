@@ -27,6 +27,10 @@ enabled = false
 # 远端媒体和 WS 可通过 Bearer GET /api/auth/status 获取 30 分钟有效的 x-melo-media-ticket。
 token = ""
 
+[mcp]
+# 是否在 melo daemon 上挂载原生 Streamable HTTP /mcp 端点（默认 true；复用 [auth] Bearer Token 鉴权）。
+http_enabled = true
+
 [logging]
 # 默认日志等级：error / warning / info / debug / trace。
 level = "warning"

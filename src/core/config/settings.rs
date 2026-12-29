@@ -653,6 +653,22 @@ impl StreamSettings {
     }
 }
 
+/// 内置 Streamable HTTP MCP 服务端配置。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct McpSettings {
+    /// 是否在 `melo daemon` 上挂载原生 Streamable HTTP `/mcp` 端点（默认 true）。
+    ///
+    /// 复用 daemon 既有的 `auth_middleware`（Bearer Token）与 `origin_guard`；不需要时可关闭。
+    pub http_enabled: bool,
+}
+
+impl Default for McpSettings {
+    fn default() -> Self {
+        Self { http_enabled: true }
+    }
+}
+
 /// Melo 的全局配置。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -663,6 +679,8 @@ pub struct Settings {
     pub daemon: DaemonSettings,
     /// API 鉴权配置。
     pub auth: AuthSettings,
+    /// 内置 HTTP MCP 端点配置。
+    pub mcp: McpSettings,
     /// 日志配置。
     pub logging: LoggingSettings,
     /// 播放器配置。

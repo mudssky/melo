@@ -1,3 +1,7 @@
+use axum::body::Body;
+use axum::http::{Method, Request, header};
+use tower::ServiceExt;
+
 use crate::api::response::ApiResponse;
 use crate::api::system::{DaemonStatusResponse, HealthResponse};
 use crate::core::error::{MeloError, MeloResult};
@@ -7,14 +11,17 @@ use crate::core::model::track_content::TrackContentSnapshot;
 use crate::domain::open::service::OpenResponse;
 
 const DAEMON_PROBE_TIMEOUT_MS: u64 = 500;
+const IN_PROCESS_MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
-/// 命令行客户端对 daemon HTTP API 的最小封装。
+/// 命令行客户端与内置 MCP 对 daemon HTTP API 的统一封装。
 #[derive(Clone)]
 pub struct ApiClient {
     client: reqwest::Client,
     base_url: String,
     /// 可选 Bearer token（来自 MELO_API_TOKEN）。
     api_token: Option<String>,
+    /// 可选进程内 Axum API 路由（供 daemon 内置 HTTP `/mcp` 零网络直调，跳过外层已验证的鉴权中间件）。
+    in_process_router: Option<axum::Router>,
 }
 
 impl ApiClient {
@@ -30,6 +37,7 @@ impl ApiClient {
             client: build_client(None),
             base_url,
             api_token: api_token_from_env(),
+            in_process_router: None,
         }
     }
 
@@ -47,6 +55,23 @@ impl ApiClient {
             ))),
             base_url,
             api_token: api_token_from_env(),
+            in_process_router: None,
+        }
+    }
+
+    /// 创建进程内直调客户端（供 daemon 内置 `/mcp` 端点复用全部 MCP 工具而不依赖回环端口）。
+    ///
+    /// # 参数
+    /// - `router`：已完成状态绑定的内部 API `Router`
+    ///
+    /// # 返回值
+    /// - `Self`：进程内直调客户端实例
+    pub fn in_process(router: axum::Router) -> Self {
+        Self {
+            client: build_client(None),
+            base_url: "http://in-process.melo".to_string(),
+            api_token: None,
+            in_process_router: Some(router),
         }
     }
 
@@ -102,6 +127,148 @@ impl ApiClient {
         }
     }
 
+    /// 发送请求并统一解包 API 响应壳（自动适配远端 HTTP 与进程内路由）。
+    ///
+    /// # 参数
+    /// - `method`：HTTP 方法
+    /// - `path`：以 `/` 开头的相对路径（可含 query）
+    /// - `body`：可选 JSON 请求体
+    ///
+    /// # 返回值
+    /// - `MeloResult<T>`：解包后的业务数据
+    async fn request_and_decode<T>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        if let Some(router) = &self.in_process_router {
+            let (status, bytes) = self.send_in_process(router, method, path, body).await?;
+            return Self::decode_api_bytes(status, &bytes);
+        }
+        let req = self.build_reqwest(method, path, body);
+        self.send_and_decode(req).await
+    }
+
+    /// 发送请求并验证空数据成功响应（自动适配远端 HTTP 与进程内路由）。
+    ///
+    /// # 参数
+    /// - `method`：HTTP 方法
+    /// - `path`：以 `/` 开头的相对路径（可含 query）
+    /// - `body`：可选 JSON 请求体
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：调用结果
+    async fn request_and_decode_empty(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> MeloResult<()> {
+        if let Some(router) = &self.in_process_router {
+            let (status, bytes) = self.send_in_process(router, method, path, body).await?;
+            return Self::decode_api_empty_bytes(status, &bytes);
+        }
+        let req = self.build_reqwest(method, path, body);
+        self.send_and_decode_empty(req).await
+    }
+
+    /// 构造远端 `reqwest::RequestBuilder`。
+    fn build_reqwest(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> reqwest::RequestBuilder {
+        let url = format!("{}{}", self.base_url, path);
+        let req_method =
+            reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap_or(reqwest::Method::GET);
+        let builder = self.client.request(req_method, url);
+        match body {
+            Some(payload) => builder.json(payload),
+            None => builder,
+        }
+    }
+
+    /// 通过 `tower::ServiceExt::oneshot` 在进程内直调 daemon 内部 API 路由。
+    async fn send_in_process(
+        &self,
+        router: &axum::Router,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> MeloResult<(u16, Vec<u8>)> {
+        let mut builder = Request::builder().method(method).uri(path);
+        let payload = if let Some(json_body) = body {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            let bytes = serde_json::to_vec(json_body)
+                .map_err(|err| MeloError::Message(format!("error encoding request body: {err}")))?;
+            Body::from(bytes)
+        } else {
+            Body::empty()
+        };
+        let request = builder.body(payload).map_err(|err| {
+            MeloError::Message(format!("error building in-process request: {err}"))
+        })?;
+        let response = router.clone().oneshot(request).await.map_err(|err| {
+            MeloError::Message(format!("error dispatching in-process request: {err}"))
+        })?;
+        let status = response.status().as_u16();
+        let bytes = axum::body::to_bytes(response.into_body(), IN_PROCESS_MAX_RESPONSE_BYTES)
+            .await
+            .map_err(|err| {
+                MeloError::Message(format!(
+                    "error reading in-process response body (HTTP {status}): {err}"
+                ))
+            })?;
+        Ok((status, bytes.to_vec()))
+    }
+
+    /// 从原始响应字节解包统一 `ApiResponse` envelope。
+    fn decode_api_bytes<T>(status: u16, bytes: &[u8]) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        let envelope: ApiResponse<T> = serde_json::from_slice(bytes).map_err(|err| {
+            MeloError::Message(format!(
+                "error decoding response body (HTTP {status}): {err}"
+            ))
+        })?;
+
+        if envelope.code != 0 {
+            return Err(MeloError::Message(format!(
+                "api_error:{}:{}",
+                envelope.code, envelope.msg
+            )));
+        }
+
+        envelope
+            .data
+            .ok_or_else(|| MeloError::Message(format!("api_error:missing_data:status={status}")))
+    }
+
+    /// 从原始响应字节验证空数据成功响应。
+    fn decode_api_empty_bytes(status: u16, bytes: &[u8]) -> MeloResult<()> {
+        let envelope: ApiResponse<serde_json::Value> =
+            serde_json::from_slice(bytes).map_err(|err| {
+                MeloError::Message(format!(
+                    "error decoding response body (HTTP {status}): {err}"
+                ))
+            })?;
+
+        if envelope.code != 0 {
+            return Err(MeloError::Message(format!(
+                "api_error:{}:{}",
+                envelope.code, envelope.msg
+            )));
+        }
+
+        Ok(())
+    }
+
     /// 发送请求并统一解包 API 响应壳。
     ///
     /// # 参数
@@ -132,24 +299,13 @@ impl ApiClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        let status = response.status();
-        let envelope: ApiResponse<T> = response.json().await.map_err(|err| {
+        let status = response.status().as_u16();
+        let bytes = response.bytes().await.map_err(|err| {
             MeloError::Message(format!(
-                "error decoding response body (HTTP {}): {err}",
-                status.as_u16()
+                "error decoding response body (HTTP {status}): {err}"
             ))
         })?;
-
-        if envelope.code != 0 {
-            return Err(MeloError::Message(format!(
-                "api_error:{}:{}",
-                envelope.code, envelope.msg
-            )));
-        }
-
-        envelope.data.ok_or_else(|| {
-            MeloError::Message(format!("api_error:missing_data:status={}", status.as_u16()))
-        })
+        Self::decode_api_bytes(status, &bytes)
     }
 
     /// 发送请求并验证空数据成功响应。
@@ -165,22 +321,13 @@ impl ApiClient {
             .send()
             .await
             .map_err(|err| MeloError::Message(format!("error sending request: {err}")))?;
-        let status = response.status();
-        let envelope: ApiResponse<serde_json::Value> = response.json().await.map_err(|err| {
+        let status = response.status().as_u16();
+        let bytes = response.bytes().await.map_err(|err| {
             MeloError::Message(format!(
-                "error decoding response body (HTTP {}): {err}",
-                status.as_u16()
+                "error decoding response body (HTTP {status}): {err}"
             ))
         })?;
-
-        if envelope.code != 0 {
-            return Err(MeloError::Message(format!(
-                "api_error:{}:{}",
-                envelope.code, envelope.msg
-            )));
-        }
-
-        Ok(())
+        Self::decode_api_empty_bytes(status, &bytes)
     }
 
     /// GET 相对路径并解包为任意业务类型。
@@ -194,8 +341,7 @@ impl ApiClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        let url = format!("{}{}", self.base_url, path);
-        self.send_and_decode(self.client.get(url)).await
+        self.request_and_decode(Method::GET, path, None).await
     }
 
     /// POST JSON 并解包为任意业务类型。
@@ -210,8 +356,7 @@ impl ApiClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        let url = format!("{}{}", self.base_url, path);
-        self.send_and_decode(self.client.post(url).json(&body))
+        self.request_and_decode(Method::POST, path, Some(&body))
             .await
     }
 
@@ -226,8 +371,7 @@ impl ApiClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        let url = format!("{}{}", self.base_url, path);
-        self.send_and_decode(self.client.post(url)).await
+        self.request_and_decode(Method::POST, path, None).await
     }
 
     /// PATCH JSON 并解包为任意业务类型。
@@ -242,8 +386,7 @@ impl ApiClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        let url = format!("{}{}", self.base_url, path);
-        self.send_and_decode(self.client.patch(url).json(&body))
+        self.request_and_decode(Method::PATCH, path, Some(&body))
             .await
     }
 
@@ -258,8 +401,7 @@ impl ApiClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        let url = format!("{}{}", self.base_url, path);
-        self.send_and_decode(self.client.delete(url)).await
+        self.request_and_decode(Method::DELETE, path, None).await
     }
 
     /// 获取播放器状态快照。
@@ -270,8 +412,7 @@ impl ApiClient {
     /// # 返回
     /// - `MeloResult<PlayerSnapshot>`：状态快照
     pub async fn status(&self) -> MeloResult<PlayerSnapshot> {
-        let url = format!("{}/api/player/status", self.base_url);
-        self.send_and_decode(self.client.get(url)).await
+        self.get_json("/api/player/status").await
     }
 
     /// 检查 daemon 健康状态。
@@ -282,8 +423,8 @@ impl ApiClient {
     /// # 返回
     /// - `MeloResult<()>`：健康时返回 `Ok(())`
     pub async fn health(&self) -> MeloResult<()> {
-        let url = format!("{}/api/system/health", self.base_url);
-        self.send_and_decode_empty(self.client.get(url)).await
+        self.request_and_decode_empty(Method::GET, "/api/system/health", None)
+            .await
     }
 
     /// 读取 daemon 健康响应。
@@ -294,8 +435,7 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<HealthResponse>`：健康响应
     pub async fn health_status(&self) -> MeloResult<HealthResponse> {
-        let url = format!("{}/api/system/health", self.base_url);
-        self.send_and_decode(self.client.get(url)).await
+        self.get_json("/api/system/health").await
     }
 
     /// 读取 daemon 系统状态响应。
@@ -306,8 +446,7 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<DaemonStatusResponse>`：系统状态响应
     pub async fn daemon_status(&self) -> MeloResult<DaemonStatusResponse> {
-        let url = format!("{}/api/system/status", self.base_url);
-        self.send_and_decode(self.client.get(url)).await
+        self.get_json("/api/system/status").await
     }
 
     /// 请求 daemon 直接打开一个目标。
@@ -319,11 +458,9 @@ impl ApiClient {
     /// # 返回
     /// - `MeloResult<OpenResponse>`：打开结果
     pub async fn open_target(&self, target: String, mode: &str) -> MeloResult<OpenResponse> {
-        let url = format!("{}/api/open", self.base_url);
-        self.send_and_decode(
-            self.client
-                .post(url)
-                .json(&serde_json::json!({ "target": target, "mode": mode })),
+        self.post_json_data(
+            "/api/open",
+            serde_json::json!({ "target": target, "mode": mode }),
         )
         .await
     }
@@ -336,8 +473,7 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<crate::core::model::tui::TuiSnapshot>`：TUI 首页快照
     pub async fn tui_home(&self) -> MeloResult<crate::core::model::tui::TuiSnapshot> {
-        let url = format!("{}/api/tui/home", self.base_url);
-        self.send_and_decode(self.client.get(url)).await
+        self.get_json("/api/tui/home").await
     }
 
     /// 获取新客户端初始化所需的 bootstrap 快照。
@@ -348,8 +484,7 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<ClientBootstrapSnapshot>`：bootstrap 快照
     pub async fn bootstrap(&self) -> MeloResult<ClientBootstrapSnapshot> {
-        let url = format!("{}/api/bootstrap", self.base_url);
-        self.send_and_decode(self.client.get(url)).await
+        self.get_json("/api/bootstrap").await
     }
 
     /// 读取当前 runtime task（单槽）。
@@ -362,9 +497,8 @@ impl ApiClient {
     pub async fn tasks_current(
         &self,
     ) -> MeloResult<Option<crate::core::model::runtime_task::RuntimeTaskSnapshot>> {
-        let url = format!("{}/api/tasks/current", self.base_url);
         let response: crate::api::tasks::TasksCurrentResponse =
-            self.send_and_decode(self.client.get(url)).await?;
+            self.get_json("/api/tasks/current").await?;
         Ok(response.task)
     }
 
@@ -379,10 +513,11 @@ impl ApiClient {
         &self,
         name: &str,
     ) -> MeloResult<crate::api::playlist::PlaylistPreviewResponse> {
-        let mut url = reqwest::Url::parse(&format!("{}/api/playlists/preview", self.base_url))
+        let mut url = reqwest::Url::parse("http://localhost/api/playlists/preview")
             .map_err(|err| MeloError::Message(err.to_string()))?;
         url.query_pairs_mut().append_pair("name", name);
-        self.send_and_decode(self.client.get(url)).await
+        let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+        self.get_json(&path).await
     }
 
     /// 播放指定歌单，并从给定索引起播。
@@ -398,11 +533,9 @@ impl ApiClient {
         name: &str,
         start_index: usize,
     ) -> MeloResult<crate::core::model::tui::TuiSnapshot> {
-        let url = format!("{}/api/playlists/play", self.base_url);
-        self.send_and_decode(
-            self.client
-                .post(url)
-                .json(&serde_json::json!({ "name": name, "start_index": start_index })),
+        self.post_json_data(
+            "/api/playlists/play",
+            serde_json::json!({ "name": name, "start_index": start_index }),
         )
         .await
     }
@@ -420,11 +553,9 @@ impl ApiClient {
         name: &str,
         start_index: usize,
     ) -> MeloResult<crate::api::playlist::PlaylistPlayCommandResponse> {
-        let url = format!("{}/api/playlists/play-command", self.base_url);
-        self.send_and_decode(
-            self.client
-                .post(url)
-                .json(&serde_json::json!({ "name": name, "start_index": start_index })),
+        self.post_json_data(
+            "/api/playlists/play-command",
+            serde_json::json!({ "name": name, "start_index": start_index }),
         )
         .await
     }
@@ -437,11 +568,8 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<TrackContentSnapshot>`：曲目内容快照
     pub async fn track_content(&self, song_id: i64) -> MeloResult<TrackContentSnapshot> {
-        let mut url = reqwest::Url::parse(&format!("{}/api/tracks/content", self.base_url))
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        url.query_pairs_mut()
-            .append_pair("song_id", &song_id.to_string());
-        self.send_and_decode(self.client.get(url)).await
+        self.get_json(&format!("/api/tracks/content?song_id={song_id}"))
+            .await
     }
 
     /// 发送一个无请求体的 POST 命令。
@@ -452,8 +580,8 @@ impl ApiClient {
     /// # 返回
     /// - `MeloResult<()>`：调用结果
     pub async fn post_no_body(&self, path: &str) -> MeloResult<()> {
-        let url = format!("{}{}", self.base_url, path);
-        self.send_and_decode_empty(self.client.post(url)).await
+        self.request_and_decode_empty(Method::POST, path, None)
+            .await
     }
 
     /// 发送一个无请求体的 POST 命令，并读取播放器快照。
@@ -464,8 +592,7 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：接口返回的最新快照
     pub async fn post_json(&self, path: &str) -> MeloResult<PlayerSnapshot> {
-        let url = format!("{}{}", self.base_url, path);
-        self.send_and_decode(self.client.post(url)).await
+        self.post_json_typed(path).await
     }
 
     /// 发送带 JSON 请求体的 POST 命令，并读取播放器快照。
@@ -481,9 +608,7 @@ impl ApiClient {
         path: &str,
         body: serde_json::Value,
     ) -> MeloResult<PlayerSnapshot> {
-        let url = format!("{}{}", self.base_url, path);
-        self.send_and_decode(self.client.post(url).json(&body))
-            .await
+        self.post_json_data(path, body).await
     }
 
     /// 获取当前队列快照。
@@ -494,8 +619,7 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：当前快照
     pub async fn queue_show(&self) -> MeloResult<PlayerSnapshot> {
-        let url = format!("{}/api/player/status", self.base_url);
-        self.send_and_decode(self.client.get(url)).await
+        self.status().await
     }
 
     /// 清空远端队列。
@@ -506,8 +630,7 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn queue_clear(&self) -> MeloResult<PlayerSnapshot> {
-        let url = format!("{}/api/queue/clear", self.base_url);
-        self.send_and_decode(self.client.post(url)).await
+        self.post_json("/api/queue/clear").await
     }
 
     /// 选择远端队列中的某一项并播放。
@@ -518,13 +641,8 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn queue_play_index(&self, index: usize) -> MeloResult<PlayerSnapshot> {
-        let url = format!("{}/api/queue/play", self.base_url);
-        self.send_and_decode(
-            self.client
-                .post(url)
-                .json(&serde_json::json!({ "index": index })),
-        )
-        .await
+        self.post_json_with_body("/api/queue/play", serde_json::json!({ "index": index }))
+            .await
     }
 
     /// 选择远端队列索引但不启动服务器出声（Web local / Agent 用）。
@@ -569,13 +687,8 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn queue_remove(&self, index: usize) -> MeloResult<PlayerSnapshot> {
-        let url = format!("{}/api/queue/remove", self.base_url);
-        self.send_and_decode(
-            self.client
-                .post(url)
-                .json(&serde_json::json!({ "index": index })),
-        )
-        .await
+        self.post_json_with_body("/api/queue/remove", serde_json::json!({ "index": index }))
+            .await
     }
 
     /// 移动远端队列中的某一项。
@@ -587,11 +700,9 @@ impl ApiClient {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn queue_move(&self, from: usize, to: usize) -> MeloResult<PlayerSnapshot> {
-        let url = format!("{}/api/queue/move", self.base_url);
-        self.send_and_decode(
-            self.client
-                .post(url)
-                .json(&serde_json::json!({ "from": from, "to": to })),
+        self.post_json_with_body(
+            "/api/queue/move",
+            serde_json::json!({ "from": from, "to": to }),
         )
         .await
     }

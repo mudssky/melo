@@ -831,6 +831,17 @@ impl AppState {
         self.scan_manager.cancel();
     }
 
+    /// 订阅 daemon 关闭通知（不持有 `AppState` 强引用，避免后台任务阻止状态释放）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `watch::Receiver<bool>`：收到 `true` 或发送端关闭时表示 daemon 正在退出
+    pub fn subscribe_shutdown(&self) -> watch::Receiver<bool> {
+        self.shutdown_tx.subscribe()
+    }
+
     /// 等待 daemon 收到关闭信号。
     ///
     /// # 参数

@@ -18,7 +18,28 @@ description: 通过 CLI、v2 HTTP/WS API 与官方 rmcp MCP 工具安全控制 M
 
 ## 官方 `rmcp` 10 个高内聚工具（首选入口）
 
-启动入口：`melo-mcp`（stdio JSON-RPC，日志走 `stderr`；通过 `MELO_BASE_URL` 或本机 daemon 注册表发现服务）。
+支持两种接入形态（共享同一套 `MeloMcpServer` 10 工具定义、领域校验与 `library.read_only` 只读保护）：
+
+1. **Streamable HTTP `/mcp`（远程 / MCPHub 推荐）**：
+   - `melo daemon` 默认启用 `[mcp] http_enabled = true`（可通过配置文件或环境变量 `MELO_MCP__HTTP_ENABLED=false` 关闭），直接挂载于 `<MELO_BASE_URL>/mcp`（例如 `http://melo.internal/mcp`）。
+   - 复用 daemon 既有的 `Authorization: Bearer <MELO_API_TOKEN>` 鉴权中间件（本机 `127.0.0.1` 免登态可直接访问）。
+   - **Claude Code / 通用 Streamable HTTP 客户端配置示例**：
+     ```json
+     {
+       "mcpServers": {
+         "melo": {
+           "type": "http",
+           "url": "http://melo.internal/mcp",
+           "headers": {
+             "Authorization": "Bearer ${MELO_API_TOKEN}"
+           }
+         }
+       }
+     }
+     ```
+   - **MCPHub 接入示例（Streamable HTTP 上游）**：将上游 URL 指向 `http://melo.internal/mcp`（或 daemon 监听地址 `/mcp`），在请求头注入 `Authorization: Bearer <MELO_API_TOKEN>`，即可按需归入音乐/自托管工具分组统一托管。
+2. **独立 stdio `melo-mcp`（本机免常驻端口按需启动）**：
+   - 启动入口：`melo-mcp`（stdio JSON-RPC，日志走 `stderr`；通过 `MELO_BASE_URL` 或本机 daemon 注册表发现服务）。
 
 | 工具名 | 意图 | 关键动作 / 备注 |
 | --- | --- | --- |
