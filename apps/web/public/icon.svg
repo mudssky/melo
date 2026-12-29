@@ -1,9 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <title>Melo</title>
-  <rect width="128" height="128" rx="28" fill="#1a1c20" />
-  <circle cx="64" cy="64" r="38" fill="none" stroke="#e0a85c" stroke-width="6" opacity="0.28" />
-  <path
-    d="M38 90V38h11l15 24 15-24h11v52H79V56L64 79 49 56v34H38z"
-    fill="#e0a85c"
+  <defs>
+    <linearGradient id="melo-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f1f3f6" />
+      <stop offset="52%" stop-color="#dce0e6" />
+      <stop offset="100%" stop-color="#c5cbd4" />
+    </linearGradient>
+    <linearGradient id="melo-ink" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#242830" />
+      <stop offset="50%" stop-color="#15181e" />
+      <stop offset="100%" stop-color="#0e1014" />
+    </linearGradient>
+    <radialGradient id="melo-sheen" cx="30%" cy="14%" r="72%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect x="10" y="10" width="492" height="492" rx="112" fill="url(#melo-bg)" />
+  <rect x="10" y="10" width="492" height="492" rx="112" fill="url(#melo-sheen)" />
+  <rect
+    x="12"
+    y="12"
+    width="488"
+    height="488"
+    rx="110"
+    fill="none"
+    stroke="rgba(255, 255, 255, 0.9)"
+    stroke-width="6"
   />
+  <rect
+    x="10"
+    y="10"
+    width="492"
+    height="492"
+    rx="112"
+    fill="none"
+    stroke="rgba(22, 24, 28, 0.16)"
+    stroke-width="4"
+  />
+
+  <g transform="translate(256 256) scale(1.06) translate(-256 -256)">
+    <path
+      d="M 164 338 L 164 156 C 164 142, 178 135, 190 144 L 256 202 L 322 144 C 334 135, 348 142, 348 156 L 348 318"
+      fill="none"
+      stroke="url(#melo-ink)"
+      stroke-width="34"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M 184 202 L 256 260 L 328 202"
+      fill="none"
+      stroke="#c88329"
+      stroke-width="18"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      opacity="0.92"
+    />
+    <ellipse
+      cx="136"
+      cy="344"
+      rx="46"
+      ry="34"
+      transform="rotate(-22 136 344)"
+      fill="url(#melo-ink)"
+    />
+    <ellipse
+      cx="320"
+      cy="328"
+      rx="46"
+      ry="34"
+      transform="rotate(-22 320 328)"
+      fill="#c88329"
+    />
+  </g>
 </svg>

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Melo Tray Icon</title>
+  <g transform="translate(256 256) scale(1.18) translate(-256 -256)">
+    <path
+      d="M 164 338 L 164 156 C 164 142, 178 135, 190 144 L 256 202 L 322 144 C 334 135, 348 142, 348 156 L 348 318"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="38"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <ellipse
+      cx="136"
+      cy="344"
+      rx="46"
+      ry="34"
+      transform="rotate(-22 136 344)"
+      fill="currentColor"
+    />
+    <ellipse
+      cx="320"
+      cy="328"
+      rx="46"
+      ry="34"
+      transform="rotate(-22 320 328)"
+      fill="currentColor"
+    />
+  </g>
+</svg>

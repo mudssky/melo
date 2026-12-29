@@ -23,6 +23,7 @@ import {
   formatStreamQualityLabel,
   unwrapApiData,
 } from './api/client'
+import { BrandMark } from './components/BrandMark'
 import { CommandPalette, type NavSection } from './components/CommandPalette'
 import { AuthGate } from './features/auth/AuthGate'
 import {
@@ -367,9 +368,7 @@ export function App() {
               }`}
             >
               <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#1a1c20] text-xs font-bold text-[#e0a85c]">
-                  M
-                </span>
+                <BrandMark size={24} className="shrink-0" />
                 {!sidebarCollapsed && (
                   <span className="text-sm font-semibold">Melo</span>
                 )}
