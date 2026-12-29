@@ -169,6 +169,8 @@ export interface RangeSliderProps {
   wheelStep?: number
   /** 色彩表面风格：`theme` 跟随主题 token，`dark` 适配沉浸深色页。 */
   tone?: 'theme' | 'dark'
+  /** 可选封面动态强调色（传入时联动已填充轨道、进度圆点与拖拽光晕）。 */
+  accentColor?: string
   /** 无障碍标签。 */
   ariaLabel: string
   /** 拖拽或悬停时的自定义提示文本格式化函数（如 `82%` / `02:14`）。 */
@@ -200,6 +202,7 @@ export function RangeSlider({
   commitOnRelease = false,
   wheelStep,
   tone = 'theme',
+  accentColor,
   ariaLabel,
   formatTooltip,
   onDragChange,
@@ -223,10 +226,21 @@ export function RangeSlider({
   const percent = ((clamped - min) / (safeMax - min)) * 100
 
   const trackBg =
-    tone === 'dark' ? 'rgba(255, 255, 255, 0.2)' : 'var(--border-strong)'
-  const fillBg = tone === 'dark' ? '#4e8df5' : 'var(--accent-primary)'
-  const thumbBg = tone === 'dark' ? '#ffffff' : 'var(--bg-surface)'
-  const thumbBorder = tone === 'dark' ? '#4e8df5' : 'var(--accent-primary)'
+    tone === 'dark' ? 'rgba(255, 255, 255, 0.2)' : 'rgba(24, 32, 44, 0.14)'
+  const fillBg =
+    accentColor ?? (tone === 'dark' ? '#4e8df5' : 'var(--accent-primary)')
+  const thumbBg = accentColor
+    ? accentColor
+    : tone === 'dark'
+      ? '#ffffff'
+      : 'var(--bg-surface)'
+  const thumbBorder = accentColor
+    ? tone === 'dark'
+      ? 'rgba(255, 255, 255, 0.92)'
+      : '#ffffff'
+    : tone === 'dark'
+      ? '#4e8df5'
+      : 'var(--accent-primary)'
 
   const finishDrag = () => {
     if (!dragging) return
@@ -265,8 +279,12 @@ export function RangeSlider({
           height: dragging ? 14 : hovered ? 12 : 10,
           background: thumbBg,
           borderColor: thumbBorder,
+          boxShadow:
+            accentColor && (dragging || hovered)
+              ? `0 0 0 3px color-mix(in srgb, ${accentColor} 28%, transparent)`
+              : undefined,
           transform: `translate(-50%, -50%) scale(${dragging ? 1.12 : 1})`,
-          opacity: dragging || hovered ? 1 : 0.85,
+          opacity: dragging || hovered ? 1 : 0.92,
         }}
       />
 

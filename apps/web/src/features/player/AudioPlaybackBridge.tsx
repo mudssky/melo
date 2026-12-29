@@ -9,6 +9,7 @@ import {
   prewarmSongStream,
   unwrapApiData,
 } from '../../api/client'
+import { registerAudioElementForSpectrum } from './audioAnalyser'
 import {
   type PlayableTrack,
   type RepeatMode,
@@ -449,9 +450,16 @@ export function AudioPlaybackBridge() {
     }
   }, [currentTrack, isPlaying, positionSeconds, durationSeconds])
 
+  // 注册全局 <audio> 宿主给实时音频频谱分析器（惰性绑定，未开频谱零开销）
+  useEffect(() => {
+    registerAudioElementForSpectrum(audioRef.current)
+    return () => registerAudioElementForSpectrum(null)
+  }, [])
+
   return (
     <audio
       ref={audioRef}
+      crossOrigin="use-credentials"
       preload="auto"
       onTimeUpdate={(e) => {
         if (outputTarget !== 'browser') return
