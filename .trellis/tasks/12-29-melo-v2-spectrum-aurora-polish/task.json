@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-spectrum-aurora-polish",
+  "name": "melo-v2-spectrum-aurora-polish",
+  "title": "沉浸页频谱多峰乐感重构与多锚点极光渐变背景优化",
+  "description": "优化实时音频频谱的频率分布与窗函数（告别单峰挤中间，呈现宽幅多起伏乐感），并升级封面取色背景为带色轮和谐补色的多锚点极光渐变（如蓝底右上角透柔粉）",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}
