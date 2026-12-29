@@ -22,8 +22,6 @@ allow = [
   "CC0-1.0",
   "CDLA-Permissive-2.0",
   "ISC",
-  # 仅由旧 TUI 依赖 viuer -> ansi_colours 间接引入，M3 Task 6 移除 viuer 后一并删除。
-  "LGPL-3.0-or-later",
   "MIT",
   "MPL-2.0",
   "Unicode-3.0",
