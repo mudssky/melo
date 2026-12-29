@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-selfhost-library",
+  "name": "melo-v2-selfhost-library",
+  "title": "自托管原生部署、数据目录收口与曲库扫描体系完善",
+  "description": "规划并落地 Melo v2 自托管原生部署（单服务托管 Web+API、统一数据目录收口、systemd/native-services 接入）与大曲库多目录增量扫描/容错/清理能力",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-29",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-web-rewrite"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

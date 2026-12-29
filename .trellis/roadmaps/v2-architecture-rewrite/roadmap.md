@@ -38,4 +38,9 @@
 
 ## v2-3-desktop-web-rewrite
 
-将主要精力投入**桌面端与统一 React SPA 前端**：**先产出 `DESIGN.md` 与可交互视觉原型并评审确认**（方案 C：日常克制高密度工作台 + 播放/歌词切沉浸唱片氛围风，曲库表格采用受控虚拟滚动与表头吸顶），确认后再**彻底删除旧 `apps/web`**，按 `project-standards` 的 `react-spa`（Tailwind v4 + shadcn/ui + TanStack Router/Query + `openapi-typescript`/`openapi-fetch` + `cmdk`）重写统一界面；同步升级 `src-tauri` 至 Tauri 2.13+（`edition 2024` + `tauri-specta` 强类型 IPC），由 Rust 原生层承载本地高解析/独占音频直出、本地文件选择、系统托盘与全局媒体键，完成桌面本地播歌与远程 Web 控制端到端验收。
+将主要精力投入**桌面端、统一 React SPA 前端与个人自托管原生部署**：
+1. **Web 前端彻底重写（已完成）**：先产出 `DESIGN.md` 与可交互视觉原型并评审确认，删除旧 `apps/web`，按 Tailwind v4 + TanStack Query + `openapi-typescript`/`openapi-fetch` + `cmdk` 重写统一界面并内置换肤中心；
+2. **自托管原生部署、数据目录收口与曲库扫描体系（当前优先）**：收口单一 `MELO_DATA_DIR` 应用数据目录与独立多曲库根目录（`library_roots`）管理；`melo daemon` 默认内嵌 `apps/web/dist` 单二进制托管（支持 `daemon.web_dist_dir` 外部覆盖）；升级大曲库后台增量扫描（`mtime+size` 跳过、进度推送、单曲容错、失效清理与掉盘保护、可选启动/定时扫）；补齐 `HttpOnly` Cookie 登录闭环、封面 `ETag/Cache-Control` 与 Safari Range/`HEAD` 加固、Media Session + PWA、`SIGTERM` 清理与 `melo db backup` 热备份、以及 `systemd` 内核级只读沙盒与反代模板；
+3. **Tauri v2 桌面壳与自动更新/发版 CI**：升级 `src-tauri` 至 Tauri 2.13+（`edition 2024` + `tauri-specta` 强类型 IPC），落地自动更新与多平台发版 CI，并预留悬浮 Mini Player（P2）；
+4. **服务端按需音频转码与多端码率/省流策略（待讨论）**：Web 端自托管听歌支持默认省流有损转码（如 Opus/AAC，相比原文件 FLAC 带宽降约 10 倍）并可随时切回原音质无损直出；同步评估转码引擎（可选外部 `ffmpeg` vs 纯 Rust 编码器）、转码 LRU 缓存与 Range 拖动；
+5. **桌面端远端服务端连接、边听边缓存与离线下载兜底（待讨论）**：允许 Tauri 桌面端直接连接自托管 `melo` 服务端（无须每台电脑同步 75 GB 全库），听过的曲目自动本地缓存（支持选择缓存格式，默认原文件无损如 FLAC，带 LRU 容量治理），并支持按歌单或全量离线下载作为连不上服务端时的兜底保险。

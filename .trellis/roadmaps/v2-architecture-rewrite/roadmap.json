@@ -57,7 +57,10 @@
         "12-29-melo-v2-web-rewrite",
         "12-29-melo-v2-tauri-desktop",
         "12-29-melo-v2-mini-player",
-        "12-29-melo-v2-updater-release-ci"
+        "12-29-melo-v2-updater-release-ci",
+        "12-29-melo-v2-selfhost-library",
+        "12-29-melo-v2-desktop-remote-offline-cache",
+        "12-29-melo-v2-stream-transcode"
       ]
     }
   ]

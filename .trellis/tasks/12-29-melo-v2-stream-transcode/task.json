@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-stream-transcode",
+  "name": "melo-v2-stream-transcode",
+  "title": "服务端按需音频转码与多端码率/省流策略（待讨论）",
+  "description": "针对自托管 Web 端默认省流串流（如 Opus/AAC 192k-256k，与原文件 FLAC 10x 体积差）与无损直出切换、以及桌面端远端连接可选缓存格式（默认原文件无损 FLAC）的需求，讨论服务端转码引擎选型（可选 ffmpeg 子进程 vs 纯 Rust 编码器）、转码结果磁盘缓存（LRU）、Range 拖动策略与不兼容格式兜底方案",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-selfhost-library"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}
