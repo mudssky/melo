@@ -13,9 +13,9 @@
 
 ## Checklist
 
-- [ ] 设计并实现基于 `symphonia 0.6 + cpal 0.18 + rubato 5.2` 的纯 Rust `AudioEngineBackend`（解码线程 + 无锁环形缓冲 + 实时声卡回调）
-- [ ] 实现共享模式高精度重采样与独占/Bit-Perfect 模式切换，支持采样率跟随与输出设备切换
-- [ ] 首版落地 Gapless 无缝切歌，并在 PCM 管线预留非阻塞电平/频谱快照旁路通道
-- [ ] 移除过渡期 `rodio` 依赖与 `rodio_backend.rs`，清理 `player/` 中的 `.lock().unwrap()` 毒锁风险与重复错误包装样板
-- [ ] 重构队列与会话状态机，补齐精确 Seek 与真实曲库格式（FLAC/M4A/MP3/OGG）回归测试
-- [ ] `pnpm qa` 全部通过
+- [x] 设计并实现基于 `symphonia 0.6 + cpal 0.18 + rubato 5.2` 的纯 Rust `AudioEngineBackend`（解码线程 + 无锁环形缓冲 + 实时声卡回调）
+- [x] 实现共享模式高精度重采样与独占/Bit-Perfect 模式切换，支持采样率跟随与输出设备切换
+- [x] 首版落地 Gapless 无缝切歌，并在 PCM 管线预留非阻塞电平/频谱快照旁路通道
+- [x] 移除过渡期 `rodio` 依赖与 `rodio_backend.rs`，清理 `player/` 中的 `.lock().unwrap()` 毒锁风险与重复错误包装样板
+- [x] 重构队列与会话状态机，补齐精确 Seek 与真实曲库格式（FLAC/M4A/MP3/OGG）回归测试
+- [x] `pnpm qa` 全部通过
