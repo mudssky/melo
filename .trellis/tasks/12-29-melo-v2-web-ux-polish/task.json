@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-web-ux-polish",
+  "name": "melo-v2-web-ux-polish",
+  "title": "WebUI 交互修复与可收起精简侧栏",
+  "description": "修复沉浸歌词页点击播放列表/编辑内嵌标签跳转主页的层级与交互 bug，收敛 Web Audio 按钮与侧栏底部无效信息卡片交互，精简过长侧栏导航标题并支持侧栏收起为图标模式，排在 Tauri 桌面端之前。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-29",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-web-rewrite"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

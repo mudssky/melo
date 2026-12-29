@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-stream-low-latency",
+  "name": "melo-v2-stream-low-latency",
+  "title": "Web 端转码流式低延迟起播优化（<1s 出声，待讨论）",
+  "description": "将 Web 端按需转码从整曲落盘后响应改造为边转边推流式传输（含边推边缓存、Seek 衔接与下一首后台预热），将未命中缓存时的首次出声延迟从 5–6s 压降至 <1s（目标 200–400ms），排在 Tauri 桌面端之前。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-29",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-stream-transcode"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}
