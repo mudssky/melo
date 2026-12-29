@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   clampFloatingPosition,
+  clampFloatingSize,
   FloatingLyricsSurface,
   resolveFloatingLyricPair,
   stepFloatingFontSize,
@@ -57,6 +58,13 @@ describe('FloatingLyricsSurface 核心歌词解析与交互', () => {
         { width: 1280, height: 720 },
       ),
     ).toEqual({ x: 12, y: 608 })
+
+    expect(
+      clampFloatingSize(
+        { width: 120, height: 400 },
+        { width: 1280, height: 720 },
+      ),
+    ).toEqual({ width: 320, height: 260 })
 
     expect(stepFloatingFontSize('sm', -1)).toBe('sm')
     expect(stepFloatingFontSize('sm', 1)).toBe('md')

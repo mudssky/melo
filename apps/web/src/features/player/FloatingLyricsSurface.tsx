@@ -118,6 +118,28 @@ export function clampFloatingPosition(
   }
 }
 
+/**
+ * 将悬浮歌词条的宽高钳制在舒适可读范围与当前视口内。
+ *
+ * # 参数
+ * - `size`：期望宽高 `{ width, height }`
+ * - `viewport`：当前视口宽高 `{ width, height }`
+ *
+ * # 返回值
+ * - `{ width: number; height: number }`：钳制后的安全尺寸
+ */
+export function clampFloatingSize(
+  size: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { width: number; height: number } {
+  const maxW = Math.max(320, Math.min(960, viewport.width - 24))
+  const maxH = Math.max(92, Math.min(260, viewport.height - 80))
+  return {
+    width: Math.round(Math.min(maxW, Math.max(320, size.width))),
+    height: Math.round(Math.min(maxH, Math.max(92, size.height))),
+  }
+}
+
 const FONT_SIZE_ORDER: FloatingLyricsFontSize[] = ['sm', 'md', 'lg']
 
 /**
@@ -218,7 +240,7 @@ export function FloatingLyricsSurface({
           ? 'h-full w-full px-4 py-3'
           : isDesktop
             ? 'h-full w-full rounded-2xl px-5 py-3'
-            : 'w-[540px] max-w-[calc(100vw-24px)] rounded-2xl border px-5 py-3 shadow-2xl backdrop-blur-md'
+            : 'h-full w-full rounded-2xl border px-5 py-3 shadow-2xl backdrop-blur-md'
       }`}
       style={{
         background: isDesktop
