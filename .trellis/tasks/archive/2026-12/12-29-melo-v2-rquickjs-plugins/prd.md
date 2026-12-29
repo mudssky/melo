@@ -15,8 +15,8 @@
 
 ## Checklist
 
-- [ ] 移除 `wasmtime` 与 `wat` 依赖及旧 WASM 宿主实现，接入嵌入式 `rquickjs` 异步运行时与内存/栈/超时护栏
-- [ ] 实现单目录插件加载器（`manifest.json + index.js`）、`permissions.domains` 白名单校验与受控 `melo.http.fetch` 宿主机桥接
-- [ ] 定义并实现 5 类扩展点契约（音源搜索与流解析、歌词源、元数据/封面刮削、Scrobbler、歌单导入）并导出配套 `.d.ts` 类型定义
-- [ ] 实现在线音源边播边缓存 + 「一键收入本地曲库」（下载音频并调用 `lofty` 原子内嵌标签/封面/LRC 歌词后触发入库）
-- [ ] 附带合规示例插件与沙盒安全/超时/白名单回归测试，`pnpm qa` 全部通过
+- [x] 移除 `wasmtime` 与 `wat` 依赖及旧 WASM 宿主实现，接入嵌入式 `rquickjs` 异步运行时与内存/栈/超时护栏
+- [x] 实现单目录插件加载器（`manifest.json + index.js`）、`permissions.domains` 白名单校验与受控 `melo.http.fetch` 宿主机桥接
+- [x] 定义并实现 5 类扩展点契约（音源搜索与流解析、歌词源、元数据/封面刮削、Scrobbler、歌单导入）并导出配套 `.d.ts` 类型定义
+- [x] 实现在线音源边播边缓存 + 「一键收入本地曲库」（下载音频并调用 `lofty` 原子内嵌标签/封面/LRC 歌词后触发入库）
+- [x] 附带合规示例插件与沙盒安全/超时/白名单回归测试，`pnpm qa` 全部通过
