@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-http-mcp-endpoint",
+  "name": "melo-v2-http-mcp-endpoint",
+  "title": "melo daemon 内置 Streamable HTTP /mcp 端点（远程 Agent / MCPHub 直连）",
+  "description": "在 melo daemon Axum 服务上挂载原生 Streamable HTTP /mcp 端点，与既有 stdio melo-mcp 共享同一套 rmcp 工具面并复用 Bearer Token 鉴权，支持 MCPHub 与远程 Agent 零安装 URL 直连。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}

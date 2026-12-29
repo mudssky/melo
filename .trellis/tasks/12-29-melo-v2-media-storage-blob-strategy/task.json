@@ -1,13 +1,13 @@
 {
   "id": "melo-v2-media-storage-blob-strategy",
   "name": "melo-v2-media-storage-blob-strategy",
-  "title": "音频本地存储、上传封面/歌词与 Blob/OSS 存储策略讨论",
-  "description": "讨论 Melo 音频本地直读与 OSS 的边界、用户上传封面/歌词及歌单封面等附属资源是否需要引入 Blob 存储抽象，以及无封面歌曲的默认策略与源头补齐方案",
+  "title": "音频本地存储、上传封面/歌词与 Blob 存储底座",
+  "description": "随 v2.3 桌面端初版落地基于 opendal(services-fs) 的本地 BlobStore 底座，承载歌单自定义封面、只读曲库覆写封面/歌词与后续自定义字体等非音轨真源资产，并通过 ETag/sha256 与桌面端离线缓存无缝衔接",
   "status": "planning",
   "dev_type": null,
   "scope": null,
   "package": null,
-  "priority": "P2",
+  "priority": "P1",
   "creator": "fernflow",
   "assignee": "fernflow",
   "createdAt": "2026-12-29",
@@ -31,7 +31,7 @@
         }
       ],
       "roadmap": "v2-architecture-rewrite",
-      "milestone": "v2-4-post-mvp-intelligence"
+      "milestone": "v2-3-desktop-web-rewrite"
     }
   }
 }

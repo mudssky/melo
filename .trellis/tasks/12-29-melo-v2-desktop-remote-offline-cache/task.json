@@ -1,8 +1,8 @@
 {
   "id": "melo-v2-desktop-remote-offline-cache",
   "name": "melo-v2-desktop-remote-offline-cache",
-  "title": "桌面端远端服务端连接、边听边缓存与离线下载兜底（待讨论）",
-  "description": "Tauri 桌面端支持连接远程自托管 Melo 服务端（免每台设备拷贝全库），提供边听边缓存（LRU 容量上限/断网续听）、按歌单或全量离线下载兜底与本地高音质原生解码回放；具体缓存策略与离线同步机制留待后续详细讨论",
+  "title": "桌面端远端服务端连接、边听边缓存与离线下载兜底",
+  "description": "Tauri 桌面端支持连接远程自托管 Melo 服务端（Online-First + 本机 sidecar 原生解码），提供按设备分级（Original/AAC 256k）的三件套分离边听边缓存、固定离线下载、断网离线只读听歌与听歌统计极简追加补报",
   "status": "planning",
   "dev_type": null,
   "scope": null,
