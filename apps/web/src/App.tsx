@@ -7,6 +7,7 @@ import {
   Folder,
   Heart,
   ListMusic,
+  Menu,
   Music2,
   Palette,
   PanelLeftClose,
@@ -17,14 +18,10 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  createApiClient,
-  detectPreferredStreamFormat,
-  formatStreamQualityLabel,
-  unwrapApiData,
-} from './api/client'
+import { createApiClient, unwrapApiData } from './api/client'
 import { BrandMark } from './components/BrandMark'
 import { CommandPalette, type NavSection } from './components/CommandPalette'
+import { PopoverShell } from './components/MotionPrimitives'
 import { AuthGate } from './features/auth/AuthGate'
 import {
   buildUnifiedPlaylists,
@@ -121,8 +118,6 @@ function isSamePlaylistTarget(
 export function App() {
   const queryClient = useQueryClient()
   const hydrateSkin = useSkinStore((s) => s.hydrate)
-  const outputTarget = usePlayerStore((s) => s.outputTarget)
-  const streamQuality = usePlayerStore((s) => s.streamQuality)
   const immersiveOpen = usePlayerStore((s) => s.immersiveOpen)
   const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
@@ -140,6 +135,7 @@ export function App() {
   const [sidebarPlaylistsOpen, setSidebarPlaylistsOpen] = useState<boolean>(
     readInitialSidebarPlaylistsOpen,
   )
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [skinOpen, setSkinOpen] = useState(false)
   const [audioPopoverOpen, setAudioPopoverOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
@@ -217,9 +213,10 @@ export function App() {
       if (e.key === 'Escape') {
         if (cmdOpen) {
           setCmdOpen(false)
-        } else if (audioPopoverOpen || skinOpen) {
+        } else if (audioPopoverOpen || skinOpen || mobileNavOpen) {
           setAudioPopoverOpen(false)
           setSkinOpen(false)
+          setMobileNavOpen(false)
         } else if (editingSong != null) {
           setEditingSong(null)
         } else if (inspectingSong != null) {
@@ -246,6 +243,7 @@ export function App() {
     cmdOpen,
     audioPopoverOpen,
     skinOpen,
+    mobileNavOpen,
     editingSong,
     inspectingSong,
     playlistDrawerOpen,
@@ -324,11 +322,6 @@ export function App() {
       notify(`切换失败：${err instanceof Error ? err.message : String(err)}`)
     },
   })
-
-  const activeQualityMeta = formatStreamQualityLabel(
-    streamQuality,
-    detectPreferredStreamFormat(),
-  )
 
   const topbarTitle = useMemo(() => {
     if (section === 'playlists' && activePlaylist) {
@@ -581,26 +574,49 @@ export function App() {
                 borderColor: 'var(--border-subtle)',
               }}
             >
-              <h1 className="truncate text-[15px] font-semibold">
-                {topbarTitle}
-              </h1>
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkinOpen(false)
+                    setAudioPopoverOpen(false)
+                    setMobileNavOpen((prev) => !prev)
+                  }}
+                  aria-label="打开页面导航菜单"
+                  aria-expanded={mobileNavOpen}
+                  className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)] md:hidden"
+                  style={{
+                    borderColor: mobileNavOpen
+                      ? 'var(--accent-primary)'
+                      : 'var(--border-subtle)',
+                    color: mobileNavOpen
+                      ? 'var(--accent-primary)'
+                      : 'var(--text-secondary)',
+                  }}
+                >
+                  <Menu className="h-4 w-4" />
+                </button>
+                <h1 className="truncate text-[15px] font-semibold">
+                  {topbarTitle}
+                </h1>
+              </div>
 
               <button
                 type="button"
                 onClick={() => setCmdOpen(true)}
-                className="melo-pressable hidden h-8 w-72 items-center justify-between rounded-md border px-2.5 text-xs hover:border-[var(--border-strong)] sm:flex"
+                className="melo-pressable hidden h-8 w-52 items-center justify-between rounded-md border px-2.5 text-xs hover:border-[var(--border-strong)] sm:flex lg:w-72"
                 style={{
                   background: 'var(--bg-elevated)',
                   borderColor: 'var(--border-subtle)',
                   color: 'var(--text-muted)',
                 }}
               >
-                <span className="flex items-center gap-1.5">
-                  <Search className="h-3.5 w-3.5" />
-                  <span>命令面板：切皮肤、切通道、搜功能…</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <Search className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">命令面板：切皮肤、搜功能…</span>
                 </span>
                 <kbd
-                  className="font-mono-num rounded border px-1.5 py-0.5 text-[10px]"
+                  className="font-mono-num shrink-0 rounded border px-1.5 py-0.5 text-[10px]"
                   style={{
                     background: 'var(--bg-surface)',
                     borderColor: 'var(--border-subtle)',
@@ -610,50 +626,15 @@ export function App() {
                 </kbd>
               </button>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSkinOpen(false)
-                    setAudioPopoverOpen((prev) => !prev)
-                  }}
-                  aria-label="打开音频与流状态浮层"
-                  title="查看音频输出通道与快捷切换音质"
-                  className="melo-pressable font-mono-num hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] hover:bg-[var(--bg-hover)] sm:inline-flex"
-                  style={{
-                    background: audioPopoverOpen
-                      ? 'var(--accent-soft)'
-                      : outputTarget === 'daemon' && audioStatus?.exclusive_mode
-                        ? 'var(--signal-exclusive-soft)'
-                        : 'var(--bg-elevated)',
-                    borderColor: audioPopoverOpen
-                      ? 'var(--accent-primary)'
-                      : outputTarget === 'daemon' && audioStatus?.exclusive_mode
-                        ? 'rgba(15, 138, 100, 0.36)'
-                        : 'var(--border-subtle)',
-                    color: audioPopoverOpen
-                      ? 'var(--accent-primary)'
-                      : outputTarget === 'daemon' && audioStatus?.exclusive_mode
-                        ? 'var(--signal-exclusive)'
-                        : 'var(--text-secondary)',
-                  }}
-                >
-                  <span>
-                    {outputTarget === 'browser'
-                      ? `Web · ${activeQualityMeta.codecBitrate}`
-                      : audioStatus?.exclusive_mode
-                        ? 'Exclusive · Bit-Perfect'
-                        : 'Shared · Resampled'}
-                  </span>
-                </button>
-
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setAudioPopoverOpen(false)
+                    setMobileNavOpen(false)
                     setSkinOpen((prev) => !prev)
                   }}
-                  className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
+                  className="melo-pressable inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
                   style={{
                     borderColor: skinOpen
                       ? 'var(--accent-primary)'
@@ -752,26 +733,84 @@ export function App() {
         </div>
 
         {/* Bottom Fixed Player Bar */}
-        <PlayerBar />
+        <PlayerBar
+          audioPopoverOpen={audioPopoverOpen}
+          onToggleAudioPopover={() => {
+            setSkinOpen(false)
+            setMobileNavOpen(false)
+            setAudioPopoverOpen((prev) => !prev)
+          }}
+        />
 
         {/* Independent Floating Lyrics Overlay / Document PiP */}
         <FloatingLyrics onNotify={notify} />
 
         {/* Overlays & Drawers */}
+        <PopoverShell
+          open={mobileNavOpen}
+          onClose={() => setMobileNavOpen(false)}
+          ariaLabel="页面导航"
+          className="fixed top-14 left-4 w-56"
+        >
+          <div className="space-y-0.5">
+            {(
+              [
+                ['library', '全部歌曲', Music2],
+                ['favorites', '我喜欢的音乐', Heart],
+                ['albums', '专辑墙', Disc],
+                ['playlists', '我的歌单', ListMusic],
+                ['stats', '听歌足迹', BarChart3],
+                ['plugins', '插件', Puzzle],
+                ['audio', '设置', Settings],
+              ] as const
+            ).map(([id, label, Icon]) => {
+              const active = section === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    navigateSection(id)
+                    setMobileNavOpen(false)
+                  }}
+                  className="melo-pressable flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)]"
+                  style={{
+                    background: active ? 'var(--accent-soft)' : undefined,
+                    color: active
+                      ? 'var(--accent-primary)'
+                      : 'var(--text-secondary)',
+                    fontWeight: active ? 600 : 400,
+                  }}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </PopoverShell>
         <AudioStatusPopover
           open={audioPopoverOpen}
           audioStatus={audioStatus}
+          placement={immersiveOpen ? 'immersive' : 'bottom'}
           onClose={() => setAudioPopoverOpen(false)}
           onToggleExclusive={() => toggleExclusiveMutation.mutate()}
-          onOpenSettings={() => navigateSection('audio')}
+          onOpenSettings={() => {
+            setImmersiveOpen(false)
+            navigateSection('audio')
+          }}
           onNotify={notify}
         />
         <SkinCenterPopover open={skinOpen} onClose={() => setSkinOpen(false)} />
         <ImmersivePlayer
           audioStatus={audioStatus}
+          audioPopoverOpen={audioPopoverOpen}
+          onToggleAudioPopover={() => {
+            setSkinOpen(false)
+            setAudioPopoverOpen((prev) => !prev)
+          }}
           onEditTags={(target) => setEditingSong(target)}
           onInspectSong={(target) => setInspectingSong(target)}
-          onToggleExclusive={() => toggleExclusiveMutation.mutate()}
         />
         <PlaylistDrawer />
         <TagEditorDrawer

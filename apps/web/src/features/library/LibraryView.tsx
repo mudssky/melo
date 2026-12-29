@@ -1,5 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { FolderPlus, Heart, Search, Sparkles } from 'lucide-react'
+import { FolderPlus, Heart, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
 import type { components } from '../../api/schema.d.ts'
@@ -55,7 +55,6 @@ export function LibraryView({
     useViewSortPreference(viewKey, 'added_at', 'desc')
 
   const playFromList = usePlayerStore((s) => s.playFromList)
-  const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
 
   const trimmedQuery = searchText.trim()
   const effectiveFavoriteFilter = preset === 'favorites' || favoritesOnly
@@ -355,7 +354,7 @@ export function LibraryView({
                 setSearchText(e.target.value)
               }}
               placeholder="搜索曲目、艺人或 rating>=4.5…"
-              className="h-8 w-52 rounded-md border pr-3 pl-8 text-xs outline-none focus:border-[var(--accent-primary)]"
+              className="h-8 w-52 rounded-md border pr-3 pl-8 text-xs outline-none focus:border-[var(--accent-primary)] lg:w-60"
               style={{
                 background: 'var(--bg-surface)',
                 borderColor: 'var(--border-subtle)',
@@ -363,18 +362,6 @@ export function LibraryView({
               }}
             />
           </div>
-          <button
-            type="button"
-            onClick={() => setImmersiveOpen(true)}
-            className="melo-pressable inline-flex h-8 items-center gap-1 rounded-md px-3 text-xs font-medium"
-            style={{
-              background: 'var(--text-primary)',
-              color: 'var(--bg-surface)',
-            }}
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>歌词播放页 (L)</span>
-          </button>
         </div>
       </div>
 

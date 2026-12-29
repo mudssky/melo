@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Disc3,
+  HelpCircle,
   Laptop,
   ListMusic,
   Play,
@@ -61,7 +62,7 @@ export function ListeningStatsView({ onInspectSong }: ListeningStatsViewProps) {
     <div className="melo-view-enter mx-auto flex h-full w-full max-w-[1180px] flex-col gap-5 overflow-y-auto px-5 py-4">
       {/* Header & Time Range Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex items-center gap-2">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             <BarChart3
               className="h-5 w-5"
@@ -69,13 +70,13 @@ export function ListeningStatsView({ onInspectSong }: ListeningStatsViewProps) {
             />
             <span>听歌足迹与统计</span>
           </h2>
-          <p
-            className="mt-0.5 text-xs"
-            style={{ color: 'var(--text-secondary)' }}
+          <span
+            className="inline-flex cursor-help items-center justify-center rounded-full p-1 transition hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-muted)' }}
+            title="统计口径：有效播放 ≥ 30 秒或 50% 曲长；完整听完 ≥ 85% 或自然播完；播放中每 30 秒及暂停/切歌时自动刷新。"
           >
-            基于追加式播放事件流水统计（有效播放 ≥ 30 秒或 50% 曲长；完整听完 ≥
-            85% 或自然播完）。
-          </p>
+            <HelpCircle className="h-3.5 w-3.5" />
+          </span>
         </div>
 
         <div
@@ -123,7 +124,7 @@ export function ListeningStatsView({ onInspectSong }: ListeningStatsViewProps) {
       ) : data ? (
         <>
           {/* KPI 指标栏 */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {[
               {
                 label: '有效播放',

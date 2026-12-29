@@ -59,6 +59,7 @@ function formatDeliveryLabel(
 interface AudioStatusPopoverProps {
   open: boolean
   audioStatus?: AudioEngineStatus
+  placement?: 'bottom' | 'immersive'
   onClose: () => void
   onToggleExclusive: () => void
   onOpenSettings: () => void
@@ -66,12 +67,13 @@ interface AudioStatusPopoverProps {
 }
 
 /**
- * 顶栏音质/通道胶囊就地唤出的轻量「音频与流状态浮层」：
- * 避免点击顶栏胶囊突然跳离当前页面，支持就地切换出声通道、浏览器流媒体音质或 Daemon 独占模式，并保留明确入口前往完整设置。
+ * 底部播放栏与沉浸播放页共用的轻量「音质与出声通道浮窗」：
+ * 向上弹出展示出声通道（浏览器 / Daemon）、四档流媒体音质与码率说明、实时信号链路，并保留入口前往完整音频设置。
  *
  * # 参数
  * - `open`：是否展示浮层
  * - `audioStatus`：纯 Rust 音频引擎状态
+ * - `placement`：弹出锚点位置（主底栏上方或沉浸页底栏上方）
  * - `onClose`：关闭回调
  * - `onToggleExclusive`：切换 Daemon 独占模式回调
  * - `onOpenSettings`：显式跳转音频设置页回调
@@ -83,6 +85,7 @@ interface AudioStatusPopoverProps {
 export function AudioStatusPopover({
   open,
   audioStatus,
+  placement = 'bottom',
   onClose,
   onToggleExclusive,
   onOpenSettings,
@@ -155,7 +158,11 @@ export function AudioStatusPopover({
       open={open}
       onClose={onClose}
       ariaLabel="音频与流状态"
-      className="fixed top-14 right-20 w-80"
+      className={
+        placement === 'immersive'
+          ? 'fixed right-6 bottom-[92px] w-80 max-w-[calc(100vw-2rem)]'
+          : 'fixed right-4 bottom-[86px] w-80 max-w-[calc(100vw-2rem)]'
+      }
     >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-1.5 font-semibold">

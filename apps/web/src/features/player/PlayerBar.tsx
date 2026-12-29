@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
+  Gauge,
   ListMusic,
   Maximize2,
   Pause,
@@ -9,6 +10,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Speaker,
   Volume1,
   Volume2,
   VolumeX,
@@ -19,8 +21,6 @@ import {
   detectPreferredStreamFormat,
   fetchSystemStreamCapabilities,
   formatStreamQualityLabel,
-  STREAM_QUALITY_OPTIONS,
-  type StreamQuality,
 } from '../../api/client'
 import { RangeSlider } from '../../components/MotionPrimitives'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
@@ -31,16 +31,27 @@ import {
 } from '../library/PreferenceControls'
 import { usePlayerStore } from './playerStore'
 
+interface PlayerBarProps {
+  /** 底部音频/音质浮窗当前是否打开。 */
+  audioPopoverOpen?: boolean
+  /** 点击音质/出声通道按钮切换浮窗回调。 */
+  onToggleAudioPopover?: () => void
+}
+
 /**
- * 底部固定 76px 播放控制栏：封面点击切入居中沉浸歌词页、播控、进度拖动、输出通道标识与「播放列表」抽屉开关。
+ * 底部固定 76px 播放控制栏：封面点击切入居中沉浸歌词页、播控、进度拖动、音质/通道浮窗入口与纯图标「播放列表」开关。
  *
  * # 参数
- * - 无
+ * - `audioPopoverOpen`：音质与通道浮窗是否处于展开状态
+ * - `onToggleAudioPopover`：点击音质/通道按钮回调
  *
  * # 返回值
  * - `JSX.Element`
  */
-export function PlayerBar() {
+export function PlayerBar({
+  audioPopoverOpen = false,
+  onToggleAudioPopover,
+}: PlayerBarProps) {
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -51,7 +62,6 @@ export function PlayerBar() {
   const repeatMode = usePlayerStore((s) => s.repeatMode)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const streamQuality = usePlayerStore((s) => s.streamQuality)
-  const setStreamQuality = usePlayerStore((s) => s.setStreamQuality)
   const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
   const floatingLyricsOpen = usePlayerStore((s) => s.floatingLyricsOpen)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
@@ -75,6 +85,10 @@ export function PlayerBar() {
     staleTime: 60_000,
   })
   const preferredFormat = detectPreferredStreamFormat()
+  const activeQualityMeta = formatStreamQualityLabel(
+    streamQuality,
+    preferredFormat,
+  )
   const transcodeFallback =
     outputTarget === 'browser' &&
     streamQuality !== 'original' &&
@@ -92,7 +106,7 @@ export function PlayerBar() {
 
   return (
     <footer
-      className="grid h-[76px] shrink-0 grid-cols-[minmax(200px,1.1fr)_minmax(260px,1.5fr)_minmax(210px,1fr)] items-center gap-4 border-t px-4"
+      className="grid h-[76px] shrink-0 grid-cols-[minmax(180px,1.1fr)_minmax(240px,1.5fr)_minmax(180px,1fr)] items-center gap-4 border-t px-4"
       style={{
         background: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
@@ -178,8 +192,13 @@ export function PlayerBar() {
           <button
             type="button"
             onClick={cycleRepeatMode}
-            className="rounded-md p-1.5 hover:bg-[var(--bg-hover)]"
-            style={{ color: 'var(--text-secondary)' }}
+            className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+            style={{
+              color:
+                repeatMode === 'list'
+                  ? 'var(--text-secondary)'
+                  : 'var(--accent-primary)',
+            }}
             title={
               repeatMode === 'list'
                 ? '列表循环'
@@ -190,24 +209,18 @@ export function PlayerBar() {
             aria-label="切换循环模式"
           >
             {repeatMode === 'one' ? (
-              <Repeat1
-                className="h-3.5 w-3.5"
-                style={{ color: 'var(--accent-primary)' }}
-              />
+              <Repeat1 className="h-4 w-4" />
             ) : repeatMode === 'shuffle' ? (
-              <Shuffle
-                className="h-3.5 w-3.5"
-                style={{ color: 'var(--accent-primary)' }}
-              />
+              <Shuffle className="h-4 w-4" />
             ) : (
-              <Repeat className="h-3.5 w-3.5" />
+              <Repeat className="h-4 w-4" />
             )}
           </button>
 
           <button
             type="button"
             onClick={stepPrev}
-            className="rounded-md p-1.5 hover:bg-[var(--bg-hover)]"
+            className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
             aria-label="上一首"
           >
             <SkipBack className="h-4 w-4" />
@@ -233,7 +246,7 @@ export function PlayerBar() {
           <button
             type="button"
             onClick={() => stepNext(false)}
-            className="melo-pressable rounded-md p-1.5 hover:bg-[var(--bg-hover)]"
+            className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
             aria-label="下一首"
           >
             <SkipForward className="h-4 w-4" />
@@ -273,54 +286,51 @@ export function PlayerBar() {
         </div>
       </div>
 
-      {/* Right: Quality Switcher + Output Badge + Playlist Drawer + Volume */}
-      <div className="flex items-center justify-end gap-2">
-        {outputTarget === 'browser' ? (
-          <select
-            value={streamQuality}
-            onChange={(e) => setStreamQuality(e.target.value as StreamQuality)}
-            aria-label="流媒体音质档位"
-            title={
-              transcodeFallback
-                ? '服务端未检测到 ffmpeg，当前已自动降级为原音质直出'
-                : '切换远程音频流音质档位（Web 默认流式均衡省流）'
-            }
-            className="hidden h-7 cursor-pointer rounded-md border px-2 text-[11px] outline-none transition hover:bg-[var(--bg-hover)] md:inline-block"
-            style={{
-              borderColor: transcodeFallback
+      {/* Right: Compact Audio/Quality Popover Trigger + Floating Lyrics + Icon-Only Playlist + Volume */}
+      <div className="flex shrink-0 items-center justify-end gap-1.5">
+        <button
+          type="button"
+          onClick={onToggleAudioPopover}
+          aria-label="打开音质与出声通道设置"
+          aria-expanded={audioPopoverOpen}
+          title={
+            outputTarget === 'browser'
+              ? transcodeFallback
+                ? '服务端未检测到 ffmpeg，已自动降级为原音质直出（点击切换音质或出声通道）'
+                : `音质与通道：${activeQualityMeta.compact}（点击弹出选择）`
+              : '当前出声：Daemon 纯 Rust 引擎（点击切换通道或独占模式）'
+          }
+          className="melo-pressable inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
+          style={{
+            background: audioPopoverOpen
+              ? 'var(--accent-soft)'
+              : 'var(--bg-elevated)',
+            borderColor: audioPopoverOpen
+              ? 'var(--accent-primary)'
+              : transcodeFallback
                 ? 'rgba(245, 158, 11, 0.55)'
                 : 'var(--border-subtle)',
-              color: transcodeFallback ? '#d97706' : 'var(--text-secondary)',
-              background: 'var(--bg-elevated)',
-            }}
-          >
-            {STREAM_QUALITY_OPTIONS.map((opt) => {
-              const resolved = formatStreamQualityLabel(
-                opt.value,
-                preferredFormat,
-              )
-              return (
-                <option key={opt.value} value={opt.value}>
-                  {resolved.compact}
-                  {transcodeFallback && opt.value === streamQuality
-                    ? '（降级原音）'
-                    : ''}
-                </option>
-              )
-            })}
-          </select>
-        ) : (
-          <span
-            className="hidden rounded-full border px-2 py-0.5 text-[10.5px] lg:inline-block"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-              background: 'var(--bg-elevated)',
-            }}
-          >
-            Daemon 引擎
-          </span>
-        )}
+            color: audioPopoverOpen
+              ? 'var(--accent-primary)'
+              : transcodeFallback
+                ? '#d97706'
+                : 'var(--text-secondary)',
+          }}
+        >
+          {outputTarget === 'browser' ? (
+            <>
+              <Gauge className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">
+                {activeQualityMeta.short}
+              </span>
+            </>
+          ) : (
+            <>
+              <Speaker className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">引擎</span>
+            </>
+          )}
+        </button>
 
         <button
           type="button"
@@ -332,7 +342,7 @@ export function PlayerBar() {
           }
           aria-label={floatingLyricsOpen ? '关闭悬浮歌词' : '开启悬浮歌词'}
           aria-pressed={floatingLyricsOpen}
-          className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-md border text-xs font-semibold hover:bg-[var(--bg-hover)]"
+          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border text-xs font-semibold hover:bg-[var(--bg-hover)]"
           style={{
             background: floatingLyricsOpen ? 'var(--accent-soft)' : undefined,
             borderColor: floatingLyricsOpen
@@ -349,8 +359,9 @@ export function PlayerBar() {
         <button
           type="button"
           onClick={() => setPlaylistDrawerOpen(!playlistDrawerOpen)}
-          className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
+          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)]"
           style={{
+            background: playlistDrawerOpen ? 'var(--accent-soft)' : undefined,
             borderColor: playlistDrawerOpen
               ? 'var(--accent-primary)'
               : 'var(--border-subtle)',
@@ -358,14 +369,14 @@ export function PlayerBar() {
               ? 'var(--accent-primary)'
               : 'var(--text-secondary)',
           }}
+          title={`播放列表（当前 ${tracks.length} 首）`}
           aria-label="打开当前播放列表"
+          aria-pressed={playlistDrawerOpen}
         >
-          <ListMusic className="h-3.5 w-3.5" />
-          <span>播放列表</span>
-          <span className="font-mono-num text-[11px]">({tracks.length})</span>
+          <ListMusic className="h-4 w-4" />
         </button>
 
-        <div className="hidden items-center gap-1.5 sm:flex">
+        <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
           <button
             type="button"
             onClick={toggleMute}

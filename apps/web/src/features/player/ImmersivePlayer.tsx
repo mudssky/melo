@@ -3,6 +3,7 @@ import {
   BarChart3,
   ChevronDown,
   Disc3,
+  Gauge,
   ListMusic,
   Palette,
   Pause,
@@ -12,6 +13,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Speaker,
   Subtitles,
   Tag,
   Volume1,
@@ -25,8 +27,6 @@ import {
   createApiClient,
   detectPreferredStreamFormat,
   formatStreamQualityLabel,
-  STREAM_QUALITY_OPTIONS,
-  type StreamQuality,
   unwrapApiData,
 } from '../../api/client'
 import {
@@ -56,9 +56,10 @@ import { usePlayerStore } from './playerStore'
 
 interface ImmersivePlayerProps {
   audioStatus?: AudioEngineStatus
+  audioPopoverOpen?: boolean
+  onToggleAudioPopover?: () => void
   onEditTags: (target: TagEditTarget) => void
   onInspectSong: (target: SongFootprintTarget) => void
-  onToggleExclusive: () => void
 }
 
 /**
@@ -68,17 +69,20 @@ interface ImmersivePlayerProps {
  *
  * # 参数
  * - `audioStatus`：当前纯 Rust 音频引擎状态
+ * - `audioPopoverOpen`：音质与出声通道浮窗是否展开
+ * - `onToggleAudioPopover`：切换音质与出声通道浮窗回调
  * - `onEditTags`：跳转到内嵌标签编辑器的回调
- * - `onToggleExclusive`：切换独占模式回调
+ * - `onInspectSong`：查看单曲听歌足迹抽屉的回调
  *
  * # 返回值
  * - `JSX.Element | null`
  */
 export function ImmersivePlayer({
   audioStatus,
+  audioPopoverOpen = false,
+  onToggleAudioPopover,
   onEditTags,
   onInspectSong,
-  onToggleExclusive,
 }: ImmersivePlayerProps) {
   const open = usePlayerStore((s) => s.immersiveOpen)
   const tracks = usePlayerStore((s) => s.tracks)
@@ -90,7 +94,6 @@ export function ImmersivePlayer({
   const repeatMode = usePlayerStore((s) => s.repeatMode)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const streamQuality = usePlayerStore((s) => s.streamQuality)
-  const setStreamQuality = usePlayerStore((s) => s.setStreamQuality)
   const volume = usePlayerStore((s) => s.volume)
   const muted = usePlayerStore((s) => s.muted)
   const setVolume = usePlayerStore((s) => s.setVolume)
@@ -316,9 +319,11 @@ export function ImmersivePlayer({
   const tonearmEngaged = visible && isPlaying
   // 精准落于彩胶纹路外环→内环（8.2°~13.8°），随播放进度自然推进且全程绝不遮挡中央封面
   const tonearmAngle = tonearmEngaged ? 8.2 + playbackProgress * 5.6 : -6.5
-  const daemonSpecLabel = audioStatus?.exclusive_mode
-    ? 'Pure Rust · Exclusive'
-    : 'Pure Rust · Shared'
+  const daemonSpecShort = audioStatus?.exclusive_mode ? '独占' : '引擎'
+  const activeQualityMeta = formatStreamQualityLabel(
+    streamQuality,
+    detectPreferredStreamFormat(),
+  )
 
   const hasCoverImg = current != null && imgFailedId !== current.id
   const fallbackCoverStyle = {
@@ -485,11 +490,12 @@ export function ImmersivePlayer({
           <button
             type="button"
             onClick={() => setSkinDrawerOpen(true)}
-            className="melo-pressable inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs backdrop-blur-sm transition hover:border-[var(--accent-primary)]"
+            title={`当前皮肤：${activeSkinMeta.name}（点击切换播放页皮肤与频谱）`}
+            className="melo-pressable inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs backdrop-blur-sm transition hover:border-[var(--accent-primary)]"
             style={skinDrawerOpen ? activeGlassBtnStyle : glassBtnStyle}
           >
             <Palette className="h-3.5 w-3.5" style={{ color: accentColor }} />
-            <span>播放页换肤 · {activeSkinMeta.name}</span>
+            <span>换肤</span>
           </button>
         </div>
       </div>
@@ -951,10 +957,10 @@ export function ImmersivePlayer({
                     album: current.album,
                   })
                 }}
-                className="melo-pressable inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+                className="melo-pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-[11px] backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
                 style={glassBtnStyle}
               >
-                <Tag className="h-3 w-3" />
+                <Tag className="h-3 w-3 shrink-0" />
                 编辑内嵌标签
               </button>
             )}
@@ -965,11 +971,18 @@ export function ImmersivePlayer({
         </div>
 
         <div className="flex flex-col items-center gap-2">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={cycleRepeatMode}
-              className="rounded-full p-2 transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+              title={
+                repeatMode === 'list'
+                  ? '列表循环'
+                  : repeatMode === 'one'
+                    ? '单曲循环'
+                    : '随机播放'
+              }
+              className="melo-pressable inline-flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
               style={{
                 color: repeatMode === 'list' ? fgSecondary : accentColor,
                 background: repeatMode === 'list' ? undefined : accentSoftColor,
@@ -977,46 +990,46 @@ export function ImmersivePlayer({
               aria-label="切换循环模式"
             >
               {repeatMode === 'one' ? (
-                <Repeat1 className="h-4 w-4" />
+                <Repeat1 className="h-[18px] w-[18px]" />
               ) : repeatMode === 'shuffle' ? (
-                <Shuffle className="h-4 w-4" />
+                <Shuffle className="h-[18px] w-[18px]" />
               ) : (
-                <Repeat className="h-4 w-4" />
+                <Repeat className="h-[18px] w-[18px]" />
               )}
             </button>
             <button
               type="button"
               onClick={stepPrev}
-              className="rounded-full p-2 transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+              className="melo-pressable inline-flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
               style={{ color: fgPrimary }}
               aria-label="上一首"
             >
-              <SkipBack className="h-5 w-5" />
+              <SkipBack className="h-[19px] w-[19px]" />
             </button>
             <button
               type="button"
               onClick={togglePlay}
-              className="melo-pressable flex h-11 w-14 items-center justify-center rounded-full text-white transition hover:brightness-110"
+              className="melo-pressable flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:brightness-110"
               style={{
                 background: accentColor,
-                boxShadow: `0 8px 22px -6px ${accentColor}`,
+                boxShadow: `0 6px 18px -5px ${accentColor}`,
               }}
               aria-label={isPlaying ? '暂停' : '播放'}
             >
               {isPlaying ? (
-                <Pause className="h-5 w-5" />
+                <Pause className="h-[18px] w-[18px]" />
               ) : (
-                <Play className="h-5 w-5 translate-x-0.5" />
+                <Play className="h-[18px] w-[18px] translate-x-0.5" />
               )}
             </button>
             <button
               type="button"
               onClick={() => stepNext(false)}
-              className="rounded-full p-2 transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+              className="melo-pressable inline-flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
               style={{ color: fgPrimary }}
               aria-label="下一首"
             >
-              <SkipForward className="h-5 w-5" />
+              <SkipForward className="h-[19px] w-[19px]" />
             </button>
           </div>
 
@@ -1050,48 +1063,34 @@ export function ImmersivePlayer({
           </div>
         </div>
 
-        <div className="hidden items-center justify-end gap-2.5 md:flex">
-          {outputTarget === 'browser' ? (
-            <select
-              value={streamQuality}
-              onChange={(e) =>
-                setStreamQuality(e.target.value as StreamQuality)
-              }
-              aria-label="沉浸页流媒体音质"
-              title="切换远程流媒体音质档位"
-              className="font-mono-num h-7 cursor-pointer rounded border px-2 text-[11px] outline-none backdrop-blur-sm transition hover:border-[var(--accent-primary)]"
-              style={glassBtnStyle}
-            >
-              {STREAM_QUALITY_OPTIONS.map((opt) => (
-                <option
-                  key={opt.value}
-                  value={opt.value}
-                  style={{
-                    background: isLightSurface ? '#ffffff' : '#161c22',
-                    color: isLightSurface ? '#18202c' : '#ffffff',
-                  }}
-                >
-                  {
-                    formatStreamQualityLabel(
-                      opt.value,
-                      detectPreferredStreamFormat(),
-                    ).compact
-                  }
-                </option>
-              ))}
-            </select>
-          ) : (
-            <button
-              type="button"
-              onClick={onToggleExclusive}
-              className="melo-pressable font-mono-num rounded border px-2.5 py-1 text-[11px] backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-              style={glassBtnStyle}
-            >
-              {daemonSpecLabel}
-            </button>
-          )}
+        <div className="hidden shrink-0 items-center justify-end gap-2 md:flex">
+          <button
+            type="button"
+            onClick={onToggleAudioPopover}
+            aria-label="打开音质与出声通道设置"
+            aria-expanded={audioPopoverOpen}
+            title={
+              outputTarget === 'browser'
+                ? `音质与通道：${activeQualityMeta.compact}（点击弹出选择）`
+                : `当前出声：Daemon ${audioStatus?.exclusive_mode ? '独占直出' : '共享重采样'}（点击切换）`
+            }
+            className="melo-pressable inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-medium backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+            style={audioPopoverOpen ? activeGlassBtnStyle : glassBtnStyle}
+          >
+            {outputTarget === 'browser' ? (
+              <>
+                <Gauge className="h-3.5 w-3.5 shrink-0" />
+                <span>{activeQualityMeta.short}</span>
+              </>
+            ) : (
+              <>
+                <Speaker className="h-3.5 w-3.5 shrink-0" />
+                <span>{daemonSpecShort}</span>
+              </>
+            )}
+          </button>
 
-          <div className="hidden items-center gap-1.5 lg:flex">
+          <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
             <button
               type="button"
               onClick={toggleMute}
@@ -1124,11 +1123,13 @@ export function ImmersivePlayer({
           <button
             type="button"
             onClick={() => setPlaylistDrawerOpen(!playlistDrawerOpen)}
-            className="melo-pressable inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+            title={`播放列表（当前 ${tracks.length} 首）`}
+            aria-label="打开当前播放列表"
+            aria-pressed={playlistDrawerOpen}
+            className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
             style={playlistDrawerOpen ? activeGlassBtnStyle : glassBtnStyle}
           >
-            <ListMusic className="h-3.5 w-3.5" />
-            <span>播放列表 ({tracks.length})</span>
+            <ListMusic className="h-4 w-4" />
           </button>
         </div>
       </div>

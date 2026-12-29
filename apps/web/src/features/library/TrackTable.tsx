@@ -288,7 +288,7 @@ export function TrackTable({
   const gridClass =
     variant === 'compact'
       ? 'grid-cols-[minmax(120px,1fr)_116px_74px_46px]'
-      : 'grid-cols-[40px_minmax(180px,2fr)_144px_92px_56px_118px]'
+      : 'grid-cols-[36px_minmax(150px,2fr)_136px_52px_88px] xl:grid-cols-[40px_minmax(180px,2fr)_144px_92px_56px_88px]'
 
   return (
     <div
@@ -332,7 +332,13 @@ export function TrackTable({
             onToggle={onToggleColumnSort}
           />
         </div>
-        <div className="flex items-center">
+        <div
+          className={
+            variant === 'full'
+              ? 'hidden items-center xl:flex'
+              : 'flex items-center'
+          }
+        >
           <SortHeaderButton
             label={timeColumnLabel}
             column={timeColumn}
@@ -506,7 +512,9 @@ export function TrackTable({
                 </div>
 
                 <span
-                  className="font-mono-num truncate text-[11px]"
+                  className={`font-mono-num truncate text-[11px] ${
+                    variant === 'full' ? 'hidden xl:inline' : ''
+                  }`}
                   style={{ color: 'var(--text-muted)' }}
                   title={dateInfo.full}
                 >
@@ -521,22 +529,26 @@ export function TrackTable({
                 </span>
 
                 {variant === 'full' && (
-                  <div className="flex items-center justify-end gap-1 opacity-30 transition group-hover:opacity-100">
+                  <div
+                    className={`flex items-center justify-end gap-1 transition group-hover:opacity-100 ${
+                      active ? 'opacity-90' : 'opacity-25'
+                    }`}
+                  >
                     <button
                       type="button"
                       onClick={() => {
                         insertPlayNext(trackRowToPlayable(song))
                         onNotify(`已设为下一首播放：${song.title}`)
                       }}
-                      className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:border-[var(--border-strong)]"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded border hover:border-[var(--border-strong)]"
                       style={{
                         borderColor: 'var(--border-subtle)',
                         color: 'var(--text-secondary)',
                       }}
                       title="下一首播放"
+                      aria-label={`下一首播放 ${song.title}`}
                     >
                       <ListPlus className="h-3 w-3" />
-                      <span>下一首</span>
                     </button>
                     {onInspectSong && (
                       <button
@@ -548,7 +560,7 @@ export function TrackTable({
                             artist: song.artist ?? '',
                           })
                         }
-                        className="inline-flex items-center justify-center rounded border p-1 hover:border-[var(--border-strong)]"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded border hover:border-[var(--border-strong)]"
                         style={{
                           borderColor: 'var(--border-subtle)',
                           color: 'var(--text-secondary)',
@@ -569,7 +581,7 @@ export function TrackTable({
                             artist: song.artist ?? '',
                           })
                         }
-                        className="inline-flex items-center justify-center rounded border p-1 hover:border-[var(--border-strong)]"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded border hover:border-[var(--border-strong)]"
                         style={{
                           borderColor: 'var(--border-subtle)',
                           color: 'var(--text-secondary)',
