@@ -310,7 +310,14 @@ async fn probe_http_status(registration: &DaemonRegistration) -> Option<DaemonSt
 }
 
 fn observe_process(registration: &DaemonRegistration) -> ProcessObservation {
-    let system = System::new_all();
+    let Ok(system) = System::new_all() else {
+        return ProcessObservation {
+            process_exists: false,
+            process_start_time_matches: false,
+            actual_pid: None,
+            actual_process_path: None,
+        };
+    };
     let pid = Pid::from_u32(registration.pid);
     let Some(process) = system.process(pid) else {
         return ProcessObservation {

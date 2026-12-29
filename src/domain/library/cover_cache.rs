@@ -364,7 +364,11 @@ fn list_cache_files(root: &Path) -> MeloResult<Vec<CacheFile>> {
 pub fn sha1_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha1::new();
     hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// 规范化 MIME 字符串。

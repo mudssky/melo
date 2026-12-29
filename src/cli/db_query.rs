@@ -142,7 +142,8 @@ pub async fn execute_readonly_query(
         .await
         .map_err(|err| MeloError::Message(format!("failed to enable query_only: {err}")))?;
 
-    let rows = sqlx::query(sql)
+    // 已通过上游 sqlparser 校验为单条只读 SELECT 且开启了 SQLite `PRAGMA query_only = ON`。
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
         .fetch_all(&pool)
         .await
         .map_err(|err| MeloError::Message(format!("failed to execute SQL: {err}")))?;

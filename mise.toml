@@ -2,3 +2,7 @@
 [tools]
 lefthook = "latest"
 betterleaks = "latest"
+"github:nextest-rs/nextest" = "latest"
+"github:EmbarkStudios/cargo-deny" = "latest"
+"github:mozilla/sccache" = "latest"
+"github:rui314/mold" = "latest"

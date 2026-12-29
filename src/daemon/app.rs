@@ -103,7 +103,9 @@ impl DaemonRuntimeMeta {
 /// # 返回值
 /// - `String`：当前进程启动时间的 RFC3339 文本
 fn current_process_started_at_text() -> String {
-    let system = System::new_all();
+    let Ok(system) = System::new_all() else {
+        return "1970-01-01T00:00:00Z".to_string();
+    };
     let pid = Pid::from_u32(std::process::id());
     system
         .process(pid)

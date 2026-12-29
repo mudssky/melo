@@ -3,11 +3,3 @@ c = "check"
 
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld"
-
-# Apple Silicon Homebrew 动态库（libmpv 等）
-[target.aarch64-apple-darwin]
-rustflags = ["-L", "/opt/homebrew/lib"]
-
-# Intel Homebrew 动态库
-[target.x86_64-apple-darwin]
-rustflags = ["-L", "/usr/local/lib"]

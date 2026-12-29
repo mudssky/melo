@@ -14,7 +14,7 @@ use crate::domain::library::metadata::SongMetadata;
 use crate::domain::playlist::query::SmartQuery;
 
 /// 扫描后返回给调用方的歌曲摘要。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct SongRecord {
     /// 歌曲 ID。
     pub id: i64,
@@ -773,7 +773,8 @@ impl LibraryRepository {
              ORDER BY songs.id ASC"
         );
 
-        let mut q = sqlx::query(&sql);
+        // `where_sql` 仅由内部白名单字段名与 `?` 参数占位符构造，所有用户值均经 `.bind()` 绑定。
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
         for param in params {
             q = q.bind(param);
         }
