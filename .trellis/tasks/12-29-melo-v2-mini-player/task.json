@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-mini-player",
+  "name": "melo-v2-mini-player",
+  "title": "桌面端悬浮迷你播放模式（Mini Player）",
+  "description": "Tauri v2 桌面端无边框置顶迷你悬浮胶囊：左侧圆形封面外圈环绕播放进度环，静默态右侧单行实时滚动歌词，鼠标悬浮平滑切换收藏/上一首/播停/下一首/播放列表/关闭。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-tauri-desktop"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-updater-release-ci",
+  "name": "melo-v2-updater-release-ci",
+  "title": "自动更新机制（Tauri Updater + CLI 自更新）与发版 CI/CD 流水线",
+  "description": "在 MVP 正式发版前打通双端自动更新（Tauri v2 tauri-plugin-updater 签名更新 + CLI melo update 自更新与 SHA256 校验）以及多平台发版 CI/CD 流水线（PR 质量门禁 + Tag 自动构建 Windows/macOS/Linux 安装包与 latest.json 更新清单）。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-tauri-desktop"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

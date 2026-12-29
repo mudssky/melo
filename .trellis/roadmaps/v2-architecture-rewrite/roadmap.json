@@ -55,7 +55,9 @@
       "external_ref": null,
       "tasks": [
         "12-29-melo-v2-web-rewrite",
-        "12-29-melo-v2-tauri-desktop"
+        "12-29-melo-v2-tauri-desktop",
+        "12-29-melo-v2-mini-player",
+        "12-29-melo-v2-updater-release-ci"
       ]
     }
   ]
