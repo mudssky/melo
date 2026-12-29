@@ -105,7 +105,7 @@ export function AudioSpectrumCanvas({
   )
 }
 
-/** 样式 1：律动双层柱（细腻柔和双层错峰圆角柱，底缘轻柔渐隐）。 */
+/** 样式 1：律动双层柱（居中聚焦、超细腻紧凑双层错峰圆角柱，两端自然渐隐）。 */
 function drawDualLayerBars(
   ctx: CanvasRenderingContext2D,
   bins: Float32Array,
@@ -113,21 +113,34 @@ function drawDualLayerBars(
   height: number,
   colors: [string, string, string],
 ): void {
-  const barCount = Math.max(48, Math.min(88, Math.floor(width / 11)))
-  const gap = 4.5
-  const barW = Math.max(2.2, (width - gap * (barCount - 1)) / barCount)
+  // 细柱宽 2.2px + 紧间距 2.6px，视觉密度贴近原生桌面音乐播放器
+  const pitch = 4.8
+  const barW = 2.2
+  const barCount = Math.max(48, Math.min(144, Math.floor(width / pitch)))
+  const totalW = barCount * pitch - (pitch - barW)
+  const startX = (width - totalW) / 2
+
+  // 居中聚焦包络：中心饱满，向左右两翼平滑衰减至 0
+  const centerFocus = (ratio: number): number => {
+    const dist = Math.abs(ratio - 0.5) * 2
+    return Math.exp(-(dist * dist) * 3.8)
+  }
 
   // 后层淡色错峰柔和波峰（同色系低透明，营造通透景深）
   ctx.save()
   ctx.fillStyle = colors[1]
   for (let i = 0; i < barCount; i += 1) {
     const ratio = (i + 0.5) / barCount
-    const idx = Math.min(bins.length - 1, Math.floor(ratio * bins.length))
-    const shifted = bins[(idx + 7) % bins.length] ?? 0
-    const edgeFade = Math.sin(ratio * Math.PI) ** 1.15
-    const h = Math.max(2, shifted * height * 0.92 * (0.14 + edgeFade * 0.86))
-    ctx.globalAlpha = 0.14 + edgeFade * 0.18
-    const x = i * (barW + gap)
+    const focus = centerFocus(ratio)
+    const mirror = Math.abs(ratio - 0.5) * 2
+    const idx = Math.min(
+      bins.length - 1,
+      Math.floor(mirror * (bins.length * 0.68)),
+    )
+    const shifted = bins[(idx + 6) % bins.length] ?? 0
+    const h = Math.max(1.5, shifted * height * 0.96 * (0.06 + focus * 0.94))
+    ctx.globalAlpha = focus * 0.3
+    const x = startX + i * pitch
     ctx.beginPath()
     ctx.roundRect(x, height - h, barW, h, barW / 2)
     ctx.fill()
@@ -135,19 +148,23 @@ function drawDualLayerBars(
   ctx.restore()
 
   // 前层主色律动柱（与高亮歌词/播放钮/进度圆点同色源）
-  const grad = ctx.createLinearGradient(0, height, 0, height * 0.08)
+  const grad = ctx.createLinearGradient(0, height, 0, height * 0.05)
   grad.addColorStop(0, colors[0])
   grad.addColorStop(1, colors[2])
   ctx.save()
   ctx.fillStyle = grad
   for (let i = 0; i < barCount; i += 1) {
     const ratio = (i + 0.5) / barCount
-    const idx = Math.min(bins.length - 1, Math.floor(ratio * bins.length))
+    const focus = centerFocus(ratio)
+    const mirror = Math.abs(ratio - 0.5) * 2
+    const idx = Math.min(
+      bins.length - 1,
+      Math.floor(mirror * (bins.length * 0.68)),
+    )
     const v = bins[idx] ?? 0
-    const edgeFade = Math.sin(ratio * Math.PI) ** 1.2
-    const h = Math.max(2, v * height * 0.8 * (0.12 + edgeFade * 0.88))
-    ctx.globalAlpha = 0.25 + edgeFade * 0.52
-    const x = i * (barW + gap)
+    const h = Math.max(1.5, v * height * 0.88 * (0.05 + focus * 0.95))
+    ctx.globalAlpha = 0.08 + focus * 0.78
+    const x = startX + i * pitch
     ctx.beginPath()
     ctx.roundRect(x, height - h, barW, h, barW / 2)
     ctx.fill()
@@ -230,7 +247,7 @@ function drawDualRibbonWaves(
   }
 }
 
-/** 样式 3：细密声纹条（高密度竖线渐变波峰）。 */
+/** 样式 3：细密声纹条（居中聚焦、极细高密度竖线渐变波峰）。 */
 function drawFineMirroredBars(
   ctx: CanvasRenderingContext2D,
   bins: Float32Array,
@@ -238,28 +255,30 @@ function drawFineMirroredBars(
   height: number,
   colors: [string, string, string],
 ): void {
-  const count = 96
-  const step = width / count
-  const lineW = Math.max(1.2, step * 0.48)
-  const grad = ctx.createLinearGradient(0, height, 0, height * 0.1)
+  const pitch = 3.6
+  const lineW = 1.4
+  const count = Math.max(64, Math.min(180, Math.floor(width / pitch)))
+  const totalW = count * pitch - (pitch - lineW)
+  const startX = (width - totalW) / 2
+  const grad = ctx.createLinearGradient(0, height, 0, height * 0.08)
   grad.addColorStop(0, colors[0])
-  grad.addColorStop(0.55, colors[1])
+  grad.addColorStop(0.6, colors[1])
   grad.addColorStop(1, 'rgba(255, 255, 255, 0)')
 
   ctx.save()
   ctx.fillStyle = grad
-  ctx.globalAlpha = 0.65
   for (let i = 0; i < count; i += 1) {
     const ratio = i / Math.max(1, count - 1)
     const mirror = Math.abs(ratio - 0.5) * 2
+    const focus = Math.exp(-(mirror * mirror) * 3.4)
     const idx = Math.min(
       bins.length - 1,
-      Math.floor(mirror * (bins.length * 0.7)),
+      Math.floor(mirror * (bins.length * 0.65)),
     )
     const v = bins[idx] ?? 0
-    const env = Math.sin(ratio * Math.PI) ** 1.2
-    const h = Math.max(2, v * height * 0.85 * (0.25 + env * 0.75))
-    ctx.fillRect(i * step, height - h, lineW, h)
+    const h = Math.max(1.5, v * height * 0.9 * (0.05 + focus * 0.95))
+    ctx.globalAlpha = 0.06 + focus * 0.72
+    ctx.fillRect(startX + i * pitch, height - h, lineW, h)
   }
   ctx.restore()
 }
@@ -295,13 +314,13 @@ function drawAuroraHills(
     for (let i = 0; i <= points; i += 1) {
       const ratio = i / points
       const x = ratio * width
-      const envelope = Math.sin(ratio * Math.PI) ** 1.25
+      const envelope = Math.sin(ratio * Math.PI) ** 1.9
       const binIdx = (Math.floor(ratio * 28) + hill.offset) % bins.length
       const v = bins[binIdx] ?? 0
       const breath = 0.08 * Math.sin(timeMs * hill.shift + i * 1.1)
       const h = Math.max(
-        4,
-        (v * 0.85 + 0.12 + breath) * height * hill.scale * envelope,
+        1,
+        (v * 0.85 + 0.1 + breath) * height * hill.scale * envelope,
       )
       coords.push({ x, y: height - h })
     }

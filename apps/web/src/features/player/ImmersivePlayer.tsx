@@ -297,6 +297,65 @@ export function ImmersivePlayer({
   const fallbackCoverStyle = {
     background: `radial-gradient(circle at 28% 24%, ${palette.spectrumDark[2]}cc, transparent 58%), linear-gradient(135deg, ${palette.spectrumLight[0]} 0%, ${palette.spectrumLight[1]} 100%)`,
   }
+  const [pR, pG, pB] = palette.primary
+  const [sR, sG, sB] = palette.secondary
+  // 浅色柔光下采用封面同色系半透明彩胶 + 斜向拉丝光泽，深色沉浸下保留深邃黑胶质感
+  const vinylDiscStyle = isLightSurface
+    ? {
+        background: [
+          'conic-gradient(from 32deg, rgba(255,255,255,0.48) 0deg, rgba(255,255,255,0.04) 55deg, rgba(255,255,255,0.02) 145deg, rgba(255,255,255,0.44) 195deg, rgba(255,255,255,0.05) 265deg, rgba(255,255,255,0.02) 320deg, rgba(255,255,255,0.48) 360deg)',
+          'repeating-radial-gradient(circle at center, rgba(255,255,255,0.12) 0px, rgba(255,255,255,0.02) 1.5px, rgba(15,23,42,0.07) 2.5px, transparent 4px)',
+          `radial-gradient(circle at center, rgba(${pR}, ${pG}, ${pB}, 0.24) 45%, rgba(${pR}, ${pG}, ${pB}, 0.56) 72%, rgba(${sR}, ${sG}, ${sB}, 0.66) 100%)`,
+        ].join(', '),
+        boxShadow: `inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 12px 28px -8px rgba(${pR}, ${pG}, ${pB}, 0.34)`,
+      }
+    : {
+        background: [
+          'conic-gradient(from 35deg, rgba(255,255,255,0.14) 0deg, transparent 60deg, transparent 170deg, rgba(255,255,255,0.12) 215deg, transparent 285deg, rgba(255,255,255,0.14) 360deg)',
+          'repeating-radial-gradient(circle at center, #1b1e26 0px, #1b1e26 2px, #252a35 3px, #161920 5px)',
+        ].join(', '),
+        boxShadow:
+          'inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 16px 36px rgba(0, 0, 0, 0.42)',
+      }
+
+  const preferenceControlsNode = current ? (
+    <div className="flex items-center justify-center gap-3 rounded-full px-3 py-1 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.05]">
+      <FavoriteButton
+        isFavorite={Boolean(current.isFavorite)}
+        tone={controlTone}
+        size="md"
+        label={current.title}
+        onToggle={() =>
+          preferenceMutation.mutate({
+            songId: current.id,
+            isFavorite: !current.isFavorite,
+          })
+        }
+      />
+      <span
+        aria-hidden="true"
+        className="h-3.5 w-px"
+        style={{
+          background: isLightSurface
+            ? 'rgba(24, 32, 44, 0.14)'
+            : 'rgba(255, 255, 255, 0.16)',
+        }}
+      />
+      <HalfStarRating
+        value={current.rating ?? 0}
+        tone={controlTone}
+        size="md"
+        showValue
+        ariaLabel={`${current.title} 半星评分`}
+        onChange={(nextRating) =>
+          preferenceMutation.mutate({
+            songId: current.id,
+            rating: nextRating,
+          })
+        }
+      />
+    </div>
+  ) : null
 
   return (
     <section
@@ -369,62 +428,162 @@ export function ImmersivePlayer({
           {skinId !== 'lyric-cinema' && (
             <div className="flex flex-col items-center">
               {skinId === 'classic-vinyl' ? (
-                /* 皮肤 1：经典黑胶唱机（唱片机白/暗底座 + 旋转纹路黑胶 + 动态唱针） */
+                /* 皮肤 1：经典唱机（极简白/暗圆角机身 + 封面同色半透明无孔彩胶 + 弯折金属唱针） */
                 <div
-                  className="relative flex h-72 w-72 items-center justify-center rounded-[28px] border shadow-2xl md:h-[328px] md:w-[328px]"
+                  className="relative flex h-72 w-72 items-center justify-center rounded-[32px] border md:h-[328px] md:w-[328px]"
                   style={{
                     background: isLightSurface
-                      ? 'rgba(255, 255, 255, 0.78)'
-                      : 'rgba(24, 28, 36, 0.78)',
-                    borderColor: isLightSurface
                       ? 'rgba(255, 255, 255, 0.9)'
+                      : 'rgba(24, 28, 36, 0.82)',
+                    borderColor: isLightSurface
+                      ? 'rgba(255, 255, 255, 0.96)'
                       : 'rgba(255, 255, 255, 0.14)',
-                    backdropFilter: 'blur(18px)',
+                    boxShadow: isLightSurface
+                      ? `0 22px 48px -18px rgba(${pR}, ${pG}, ${pB}, 0.3), 0 2px 10px rgba(15, 23, 42, 0.05)`
+                      : '0 24px 54px -16px rgba(0, 0, 0, 0.6)',
+                    backdropFilter: 'blur(20px)',
                   }}
                 >
-                  {/* 黑胶圆盘 */}
+                  {/* 内凹唱片槽 */}
                   <div
-                    className={`relative flex h-56 w-56 items-center justify-center rounded-full p-7 shadow-xl md:h-[256px] md:w-[256px] vinyl-spin ${
-                      isPlaying ? '' : 'vinyl-spin-paused'
-                    }`}
+                    className="flex h-[248px] w-[248px] items-center justify-center rounded-full md:h-[276px] md:w-[276px]"
                     style={{
-                      background:
-                        'repeating-radial-gradient(circle at center, #1a1c22 0px, #1a1c22 2px, #252831 3px, #16181e 5px)',
-                      boxShadow: '0 14px 36px rgba(0, 0, 0, 0.28)',
+                      background: isLightSurface
+                        ? 'rgba(241, 244, 249, 0.85)'
+                        : 'rgba(12, 15, 20, 0.68)',
+                      boxShadow: isLightSurface
+                        ? 'inset 0 2px 6px rgba(15, 23, 42, 0.07)'
+                        : 'inset 0 2px 8px rgba(0, 0, 0, 0.48)',
                     }}
                   >
+                    {/* 无黑孔旋转彩胶/黑胶圆盘 */}
                     <div
-                      className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full border-2 border-black/40"
-                      style={fallbackCoverStyle}
+                      className={`relative flex h-[226px] w-[226px] items-center justify-center rounded-full p-8 md:h-[252px] md:w-[252px] vinyl-spin ${
+                        isPlaying ? '' : 'vinyl-spin-paused'
+                      }`}
+                      style={vinylDiscStyle}
                     >
-                      {hasCoverImg ? (
-                        <img
-                          src={buildSongArtworkUrl(current.id, 'full')}
-                          alt={current.title}
-                          onError={() => setImgFailedId(current.id)}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center gap-1 text-white/90">
-                          <Disc3 className="h-10 w-10 opacity-85" />
-                        </div>
-                      )}
-                      <span className="pointer-events-none absolute h-8 w-8 rounded-full border-2 border-white/40 bg-[#14171c]" />
+                      <div
+                        className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full"
+                        style={{
+                          ...fallbackCoverStyle,
+                          boxShadow: isLightSurface
+                            ? '0 0 0 5px rgba(255, 255, 255, 0.32), 0 4px 14px rgba(15, 23, 42, 0.18)'
+                            : '0 0 0 4px rgba(255, 255, 255, 0.1), 0 4px 14px rgba(0, 0, 0, 0.4)',
+                        }}
+                      >
+                        {hasCoverImg ? (
+                          <img
+                            src={buildSongArtworkUrl(current.id, 'full')}
+                            alt={current.title}
+                            onError={() => setImgFailedId(current.id)}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-1 text-white/90">
+                            <Disc3 className="h-10 w-10 opacity-85" />
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  {/* 右上角精致金属唱针（播放时落盘，暂停时抬离） */}
-                  <div
+                  {/* 右上角精致弯折金属唱针（顶部配重 + 转轴座 + 弧形银臂 + 唱头；播放落盘，暂停抬离） */}
+                  <svg
+                    viewBox="0 0 88 228"
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-5 right-6 origin-top transition-transform duration-500 ease-out"
+                    className="pointer-events-none absolute -top-2 right-2.5 h-[228px] w-[88px] overflow-visible drop-shadow-[0_6px_10px_rgba(15,23,42,0.18)] transition-transform duration-500 ease-out"
                     style={{
-                      transform: isPlaying ? 'rotate(16deg)' : 'rotate(-6deg)',
+                      transformOrigin: '60px 44px',
+                      transform: isPlaying ? 'rotate(11deg)' : 'rotate(-10deg)',
                     }}
                   >
-                    <div className="h-5 w-5 rounded-full border-2 border-slate-400/70 bg-slate-200 shadow" />
-                    <div className="mx-auto -mt-1 h-24 w-1.5 rounded-full bg-gradient-to-b from-slate-300 to-slate-500 shadow" />
-                    <div className="mx-auto -mt-1 h-4 w-3 rounded-sm bg-slate-600 shadow" />
-                  </div>
+                    <defs>
+                      <linearGradient
+                        id="melo-tonearm-metal"
+                        x1="0%"
+                        y1="0%"
+                        x2="100%"
+                        y2="0%"
+                      >
+                        <stop offset="0%" stopColor="#94a3b8" />
+                        <stop offset="45%" stopColor="#f8fafc" />
+                        <stop offset="100%" stopColor="#64748b" />
+                      </linearGradient>
+                    </defs>
+                    {/* 顶部金属平衡配重块 */}
+                    <rect
+                      x="58"
+                      y="2"
+                      width="4"
+                      height="32"
+                      rx="2"
+                      fill="url(#melo-tonearm-metal)"
+                    />
+                    <rect
+                      x="50"
+                      y="8"
+                      width="20"
+                      height="14"
+                      rx="2.5"
+                      fill="url(#melo-tonearm-metal)"
+                    />
+                    {/* 弧形金属唱臂 */}
+                    <path
+                      d="M60 46 L60 156 Q60 176 44 190"
+                      fill="none"
+                      stroke="url(#melo-tonearm-metal)"
+                      strokeWidth="4.2"
+                      strokeLinecap="round"
+                    />
+                    {/* 唱头与细短唱针 */}
+                    <g transform="translate(41 193) rotate(42)">
+                      <rect
+                        x="-8"
+                        y="-12"
+                        width="16"
+                        height="26"
+                        rx="8"
+                        fill={isLightSurface ? '#ffffff' : '#e2e8f0'}
+                        stroke="#cbd5e1"
+                        strokeWidth="1"
+                      />
+                      <circle
+                        cx="0"
+                        cy="2"
+                        r="3.2"
+                        fill="none"
+                        stroke="#cbd5e1"
+                        strokeWidth="1"
+                      />
+                      <line
+                        x1="7"
+                        y1="10"
+                        x2="14"
+                        y2="20"
+                        stroke="#94a3b8"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                      />
+                    </g>
+                    {/* 圆形转轴座 */}
+                    <circle
+                      cx="60"
+                      cy="44"
+                      r="13.5"
+                      fill={isLightSurface ? '#ffffff' : '#cbd5e1'}
+                      stroke="#cbd5e1"
+                      strokeWidth="1.2"
+                    />
+                    <circle
+                      cx="60"
+                      cy="44"
+                      r="7.5"
+                      fill={isLightSurface ? '#f1f5f9' : '#94a3b8'}
+                      stroke="#e2e8f0"
+                      strokeWidth="1"
+                    />
+                  </svg>
                 </div>
               ) : skinId === 'retro-tape' ? (
                 /* 皮肤 4：复古双卷轴磁带机（自带旋转齿轮动效） */
@@ -498,6 +657,10 @@ export function ImmersivePlayer({
                   )}
                 </div>
               )}
+              {/* 红心与半星评分轻透置于封面/唱机正下方，稳住左侧重心并释放歌词标题空间 */}
+              {preferenceControlsNode && (
+                <div className="mt-4">{preferenceControlsNode}</div>
+              )}
             </div>
           )}
 
@@ -508,52 +671,12 @@ export function ImmersivePlayer({
                 effectiveLyricsAlign === 'center' ? 'text-center' : 'text-left'
               }`}
             >
-              <div
-                className={`flex items-center gap-3 ${
-                  effectiveLyricsAlign === 'center'
-                    ? 'flex-col justify-center'
-                    : 'justify-between'
-                }`}
+              <h2
+                className="max-w-full truncate text-2xl font-semibold"
+                style={{ color: fgPrimary }}
               >
-                <h2
-                  className="max-w-full truncate text-2xl font-semibold"
-                  style={{ color: fgPrimary }}
-                >
-                  {current?.title ?? '未选择曲目'}
-                </h2>
-                {current && (
-                  <div
-                    className="flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 backdrop-blur-sm"
-                    style={glassBtnStyle}
-                  >
-                    <FavoriteButton
-                      isFavorite={Boolean(current.isFavorite)}
-                      tone={controlTone}
-                      size="md"
-                      label={current.title}
-                      onToggle={() =>
-                        preferenceMutation.mutate({
-                          songId: current.id,
-                          isFavorite: !current.isFavorite,
-                        })
-                      }
-                    />
-                    <HalfStarRating
-                      value={current.rating ?? 0}
-                      tone={controlTone}
-                      size="md"
-                      showValue
-                      ariaLabel={`${current.title} 半星评分`}
-                      onChange={(nextRating) =>
-                        preferenceMutation.mutate({
-                          songId: current.id,
-                          rating: nextRating,
-                        })
-                      }
-                    />
-                  </div>
-                )}
-              </div>
+                {current?.title ?? '未选择曲目'}
+              </h2>
               <p
                 className="mt-1 truncate text-sm"
                 style={{ color: fgSecondary }}
@@ -562,9 +685,15 @@ export function ImmersivePlayer({
                   ? `${current.artist || '未知艺人'}${current.album ? ` · ${current.album}` : ''}`
                   : '从曲库或歌单点击任意曲目开始播放'}
               </p>
+              {/* 流动歌词皮肤无左侧封面，轻量居中置于艺人副标题下方 */}
+              {skinId === 'lyric-cinema' && preferenceControlsNode && (
+                <div className="mt-2.5 flex justify-center">
+                  {preferenceControlsNode}
+                </div>
+              )}
             </div>
 
-            <div className="lyrics-mask flex-1 space-y-4 overflow-y-auto py-3">
+            <div className="lyrics-mask flex-1 space-y-4 overflow-x-hidden overflow-y-auto py-3 pr-2">
               {timedLines.length > 0 ? (
                 timedLines.map((line, idx) => {
                   const active = idx === activeLyricIdx
@@ -584,7 +713,7 @@ export function ImmersivePlayer({
                       ref={active ? activeLineRef : null}
                       type="button"
                       onClick={() => seekTo(line.timestampSeconds)}
-                      className={`group flex w-full items-center gap-3 transition-all duration-300 ${
+                      className={`group flex w-full min-w-0 items-center gap-3 pr-1 transition-all duration-300 ${
                         effectiveLyricsAlign === 'center'
                           ? 'justify-center text-center'
                           : 'justify-between text-left'
@@ -605,20 +734,14 @@ export function ImmersivePlayer({
                           active && effectiveLyricsMotion === 'glow'
                             ? `0 0 18px ${accentColor}44`
                             : undefined,
-                        transform:
-                          active && effectiveLyricsMotion === 'glow'
-                            ? 'scale(1.015)'
-                            : undefined,
-                        transformOrigin:
-                          effectiveLyricsAlign === 'center'
-                            ? 'center'
-                            : 'left center',
                       }}
                     >
-                      <span>{line.text}</span>
+                      <span className="min-w-0 break-words leading-snug">
+                        {line.text}
+                      </span>
                       {effectiveLyricsAlign === 'left' && (
                         <span
-                          className="font-mono-num shrink-0 text-[11px] opacity-0 transition group-hover:opacity-100"
+                          className="font-mono-num shrink-0 whitespace-nowrap text-[11px] opacity-0 transition group-hover:opacity-100"
                           style={{ color: fgSecondary }}
                         >
                           ▶ {formatDuration(line.timestampSeconds)}
@@ -655,13 +778,14 @@ export function ImmersivePlayer({
         </div>
       </div>
 
-      {/* 控制区正上方的 60fps 声波天际线（不被控制按钮遮挡，主色与歌词/播放钮/进度圆点完全同源） */}
-      <div className="pointer-events-none relative z-10 w-full px-4">
+      {/* 控制区正上方的居中聚焦 60fps 声波天际线（收拢在视觉中心、两端自然渐隐） */}
+      <div className="pointer-events-none relative z-10 mx-auto flex h-full w-full max-w-[740px] items-end px-6">
         <AudioSpectrumCanvas
           styleType={effectiveSpectrumStyle}
           isPlaying={isPlaying}
           active={open}
           colors={spectrumColors}
+          className="h-[46px]"
         />
       </div>
 
