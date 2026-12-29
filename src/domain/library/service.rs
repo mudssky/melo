@@ -21,17 +21,23 @@ use crate::domain::library::repository::{
     ArtworkRefRecord, LibraryRepository, SongRecord, TrackContentRecord,
 };
 
-/// 歌曲歌词查询结果（plain + timed）。
+/// 歌曲歌词查询结果（raw + plain + timed）。
 #[derive(Debug, Clone)]
 pub struct SongLyricsView {
     /// 歌曲 ID。
     pub song_id: i64,
+    /// 原始歌词文本（完整保留 TTML / YRC / QRC / ESLRC / LRC 逐字与行级时间轴标签）。
+    pub raw: Option<String>,
     /// 纯文本歌词（兼容展示）。
     pub plain: Option<String>,
     /// 时间轴歌词。
     pub timed: Vec<LyricLine>,
     /// 歌词来源类型。
     pub lyrics_source_kind: String,
+    /// 歌词格式（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`）。
+    pub lyrics_format: Option<String>,
+    /// 歌词来源路径（sidecar / overlay 时有值）。
+    pub lyrics_source_path: Option<String>,
 }
 
 /// 媒体库服务，负责目录扫描与数据查询。
@@ -269,14 +275,15 @@ impl LibraryService {
         self.reindex_locked(path).await
     }
 
-    async fn reindex_locked(&self, path: &Path) -> MeloResult<i64> {
+    pub(crate) async fn reindex_locked(&self, path: &Path) -> MeloResult<i64> {
         let path_buf = path.to_path_buf();
         let reader = Arc::clone(&self.reader);
+        let priority = self.settings.library.sidecar_priority;
         let (metadata, lyrics, cover, fingerprint) = tokio::task::spawn_blocking(move || {
             crate::domain::library::assets::safe_file(&path_buf)?;
             let fingerprint = LibraryRepository::file_stats(&path_buf)?;
             let (metadata, lyrics, cover) =
-                super::scanner::read_assets(reader.as_ref(), &path_buf)?;
+                super::scanner::read_assets_with_priority(reader.as_ref(), &path_buf, priority)?;
             Ok::<_, MeloError>((metadata, lyrics, cover, fingerprint))
         })
         .await
@@ -423,11 +430,15 @@ impl LibraryService {
             }
         });
 
+        let raw = record.lyrics.clone();
         Ok(SongLyricsView {
             song_id: record.song_id,
+            raw,
             plain,
             timed,
             lyrics_source_kind: record.lyrics_source_kind,
+            lyrics_format: record.lyrics_format,
+            lyrics_source_path: record.lyrics_source_path,
         })
     }
 

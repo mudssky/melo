@@ -20,6 +20,7 @@ import {
   unwrapApiData,
 } from '../../api/client'
 import { LibraryRootsPanel } from '../library/LibraryRootsPanel'
+import { SidecarPackPanel } from '../library/SidecarPackPanel'
 import { usePlayerStore } from '../player/playerStore'
 import { DeviceManagementPanel } from '../stats/DeviceManagementPanel'
 
@@ -131,6 +132,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
     <section className="flex-1 overflow-y-auto p-4 md:p-5">
       <div className="mx-auto w-full max-w-[1040px] space-y-4">
         <LibraryRootsPanel onNotify={onNotify} />
+        <SidecarPackPanel onNotify={onNotify} />
 
         {/* Stream Quality & On-Demand Transcode Strategy */}
         <div

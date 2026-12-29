@@ -187,7 +187,7 @@ export function ImmersivePlayer({
           }))
         : null
     return parseRichLyrics(
-      lyricsData.lyrics ?? lyricsData.plain,
+      lyricsData.raw ?? lyricsData.lyrics ?? lyricsData.plain,
       fallbackTimed,
       durationSeconds || current?.durationSeconds,
     )

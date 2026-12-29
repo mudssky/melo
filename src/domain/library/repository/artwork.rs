@@ -47,12 +47,90 @@ impl LibraryRepository {
         .map_err(|err| MeloError::Message(err.to_string()))?
     }
 
+    /// 返回本地只读覆盖层根目录（位于数据库同级 `overlays/songs` 下，绝不触碰原曲库目录）。
+    pub fn overlay_root_dir(&self) -> std::path::PathBuf {
+        self.settings
+            .database
+            .path
+            .as_std_path()
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("overlays")
+            .join("songs")
+    }
+
+    /// 将指定曲目的封面显式写入本地覆盖层并刷新 `artwork_refs`（`source_kind = 'overlay'`）。
+    ///
+    /// # 参数
+    /// - `song_id`：目标歌曲 ID
+    /// - `overlay_path`：已落盘的本地覆盖层图片路径
+    /// - `bytes`：图片原始字节
+    ///
+    /// # 返回值
+    /// - `MeloResult<ArtworkRefRecord>`：更新后的封面引用记录
+    pub async fn set_song_artwork_overlay(
+        &self,
+        song_id: i64,
+        overlay_path: &Path,
+        bytes: Vec<u8>,
+    ) -> MeloResult<ArtworkRefRecord> {
+        let cache = self.cover_cache().await?;
+        let stored = tokio::task::spawn_blocking(move || cache.store_bytes(&bytes, None))
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))??;
+        if !stored.mime.starts_with("image/") {
+            return Err(MeloError::Message("invalid_cover_image".into()));
+        }
+        let pool = connect(&self.settings).await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_error)?;
+        sqlx::query("DELETE FROM artwork_refs WHERE owner_kind = 'song' AND owner_id = ?")
+            .bind(song_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        let source_path = overlay_path.to_string_lossy().into_owned();
+        sqlx::query(
+            "INSERT INTO artwork_refs
+             (owner_kind, owner_id, source_kind, source_path, embedded_song_id, mime, cache_path, hash, updated_at)
+             VALUES ('song', ?, 'overlay', ?, NULL, ?, ?, ?, ?)",
+        )
+        .bind(song_id)
+        .bind(&source_path)
+        .bind(&stored.mime)
+        .bind(&stored.relative_path)
+        .bind(&stored.hash)
+        .bind(crate::core::db::now_text())
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(ArtworkRefRecord {
+            source_kind: "overlay".to_string(),
+            source_path: Some(source_path),
+            cache_path: Some(stored.relative_path),
+            hash: Some(stored.hash),
+            mime: Some(stored.mime),
+        })
+    }
+
     pub(super) async fn replace_artwork_ref(
         conn: &mut SqliteConnection,
         song_id: i64,
         cover_path: Option<&Path>,
         stored: Option<StoredCover>,
     ) -> MeloResult<()> {
+        // 保留用户显式保存在本地覆盖层的封面，避免常规后台扫描将其静默抹掉。
+        let existing_kind = sqlx::query_scalar::<_, String>(
+            "SELECT source_kind FROM artwork_refs WHERE owner_kind = 'song' AND owner_id = ? LIMIT 1",
+        )
+        .bind(song_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        if existing_kind.as_deref() == Some("overlay") {
+            return Ok(());
+        }
+
         sqlx::query("DELETE FROM artwork_refs WHERE owner_kind = 'song' AND owner_id = ?")
             .bind(song_id)
             .execute(&mut *conn)
@@ -156,10 +234,20 @@ impl LibraryRepository {
             return Ok(None);
         };
         let old_hash = record.hash.clone();
+        let overlay_root = self.overlay_root_dir();
         let rebuilt = tokio::task::spawn_blocking(
             move || -> MeloResult<Option<(CoverBytes, StoredCover)>> {
                 let audio = Path::new(&path);
-                let bytes = if let Some(source) = record.source_path.as_deref() {
+                let bytes = if record.source_kind == "overlay" {
+                    let Some(source) = record.source_path.as_deref() else {
+                        return Ok(None);
+                    };
+                    let source_path = Path::new(source);
+                    if !source_path.starts_with(&overlay_root) {
+                        return Ok(None);
+                    }
+                    read_asset(source_path, MAX_COVER_BYTES)?
+                } else if let Some(source) = record.source_path.as_deref() {
                     // 必须仍是同目录下的受支持封面；不将索引里的旧路径当成读取权限。
                     if find_cover(audio).as_deref() != Some(Path::new(source)) {
                         return Ok(None);

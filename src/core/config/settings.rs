@@ -455,12 +455,25 @@ pub struct LibraryRootConfig {
     pub read_only: bool,
 }
 
+/// 封面与歌词资源来源优先级策略。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetSourcePriority {
+    /// 默认优先读取旁置 Sidecar 文件，缺失时回退音频内嵌元数据。
+    #[default]
+    SidecarFirst,
+    /// 优先读取音频内嵌元数据，缺失时回退旁置 Sidecar 文件。
+    EmbeddedFirst,
+}
+
 /// 媒体库配置。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LibrarySettings {
     /// 全局只读保护开关：开启时禁止任何音频文件内嵌标签/封面/歌词写回。
     pub read_only: bool,
+    /// 封面与歌词的读取优先级（默认 `sidecar_first`，可按需切为 `embedded_first`）。
+    pub sidecar_priority: AssetSourcePriority,
     /// 声明式初始曲库根目录列表；daemon 启动时会与 SQLite `library_roots` 合并同步。
     pub roots: Vec<LibraryRootConfig>,
     /// daemon 启动后是否自动触发一次后台增量扫描。
@@ -481,6 +494,7 @@ impl Default for LibrarySettings {
     fn default() -> Self {
         Self {
             read_only: false,
+            sidecar_priority: AssetSourcePriority::SidecarFirst,
             roots: Vec::new(),
             scan_on_startup: false,
             scan_interval_minutes: 0,

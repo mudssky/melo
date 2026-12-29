@@ -186,14 +186,39 @@ fn apply_patch_to_tag(tag: &mut Tag, patch: &EmbeddedTagPatch) {
     }
     if let Some(cover) = &patch.cover {
         tag.remove_picture_type(PictureType::CoverFront);
-        let mime = parse_mime_type(cover.mime.as_deref(), &cover.bytes);
-        let picture = Picture::unchecked(cover.bytes.clone())
+        let (bytes, mime) = normalize_cover_for_embedding(cover.mime.as_deref(), &cover.bytes);
+        let picture = Picture::unchecked(bytes)
             .pic_type(PictureType::CoverFront)
             .mime_type(mime)
             .description("Front Cover")
             .build();
         tag.push_picture(picture);
     }
+}
+
+/// 规范化待内嵌的封面字节与 MIME：若原图为 WebP（部分播放器对 ID3v2/MP4 WebP 支持有限），
+/// 自动经 `image` 转码为无损 PNG（含透明通道）或高画质 JPEG，保证跨播放器 100% 展示。
+fn normalize_cover_for_embedding(mime: Option<&str>, bytes: &[u8]) -> (Vec<u8>, MimeType) {
+    let is_webp = bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+    let mime_is_webp = mime.is_some_and(|m| m.trim().eq_ignore_ascii_case("image/webp"));
+    if (is_webp || mime_is_webp)
+        && let Ok(img) = image::load_from_memory(bytes)
+    {
+        let has_alpha = img.color().has_alpha();
+        let mut out = std::io::Cursor::new(Vec::new());
+        if has_alpha {
+            if img.write_to(&mut out, image::ImageFormat::Png).is_ok() {
+                return (out.into_inner(), MimeType::Png);
+            }
+        } else {
+            let rgb = img.to_rgb8();
+            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92);
+            if encoder.encode_image(&rgb).is_ok() {
+                return (out.into_inner(), MimeType::Jpeg);
+            }
+        }
+    }
+    (bytes.to_vec(), parse_mime_type(mime, bytes))
 }
 
 /// 解析或按文件头魔数推断封面 MIME 类型。

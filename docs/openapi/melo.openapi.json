@@ -958,6 +958,98 @@
         }
       }
     },
+    "/api/library/sidecars/pack": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "一键将旁置 Sidecar 歌词与封面原子打包内嵌进音频本体（严格遵守只读保护与回收站安全边界）。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：打包范围与原旁置文件处置方式\n\n# 返回值\n- `Result<Json<ApiResponse<PackSidecarsResult>>, ApiError>`：打包汇总结果与逐曲明细",
+        "operationId": "library_pack_sidecars",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackSidecarsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "打包完成汇总",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PackSidecarsResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/library/sidecars/scan": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "扫描曲库旁置歌词与封面文件，返回一键打包内嵌前的预览清单。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：可选根目录过滤与扫描上限\n\n# 返回值\n- `Result<Json<ApiResponse<SidecarPackPreview>>, ApiError>`：旁置资源候选清单",
+        "operationId": "library_scan_sidecars",
+        "parameters": [
+          {
+            "name": "root_id",
+            "in": "query",
+            "description": "可选曲库根目录 ID 过滤。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "最多检查的已索引曲目数（默认 `5000`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "旁置 Sidecar 预览清单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SidecarPackPreview"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/library/songs": {
       "get": {
         "tags": [
@@ -1157,6 +1249,61 @@
           },
           {
             "mediaTicket": []
+          }
+        ]
+      }
+    },
+    "/api/library/songs/{id}/assets": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "保存单曲歌词和/或封面（支持写入音频内嵌、旁置 Sidecar 文件或只读本地覆盖层）。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n- `req`：目标位置、歌词文本与封面载荷\n\n# 返回值\n- `Result<Json<ApiResponse<SaveSongAssetsResult>>, ApiError>`：落盘位置与结果摘要",
+        "operationId": "library_save_song_assets",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSongAssetsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "保存成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SaveSongAssetsResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "曲库只读禁止直接写回"
+          },
+          "404": {
+            "description": "歌曲不存在"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
           }
         ]
       }
@@ -5768,9 +5915,23 @@
                 ],
                 "description": "纯文本歌词（兼容字段，等同 plain）。"
               },
+              "lyrics_format": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`）。"
+              },
               "lyrics_source_kind": {
                 "type": "string",
-                "description": "歌词来源类型。"
+                "description": "歌词来源类型（`sidecar` / `embedded` / `overlay` / `provider` / `none`）。"
+              },
+              "lyrics_source_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌词来源文件路径（sidecar / overlay 时有值）。"
               },
               "plain": {
                 "type": [
@@ -5778,6 +5939,13 @@
                   "null"
                 ],
                 "description": "纯文本歌词。"
+              },
+              "raw": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "原始歌词文本（完整保留 TTML / YRC / QRC / ESLRC / LRC 逐字与行级时间轴，供逐字动效引擎直读）。"
               },
               "song_id": {
                 "type": "integer",
@@ -6609,6 +6777,91 @@
                   "null"
                 ],
                 "description": "持有者展示名。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PackSidecarsResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "一键打包旁置 Sidecar 的汇总结果。",
+            "required": [
+              "packed_songs",
+              "embedded_lyrics_count",
+              "embedded_cover_count",
+              "trashed_files",
+              "skipped_read_only",
+              "skipped_existing",
+              "error_count",
+              "kept_shared_covers",
+              "items"
+            ],
+            "properties": {
+              "embedded_cover_count": {
+                "type": "integer",
+                "description": "本次成功内嵌封面的曲目数。",
+                "minimum": 0
+              },
+              "embedded_lyrics_count": {
+                "type": "integer",
+                "description": "本次成功内嵌歌词的曲目数。",
+                "minimum": 0
+              },
+              "error_count": {
+                "type": "integer",
+                "description": "失败的曲目数。",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PackSidecarItemResult"
+                },
+                "description": "逐曲目执行明细。"
+              },
+              "kept_shared_covers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "保留未移入回收站的共享目录封面路径（同目录仍有其他曲目依赖）。"
+              },
+              "packed_songs": {
+                "type": "integer",
+                "description": "成功内嵌写回的曲目数。",
+                "minimum": 0
+              },
+              "skipped_existing": {
+                "type": "integer",
+                "description": "因音频本体已有内嵌内容且未开启覆盖而跳过的曲目数。",
+                "minimum": 0
+              },
+              "skipped_read_only": {
+                "type": "integer",
+                "description": "因只读保护跳过的曲目数。",
+                "minimum": 0
+              },
+              "trashed_files": {
+                "type": "integer",
+                "description": "成功安全移入系统回收站的旁置文件数。",
+                "minimum": 0
               }
             }
           },
@@ -7607,6 +7860,80 @@
           }
         }
       },
+      "ApiResponse_SaveSongAssetsResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "保存单曲歌词/封面结果。",
+            "required": [
+              "song_id",
+              "storage_mode",
+              "used_overlay_fallback",
+              "lyrics_updated",
+              "cover_updated"
+            ],
+            "properties": {
+              "cover_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "封面落盘路径（sidecar / overlay 时有值）。"
+              },
+              "cover_updated": {
+                "type": "boolean",
+                "description": "是否更新了封面。"
+              },
+              "lyrics_format": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌词规范格式。"
+              },
+              "lyrics_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌词落盘路径（sidecar / overlay 时有值）。"
+              },
+              "lyrics_updated": {
+                "type": "boolean",
+                "description": "是否更新了歌词。"
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲 ID。"
+              },
+              "storage_mode": {
+                "type": "string",
+                "description": "实际落盘位置：`embedded` / `sidecar` / `overlay`。"
+              },
+              "used_overlay_fallback": {
+                "type": "boolean",
+                "description": "是否触发了只读曲库到本地覆盖层的自动回退。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_ScanProgressSnapshot": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -7800,6 +8127,71 @@
                   "null"
                 ],
                 "description": "上一级目录路径。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_SidecarPackPreview": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扫描曲库旁置 Sidecar 的预览结果。",
+            "required": [
+              "total_songs_checked",
+              "candidate_count",
+              "lyrics_sidecar_count",
+              "cover_sidecar_count",
+              "read_only_count",
+              "items"
+            ],
+            "properties": {
+              "candidate_count": {
+                "type": "integer",
+                "description": "命中任意旁置 Sidecar 的候选曲目数。",
+                "minimum": 0
+              },
+              "cover_sidecar_count": {
+                "type": "integer",
+                "description": "包含旁置封面的曲目数。",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SidecarPackCandidate"
+                },
+                "description": "候选曲目明细。"
+              },
+              "lyrics_sidecar_count": {
+                "type": "integer",
+                "description": "包含旁置歌词的曲目数。",
+                "minimum": 0
+              },
+              "read_only_count": {
+                "type": "integer",
+                "description": "因只读保护无法直接打包内嵌的候选数。",
+                "minimum": 0
+              },
+              "total_songs_checked": {
+                "type": "integer",
+                "description": "已检查的已索引曲目总数。",
+                "minimum": 0
               }
             }
           },
@@ -8873,6 +9265,15 @@
             "description": "终端环境下的摘要文案。"
           }
         }
+      },
+      "AssetSaveTarget": {
+        "type": "string",
+        "description": "封面与歌词保存目标存储位置。",
+        "enum": [
+          "embedded",
+          "sidecar",
+          "overlay"
+        ]
       },
       "AudioConfigUpdateRequest": {
         "type": "object",
@@ -10547,9 +10948,23 @@
             ],
             "description": "纯文本歌词（兼容字段，等同 plain）。"
           },
+          "lyrics_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`）。"
+          },
           "lyrics_source_kind": {
             "type": "string",
-            "description": "歌词来源类型。"
+            "description": "歌词来源类型（`sidecar` / `embedded` / `overlay` / `provider` / `none`）。"
+          },
+          "lyrics_source_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词来源文件路径（sidecar / overlay 时有值）。"
           },
           "plain": {
             "type": [
@@ -10557,6 +10972,13 @@
               "null"
             ],
             "description": "纯文本歌词。"
+          },
+          "raw": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "原始歌词文本（完整保留 TTML / YRC / QRC / ESLRC / LRC 逐字与行级时间轴，供逐字动效引擎直读）。"
           },
           "song_id": {
             "type": "integer",
@@ -11481,6 +11903,162 @@
               "null"
             ],
             "description": "持有者展示名。"
+          }
+        }
+      },
+      "PackSidecarItemResult": {
+        "type": "object",
+        "description": "单首歌曲的打包执行明细。",
+        "required": [
+          "song_id",
+          "title",
+          "status",
+          "embedded_lyrics",
+          "embedded_cover",
+          "trashed_paths"
+        ],
+        "properties": {
+          "embedded_cover": {
+            "type": "boolean",
+            "description": "本次是否内嵌了封面。"
+          },
+          "embedded_lyrics": {
+            "type": "boolean",
+            "description": "本次是否内嵌了歌词。"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "附加说明或错误信息。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "status": {
+            "type": "string",
+            "description": "执行状态：`packed` / `skipped_read_only` / `skipped_existing` / `error`。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          },
+          "trashed_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "本次移入回收站的旁置文件路径列表。"
+          }
+        }
+      },
+      "PackSidecarsInput": {
+        "type": "object",
+        "description": "一键将旁置 Sidecar 打包内嵌进音频本体的请求入参。",
+        "properties": {
+          "after_pack": {
+            "$ref": "#/components/schemas/SidecarAfterPackAction",
+            "description": "打包成功后的原旁置文件处理策略（`keep` 或 `trash`）。"
+          },
+          "overwrite_embedded": {
+            "type": "boolean",
+            "description": "若音频本体已存在内嵌歌词/封面，是否允许覆盖（默认 `false`，跳过已有字段）。"
+          },
+          "pack_cover": {
+            "type": "boolean",
+            "description": "是否将旁置封面内嵌进音频（默认 `true`）。"
+          },
+          "pack_lyrics": {
+            "type": "boolean",
+            "description": "是否将旁置歌词内嵌进音频（默认 `true`）。"
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选曲库根目录过滤。"
+          },
+          "song_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "指定打包的歌曲 ID 列表；留空时处理扫描到的全部可写候选曲目。"
+          }
+        }
+      },
+      "PackSidecarsResult": {
+        "type": "object",
+        "description": "一键打包旁置 Sidecar 的汇总结果。",
+        "required": [
+          "packed_songs",
+          "embedded_lyrics_count",
+          "embedded_cover_count",
+          "trashed_files",
+          "skipped_read_only",
+          "skipped_existing",
+          "error_count",
+          "kept_shared_covers",
+          "items"
+        ],
+        "properties": {
+          "embedded_cover_count": {
+            "type": "integer",
+            "description": "本次成功内嵌封面的曲目数。",
+            "minimum": 0
+          },
+          "embedded_lyrics_count": {
+            "type": "integer",
+            "description": "本次成功内嵌歌词的曲目数。",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "description": "失败的曲目数。",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackSidecarItemResult"
+            },
+            "description": "逐曲目执行明细。"
+          },
+          "kept_shared_covers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "保留未移入回收站的共享目录封面路径（同目录仍有其他曲目依赖）。"
+          },
+          "packed_songs": {
+            "type": "integer",
+            "description": "成功内嵌写回的曲目数。",
+            "minimum": 0
+          },
+          "skipped_existing": {
+            "type": "integer",
+            "description": "因音频本体已有内嵌内容且未开启覆盖而跳过的曲目数。",
+            "minimum": 0
+          },
+          "skipped_read_only": {
+            "type": "integer",
+            "description": "因只读保护跳过的曲目数。",
+            "minimum": 0
+          },
+          "trashed_files": {
+            "type": "integer",
+            "description": "成功安全移入系统回收站的旁置文件数。",
+            "minimum": 0
           }
         }
       },
@@ -13697,6 +14275,115 @@
           }
         }
       },
+      "SaveCoverScope": {
+        "type": "string",
+        "description": "保存旁置封面时的命名范围。",
+        "enum": [
+          "track",
+          "directory"
+        ]
+      },
+      "SaveSongAssetsInput": {
+        "type": "object",
+        "description": "保存单曲歌词/封面的领域入参。",
+        "properties": {
+          "allow_overlay_fallback": {
+            "type": "boolean",
+            "description": "当 `target == sidecar` 且曲库根目录为只读时，是否自动回退到本地覆盖层（默认 `true`）。"
+          },
+          "cover_base64": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选上传封面（支持纯 Base64 或 `data:image/...;base64,...` Data URL）。"
+          },
+          "cover_mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选封面 MIME（缺省按文件头魔数推断）。"
+          },
+          "cover_scope": {
+            "$ref": "#/components/schemas/SaveCoverScope",
+            "description": "保存为旁置封面时的范围：`track`（单曲同名）或 `directory`（目录 `cover.*`）。"
+          },
+          "lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "待保存的歌词正文（支持 LRC / TTML / YRC / QRC / ESLRC / 纯文本；`None` 表示不改动歌词）。"
+          },
+          "lyrics_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`；留空按正文自动识别）。"
+          },
+          "target": {
+            "$ref": "#/components/schemas/AssetSaveTarget",
+            "description": "目标存储模式：`embedded` / `sidecar` / `overlay`。"
+          }
+        }
+      },
+      "SaveSongAssetsResult": {
+        "type": "object",
+        "description": "保存单曲歌词/封面结果。",
+        "required": [
+          "song_id",
+          "storage_mode",
+          "used_overlay_fallback",
+          "lyrics_updated",
+          "cover_updated"
+        ],
+        "properties": {
+          "cover_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面落盘路径（sidecar / overlay 时有值）。"
+          },
+          "cover_updated": {
+            "type": "boolean",
+            "description": "是否更新了封面。"
+          },
+          "lyrics_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词规范格式。"
+          },
+          "lyrics_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词落盘路径（sidecar / overlay 时有值）。"
+          },
+          "lyrics_updated": {
+            "type": "boolean",
+            "description": "是否更新了歌词。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "storage_mode": {
+            "type": "string",
+            "description": "实际落盘位置：`embedded` / `sidecar` / `overlay`。"
+          },
+          "used_overlay_fallback": {
+            "type": "boolean",
+            "description": "是否触发了只读曲库到本地覆盖层的自动回退。"
+          }
+        }
+      },
       "ScanErrorItem": {
         "type": "object",
         "description": "单曲扫描失败记录。",
@@ -13937,6 +14624,156 @@
             "format": "int64",
             "description": "文件大小（字节）。",
             "minimum": 0
+          }
+        }
+      },
+      "SidecarAfterPackAction": {
+        "type": "string",
+        "description": "打包内嵌完成后对原旁置 Sidecar 文件的处置方式。",
+        "enum": [
+          "keep",
+          "trash"
+        ]
+      },
+      "SidecarPackCandidate": {
+        "type": "object",
+        "description": "单首歌曲的旁置 Sidecar 打包候选项。",
+        "required": [
+          "song_id",
+          "title",
+          "audio_path",
+          "read_only",
+          "has_embedded_lyrics",
+          "has_embedded_cover"
+        ],
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺人名。"
+          },
+          "audio_path": {
+            "type": "string",
+            "description": "音频文件路径。"
+          },
+          "cover_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "发现的旁置封面路径。"
+          },
+          "cover_scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "发现的旁置封面范围（`track` 或 `directory`）。"
+          },
+          "has_embedded_cover": {
+            "type": "boolean",
+            "description": "音频本体是否已有内嵌封面。"
+          },
+          "has_embedded_lyrics": {
+            "type": "boolean",
+            "description": "音频本体是否已有内嵌歌词。"
+          },
+          "lyrics_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "发现的旁置歌词格式。"
+          },
+          "lyrics_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "发现的旁置歌词路径。"
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "该歌曲是否处于只读曲库（打包时将自动跳过保护）。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          }
+        }
+      },
+      "SidecarPackPreview": {
+        "type": "object",
+        "description": "扫描曲库旁置 Sidecar 的预览结果。",
+        "required": [
+          "total_songs_checked",
+          "candidate_count",
+          "lyrics_sidecar_count",
+          "cover_sidecar_count",
+          "read_only_count",
+          "items"
+        ],
+        "properties": {
+          "candidate_count": {
+            "type": "integer",
+            "description": "命中任意旁置 Sidecar 的候选曲目数。",
+            "minimum": 0
+          },
+          "cover_sidecar_count": {
+            "type": "integer",
+            "description": "包含旁置封面的曲目数。",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SidecarPackCandidate"
+            },
+            "description": "候选曲目明细。"
+          },
+          "lyrics_sidecar_count": {
+            "type": "integer",
+            "description": "包含旁置歌词的曲目数。",
+            "minimum": 0
+          },
+          "read_only_count": {
+            "type": "integer",
+            "description": "因只读保护无法直接打包内嵌的候选数。",
+            "minimum": 0
+          },
+          "total_songs_checked": {
+            "type": "integer",
+            "description": "已检查的已索引曲目总数。",
+            "minimum": 0
+          }
+        }
+      },
+      "SidecarScanQuery": {
+        "type": "object",
+        "description": "扫描曲库旁置 Sidecar 预览查询参数。",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "最多检查的已索引曲目数（默认 `5000`）。",
+            "minimum": 0
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选曲库根目录 ID 过滤。"
           }
         }
       },

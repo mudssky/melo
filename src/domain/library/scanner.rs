@@ -497,10 +497,11 @@ fn discover_root_files(root: &Path, cancel_flag: &AtomicBool) -> RootDiscovery {
     }
 }
 
-/// 在阻塞线程池中读取单首歌曲的音频标签、歌词与封面路径（互不影响，异常由调用方隔离记录）。
-pub(super) fn read_assets(
+/// 在阻塞线程池中按指定优先级读取单首歌曲的音频标签、歌词与封面路径（互不影响，异常由调用方隔离记录）。
+pub(super) fn read_assets_with_priority(
     reader: &dyn MetadataReader,
     path: &Path,
+    priority: crate::core::config::settings::AssetSourcePriority,
 ) -> MeloResult<(
     crate::domain::library::metadata::SongMetadata,
     Option<String>,
@@ -508,7 +509,9 @@ pub(super) fn read_assets(
 )> {
     let mut metadata = reader.read(path)?;
     let mut lyrics_source_path = None;
-    if let Some(resolved_lyrics) = crate::domain::library::assets::resolve_lyrics(path, &metadata) {
+    if let Some(resolved_lyrics) =
+        crate::domain::library::assets::resolve_lyrics_with_priority(path, &metadata, priority)
+    {
         metadata.lyrics = Some(resolved_lyrics.text);
         metadata.lyrics_source_kind = resolved_lyrics.source_kind;
         metadata.lyrics_format = Some(resolved_lyrics.format);
@@ -518,19 +521,31 @@ pub(super) fn read_assets(
         metadata.lyrics_source_kind = LyricsSourceKind::None;
         metadata.lyrics_format = None;
     }
-    let cover_path = crate::domain::library::assets::find_cover(path);
+    let cover_path = match priority {
+        crate::core::config::settings::AssetSourcePriority::SidecarFirst => {
+            crate::domain::library::assets::find_cover(path)
+        }
+        crate::core::config::settings::AssetSourcePriority::EmbeddedFirst => {
+            if metadata.embedded_artwork.is_some() {
+                None
+            } else {
+                crate::domain::library::assets::find_cover(path)
+            }
+        }
+    };
     Ok((metadata, lyrics_source_path, cover_path))
 }
 
 fn read_single_track(
     reader: Arc<dyn MetadataReader>,
     mut item: PendingIndexItem,
+    priority: crate::core::config::settings::AssetSourcePriority,
 ) -> ReadTrackOutcome {
     let outcome = crate::domain::library::assets::safe_file(&item.path).and_then(|_| {
         if item.identity.audio_hash.is_none() {
             item.identity.audio_hash = compute_audio_hash(&item.path).ok();
         }
-        read_assets(reader.as_ref(), &item.path)
+        read_assets_with_priority(reader.as_ref(), &item.path, priority)
     });
     ReadTrackOutcome {
         path: item.path,
@@ -1005,6 +1020,7 @@ async fn execute_scan_job(
         let mut root_errors = 0usize;
         let mut first_root_error: Option<String> = None;
 
+        let sidecar_priority = library.settings().library.sidecar_priority;
         // 并发解析元数据，再串行复用单一 SQLite 连接池落库，避免 SQLite 锁争用同时打满 I/O。
         let mut read_stream = stream::iter(to_index)
             .map(|item| {
@@ -1018,18 +1034,17 @@ async fn execute_scan_job(
                     let fallback_is_new = item.is_new;
                     let fallback_fp = item.fingerprint;
                     let fallback_identity = item.identity.clone();
-                    let outcome =
-                        tokio::task::spawn_blocking(move || read_single_track(reader, item))
-                            .await
-                            .unwrap_or_else(|e| ReadTrackOutcome {
-                                path: fallback_path,
-                                is_new: fallback_is_new,
-                                fingerprint: fallback_fp,
-                                identity: fallback_identity,
-                                result: Err(MeloError::Message(format!(
-                                    "metadata_task_failed: {e}"
-                                ))),
-                            });
+                    let outcome = tokio::task::spawn_blocking(move || {
+                        read_single_track(reader, item, sidecar_priority)
+                    })
+                    .await
+                    .unwrap_or_else(|e| ReadTrackOutcome {
+                        path: fallback_path,
+                        is_new: fallback_is_new,
+                        fingerprint: fallback_fp,
+                        identity: fallback_identity,
+                        result: Err(MeloError::Message(format!("metadata_task_failed: {e}"))),
+                    });
                     Some(outcome)
                 }
             })

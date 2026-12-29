@@ -14,9 +14,9 @@
 
 详见 [src/domain/library/assets.rs](file:///home/mudssky/projects/dev-workspace/apps/melo/src/domain/library/assets.rs)：已有 `find_sidecar_lyrics`（`.lrc`/`.txt`）与 `find_cover`（目录级小写固定名）。
 
-## Checklist（获批开工后实施）
+## Checklist
 
 - [x] 与用户确认 sidecar 优先策略、识别范围与写回/打包整理需求
-- [ ] 扩展 `assets.rs`：支持单曲同名封面、大小写不敏感匹配及 `.ttml`/`.qrc`/`.yrc`/`.eslrc` 逐字歌词 sidecar
-- [ ] 补齐 sidecar 保存与「一键打包内嵌进音频本体」API + Web 入口（严守只读保护与回收站安全边界）
-- [ ] 补齐单元测试与集成测试，通过 `pnpm qa`
+- [x] 扩展 `assets.rs`：支持单曲同名封面、大小写不敏感匹配及 `.ttml`/`.qrc`/`.yrc`/`.eslrc`/`.lrcx` 逐字歌词 sidecar，并同步补齐 `sidecar_priority` 配置、增量指纹与 `/lyrics` 原文 `raw` 透传
+- [x] 补齐 sidecar / 本地覆盖层保存与「一键打包内嵌进音频本体」API + Web 入口（严守只读保护、WebP 转码兼容与回收站安全边界）
+- [x] 补齐单元测试与集成测试，通过 `pnpm qa` 与 `ser8` 实机部署验收

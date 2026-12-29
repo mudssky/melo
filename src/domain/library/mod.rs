@@ -9,5 +9,6 @@ pub mod query;
 pub mod repository;
 pub mod scanner;
 pub mod service;
+pub mod sidecar;
 pub mod tag_writer;
 pub mod transcode;

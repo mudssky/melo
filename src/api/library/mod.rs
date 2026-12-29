@@ -1,8 +1,10 @@
 mod artwork;
 mod roots;
+mod sidecar;
 
 pub use artwork::*;
 pub use roots::*;
+pub use sidecar::*;
 
 use axum::{
     Json,
@@ -316,14 +318,23 @@ pub struct TimedLyricLineResponse {
 pub struct LibraryLyricsResponse {
     /// 歌曲 ID。
     pub song_id: i64,
+    /// 原始歌词文本（完整保留 TTML / YRC / QRC / ESLRC / LRC 逐字与行级时间轴，供逐字动效引擎直读）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
     /// 纯文本歌词（兼容字段，等同 plain）。
     pub lyrics: Option<String>,
     /// 纯文本歌词。
     pub plain: Option<String>,
     /// 时间轴歌词。
     pub timed: Vec<TimedLyricLineResponse>,
-    /// 歌词来源类型。
+    /// 歌词来源类型（`sidecar` / `embedded` / `overlay` / `provider` / `none`）。
     pub lyrics_source_kind: String,
+    /// 歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lyrics_format: Option<String>,
+    /// 歌词来源文件路径（sidecar / overlay 时有值）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lyrics_source_path: Option<String>,
 }
 
 /// 内嵌标签编辑请求（仅提供需要更新的字段；遵循 `library.read_only` 保护）。
@@ -998,6 +1009,7 @@ pub async fn song_lyrics(
 
     Ok(Json(ApiResponse::ok(LibraryLyricsResponse {
         song_id: view.song_id,
+        raw: view.raw,
         lyrics: view.plain.clone(),
         plain: view.plain,
         timed: view
@@ -1009,6 +1021,8 @@ pub async fn song_lyrics(
             })
             .collect(),
         lyrics_source_kind: view.lyrics_source_kind,
+        lyrics_format: view.lyrics_format,
+        lyrics_source_path: view.lyrics_source_path,
     })))
 }
 

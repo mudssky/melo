@@ -8,6 +8,8 @@ pub enum LyricsSourceKind {
     None,
     Embedded,
     Sidecar,
+    /// 本地数据目录覆盖层（只读曲库保存歌词时写入，绝不触碰原音频目录）。
+    Overlay,
     /// 在线 provider（如 lrclib）。
     Provider,
 }
@@ -25,6 +27,7 @@ impl LyricsSourceKind {
             Self::None => "none",
             Self::Embedded => "embedded",
             Self::Sidecar => "sidecar",
+            Self::Overlay => "overlay",
             Self::Provider => "provider",
         }
     }

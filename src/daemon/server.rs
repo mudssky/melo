@@ -465,6 +465,19 @@ pub fn router(state: AppState) -> Router {
             axum::routing::patch(crate::api::library::update_song_tags),
         )
         .route(
+            "/api/library/songs/{id}/assets",
+            axum::routing::post(crate::api::library::save_song_assets_api)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            "/api/library/sidecars/scan",
+            axum::routing::get(crate::api::library::scan_sidecars),
+        )
+        .route(
+            "/api/library/sidecars/pack",
+            axum::routing::post(crate::api::library::pack_sidecars),
+        )
+        .route(
             "/api/library/songs/{id}/preference",
             axum::routing::patch(crate::api::library::update_song_preference),
         )

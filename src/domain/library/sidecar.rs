@@ -1,0 +1,979 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use sqlx::Row;
+use utoipa::ToSchema;
+
+use crate::core::db::connection::connect;
+use crate::core::error::{MeloError, MeloResult};
+use crate::domain::events::LibraryEvent;
+use crate::domain::library::assets::{
+    SidecarCoverScope, detect_lyrics_format, find_cover_match, find_sidecar_lyrics,
+    find_sidecar_lyrics_path, move_file_to_trash, read_asset, write_file_atomic,
+};
+use crate::domain::library::lofty_reader::LoftyMetadataReader;
+use crate::domain::library::lyrics::{parse_lyrics_timeline, timed_lines_to_json};
+use crate::domain::library::metadata::{EmbeddedArtwork, MetadataReader};
+use crate::domain::library::service::LibraryService;
+use crate::domain::library::tag_writer::{EmbeddedTagPatch, write_embedded_tags_atomic};
+
+/// 允许上传的单张封面最大字节数（10 MiB）。
+const MAX_UPLOAD_COVER_BYTES: usize = 10 * 1024 * 1024;
+/// 打包内嵌时读取本地旁置封面的最大字节数（16 MiB）。
+const MAX_PACK_COVER_BYTES: u64 = 16 * 1024 * 1024;
+
+/// 封面与歌词保存目标存储位置。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetSaveTarget {
+    /// 写入音频文件内嵌标签（受只读保护严格拦截）。
+    Embedded,
+    /// 保存为与音频同目录的旁置 Sidecar 文件（若曲库只读且开启回退，则自动落入本地覆盖层）。
+    #[default]
+    Sidecar,
+    /// 显式保存至 Melo 本地数据目录覆盖层（零修改原曲库）。
+    Overlay,
+}
+
+impl AssetSaveTarget {
+    /// 返回稳定字符串表示。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Embedded => "embedded",
+            Self::Sidecar => "sidecar",
+            Self::Overlay => "overlay",
+        }
+    }
+}
+
+/// 保存旁置封面时的命名范围。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SaveCoverScope {
+    /// 与单曲音频同名的专属封面（`<track_stem>.<ext>`）。
+    #[default]
+    Track,
+    /// 专辑目录级封面（`cover.<ext>`）。
+    Directory,
+}
+
+/// 保存单曲歌词/封面的领域入参。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct SaveSongAssetsInput {
+    /// 目标存储模式：`embedded` / `sidecar` / `overlay`。
+    #[serde(default)]
+    pub target: AssetSaveTarget,
+    /// 当 `target == sidecar` 且曲库根目录为只读时，是否自动回退到本地覆盖层（默认 `true`）。
+    #[serde(default = "default_true")]
+    pub allow_overlay_fallback: bool,
+    /// 待保存的歌词正文（支持 LRC / TTML / YRC / QRC / ESLRC / 纯文本；`None` 表示不改动歌词）。
+    #[serde(default)]
+    pub lyrics: Option<String>,
+    /// 可选歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`；留空按正文自动识别）。
+    #[serde(default)]
+    pub lyrics_format: Option<String>,
+    /// 可选上传封面（支持纯 Base64 或 `data:image/...;base64,...` Data URL）。
+    #[serde(default)]
+    pub cover_base64: Option<String>,
+    /// 可选封面 MIME（缺省按文件头魔数推断）。
+    #[serde(default)]
+    pub cover_mime: Option<String>,
+    /// 保存为旁置封面时的范围：`track`（单曲同名）或 `directory`（目录 `cover.*`）。
+    #[serde(default)]
+    pub cover_scope: SaveCoverScope,
+}
+
+/// 保存单曲歌词/封面结果。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct SaveSongAssetsResult {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 实际落盘位置：`embedded` / `sidecar` / `overlay`。
+    pub storage_mode: String,
+    /// 是否触发了只读曲库到本地覆盖层的自动回退。
+    pub used_overlay_fallback: bool,
+    /// 是否更新了歌词。
+    pub lyrics_updated: bool,
+    /// 歌词落盘路径（sidecar / overlay 时有值）。
+    pub lyrics_path: Option<String>,
+    /// 歌词规范格式。
+    pub lyrics_format: Option<String>,
+    /// 是否更新了封面。
+    pub cover_updated: bool,
+    /// 封面落盘路径（sidecar / overlay 时有值）。
+    pub cover_path: Option<String>,
+}
+
+/// 单首歌曲的旁置 Sidecar 打包候选项。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct SidecarPackCandidate {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 歌曲标题。
+    pub title: String,
+    /// 艺人名。
+    pub artist: Option<String>,
+    /// 音频文件路径。
+    pub audio_path: String,
+    /// 该歌曲是否处于只读曲库（打包时将自动跳过保护）。
+    pub read_only: bool,
+    /// 发现的旁置歌词路径。
+    pub lyrics_path: Option<String>,
+    /// 发现的旁置歌词格式。
+    pub lyrics_format: Option<String>,
+    /// 音频本体是否已有内嵌歌词。
+    pub has_embedded_lyrics: bool,
+    /// 发现的旁置封面路径。
+    pub cover_path: Option<String>,
+    /// 发现的旁置封面范围（`track` 或 `directory`）。
+    pub cover_scope: Option<String>,
+    /// 音频本体是否已有内嵌封面。
+    pub has_embedded_cover: bool,
+}
+
+/// 扫描曲库旁置 Sidecar 的预览结果。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct SidecarPackPreview {
+    /// 已检查的已索引曲目总数。
+    pub total_songs_checked: usize,
+    /// 命中任意旁置 Sidecar 的候选曲目数。
+    pub candidate_count: usize,
+    /// 包含旁置歌词的曲目数。
+    pub lyrics_sidecar_count: usize,
+    /// 包含旁置封面的曲目数。
+    pub cover_sidecar_count: usize,
+    /// 因只读保护无法直接打包内嵌的候选数。
+    pub read_only_count: usize,
+    /// 候选曲目明细。
+    pub items: Vec<SidecarPackCandidate>,
+}
+
+/// 打包内嵌完成后对原旁置 Sidecar 文件的处置方式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SidecarAfterPackAction {
+    /// 保留原旁置文件不动（最稳妥，默认）。
+    #[default]
+    Keep,
+    /// 打包校验通过后将原旁置文件安全移入系统回收站（共享目录封面仅在无剩余曲目依赖时移入）。
+    Trash,
+}
+
+/// 一键将旁置 Sidecar 打包内嵌进音频本体的请求入参。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PackSidecarsInput {
+    /// 指定打包的歌曲 ID 列表；留空时处理扫描到的全部可写候选曲目。
+    #[serde(default)]
+    pub song_ids: Option<Vec<i64>>,
+    /// 可选曲库根目录过滤。
+    #[serde(default)]
+    pub root_id: Option<i64>,
+    /// 是否将旁置歌词内嵌进音频（默认 `true`）。
+    #[serde(default = "default_true")]
+    pub pack_lyrics: bool,
+    /// 是否将旁置封面内嵌进音频（默认 `true`）。
+    #[serde(default = "default_true")]
+    pub pack_cover: bool,
+    /// 若音频本体已存在内嵌歌词/封面，是否允许覆盖（默认 `false`，跳过已有字段）。
+    #[serde(default)]
+    pub overwrite_embedded: bool,
+    /// 打包成功后的原旁置文件处理策略（`keep` 或 `trash`）。
+    #[serde(default)]
+    pub after_pack: SidecarAfterPackAction,
+}
+
+impl Default for PackSidecarsInput {
+    fn default() -> Self {
+        Self {
+            song_ids: None,
+            root_id: None,
+            pack_lyrics: true,
+            pack_cover: true,
+            overwrite_embedded: false,
+            after_pack: SidecarAfterPackAction::Keep,
+        }
+    }
+}
+
+/// 单首歌曲的打包执行明细。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PackSidecarItemResult {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 歌曲标题。
+    pub title: String,
+    /// 执行状态：`packed` / `skipped_read_only` / `skipped_existing` / `error`。
+    pub status: String,
+    /// 本次是否内嵌了歌词。
+    pub embedded_lyrics: bool,
+    /// 本次是否内嵌了封面。
+    pub embedded_cover: bool,
+    /// 本次移入回收站的旁置文件路径列表。
+    pub trashed_paths: Vec<String>,
+    /// 附加说明或错误信息。
+    pub message: Option<String>,
+}
+
+/// 一键打包旁置 Sidecar 的汇总结果。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PackSidecarsResult {
+    /// 成功内嵌写回的曲目数。
+    pub packed_songs: usize,
+    /// 本次成功内嵌歌词的曲目数。
+    pub embedded_lyrics_count: usize,
+    /// 本次成功内嵌封面的曲目数。
+    pub embedded_cover_count: usize,
+    /// 成功安全移入系统回收站的旁置文件数。
+    pub trashed_files: usize,
+    /// 因只读保护跳过的曲目数。
+    pub skipped_read_only: usize,
+    /// 因音频本体已有内嵌内容且未开启覆盖而跳过的曲目数。
+    pub skipped_existing: usize,
+    /// 失败的曲目数。
+    pub error_count: usize,
+    /// 保留未移入回收站的共享目录封面路径（同目录仍有其他曲目依赖）。
+    pub kept_shared_covers: Vec<String>,
+    /// 逐曲目执行明细。
+    pub items: Vec<PackSidecarItemResult>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// 解码 Base64 / Data URL 图片并按文件头魔数校验真实格式，返回 `(原始字节, MIME, 规范扩展名)`。
+///
+/// # 参数
+/// - `raw_b64`：Base64 字符串或 `data:image/...;base64,...`
+/// - `mime_hint`：可选 MIME 提示
+///
+/// # 返回值
+/// - `MeloResult<(Vec<u8>, String, &'static str)>`：解码后的图片字节、MIME 与扩展名
+pub fn decode_cover_base64(
+    raw_b64: &str,
+    mime_hint: Option<&str>,
+) -> MeloResult<(Vec<u8>, String, &'static str)> {
+    let trimmed = raw_b64.trim();
+    if trimmed.is_empty() {
+        return Err(MeloError::Message("empty_cover_payload".into()));
+    }
+    let payload = if let Some(rest) = trimmed.strip_prefix("data:") {
+        let Some((_meta, data)) = rest.split_once(";base64,") else {
+            return Err(MeloError::Message("invalid_cover_data_url".into()));
+        };
+        data.trim()
+    } else {
+        trimmed
+    };
+    let clean: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(clean.as_bytes())
+        .map_err(|err| MeloError::Message(format!("invalid_cover_base64: {err}")))?;
+    if bytes.is_empty() {
+        return Err(MeloError::Message("empty_cover_payload".into()));
+    }
+    if bytes.len() > MAX_UPLOAD_COVER_BYTES {
+        return Err(MeloError::Message("cover_too_large".into()));
+    }
+    let (mime, ext) = sniff_image_format(&bytes, mime_hint)
+        .ok_or_else(|| MeloError::Message("unsupported_cover_image_format".into()))?;
+    Ok((bytes, mime.to_string(), ext))
+}
+
+/// 根据图片文件头魔数识别真实 MIME 与推荐扩展名。
+fn sniff_image_format(
+    bytes: &[u8],
+    mime_hint: Option<&str>,
+) -> Option<(&'static str, &'static str)> {
+    if bytes.len() >= 3 && bytes[..3] == [0xFF, 0xD8, 0xFF] {
+        return Some(("image/jpeg", "jpg"));
+    }
+    if bytes.len() >= 8 && bytes[..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
+        return Some(("image/png", "png"));
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some(("image/webp", "webp"));
+    }
+    if bytes.len() >= 6 && (&bytes[..6] == b"GIF87a" || &bytes[..6] == b"GIF89a") {
+        return Some(("image/gif", "gif"));
+    }
+    if let Some(hint) = mime_hint.map(|s| s.trim().to_ascii_lowercase()) {
+        return match hint.as_str() {
+            "image/jpeg" | "image/jpg" => Some(("image/jpeg", "jpg")),
+            "image/png" => Some(("image/png", "png")),
+            "image/webp" => Some(("image/webp", "webp")),
+            _ => None,
+        };
+    }
+    None
+}
+
+/// 保存单曲的歌词和/或封面（支持写入音频内嵌、旁置 Sidecar 文件或只读本地覆盖层）。
+///
+/// # 参数
+/// - `library`：媒体库服务实例
+/// - `song_id`：目标歌曲 ID
+/// - `input`：保存目标、歌词正文与封面载荷
+///
+/// # 返回值
+/// - `MeloResult<SaveSongAssetsResult>`：落盘位置与更新结果摘要
+pub async fn save_song_assets(
+    library: &LibraryService,
+    song_id: i64,
+    input: SaveSongAssetsInput,
+) -> MeloResult<SaveSongAssetsResult> {
+    let normalized_lyrics = input.lyrics.as_deref().and_then(|raw| {
+        let cleaned = raw.trim_start_matches('\u{feff}').trim();
+        (!cleaned.is_empty()).then(|| cleaned.to_string())
+    });
+    let decoded_cover = match input.cover_base64.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => {
+            Some(decode_cover_base64(raw, input.cover_mime.as_deref())?)
+        }
+        _ => None,
+    };
+
+    if normalized_lyrics.is_none() && decoded_cover.is_none() {
+        return Err(MeloError::Message("nothing_to_save".into()));
+    }
+
+    let record = library
+        .repository()
+        .track_content(song_id)
+        .await?
+        .ok_or(MeloError::SongNotFound(song_id))?;
+    let audio_path = PathBuf::from(&record.path);
+
+    let is_writable = library.check_writable(&audio_path).await.is_ok();
+    let (effective_target, used_overlay_fallback) = match input.target {
+        AssetSaveTarget::Embedded => {
+            if !is_writable {
+                return Err(MeloError::LibraryReadOnly);
+            }
+            (AssetSaveTarget::Embedded, false)
+        }
+        AssetSaveTarget::Sidecar => {
+            if is_writable {
+                (AssetSaveTarget::Sidecar, false)
+            } else if input.allow_overlay_fallback {
+                (AssetSaveTarget::Overlay, true)
+            } else {
+                return Err(MeloError::LibraryReadOnly);
+            }
+        }
+        AssetSaveTarget::Overlay => (AssetSaveTarget::Overlay, false),
+    };
+
+    match effective_target {
+        AssetSaveTarget::Embedded => {
+            let patch = EmbeddedTagPatch {
+                lyrics: normalized_lyrics.clone(),
+                cover: decoded_cover
+                    .as_ref()
+                    .map(|(bytes, mime, _)| EmbeddedArtwork {
+                        mime: Some(mime.clone()),
+                        bytes: bytes.clone(),
+                    }),
+                ..Default::default()
+            };
+            let _verified = library.update_embedded_tags(song_id, &patch).await?;
+            let lyrics_format = normalized_lyrics
+                .as_deref()
+                .map(|raw| detect_lyrics_format(raw, input.lyrics_format.as_deref()));
+            Ok(SaveSongAssetsResult {
+                song_id,
+                storage_mode: AssetSaveTarget::Embedded.as_str().to_string(),
+                used_overlay_fallback: false,
+                lyrics_updated: normalized_lyrics.is_some(),
+                lyrics_path: None,
+                lyrics_format,
+                cover_updated: decoded_cover.is_some(),
+                cover_path: None,
+            })
+        }
+        AssetSaveTarget::Sidecar => {
+            let _guard = library.lock_path(&audio_path).await?;
+            library.check_writable(&audio_path).await?;
+            let stem = audio_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| MeloError::Message("invalid_audio_filename".into()))?
+                .to_string();
+            let dir = audio_path
+                .parent()
+                .ok_or_else(|| MeloError::Message("invalid_audio_parent".into()))?
+                .to_path_buf();
+
+            let mut lyrics_path_out: Option<String> = None;
+            let mut lyrics_format_out: Option<String> = None;
+            if let Some(ref text) = normalized_lyrics {
+                let fmt = detect_lyrics_format(text, input.lyrics_format.as_deref());
+                let target = dir.join(format!("{stem}.{fmt}"));
+                let bytes = text.as_bytes().to_vec();
+                let write_target = target.clone();
+                tokio::task::spawn_blocking(move || write_file_atomic(&write_target, &bytes))
+                    .await
+                    .map_err(|err| MeloError::Message(err.to_string()))??;
+                lyrics_path_out = Some(target.to_string_lossy().into_owned());
+                lyrics_format_out = Some(fmt);
+            }
+
+            let mut cover_path_out: Option<String> = None;
+            if let Some((ref bytes, _, ext)) = decoded_cover {
+                let file_name = match input.cover_scope {
+                    SaveCoverScope::Track => format!("{stem}.{ext}"),
+                    SaveCoverScope::Directory => format!("cover.{ext}"),
+                };
+                let target = dir.join(file_name);
+                let payload = bytes.clone();
+                let write_target = target.clone();
+                tokio::task::spawn_blocking(move || write_file_atomic(&write_target, &payload))
+                    .await
+                    .map_err(|err| MeloError::Message(err.to_string()))??;
+                cover_path_out = Some(target.to_string_lossy().into_owned());
+            }
+
+            // 重新索引音频以刷新数据库中的歌词、封面缓存与扫描指纹。
+            library.reindex_locked(&audio_path).await?;
+            library.emit_event(LibraryEvent::SongUpdated { song_id });
+
+            Ok(SaveSongAssetsResult {
+                song_id,
+                storage_mode: AssetSaveTarget::Sidecar.as_str().to_string(),
+                used_overlay_fallback: false,
+                lyrics_updated: normalized_lyrics.is_some(),
+                lyrics_path: lyrics_path_out,
+                lyrics_format: lyrics_format_out,
+                cover_updated: decoded_cover.is_some(),
+                cover_path: cover_path_out,
+            })
+        }
+        AssetSaveTarget::Overlay => {
+            let song_overlay_dir = library
+                .repository()
+                .overlay_root_dir()
+                .join(format!("song-{song_id}"));
+
+            let mut lyrics_path_out: Option<String> = None;
+            let mut lyrics_format_out: Option<String> = None;
+            if let Some(ref text) = normalized_lyrics {
+                let fmt = detect_lyrics_format(text, input.lyrics_format.as_deref());
+                let target = song_overlay_dir.join(format!("lyrics.{fmt}"));
+                let bytes = text.as_bytes().to_vec();
+                let write_target = target.clone();
+                tokio::task::spawn_blocking(move || write_file_atomic(&write_target, &bytes))
+                    .await
+                    .map_err(|err| MeloError::Message(err.to_string()))??;
+
+                let timed = parse_lyrics_timeline(text);
+                let timed_json = if timed.is_empty() {
+                    None
+                } else {
+                    timed_lines_to_json(&timed).ok()
+                };
+                let path_str = target.to_string_lossy().into_owned();
+                library
+                    .repository()
+                    .update_song_lyrics(
+                        song_id,
+                        Some(text.clone()),
+                        "overlay",
+                        Some(path_str.clone()),
+                        Some(fmt.clone()),
+                        timed_json,
+                    )
+                    .await?;
+                lyrics_path_out = Some(path_str);
+                lyrics_format_out = Some(fmt);
+            }
+
+            let mut cover_path_out: Option<String> = None;
+            if let Some((bytes, _, ext)) = decoded_cover {
+                let target = song_overlay_dir.join(format!("cover.{ext}"));
+                let write_target = target.clone();
+                let write_bytes = bytes.clone();
+                tokio::task::spawn_blocking(move || write_file_atomic(&write_target, &write_bytes))
+                    .await
+                    .map_err(|err| MeloError::Message(err.to_string()))??;
+                let art_ref = library
+                    .repository()
+                    .set_song_artwork_overlay(song_id, &target, bytes)
+                    .await?;
+                cover_path_out = art_ref.source_path;
+            }
+
+            library.emit_event(LibraryEvent::SongUpdated { song_id });
+
+            Ok(SaveSongAssetsResult {
+                song_id,
+                storage_mode: AssetSaveTarget::Overlay.as_str().to_string(),
+                used_overlay_fallback,
+                lyrics_updated: normalized_lyrics.is_some(),
+                lyrics_path: lyrics_path_out,
+                lyrics_format: lyrics_format_out,
+                cover_updated: cover_path_out.is_some(),
+                cover_path: cover_path_out,
+            })
+        }
+    }
+}
+
+/// 已索引曲目查询轻量行（供 Sidecar 扫描与打包使用）。
+#[derive(Debug, Clone)]
+struct IndexedSongRow {
+    id: i64,
+    title: String,
+    artist: Option<String>,
+    path: String,
+}
+
+async fn load_indexed_songs(
+    library: &LibraryService,
+    root_id: Option<i64>,
+    song_ids: Option<&[i64]>,
+    limit: usize,
+) -> MeloResult<Vec<IndexedSongRow>> {
+    let pool = connect(library.settings()).await?;
+    let mut rows = if let Some(rid) = root_id {
+        sqlx::query(
+            "SELECT s.id, s.title, a.name AS artist, s.path
+             FROM songs s
+             LEFT JOIN artists a ON a.id = s.artist_id
+             WHERE s.root_id = ?
+             ORDER BY s.id ASC
+             LIMIT ?",
+        )
+        .bind(rid)
+        .bind(limit as i64)
+        .fetch_all(&pool)
+        .await
+    } else {
+        sqlx::query(
+            "SELECT s.id, s.title, a.name AS artist, s.path
+             FROM songs s
+             LEFT JOIN artists a ON a.id = s.artist_id
+             ORDER BY s.id ASC
+             LIMIT ?",
+        )
+        .bind(limit as i64)
+        .fetch_all(&pool)
+        .await
+    }
+    .map_err(|err| MeloError::Message(err.to_string()))?
+    .into_iter()
+    .map(|row| -> Result<IndexedSongRow, sqlx::Error> {
+        Ok(IndexedSongRow {
+            id: row.try_get("id")?,
+            title: row.try_get("title")?,
+            artist: row.try_get("artist")?,
+            path: row.try_get("path")?,
+        })
+    })
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(|err| MeloError::Message(err.to_string()))?;
+
+    if let Some(filter_ids) = song_ids
+        && !filter_ids.is_empty()
+    {
+        let id_set: BTreeSet<i64> = filter_ids.iter().copied().collect();
+        rows.retain(|row| id_set.contains(&row.id));
+    }
+
+    Ok(rows)
+}
+
+/// 扫描曲库中存在旁置歌词或旁置封面的曲目清单，供用户预览后一键打包内嵌进音频本体。
+///
+/// # 参数
+/// - `library`：媒体库服务实例
+/// - `root_id`：可选曲库根目录 ID 过滤
+/// - `limit`：最多扫描的已索引曲目数上限（默认 `5000`）
+///
+/// # 返回值
+/// - `MeloResult<SidecarPackPreview>`：旁置资源预览清单与统计汇总
+pub async fn scan_sidecar_pack_candidates(
+    library: &LibraryService,
+    root_id: Option<i64>,
+    limit: Option<usize>,
+) -> MeloResult<SidecarPackPreview> {
+    let max_rows = limit.unwrap_or(5000).clamp(1, 20_000);
+    let songs = load_indexed_songs(library, root_id, None, max_rows).await?;
+    let total_songs_checked = songs.len();
+
+    // 预判每个曲目路径的只读状态（复用已有只读根校验规则）
+    let mut read_only_map = Vec::with_capacity(songs.len());
+    for song in &songs {
+        let is_ro = library.check_writable(Path::new(&song.path)).await.is_err();
+        read_only_map.push(is_ro);
+    }
+
+    let items = tokio::task::spawn_blocking(move || {
+        let mut candidates = Vec::new();
+        for (song, read_only) in songs.into_iter().zip(read_only_map) {
+            let audio_path = Path::new(&song.path);
+            if !audio_path.is_file() {
+                continue;
+            }
+            let lyrics_hit = find_sidecar_lyrics_path(audio_path);
+            let cover_hit = find_cover_match(audio_path);
+            if lyrics_hit.is_none() && cover_hit.is_none() {
+                continue;
+            }
+            // 仅对真正存在 sidecar 的曲目探测内嵌标签状态，避免无谓的磁盘 I/O。
+            let (has_embedded_lyrics, has_embedded_cover) =
+                match LoftyMetadataReader.read(audio_path) {
+                    Ok(meta) => (
+                        meta.lyrics.as_deref().is_some_and(|t| !t.trim().is_empty()),
+                        meta.embedded_artwork.is_some(),
+                    ),
+                    Err(_) => (false, false),
+                };
+
+            candidates.push(SidecarPackCandidate {
+                song_id: song.id,
+                title: song.title,
+                artist: song.artist,
+                audio_path: song.path,
+                read_only,
+                lyrics_path: lyrics_hit
+                    .as_ref()
+                    .map(|(p, _)| p.to_string_lossy().into_owned()),
+                lyrics_format: lyrics_hit.map(|(_, fmt)| fmt),
+                has_embedded_lyrics,
+                cover_path: cover_hit
+                    .as_ref()
+                    .map(|m| m.path.to_string_lossy().into_owned()),
+                cover_scope: cover_hit.map(|m| m.scope.as_str().to_string()),
+                has_embedded_cover,
+            });
+        }
+        candidates
+    })
+    .await
+    .map_err(|err| MeloError::Message(err.to_string()))?;
+
+    let candidate_count = items.len();
+    let lyrics_sidecar_count = items.iter().filter(|i| i.lyrics_path.is_some()).count();
+    let cover_sidecar_count = items.iter().filter(|i| i.cover_path.is_some()).count();
+    let read_only_count = items.iter().filter(|i| i.read_only).count();
+
+    Ok(SidecarPackPreview {
+        total_songs_checked,
+        candidate_count,
+        lyrics_sidecar_count,
+        cover_sidecar_count,
+        read_only_count,
+        items,
+    })
+}
+
+/// 一键将指定（或全部可写）曲目的旁置歌词与封面原子打包内嵌进音频本体，
+/// 并按需将已内嵌的原旁置文件安全移入系统回收站（共享目录封面自动保护）。
+///
+/// # 参数
+/// - `library`：媒体库服务实例
+/// - `input`：打包选项与目标曲目范围
+///
+/// # 返回值
+/// - `MeloResult<PackSidecarsResult>`：批量打包统计与逐曲目执行明细
+pub async fn pack_sidecars_into_audio(
+    library: &LibraryService,
+    input: PackSidecarsInput,
+) -> MeloResult<PackSidecarsResult> {
+    if !input.pack_lyrics && !input.pack_cover {
+        return Err(MeloError::Message("nothing_selected_to_pack".into()));
+    }
+
+    let songs =
+        load_indexed_songs(library, input.root_id, input.song_ids.as_deref(), 10_000).await?;
+
+    let mut packed_songs = 0usize;
+    let mut embedded_lyrics_count = 0usize;
+    let mut embedded_cover_count = 0usize;
+    let mut trashed_files = 0usize;
+    let mut skipped_read_only = 0usize;
+    let mut skipped_existing = 0usize;
+    let mut error_count = 0usize;
+    let mut items = Vec::new();
+    // 记录已成功内嵌过的目录级共享封面，待整批处理完后再检查同目录是否仍有其他曲目依赖。
+    let mut pending_dir_covers: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
+
+    for song in songs {
+        let audio_path = PathBuf::from(&song.path);
+        let lyrics_hit = if input.pack_lyrics {
+            find_sidecar_lyrics(&audio_path)
+        } else {
+            None
+        };
+        let cover_hit = if input.pack_cover {
+            find_cover_match(&audio_path)
+        } else {
+            None
+        };
+
+        if lyrics_hit.is_none() && cover_hit.is_none() {
+            continue;
+        }
+
+        if library.check_writable(&audio_path).await.is_err() {
+            skipped_read_only += 1;
+            items.push(PackSidecarItemResult {
+                song_id: song.id,
+                title: song.title,
+                status: "skipped_read_only".to_string(),
+                embedded_lyrics: false,
+                embedded_cover: false,
+                trashed_paths: Vec::new(),
+                message: Some("曲库开启了只读保护，已安全跳过".to_string()),
+            });
+            continue;
+        }
+
+        let guard = match library.lock_path(&audio_path).await {
+            Ok(g) => g,
+            Err(err) => {
+                error_count += 1;
+                items.push(PackSidecarItemResult {
+                    song_id: song.id,
+                    title: song.title,
+                    status: "error".to_string(),
+                    embedded_lyrics: false,
+                    embedded_cover: false,
+                    trashed_paths: Vec::new(),
+                    message: Some(err.to_string()),
+                });
+                continue;
+            }
+        };
+
+        let target_path = audio_path.clone();
+        let lyrics_opt = lyrics_hit.clone();
+        let cover_opt = cover_hit.clone();
+        let overwrite = input.overwrite_embedded;
+
+        let step = tokio::task::spawn_blocking(move || -> MeloResult<(bool, bool, _)> {
+            let existing = LoftyMetadataReader.read(&target_path)?;
+            let has_lyrics = existing
+                .lyrics
+                .as_deref()
+                .is_some_and(|t| !t.trim().is_empty());
+            let has_cover = existing.embedded_artwork.is_some();
+
+            let mut patch = EmbeddedTagPatch::default();
+            let mut will_embed_lyrics = false;
+            let mut will_embed_cover = false;
+
+            if let Some((_, ref text, _)) = lyrics_opt
+                && (overwrite || !has_lyrics)
+            {
+                patch.lyrics = Some(text.clone());
+                will_embed_lyrics = true;
+            }
+            if let Some(ref matched_cover) = cover_opt
+                && (overwrite || !has_cover)
+            {
+                let bytes = read_asset(&matched_cover.path, MAX_PACK_COVER_BYTES)?;
+                let mime = sniff_image_format(&bytes, None).map(|(m, _)| m.to_string());
+                patch.cover = Some(EmbeddedArtwork { mime, bytes });
+                will_embed_cover = true;
+            }
+
+            if !will_embed_lyrics && !will_embed_cover {
+                return Ok((false, false, guard));
+            }
+
+            let _verified = write_embedded_tags_atomic(&target_path, &patch, false)?;
+            Ok((will_embed_lyrics, will_embed_cover, guard))
+        })
+        .await;
+
+        match step {
+            Ok(Ok((did_lyrics, did_cover, _guard))) => {
+                if !did_lyrics && !did_cover {
+                    skipped_existing += 1;
+                    items.push(PackSidecarItemResult {
+                        song_id: song.id,
+                        title: song.title,
+                        status: "skipped_existing".to_string(),
+                        embedded_lyrics: false,
+                        embedded_cover: false,
+                        trashed_paths: Vec::new(),
+                        message: Some("音频本体已有内嵌资源且未开启覆盖".to_string()),
+                    });
+                    continue;
+                }
+
+                let mut trashed_paths = Vec::new();
+                if input.after_pack == SidecarAfterPackAction::Trash {
+                    if did_lyrics && let Some((ref lyr_path, _, _)) = lyrics_hit {
+                        let p = PathBuf::from(lyr_path);
+                        if p.is_file()
+                            && tokio::task::spawn_blocking({
+                                let p = p.clone();
+                                move || move_file_to_trash(&p)
+                            })
+                            .await
+                            .is_ok_and(|r| r.is_ok())
+                        {
+                            trashed_files += 1;
+                            trashed_paths.push(lyr_path.clone());
+                        }
+                    }
+                    if did_cover && let Some(ref matched_cover) = cover_hit {
+                        match matched_cover.scope {
+                            SidecarCoverScope::Track => {
+                                let p = matched_cover.path.clone();
+                                if p.is_file()
+                                    && tokio::task::spawn_blocking({
+                                        let p = p.clone();
+                                        move || move_file_to_trash(&p)
+                                    })
+                                    .await
+                                    .is_ok_and(|r| r.is_ok())
+                                {
+                                    trashed_files += 1;
+                                    trashed_paths
+                                        .push(matched_cover.path.to_string_lossy().into_owned());
+                                }
+                            }
+                            SidecarCoverScope::Directory => {
+                                pending_dir_covers
+                                    .entry(matched_cover.path.clone())
+                                    .or_default()
+                                    .push(items.len());
+                            }
+                        }
+                    }
+                }
+
+                if let Err(err) = library.reindex_locked(&audio_path).await {
+                    error_count += 1;
+                    items.push(PackSidecarItemResult {
+                        song_id: song.id,
+                        title: song.title,
+                        status: "error".to_string(),
+                        embedded_lyrics: did_lyrics,
+                        embedded_cover: did_cover,
+                        trashed_paths,
+                        message: Some(format!("写回成功但刷新索引失败: {err}")),
+                    });
+                    continue;
+                }
+
+                library.emit_event(LibraryEvent::SongUpdated { song_id: song.id });
+                packed_songs += 1;
+                if did_lyrics {
+                    embedded_lyrics_count += 1;
+                }
+                if did_cover {
+                    embedded_cover_count += 1;
+                }
+
+                items.push(PackSidecarItemResult {
+                    song_id: song.id,
+                    title: song.title,
+                    status: "packed".to_string(),
+                    embedded_lyrics: did_lyrics,
+                    embedded_cover: did_cover,
+                    trashed_paths,
+                    message: None,
+                });
+            }
+            Ok(Err(err)) => {
+                error_count += 1;
+                items.push(PackSidecarItemResult {
+                    song_id: song.id,
+                    title: song.title,
+                    status: "error".to_string(),
+                    embedded_lyrics: false,
+                    embedded_cover: false,
+                    trashed_paths: Vec::new(),
+                    message: Some(err.to_string()),
+                });
+            }
+            Err(join_err) => {
+                error_count += 1;
+                items.push(PackSidecarItemResult {
+                    song_id: song.id,
+                    title: song.title,
+                    status: "error".to_string(),
+                    embedded_lyrics: false,
+                    embedded_cover: false,
+                    trashed_paths: Vec::new(),
+                    message: Some(format!("pack_join_failed: {join_err}")),
+                });
+            }
+        }
+    }
+
+    // 安全处理共享目录封面：仅当同目录下所有已索引音频都已具备内嵌封面时才移入回收站。
+    let mut kept_shared_covers = Vec::new();
+    if input.after_pack == SidecarAfterPackAction::Trash && !pending_dir_covers.is_empty() {
+        let all_songs = load_indexed_songs(library, None, None, 50_000).await?;
+        for (dir_cover_path, item_indices) in pending_dir_covers {
+            let Some(parent_dir) = dir_cover_path.parent() else {
+                continue;
+            };
+            let sibling_paths: Vec<PathBuf> = all_songs
+                .iter()
+                .map(|s| PathBuf::from(&s.path))
+                .filter(|p| p.parent() == Some(parent_dir) && p.is_file())
+                .collect();
+
+            let all_have_embedded = tokio::task::spawn_blocking(move || {
+                sibling_paths.iter().all(|p| {
+                    LoftyMetadataReader
+                        .read(p)
+                        .is_ok_and(|meta| meta.embedded_artwork.is_some())
+                })
+            })
+            .await
+            .unwrap_or(false);
+
+            if all_have_embedded {
+                let trash_target = dir_cover_path.clone();
+                if tokio::task::spawn_blocking(move || move_file_to_trash(&trash_target))
+                    .await
+                    .is_ok_and(|r| r.is_ok())
+                {
+                    trashed_files += 1;
+                    let path_str = dir_cover_path.to_string_lossy().into_owned();
+                    if let Some(&first_idx) = item_indices.first()
+                        && let Some(entry) = items.get_mut(first_idx)
+                    {
+                        entry.trashed_paths.push(path_str);
+                    }
+                    // 重新刷新该目录下曲目的封面引用，使其指向刚刚内嵌成功的音频本体封面。
+                    for sibling in all_songs
+                        .iter()
+                        .filter(|s| Path::new(&s.path).parent() == Some(parent_dir))
+                    {
+                        let p = Path::new(&sibling.path);
+                        if let Ok(_g) = library.lock_path(p).await {
+                            let _ = library.reindex_locked(p).await;
+                        }
+                    }
+                }
+            } else {
+                kept_shared_covers.push(dir_cover_path.to_string_lossy().into_owned());
+            }
+        }
+    }
+
+    Ok(PackSidecarsResult {
+        packed_songs,
+        embedded_lyrics_count,
+        embedded_cover_count,
+        trashed_files,
+        skipped_read_only,
+        skipped_existing,
+        error_count,
+        kept_shared_covers,
+        items,
+    })
+}
+
+#[cfg(test)]
+mod tests;

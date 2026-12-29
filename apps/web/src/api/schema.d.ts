@@ -588,6 +588,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/sidecars/pack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 一键将旁置 Sidecar 歌词与封面原子打包内嵌进音频本体（严格遵守只读保护与回收站安全边界）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：打包范围与原旁置文件处置方式
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PackSidecarsResult>>, ApiError>`：打包汇总结果与逐曲明细
+         */
+        post: operations["library_pack_sidecars"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/sidecars/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 扫描曲库旁置歌词与封面文件，返回一键打包内嵌前的预览清单。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `query`：可选根目录过滤与扫描上限
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<SidecarPackPreview>>, ApiError>`：旁置资源候选清单
+         */
+        get: operations["library_scan_sidecars"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/songs": {
         parameters: {
             query?: never;
@@ -659,6 +709,32 @@ export interface paths {
         get: operations["song_artwork"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/songs/{id}/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 保存单曲歌词和/或封面（支持写入音频内嵌、旁置 Sidecar 文件或只读本地覆盖层）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `song_id`：歌曲 ID
+         *     - `req`：目标位置、歌词文本与封面载荷
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<SaveSongAssetsResult>>, ApiError>`：落盘位置与结果摘要
+         */
+        post: operations["library_save_song_assets"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3535,10 +3611,16 @@ export interface components {
             data?: {
                 /** @description 纯文本歌词（兼容字段，等同 plain）。 */
                 lyrics?: string | null;
-                /** @description 歌词来源类型。 */
+                /** @description 歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`）。 */
+                lyrics_format?: string | null;
+                /** @description 歌词来源类型（`sidecar` / `embedded` / `overlay` / `provider` / `none`）。 */
                 lyrics_source_kind: string;
+                /** @description 歌词来源文件路径（sidecar / overlay 时有值）。 */
+                lyrics_source_path?: string | null;
                 /** @description 纯文本歌词。 */
                 plain?: string | null;
+                /** @description 原始歌词文本（完整保留 TTML / YRC / QRC / ESLRC / LRC 逐字与行级时间轴，供逐字动效引擎直读）。 */
+                raw?: string | null;
                 /**
                  * Format: int64
                  * @description 歌曲 ID。
@@ -4053,6 +4135,45 @@ export interface components {
                 holder_client_id?: string | null;
                 /** @description 持有者展示名。 */
                 holder_name?: string | null;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_PackSidecarsResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 一键打包旁置 Sidecar 的汇总结果。 */
+            data?: {
+                /** @description 本次成功内嵌封面的曲目数。 */
+                embedded_cover_count: number;
+                /** @description 本次成功内嵌歌词的曲目数。 */
+                embedded_lyrics_count: number;
+                /** @description 失败的曲目数。 */
+                error_count: number;
+                /** @description 逐曲目执行明细。 */
+                items: components["schemas"]["PackSidecarItemResult"][];
+                /** @description 保留未移入回收站的共享目录封面路径（同目录仍有其他曲目依赖）。 */
+                kept_shared_covers: string[];
+                /** @description 成功内嵌写回的曲目数。 */
+                packed_songs: number;
+                /** @description 因音频本体已有内嵌内容且未开启覆盖而跳过的曲目数。 */
+                skipped_existing: number;
+                /** @description 因只读保护跳过的曲目数。 */
+                skipped_read_only: number;
+                /** @description 成功安全移入系统回收站的旁置文件数。 */
+                trashed_files: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -4599,6 +4720,46 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_SaveSongAssetsResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 保存单曲歌词/封面结果。 */
+            data?: {
+                /** @description 封面落盘路径（sidecar / overlay 时有值）。 */
+                cover_path?: string | null;
+                /** @description 是否更新了封面。 */
+                cover_updated: boolean;
+                /** @description 歌词规范格式。 */
+                lyrics_format?: string | null;
+                /** @description 歌词落盘路径（sidecar / overlay 时有值）。 */
+                lyrics_path?: string | null;
+                /** @description 是否更新了歌词。 */
+                lyrics_updated: boolean;
+                /**
+                 * Format: int64
+                 * @description 歌曲 ID。
+                 */
+                song_id: number;
+                /** @description 实际落盘位置：`embedded` / `sidecar` / `overlay`。 */
+                storage_mode: string;
+                /** @description 是否触发了只读曲库到本地覆盖层的自动回退。 */
+                used_overlay_fallback: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_ScanProgressSnapshot: {
             /**
              * Format: int32
@@ -4677,6 +4838,39 @@ export interface components {
                 files: components["schemas"]["ServerPlaylistFileEntry"][];
                 /** @description 上一级目录路径。 */
                 parent_path?: string | null;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_SidecarPackPreview: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 扫描曲库旁置 Sidecar 的预览结果。 */
+            data?: {
+                /** @description 命中任意旁置 Sidecar 的候选曲目数。 */
+                candidate_count: number;
+                /** @description 包含旁置封面的曲目数。 */
+                cover_sidecar_count: number;
+                /** @description 候选曲目明细。 */
+                items: components["schemas"]["SidecarPackCandidate"][];
+                /** @description 包含旁置歌词的曲目数。 */
+                lyrics_sidecar_count: number;
+                /** @description 因只读保护无法直接打包内嵌的候选数。 */
+                read_only_count: number;
+                /** @description 已检查的已索引曲目总数。 */
+                total_songs_checked: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -5300,6 +5494,11 @@ export interface components {
             /** @description 终端环境下的摘要文案。 */
             terminal_summary: string;
         };
+        /**
+         * @description 封面与歌词保存目标存储位置。
+         * @enum {string}
+         */
+        AssetSaveTarget: "embedded" | "sidecar" | "overlay";
         /** @description 运行时切换音频引擎输出配置请求（独占/Bit-Perfect 与声卡选择）。 */
         AudioConfigUpdateRequest: {
             /** @description 可选：是否启用独占 / Bit-Perfect 输出模式。 */
@@ -6020,10 +6219,16 @@ export interface components {
         LibraryLyricsResponse: {
             /** @description 纯文本歌词（兼容字段，等同 plain）。 */
             lyrics?: string | null;
-            /** @description 歌词来源类型。 */
+            /** @description 歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`）。 */
+            lyrics_format?: string | null;
+            /** @description 歌词来源类型（`sidecar` / `embedded` / `overlay` / `provider` / `none`）。 */
             lyrics_source_kind: string;
+            /** @description 歌词来源文件路径（sidecar / overlay 时有值）。 */
+            lyrics_source_path?: string | null;
             /** @description 纯文本歌词。 */
             plain?: string | null;
+            /** @description 原始歌词文本（完整保留 TTML / YRC / QRC / ESLRC / LRC 逐字与行级时间轴，供逐字动效引擎直读）。 */
+            raw?: string | null;
             /**
              * Format: int64
              * @description 歌曲 ID。
@@ -6442,6 +6647,65 @@ export interface components {
             holder_client_id?: string | null;
             /** @description 持有者展示名。 */
             holder_name?: string | null;
+        };
+        /** @description 单首歌曲的打包执行明细。 */
+        PackSidecarItemResult: {
+            /** @description 本次是否内嵌了封面。 */
+            embedded_cover: boolean;
+            /** @description 本次是否内嵌了歌词。 */
+            embedded_lyrics: boolean;
+            /** @description 附加说明或错误信息。 */
+            message?: string | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 执行状态：`packed` / `skipped_read_only` / `skipped_existing` / `error`。 */
+            status: string;
+            /** @description 歌曲标题。 */
+            title: string;
+            /** @description 本次移入回收站的旁置文件路径列表。 */
+            trashed_paths: string[];
+        };
+        /** @description 一键将旁置 Sidecar 打包内嵌进音频本体的请求入参。 */
+        PackSidecarsInput: {
+            /** @description 打包成功后的原旁置文件处理策略（`keep` 或 `trash`）。 */
+            after_pack?: components["schemas"]["SidecarAfterPackAction"];
+            /** @description 若音频本体已存在内嵌歌词/封面，是否允许覆盖（默认 `false`，跳过已有字段）。 */
+            overwrite_embedded?: boolean;
+            /** @description 是否将旁置封面内嵌进音频（默认 `true`）。 */
+            pack_cover?: boolean;
+            /** @description 是否将旁置歌词内嵌进音频（默认 `true`）。 */
+            pack_lyrics?: boolean;
+            /**
+             * Format: int64
+             * @description 可选曲库根目录过滤。
+             */
+            root_id?: number | null;
+            /** @description 指定打包的歌曲 ID 列表；留空时处理扫描到的全部可写候选曲目。 */
+            song_ids?: number[] | null;
+        };
+        /** @description 一键打包旁置 Sidecar 的汇总结果。 */
+        PackSidecarsResult: {
+            /** @description 本次成功内嵌封面的曲目数。 */
+            embedded_cover_count: number;
+            /** @description 本次成功内嵌歌词的曲目数。 */
+            embedded_lyrics_count: number;
+            /** @description 失败的曲目数。 */
+            error_count: number;
+            /** @description 逐曲目执行明细。 */
+            items: components["schemas"]["PackSidecarItemResult"][];
+            /** @description 保留未移入回收站的共享目录封面路径（同目录仍有其他曲目依赖）。 */
+            kept_shared_covers: string[];
+            /** @description 成功内嵌写回的曲目数。 */
+            packed_songs: number;
+            /** @description 因音频本体已有内嵌内容且未开启覆盖而跳过的曲目数。 */
+            skipped_existing: number;
+            /** @description 因只读保护跳过的曲目数。 */
+            skipped_read_only: number;
+            /** @description 成功安全移入系统回收站的旁置文件数。 */
+            trashed_files: number;
         };
         /** @description 固定曲库文件夹为动态歌单请求。 */
         PinFolderPlaylistRequest: {
@@ -7296,6 +7560,50 @@ export interface components {
             /** @description 任务 ID。 */
             task_id: string;
         };
+        /**
+         * @description 保存旁置封面时的命名范围。
+         * @enum {string}
+         */
+        SaveCoverScope: "track" | "directory";
+        /** @description 保存单曲歌词/封面的领域入参。 */
+        SaveSongAssetsInput: {
+            /** @description 当 `target == sidecar` 且曲库根目录为只读时，是否自动回退到本地覆盖层（默认 `true`）。 */
+            allow_overlay_fallback?: boolean;
+            /** @description 可选上传封面（支持纯 Base64 或 `data:image/...;base64,...` Data URL）。 */
+            cover_base64?: string | null;
+            /** @description 可选封面 MIME（缺省按文件头魔数推断）。 */
+            cover_mime?: string | null;
+            /** @description 保存为旁置封面时的范围：`track`（单曲同名）或 `directory`（目录 `cover.*`）。 */
+            cover_scope?: components["schemas"]["SaveCoverScope"];
+            /** @description 待保存的歌词正文（支持 LRC / TTML / YRC / QRC / ESLRC / 纯文本；`None` 表示不改动歌词）。 */
+            lyrics?: string | null;
+            /** @description 可选歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`；留空按正文自动识别）。 */
+            lyrics_format?: string | null;
+            /** @description 目标存储模式：`embedded` / `sidecar` / `overlay`。 */
+            target?: components["schemas"]["AssetSaveTarget"];
+        };
+        /** @description 保存单曲歌词/封面结果。 */
+        SaveSongAssetsResult: {
+            /** @description 封面落盘路径（sidecar / overlay 时有值）。 */
+            cover_path?: string | null;
+            /** @description 是否更新了封面。 */
+            cover_updated: boolean;
+            /** @description 歌词规范格式。 */
+            lyrics_format?: string | null;
+            /** @description 歌词落盘路径（sidecar / overlay 时有值）。 */
+            lyrics_path?: string | null;
+            /** @description 是否更新了歌词。 */
+            lyrics_updated: boolean;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 实际落盘位置：`embedded` / `sidecar` / `overlay`。 */
+            storage_mode: string;
+            /** @description 是否触发了只读曲库到本地覆盖层的自动回退。 */
+            used_overlay_fallback: boolean;
+        };
         /** @description 单曲扫描失败记录。 */
         ScanErrorItem: {
             /** @description 错误原因描述。 */
@@ -7386,6 +7694,64 @@ export interface components {
              * @description 文件大小（字节）。
              */
             size_bytes: number;
+        };
+        /**
+         * @description 打包内嵌完成后对原旁置 Sidecar 文件的处置方式。
+         * @enum {string}
+         */
+        SidecarAfterPackAction: "keep" | "trash";
+        /** @description 单首歌曲的旁置 Sidecar 打包候选项。 */
+        SidecarPackCandidate: {
+            /** @description 艺人名。 */
+            artist?: string | null;
+            /** @description 音频文件路径。 */
+            audio_path: string;
+            /** @description 发现的旁置封面路径。 */
+            cover_path?: string | null;
+            /** @description 发现的旁置封面范围（`track` 或 `directory`）。 */
+            cover_scope?: string | null;
+            /** @description 音频本体是否已有内嵌封面。 */
+            has_embedded_cover: boolean;
+            /** @description 音频本体是否已有内嵌歌词。 */
+            has_embedded_lyrics: boolean;
+            /** @description 发现的旁置歌词格式。 */
+            lyrics_format?: string | null;
+            /** @description 发现的旁置歌词路径。 */
+            lyrics_path?: string | null;
+            /** @description 该歌曲是否处于只读曲库（打包时将自动跳过保护）。 */
+            read_only: boolean;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 歌曲标题。 */
+            title: string;
+        };
+        /** @description 扫描曲库旁置 Sidecar 的预览结果。 */
+        SidecarPackPreview: {
+            /** @description 命中任意旁置 Sidecar 的候选曲目数。 */
+            candidate_count: number;
+            /** @description 包含旁置封面的曲目数。 */
+            cover_sidecar_count: number;
+            /** @description 候选曲目明细。 */
+            items: components["schemas"]["SidecarPackCandidate"][];
+            /** @description 包含旁置歌词的曲目数。 */
+            lyrics_sidecar_count: number;
+            /** @description 因只读保护无法直接打包内嵌的候选数。 */
+            read_only_count: number;
+            /** @description 已检查的已索引曲目总数。 */
+            total_songs_checked: number;
+        };
+        /** @description 扫描曲库旁置 Sidecar 预览查询参数。 */
+        SidecarScanQuery: {
+            /** @description 最多检查的已索引曲目数（默认 `5000`）。 */
+            limit?: number | null;
+            /**
+             * Format: int64
+             * @description 可选曲库根目录 ID 过滤。
+             */
+            root_id?: number | null;
         };
         /** @description 将动态歌单另存为静态歌单快照请求。 */
         SnapshotPlaylistRequest: {
@@ -8447,6 +8813,55 @@ export interface operations {
             };
         };
     };
+    library_pack_sidecars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackSidecarsInput"];
+            };
+        };
+        responses: {
+            /** @description 打包完成汇总 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PackSidecarsResult"];
+                };
+            };
+        };
+    };
+    library_scan_sidecars: {
+        parameters: {
+            query?: {
+                /** @description 可选曲库根目录 ID 过滤。 */
+                root_id?: number | null;
+                /** @description 最多检查的已索引曲目数（默认 `5000`）。 */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 旁置 Sidecar 预览清单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SidecarPackPreview"];
+                };
+            };
+        };
+    };
     list_songs: {
         parameters: {
             query?: {
@@ -8541,6 +8956,47 @@ export interface operations {
             };
             /** @description Range 无法满足 */
             416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    library_save_song_assets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSongAssetsInput"];
+            };
+        };
+        responses: {
+            /** @description 保存成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SaveSongAssetsResult"];
+                };
+            };
+            /** @description 曲库只读禁止直接写回 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 歌曲不存在 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

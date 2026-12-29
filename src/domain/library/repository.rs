@@ -9,7 +9,7 @@ use crate::core::db::connection::connect;
 use crate::core::db::traits::LibraryStore;
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
-use crate::domain::library::assets::find_cover;
+use crate::domain::library::assets::{find_cover, find_sidecar_lyrics_path};
 use crate::domain::library::lyrics::{parse_lyrics_timeline, timed_lines_to_json};
 use crate::domain::library::metadata::SongMetadata;
 use crate::domain::library::query::{
@@ -155,6 +155,8 @@ pub struct TrackContentRecord {
     pub lyrics: Option<String>,
     /// 歌词来源类型。
     pub lyrics_source_kind: String,
+    /// 歌词来源路径（sidecar / overlay 时有值）。
+    pub lyrics_source_path: Option<String>,
     /// 歌词格式。
     pub lyrics_format: Option<String>,
     /// 时间轴 JSON 缓存。
@@ -388,8 +390,7 @@ impl LibraryRepository {
         let mut digest = Sha256::new();
         for candidate in [
             Some(path.to_path_buf()),
-            Some(path.with_extension("lrc")),
-            Some(path.with_extension("txt")),
+            find_sidecar_lyrics_path(path).map(|(p, _)| p),
             find_cover(path),
         ]
         .into_iter()
@@ -572,9 +573,12 @@ impl LibraryRepository {
                     title=excluded.title, artist_id=excluded.artist_id, album_id=excluded.album_id,
                     track_no=excluded.track_no, disc_no=excluded.disc_no,
                     duration_seconds=excluded.duration_seconds, genre=excluded.genre,
-                    lyrics=excluded.lyrics, lyrics_source_kind=excluded.lyrics_source_kind,
-                    lyrics_source_path=excluded.lyrics_source_path, lyrics_format=excluded.lyrics_format,
-                    lyrics_updated_at=excluded.lyrics_updated_at, timed_lines_json=excluded.timed_lines_json,
+                    lyrics=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics ELSE excluded.lyrics END,
+                    lyrics_source_kind=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_source_kind ELSE excluded.lyrics_source_kind END,
+                    lyrics_source_path=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_source_path ELSE excluded.lyrics_source_path END,
+                    lyrics_format=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_format ELSE excluded.lyrics_format END,
+                    lyrics_updated_at=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_updated_at ELSE excluded.lyrics_updated_at END,
+                    timed_lines_json=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.timed_lines_json ELSE excluded.timed_lines_json END,
                     format=excluded.format, bitrate=excluded.bitrate, sample_rate=excluded.sample_rate,
                     bit_depth=excluded.bit_depth, channels=excluded.channels, file_size=excluded.file_size,
                     file_mtime=excluded.file_mtime, scan_fingerprint=excluded.scan_fingerprint,
@@ -1015,8 +1019,8 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         let row = sqlx::query(
             "SELECT s.id, s.path, s.title, a.name AS artist, al.title AS album,
-                    s.duration_seconds, s.lyrics, s.lyrics_source_kind, s.lyrics_format,
-                    s.timed_lines_json, s.format, s.bitrate, s.sample_rate,
+                    s.duration_seconds, s.lyrics, s.lyrics_source_kind, s.lyrics_source_path,
+                    s.lyrics_format, s.timed_lines_json, s.format, s.bitrate, s.sample_rate,
                     s.file_mtime, s.is_favorite, s.rating, s.rated_at, s.updated_at
              FROM songs s
              LEFT JOIN artists a ON a.id = s.artist_id
@@ -1039,6 +1043,7 @@ impl LibraryRepository {
                 duration_seconds: row.try_get("duration_seconds")?,
                 lyrics: row.try_get("lyrics")?,
                 lyrics_source_kind: row.try_get("lyrics_source_kind")?,
+                lyrics_source_path: row.try_get("lyrics_source_path")?,
                 lyrics_format: row.try_get("lyrics_format")?,
                 timed_lines_json: row.try_get("timed_lines_json")?,
                 format: row.try_get("format")?,
