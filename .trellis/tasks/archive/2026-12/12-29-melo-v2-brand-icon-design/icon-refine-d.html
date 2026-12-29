@@ -1,0 +1,1246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Melo 方案 D × 银灰监听器材 · 精修母版对比</title>
+  <style>
+    :root {
+      --ground: var(--askify-ground, #f5f4f0);
+      --surface: var(--askify-surface, #ffffff);
+      --elevated: var(--askify-elevated, #eceae4);
+      --text: var(--askify-text, #16181c);
+      --muted: var(--askify-muted, #606773);
+      --border: var(--askify-border, rgba(22, 24, 28, 0.1));
+      --accent: var(--askify-accent, #b57420);
+      --accent-fg: var(--askify-accent-fg, #ffffff);
+      --font-sans: var(--askify-font-sans, "Inter", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif);
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--ground);
+      color: var(--text);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+
+    .page {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px 20px 118px;
+    }
+
+    .hero {
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: rgba(15, 138, 100, 0.11);
+      color: #0f8a64;
+      margin-bottom: 8px;
+    }
+    .hero h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 6px 0 0;
+      font-size: 13.5px;
+      color: var(--muted);
+      max-width: 760px;
+    }
+
+    /* Controls */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px 20px;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      margin-bottom: 18px;
+    }
+    .control-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+    }
+    .control-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-right: 2px;
+    }
+    .pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .pill:hover { border-color: var(--accent); }
+    .pill.active {
+      background: var(--text);
+      color: var(--surface);
+      border-color: var(--text);
+    }
+    .led-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(181, 116, 32, 0.55);
+    }
+    .card.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(181, 116, 32, 0.16);
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-key {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--elevated);
+      color: var(--muted);
+    }
+    .card.selected .card-key {
+      background: var(--accent);
+      color: var(--accent-fg);
+    }
+    .card-tag {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .stage {
+      height: 164px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .stage.bg-wallpaper {
+      background:
+        radial-gradient(circle at 22% 18%, rgba(255, 214, 158, 0.42), transparent 50%),
+        radial-gradient(circle at 80% 82%, rgba(92, 134, 198, 0.48), transparent 56%),
+        linear-gradient(135deg, #2b3240 0%, #171c26 100%);
+    }
+    .stage.bg-light {
+      background: linear-gradient(145deg, #f9f8f5 0%, #e7e5df 100%);
+    }
+    .stage.bg-dark {
+      background: linear-gradient(145deg, #1b1e25 0%, #0b0d11 100%);
+    }
+    .stage svg {
+      width: 124px;
+      height: 124px;
+      filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.22));
+      transition: transform 0.18s ease;
+    }
+    .card:hover .stage svg { transform: scale(1.04); }
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0;
+    }
+    .card-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 3px 0 0;
+    }
+    .mini-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      gap: 8px;
+    }
+    .mini-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .tray-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+    }
+    .tray-chip.light { background: #eceae4; color: #16181c; }
+    .tray-chip.dark { background: #181a1f; color: #f3f4f6; }
+
+    /* Inspector */
+    .inspector {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+    .inspector-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .inspector-head h2 {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 700;
+    }
+    .inspector-head span {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .inspector-top {
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      gap: 16px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 760px) {
+      .inspector-top { grid-template-columns: 1fr; }
+    }
+
+    .zoom-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background:
+        repeating-conic-gradient(rgba(128,128,128,0.06) 0% 25%, transparent 0% 50%) 50% / 16px 16px,
+        var(--ground);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 14px 12px;
+      gap: 10px;
+    }
+    .zoom-box svg {
+      filter: drop-shadow(0 14px 26px rgba(0, 0, 0, 0.22));
+    }
+    .zoom-caption {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .env-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .env-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: var(--ground);
+      display: flex;
+      flex-direction: column;
+    }
+    .env-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 8px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+    }
+    .env-body {
+      padding: 14px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 11px;
+    }
+
+    /* Dock */
+    .dock-scene {
+      border-radius: 10px;
+      padding: 16px 10px 10px;
+      display: flex;
+      justify-content: center;
+    }
+    .dock-scene.light-wp {
+      background: linear-gradient(135deg, #e5ecf4 0%, #f5efe6 55%, #e3ddd4 100%);
+    }
+    .dock-scene.dark-wp {
+      background: linear-gradient(135deg, #1b2234 0%, #10131a 60%, #241b17 100%);
+    }
+    .dock-bar {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 9px;
+      padding: 7px 11px;
+      border-radius: 16px;
+      backdrop-filter: blur(14px);
+    }
+    .dock-scene.light-wp .dock-bar {
+      background: rgba(255, 255, 255, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.72);
+    }
+    .dock-scene.dark-wp .dock-bar {
+      background: rgba(28, 30, 36, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .dock-item {
+      width: 46px;
+      height: 46px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .dock-item.melo::after {
+      content: "";
+      position: absolute;
+      bottom: -5px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.7;
+    }
+    .dock-scene.light-wp .dock-item.melo { color: #16181c; }
+    .dock-scene.dark-wp .dock-item.melo { color: #ffffff; }
+    .peer-app {
+      width: 38px;
+      height: 38px;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.18);
+    }
+
+    /* Windows taskbar */
+    .win-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 7px 14px;
+      border-radius: 8px;
+    }
+    .win-bar.light {
+      background: #eef1f5;
+      border: 1px solid rgba(0,0,0,0.08);
+    }
+    .win-bar.dark {
+      background: #1c1e24;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .win-slot {
+      width: 34px;
+      height: 34px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .win-slot.active {
+      background: rgba(128,128,128,0.14);
+    }
+    .win-slot.active::after {
+      content: "";
+      position: absolute;
+      bottom: 2px;
+      width: 14px;
+      height: 3px;
+      border-radius: 99px;
+      background: #b57420;
+    }
+
+    /* Browser & Menubar */
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 10px 0;
+      border-radius: 8px;
+    }
+    .browser-bar.light { background: #e5e7eb; color: #1f2937; }
+    .browser-bar.dark { background: #1f2228; color: #e5e7eb; }
+    .browser-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 8px 8px 0 0;
+      font-size: 12px;
+      font-weight: 500;
+      min-width: 152px;
+    }
+    .browser-bar.light .browser-tab { background: #ffffff; }
+    .browser-bar.dark .browser-tab { background: #2d3139; }
+
+    .menubar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .menubar.light { background: #eceae5; color: #16181c; }
+    .menubar.dark { background: #17191e; color: #f2f3f5; }
+    .menubar-right { display: flex; align-items: center; gap: 11px; }
+
+    /* Sidebar & Sizes */
+    .sidebar-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .sidebar-mock {
+      border-radius: 10px;
+      padding: 11px;
+      border: 1px solid var(--border);
+    }
+    .sidebar-mock.paper { background: #ffffff; color: #16181c; }
+    .sidebar-mock.obsidian { background: #131518; color: #f2f3f5; border-color: rgba(255,255,255,0.08); }
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .sidebar-brand-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .sidebar-ver {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      opacity: 0.65;
+      border: 1px solid currentColor;
+    }
+    .sidebar-item {
+      font-size: 11.5px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      opacity: 0.72;
+    }
+    .sidebar-mock.paper .sidebar-item.active {
+      background: rgba(181, 116, 32, 0.11);
+      color: #b57420;
+      font-weight: 600;
+      opacity: 1;
+    }
+    .sidebar-mock.obsidian .sidebar-item.active {
+      background: rgba(224, 168, 92, 0.14);
+      color: #e0a85c;
+      font-weight: 600;
+      opacity: 1;
+    }
+
+    .size-ladder {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-around;
+      gap: 10px;
+      padding: 6px 2px;
+    }
+    .size-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+    .size-slot span {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .rationale {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    .rationale-item strong { display: block; font-size: 12px; margin-bottom: 3px; }
+    .rationale-item p { margin: 0; color: var(--muted); }
+
+    /* Sticky Submit Bar */
+    .submit-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.08);
+      padding: 12px 20px;
+      z-index: 20;
+    }
+    .submit-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      justify-content: space-between;
+    }
+    .selection-summary {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 245px;
+    }
+    .selection-summary strong { font-size: 13.5px; display: block; }
+    .selection-summary span { font-size: 11.5px; color: var(--muted); }
+    .note-input {
+      flex: 1;
+      min-width: 200px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--ground);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+    }
+    .note-input:focus {
+      outline: 2px solid rgba(181, 116, 32, 0.35);
+      border-color: var(--accent);
+    }
+    .btn-row { display: flex; align-items: center; gap: 8px; }
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--text); }
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .status-toast { font-size: 12px; color: #0f8a64; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div class="hero-badge">✓ 已锁定方向：方案 D「双音连符 M」× 银灰监听器材</div>
+      <h1>方案 D 精修母版对比（4 种器材材质 × 细节微调开关）</h1>
+      <p>
+        对「双音连符 M」做了光学居中校正（修正音符头向左伸出导致的视觉偏心），并打磨出 4 种不同取向的银灰监听器材材质。上方还可实时切换 <strong>右上角 Bit-Perfect 监听指示灯</strong> 与 <strong>音符鎏金比例</strong>，确认最终 1024px 母版后即可直接批量生成全端资产。
+      </p>
+    </header>
+
+    <section class="controls" aria-label="精修微调开关">
+      <div class="control-group" id="led-controls">
+        <span class="control-label">器材指示灯：</span>
+        <button class="pill active" data-led="none">无（最纯净）</button>
+        <button class="pill" data-led="green"><span class="led-dot" style="background:#0f8a64"></span>翠绿 Bit-Perfect 微灯</button>
+        <button class="pill" data-led="amber"><span class="led-dot" style="background:#c88329"></span>琥珀暖金微灯</button>
+      </div>
+      <div class="control-group" id="gold-controls">
+        <span class="control-label">鎏金分配：</span>
+        <button class="pill active" data-gold="beam-and-head">副梁 + 右音符头鎏金</button>
+        <button class="pill" data-gold="beam-only">仅副梁鎏金（双头同色更像标准 M）</button>
+      </div>
+      <div class="control-group" id="bg-controls">
+        <span class="control-label">背景：</span>
+        <button class="pill active" data-bg="wallpaper">壁纸</button>
+        <button class="pill" data-bg="light">浅色</button>
+        <button class="pill" data-bg="dark">暗色</button>
+      </div>
+    </section>
+
+    <section class="grid" id="variant-grid" aria-label="精修变体列表"></section>
+
+    <section class="inspector" aria-label="放大与全端实景检视">
+      <div class="inspector-head">
+        <h2 id="inspector-title">放大与全端实景检视</h2>
+        <span id="inspector-subtitle"></span>
+      </div>
+
+      <div class="inspector-top">
+        <div class="zoom-box">
+          <div id="zoom-slot"></div>
+          <div class="zoom-caption" id="zoom-caption">184px 高清母版细节检视</div>
+        </div>
+
+        <div class="env-grid">
+          <!-- macOS Dock & Windows Taskbar -->
+          <div class="env-box">
+            <div class="env-title">
+              <span>macOS Dock（10% 安全边距） &amp; Win 任务栏</span>
+              <span>浅 / 深对照</span>
+            </div>
+            <div class="env-body">
+              <div class="dock-scene light-wp">
+                <div class="dock-bar">
+                  <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#4ea1ff,#1f6feb)">F</div></div>
+                  <div class="dock-item melo" id="dock-light-slot"></div>
+                  <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#374151,#111827)">&gt;_</div></div>
+                </div>
+              </div>
+              <div class="dock-scene dark-wp">
+                <div class="dock-bar">
+                  <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#4ea1ff,#1f6feb)">F</div></div>
+                  <div class="dock-item melo" id="dock-dark-slot"></div>
+                  <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#374151,#111827)">&gt;_</div></div>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div class="win-bar light">
+                  <div class="win-slot active" id="win-light-slot"></div>
+                </div>
+                <div class="win-bar dark">
+                  <div class="win-slot active" id="win-dark-slot"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Favicon + Tray + Sidebar -->
+          <div class="env-box">
+            <div class="env-title">
+              <span>16px 标签页 · 单色托盘 · 24px 侧边栏</span>
+              <span>小尺寸锐度</span>
+            </div>
+            <div class="env-body">
+              <div class="browser-bar light">
+                <div class="browser-tab">
+                  <span id="fav-light-slot" style="display:inline-flex"></span>
+                  <span>Melo · 全部歌曲</span>
+                </div>
+              </div>
+              <div class="browser-bar dark">
+                <div class="browser-tab">
+                  <span id="fav-dark-slot" style="display:inline-flex"></span>
+                  <span>Melo · 正在播放</span>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <div class="menubar light">
+                  <span> Melo</span>
+                  <div class="menubar-right"><span id="tray-light-slot" style="display:inline-flex"></span><span>22:45</span></div>
+                </div>
+                <div class="menubar dark">
+                  <span> Melo</span>
+                  <div class="menubar-right"><span id="tray-dark-slot" style="display:inline-flex"></span><span>22:45</span></div>
+                </div>
+              </div>
+              <div class="sidebar-pair">
+                <div class="sidebar-mock paper">
+                  <div class="sidebar-brand">
+                    <div class="sidebar-brand-left">
+                      <span id="side-paper-slot" style="display:inline-flex"></span>
+                      <span>Melo</span>
+                    </div>
+                    <span class="sidebar-ver">v2.0</span>
+                  </div>
+                  <div class="sidebar-item active">全部歌曲</div>
+                </div>
+                <div class="sidebar-mock obsidian">
+                  <div class="sidebar-brand">
+                    <div class="sidebar-brand-left">
+                      <span id="side-obsidian-slot" style="display:inline-flex"></span>
+                      <span>Melo</span>
+                    </div>
+                    <span class="sidebar-ver">v2.0</span>
+                  </div>
+                  <div class="sidebar-item active">全部歌曲</div>
+                </div>
+              </div>
+              <div class="size-ladder" id="size-ladder"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rationale" id="rationale-box"></div>
+    </section>
+  </div>
+
+  <footer class="submit-bar">
+    <div class="submit-inner">
+      <div class="selection-summary">
+        <div id="submit-thumb" style="width:42px;height:42px;flex-shrink:0"></div>
+        <div>
+          <strong id="submit-name">D1 · 原初平衡</strong>
+          <span id="submit-meta">无指示灯 · 副梁 + 右音符头鎏金</span>
+        </div>
+      </div>
+      <input
+        id="note-input"
+        class="note-input"
+        type="text"
+        placeholder="如需进一步微调可在此补充（留空则直接按所选母版生成全端资产）"
+      />
+      <div class="btn-row">
+        <span id="status-toast" class="status-toast"></span>
+        <button class="btn" id="btn-discuss" type="button">回到对话聊聊</button>
+        <button class="btn btn-primary" id="btn-confirm" type="button">定稿此母版并落地生成</button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const VARIANTS = [
+      {
+        id: 'd1-balanced',
+        key: 'D1',
+        name: '原初平衡 · Balanced Aluminum',
+        tag: '忠于初选 · 光学居中校正',
+        shortDesc: '标准阳极氧化银灰金属底 + 光学居中校正的双音连符 M，干净耐看零冗余。',
+        materialNote: '三段冷暖适中的阳极氧化铝渐变，顶部极轻柔高光与细倒角，还原经典苹果硬件外壳触感。',
+        geometryNote: '修正了初版音符头偏左造成的重心微偏（整体微右移 12px），让 M 在圆角方框里绝对稳正。',
+        bestFor: '最耐看、最少视觉干扰的日常旗舰款，浅/深主题都百搭。',
+        theme: {
+          bgTop: '#f3f5f8',
+          bgMid: '#dfe3e9',
+          bgBot: '#c6ccd5',
+          rim: 'rgba(255, 255, 255, 0.92)',
+          outerStroke: 'rgba(22, 24, 28, 0.16)',
+          mainTop: '#262a33',
+          mainMid: '#161920',
+          mainBot: '#0d0f13',
+          goldTop: '#df9c41',
+          goldMid: '#c47d24',
+          goldBot: '#9e5f14',
+          sheenOpacity: 0.55,
+          brushed: false,
+          recessed: false,
+          boldSculpt: false,
+          engraveShadow: false
+        }
+      },
+      {
+        id: 'd2-brushed',
+        key: 'D2',
+        name: '拉丝监听 · Brushed Studio',
+        tag: 'CNC 面板 · 激光蚀刻微影',
+        shortDesc: 'CNC 精密铝面板拉丝光带 + 极细内凹铣槽，音符自带微蚀刻立体层次。',
+        materialNote: '增加极克制的斜向金属拉丝光泽与一圈 2px 细铣槽（milled bezel），像专业声卡/DAC 前面板。',
+        geometryNote: '音符 M 下缘带 3px 微亮蚀刻反光，远看依然简洁扁平，近看充满精密工业细节。',
+        bestFor: '最贴合“桌面 Hi-Fi 监听器材”质感，在 macOS Dock 放大时细节极度迷人。',
+        theme: {
+          bgTop: '#eff2f6',
+          bgMid: '#d8dde5',
+          bgBot: '#bcc3ce',
+          rim: 'rgba(255, 255, 255, 0.95)',
+          outerStroke: 'rgba(20, 23, 28, 0.20)',
+          mainTop: '#22262e',
+          mainMid: '#14171d',
+          mainBot: '#0b0d11',
+          goldTop: '#e0a24c',
+          goldMid: '#be7a22',
+          goldBot: '#945912',
+          sheenOpacity: 0.62,
+          brushed: true,
+          recessed: false,
+          boldSculpt: false,
+          engraveShadow: true
+        }
+      },
+      {
+        id: 'd3-sculpt',
+        key: 'D3',
+        name: '暖钛雕塑 · Warm Titanium',
+        tag: '小图最锐 · 呼应 Studio Paper',
+        shortDesc: '温润暖钛银底色（无缝呼应 Paper 工作台）+ 加粗饱满 M 骨架构，旋律落差更灵动。',
+        materialNote: '略带 6% 暖灰调的钛金属银（#F6F5F1 → #CBC9C2），跟 Melo 默认 Studio Paper 界面同源不发冷。',
+        geometryNote: '主折梁加粗至 38px、副折梁精密贴合 V 槽、左右音符头落差微扩，16px 标签页下 M 轮廓最扎实。',
+        bestFor: '看重 16px/24px 极小尺寸清晰度，且偏爱温润耐看钛金属质感时的首选。',
+        theme: {
+          bgTop: '#f6f5f1',
+          bgMid: '#e2e0da',
+          bgBot: '#cac8c0',
+          rim: 'rgba(255, 255, 255, 0.94)',
+          outerStroke: 'rgba(24, 24, 22, 0.16)',
+          mainTop: '#23252a',
+          mainMid: '#15171b',
+          mainBot: '#0c0d10',
+          goldTop: '#d89336',
+          goldMid: '#b57420',
+          goldBot: '#8f5712',
+          sheenOpacity: 0.50,
+          brushed: false,
+          recessed: false,
+          boldSculpt: true,
+          engraveShadow: false
+        }
+      },
+      {
+        id: 'd4-recessed',
+        key: 'D4',
+        name: '银框黑腔 · Studio Monitor',
+        tag: '监听音箱感 · 浅暗壁纸通吃',
+        shortDesc: '精密银灰铝合金外框包裹深石墨声学内腔，亮铂银 + 琥珀金双音连符 M 浮于其上。',
+        materialNote: '模拟高端监听音箱的“银铝机身 + 深黑声学腔体”结构，在纯白壁纸和纯黑壁纸上边界都稳如磐石。',
+        geometryNote: '深腔内的铂银音符主干 + 暖琥珀金折梁具有最高明度对比，同时兼容浅色 Paper 与暗色 Obsidian。',
+        bestFor: '既想要银灰监听器材的金属身份，又希望图标在纯白桌面和暗色桌面都有强对比度。',
+        theme: {
+          bgTop: '#eef0f4',
+          bgMid: '#d5dae2',
+          bgBot: '#b6bdc8',
+          rim: 'rgba(255, 255, 255, 0.94)',
+          outerStroke: 'rgba(18, 20, 26, 0.22)',
+          cavityTop: '#20242c',
+          cavityBot: '#101217',
+          mainTop: '#f5f7fa',
+          mainMid: '#dce1e8',
+          mainBot: '#bcc4d0',
+          goldTop: '#f8d38e',
+          goldMid: '#e0a85c',
+          goldBot: '#b87624',
+          sheenOpacity: 0.45,
+          brushed: false,
+          recessed: true,
+          boldSculpt: false,
+          engraveShadow: false
+        }
+      }
+    ];
+
+    let state = {
+      selectedId: 'd1-balanced',
+      led: 'none',           // 'none' | 'green' | 'amber'
+      goldMode: 'beam-and-head', // 'beam-and-head' | 'beam-only'
+      bgMode: 'wallpaper'
+    };
+
+    let uidCounter = 0;
+
+    function renderMarkD(t, uid, opts) {
+      const { mode = 'app', led = 'none', goldMode = 'beam-and-head' } = opts;
+      const isMono = mode === 'tray';
+      const isFav = mode === 'favicon';
+      const fillMain = isMono ? 'currentColor' : `url(#g-pri-${uid})`;
+      const fillGold = isMono ? 'currentColor' : `url(#g-gold-${uid})`;
+      const rightHeadFill = goldMode === 'beam-and-head' ? fillGold : fillMain;
+
+      // Optical centering shift: note heads extend to the left of stems, so shift +14x to center visual weight
+      const bold = t.boldSculpt;
+      const strokeW = isMono ? 40 : (bold ? 38 : 34);
+      const beam2W = bold ? 20 : 18;
+      // Slightly livelier melody step for D3 boldSculpt
+      const leftHeadY = bold ? 348 : 344;
+      const rightHeadY = bold ? 320 : 328;
+      const rightStemBot = bold ? 310 : 318;
+      const topPeakY = bold ? 148 : 154;
+      const midValleyY = bold ? 208 : 202;
+      const rx = bold ? 48 : 45;
+      const ry = bold ? 35 : 33;
+
+      const mainPath = `M 176 ${leftHeadY - 6} L 176 ${topPeakY} C 176 ${topPeakY - 14}, 190 ${topPeakY - 21}, 202 ${topPeakY - 12} L 268 ${midValleyY} L 334 ${topPeakY - 12} C 346 ${topPeakY - 21}, 360 ${topPeakY - 14}, 360 ${topPeakY} L 360 ${rightStemBot}`;
+      const subBeamPath = `M 196 ${midValleyY} L 268 ${midValleyY + 58} L 340 ${midValleyY}`;
+
+      const ledColor = led === 'green' ? (t.recessed ? '#3cc89b' : '#0f8a64') : (t.recessed ? '#e0a85c' : '#c47d24');
+      const ledGlow = led === 'green' ? 'rgba(60, 200, 155, 0.35)' : 'rgba(224, 168, 92, 0.35)';
+
+      return `
+        ${!isMono && t.engraveShadow && !isFav ? `
+          <g transform="translate(0 3)" opacity="0.58">
+            <path d="${mainPath}" fill="none" stroke="#ffffff" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" />
+            <ellipse cx="148" cy="${leftHeadY}" rx="${rx}" ry="${ry}" transform="rotate(-22 148 ${leftHeadY})" fill="#ffffff" />
+            <ellipse cx="332" cy="${rightHeadY}" rx="${rx}" ry="${ry}" transform="rotate(-22 332 ${rightHeadY})" fill="#ffffff" />
+          </g>
+        ` : ''}
+
+        <!-- Main M beamed note structure -->
+        <path d="${mainPath}" fill="none" stroke="${fillMain}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" />
+
+        <!-- Golden secondary harmonic beam -->
+        ${!isMono ? `
+          <path d="${subBeamPath}" fill="none" stroke="${fillGold}" stroke-width="${beam2W}" stroke-linecap="round" stroke-linejoin="round" />
+        ` : ''}
+
+        <!-- Tilted oval note heads -->
+        <ellipse cx="148" cy="${leftHeadY}" rx="${rx}" ry="${ry}" transform="rotate(-22 148 ${leftHeadY})" fill="${fillMain}" />
+        <ellipse cx="332" cy="${rightHeadY}" rx="${rx}" ry="${ry}" transform="rotate(-22 332 ${rightHeadY})" fill="${rightHeadFill}" />
+
+        <!-- Optional Studio Hardware Power/Bit-Perfect LED -->
+        ${!isMono && !isFav && led !== 'none' ? `
+          <circle cx="402" cy="112" r="20" fill="${ledGlow}" />
+          <circle cx="402" cy="112" r="11" fill="${ledColor}" />
+          <circle cx="399" cy="109" r="3.5" fill="#ffffff" opacity="0.72" />
+        ` : ''}
+      `;
+    }
+
+    function renderVariantSVG(variant, opts = {}) {
+      const { size = 124, mode = 'app', macInset = false } = opts;
+      const t = variant.theme;
+      const uid = `v${++uidCounter}`;
+
+      if (mode === 'tray') {
+        return `
+          <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512" aria-hidden="true">
+            <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
+              ${renderMarkD(t, uid, { mode: 'tray', led: 'none', goldMode: 'beam-only' })}
+            </g>
+          </svg>
+        `;
+      }
+
+      const pad = mode === 'favicon' ? 10 : (macInset ? 48 : 20);
+      const box = 512 - pad * 2;
+      const radius = Math.round(box * 0.228);
+      const markScale = mode === 'favicon' ? 1.07 : (macInset ? 0.84 : (t.recessed ? 0.84 : 0.94));
+      const innerPad = pad + Math.round(box * 0.088);
+      const innerBox = 512 - innerPad * 2;
+      const innerRadius = Math.round(innerBox * 0.21);
+
+      return `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512" aria-hidden="true">
+          <defs>
+            <linearGradient id="g-bg-${uid}" x1="12%" y1="0%" x2="88%" y2="100%">
+              <stop offset="0%" stop-color="${t.bgTop}" />
+              <stop offset="52%" stop-color="${t.bgMid}" />
+              <stop offset="100%" stop-color="${t.bgBot}" />
+            </linearGradient>
+            <linearGradient id="g-pri-${uid}" x1="18%" y1="8%" x2="82%" y2="92%">
+              <stop offset="0%" stop-color="${t.mainTop}" />
+              <stop offset="52%" stop-color="${t.mainMid}" />
+              <stop offset="100%" stop-color="${t.mainBot}" />
+            </linearGradient>
+            <linearGradient id="g-gold-${uid}" x1="10%" y1="10%" x2="90%" y2="90%">
+              <stop offset="0%" stop-color="${t.goldTop}" />
+              <stop offset="52%" stop-color="${t.goldMid}" />
+              <stop offset="100%" stop-color="${t.goldBot}" />
+            </linearGradient>
+            <radialGradient id="g-sheen-${uid}" cx="28%" cy="12%" r="74%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="${t.sheenOpacity}" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </radialGradient>
+            ${t.brushed ? `
+              <linearGradient id="g-brush-${uid}" x1="0%" y1="15%" x2="100%" y2="85%">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+                <stop offset="32%" stop-color="#ffffff" stop-opacity="0.28" />
+                <stop offset="48%" stop-color="#8b95a5" stop-opacity="0.09" />
+                <stop offset="68%" stop-color="#ffffff" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+              </linearGradient>
+            ` : ''}
+            ${t.recessed ? `
+              <linearGradient id="g-cav-${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="${t.cavityTop}" />
+                <stop offset="100%" stop-color="${t.cavityBot}" />
+              </linearGradient>
+            ` : ''}
+            <clipPath id="clip-${uid}">
+              <rect x="${pad}" y="${pad}" width="${box}" height="${box}" rx="${radius}" />
+            </clipPath>
+          </defs>
+
+          <!-- Outer Aluminum Squircle -->
+          <rect x="${pad}" y="${pad}" width="${box}" height="${box}" rx="${radius}" fill="url(#g-bg-${uid})" />
+          <rect x="${pad}" y="${pad}" width="${box}" height="${box}" rx="${radius}" fill="url(#g-sheen-${uid})" />
+
+          ${t.brushed ? `
+            <g clip-path="url(#clip-${uid})">
+              <rect x="${pad}" y="${pad}" width="${box}" height="${box}" fill="url(#g-brush-${uid})" />
+              <!-- Subtle milled bezel groove -->
+              <rect x="${pad + 18}" y="${pad + 18}" width="${box - 36}" height="${box - 36}" rx="${radius - 14}" fill="none" stroke="rgba(22,26,34,0.10)" stroke-width="2.5" />
+              <rect x="${pad + 20}" y="${pad + 20}" width="${box - 40}" height="${box - 40}" rx="${radius - 16}" fill="none" stroke="rgba(255,255,255,0.62)" stroke-width="2" />
+            </g>
+          ` : ''}
+
+          ${t.recessed ? `
+            <!-- Recessed dark obsidian acoustic cavity -->
+            <rect x="${innerPad}" y="${innerPad}" width="${innerBox}" height="${innerBox}" rx="${innerRadius}" fill="url(#g-cav-${uid})" />
+            <rect x="${innerPad}" y="${innerPad}" width="${innerBox}" height="${innerBox}" rx="${innerRadius}" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="4" />
+            <rect x="${innerPad - 3}" y="${innerPad - 3}" width="${innerBox + 6}" height="${innerBox + 6}" rx="${innerRadius + 3}" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2" />
+          ` : ''}
+
+          <!-- Inner bevel rim & crisp outer stroke -->
+          <rect x="${pad + 2}" y="${pad + 2}" width="${box - 4}" height="${box - 4}" rx="${radius - 2}" fill="none" stroke="${t.rim}" stroke-width="${mode === 'favicon' ? 6 : 3.5}" />
+          <rect x="${pad}" y="${pad}" width="${box}" height="${box}" rx="${radius}" fill="none" stroke="${t.outerStroke}" stroke-width="${mode === 'favicon' ? 4 : 2.5}" />
+
+          <!-- Core Symbol -->
+          <g transform="translate(256 256) scale(${markScale}) translate(-256 -256)">
+            ${renderMarkD(t, uid, { mode, led: state.led, goldMode: state.goldMode })}
+          </g>
+        </svg>
+      `;
+    }
+
+    function ledLabel(led) {
+      if (led === 'green') return '翠绿 Bit-Perfect 微灯';
+      if (led === 'amber') return '琥珀暖金微灯';
+      return '无指示灯';
+    }
+    function goldLabel(g) {
+      return g === 'beam-and-head' ? '副梁 + 右音符头鎏金' : '仅副梁鎏金（双头同色）';
+    }
+
+    function renderGrid() {
+      const grid = document.getElementById('variant-grid');
+      grid.innerHTML = VARIANTS.map(v => {
+        const selected = v.id === state.selectedId;
+        return `
+          <article class="card ${selected ? 'selected' : ''}" data-id="${v.id}" tabindex="0" role="button" aria-pressed="${selected}">
+            <div class="card-top">
+              <span class="card-key">${v.key}</span>
+              <span class="card-tag">${v.tag}</span>
+            </div>
+            <div class="stage bg-${state.bgMode}">
+              ${renderVariantSVG(v, { size: 124, mode: 'app', macInset: false })}
+            </div>
+            <div>
+              <h3 class="card-title">${v.name}</h3>
+              <p class="card-sub">${v.shortDesc}</p>
+            </div>
+            <div class="mini-strip">
+              <div class="mini-group">
+                <span>16px</span>
+                ${renderVariantSVG(v, { size: 16, mode: 'favicon' })}
+                <span>24px</span>
+                ${renderVariantSVG(v, { size: 24, mode: 'favicon' })}
+              </div>
+              <div class="mini-group">
+                <span>托盘</span>
+                <span class="tray-chip light">${renderVariantSVG(v, { size: 15, mode: 'tray' })}</span>
+                <span class="tray-chip dark">${renderVariantSVG(v, { size: 15, mode: 'tray' })}</span>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('.card').forEach(el => {
+        const pick = () => {
+          state.selectedId = el.dataset.id;
+          renderAll();
+        };
+        el.addEventListener('click', pick);
+        el.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            pick();
+          }
+        });
+      });
+    }
+
+    function renderInspector() {
+      const v = VARIANTS.find(x => x.id === state.selectedId) || VARIANTS[0];
+
+      document.getElementById('inspector-title').textContent = `精修检视 · ${v.key}「${v.name}」`;
+      document.getElementById('inspector-subtitle').textContent = `${ledLabel(state.led)} · ${goldLabel(state.goldMode)}`;
+
+      document.getElementById('zoom-slot').innerHTML = renderVariantSVG(v, { size: 184, mode: 'app', macInset: false });
+
+      const dockSvg = renderVariantSVG(v, { size: 46, mode: 'app', macInset: true });
+      document.getElementById('dock-light-slot').innerHTML = dockSvg;
+      document.getElementById('dock-dark-slot').innerHTML = dockSvg;
+
+      const winSvg = renderVariantSVG(v, { size: 24, mode: 'app', macInset: false });
+      document.getElementById('win-light-slot').innerHTML = winSvg;
+      document.getElementById('win-dark-slot').innerHTML = winSvg;
+
+      const favSvg = renderVariantSVG(v, { size: 16, mode: 'favicon' });
+      document.getElementById('fav-light-slot').innerHTML = favSvg;
+      document.getElementById('fav-dark-slot').innerHTML = favSvg;
+
+      const traySvg = renderVariantSVG(v, { size: 16, mode: 'tray' });
+      document.getElementById('tray-light-slot').innerHTML = traySvg;
+      document.getElementById('tray-dark-slot').innerHTML = traySvg;
+
+      const sideSvg = renderVariantSVG(v, { size: 24, mode: 'favicon' });
+      document.getElementById('side-paper-slot').innerHTML = sideSvg;
+      document.getElementById('side-obsidian-slot').innerHTML = sideSvg;
+
+      document.getElementById('size-ladder').innerHTML = [64, 48, 32, 24, 16].map(s => `
+        <div class="size-slot">
+          ${renderVariantSVG(v, { size: s, mode: s <= 24 ? 'favicon' : 'app', macInset: false })}
+          <span>${s}px</span>
+        </div>
+      `).join('');
+
+      document.getElementById('rationale-box').innerHTML = `
+        <div class="rationale-item">
+          <strong>材质工艺</strong>
+          <p>${v.materialNote}</p>
+        </div>
+        <div class="rationale-item">
+          <strong>光学与比例精修</strong>
+          <p>${v.geometryNote}</p>
+        </div>
+        <div class="rationale-item">
+          <strong>适用气质</strong>
+          <p>${v.bestFor}</p>
+        </div>
+      `;
+
+      document.getElementById('submit-thumb').innerHTML = renderVariantSVG(v, { size: 42, mode: 'app', macInset: false });
+      document.getElementById('submit-name').textContent = `${v.key} · ${v.name}`;
+      document.getElementById('submit-meta').textContent = `${ledLabel(state.led)} · ${goldLabel(state.goldMode)}`;
+    }
+
+    function renderAll() {
+      renderGrid();
+      renderInspector();
+    }
+
+    document.getElementById('led-controls').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-led]');
+      if (!btn) return;
+      state.led = btn.dataset.led;
+      document.querySelectorAll('#led-controls .pill').forEach(b => b.classList.toggle('active', b === btn));
+      renderAll();
+    });
+
+    document.getElementById('gold-controls').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-gold]');
+      if (!btn) return;
+      state.goldMode = btn.dataset.gold;
+      document.querySelectorAll('#gold-controls .pill').forEach(b => b.classList.toggle('active', b === btn));
+      renderAll();
+    });
+
+    document.getElementById('bg-controls').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-bg]');
+      if (!btn) return;
+      state.bgMode = btn.dataset.bg;
+      document.querySelectorAll('#bg-controls .pill').forEach(b => b.classList.toggle('active', b === btn));
+      renderGrid();
+    });
+
+    async function sendDecision(decision) {
+      const v = VARIANTS.find(x => x.id === state.selectedId) || VARIANTS[0];
+      const note = document.getElementById('note-input').value.trim();
+      const toast = document.getElementById('status-toast');
+      const btnConfirm = document.getElementById('btn-confirm');
+      const btnDiscuss = document.getElementById('btn-discuss');
+
+      const payload = {
+        decision,
+        variant_id: v.id,
+        variant_key: v.key,
+        variant_name: v.name,
+        led: state.led,
+        led_label: ledLabel(state.led),
+        gold_mode: state.goldMode,
+        gold_label: goldLabel(state.goldMode),
+        note
+      };
+
+      const summary = decision === 'discuss'
+        ? `回到对话讨论（当前查看：${v.key} ${v.name} / ${ledLabel(state.led)} / ${goldLabel(state.goldMode)}${note ? `；备注：${note}` : ''}）`
+        : `定稿 ${v.key}「${v.name}」（${ledLabel(state.led)} · ${goldLabel(state.goldMode)}${note ? `；备注：${note}` : ''}），开始生成全端资产`;
+
+      if (!window.askify || typeof window.askify.submit !== 'function') {
+        toast.textContent = '本地预览模式：' + summary;
+        return;
+      }
+
+      btnConfirm.disabled = true;
+      btnDiscuss.disabled = true;
+      toast.textContent = '正在提交定稿…';
+
+      try {
+        await window.askify.submit(payload, summary);
+        toast.textContent = '已提交回执 ✓';
+      } catch (err) {
+        toast.textContent = '提交失败：' + (err && err.message ? err.message : String(err));
+        btnConfirm.disabled = false;
+        btnDiscuss.disabled = false;
+      }
+    }
+
+    document.getElementById('btn-confirm').addEventListener('click', () => sendDecision('approved'));
+    document.getElementById('btn-discuss').addEventListener('click', () => sendDecision('discuss'));
+
+    renderAll();
+  </script>
+</body>
+</html>

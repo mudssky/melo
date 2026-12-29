@@ -1,0 +1,1290 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Melo 品牌图标候选评审 · Melody 旋律主题</title>
+  <style>
+    :root {
+      --ground: var(--askify-ground, #f6f5f1);
+      --surface: var(--askify-surface, #ffffff);
+      --elevated: var(--askify-elevated, #efece6);
+      --text: var(--askify-text, #16181c);
+      --muted: var(--askify-muted, #646b76);
+      --border: var(--askify-border, rgba(22, 24, 28, 0.1));
+      --accent: var(--askify-accent, #b57420);
+      --accent-fg: var(--askify-accent-fg, #ffffff);
+      --font-sans: var(--askify-font-sans, "Inter", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif);
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--ground);
+      color: var(--text);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+
+    .page {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px 20px 116px;
+    }
+
+    /* Header */
+    .hero {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 6px 0 0;
+      font-size: 13.5px;
+      color: var(--muted);
+      max-width: 680px;
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: rgba(181, 116, 32, 0.12);
+      color: #b57420;
+      margin-bottom: 8px;
+    }
+
+    /* Global Controls */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      margin-bottom: 20px;
+    }
+    .control-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .control-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    .pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .pill:hover {
+      border-color: var(--accent);
+    }
+    .pill.active {
+      background: var(--text);
+      color: var(--surface);
+      border-color: var(--text);
+    }
+    .swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 1px solid rgba(128,128,128,0.35);
+      display: inline-block;
+    }
+
+    /* Candidate Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .card {
+      position: relative;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(181, 116, 32, 0.55);
+    }
+    .card.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(181, 116, 32, 0.16);
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-key {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--elevated);
+      color: var(--muted);
+    }
+    .card.selected .card-key {
+      background: var(--accent);
+      color: var(--accent-fg);
+    }
+    .card-tag {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .stage {
+      height: 146px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      transition: background 0.2s ease;
+    }
+    .stage.bg-light {
+      background: linear-gradient(145deg, #f7f6f2 0%, #e8e5dc 100%);
+    }
+    .stage.bg-dark {
+      background: linear-gradient(145deg, #1b1e25 0%, #0d0f13 100%);
+    }
+    .stage.bg-wallpaper {
+      background:
+        radial-gradient(circle at 20% 20%, rgba(255, 200, 130, 0.45), transparent 52%),
+        radial-gradient(circle at 82% 78%, rgba(76, 128, 210, 0.5), transparent 55%),
+        linear-gradient(135deg, #2b3447 0%, #1a2230 100%);
+    }
+    .stage svg {
+      width: 108px;
+      height: 108px;
+      filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.22));
+      transition: transform 0.2s ease;
+    }
+    .card:hover .stage svg {
+      transform: scale(1.04);
+    }
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0;
+    }
+    .card-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 3px 0 0;
+    }
+    .mini-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      gap: 8px;
+    }
+    .mini-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .mini-label {
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .tray-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+    }
+    .tray-chip.light {
+      background: #eceae4;
+      color: #16181c;
+    }
+    .tray-chip.dark {
+      background: #181a1f;
+      color: #f3f4f6;
+    }
+
+    /* Live Multi-Platform Preview Inspector */
+    .inspector {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .inspector-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .inspector-head h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .inspector-head span {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .env-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 14px;
+    }
+    .env-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: var(--ground);
+      display: flex;
+      flex-direction: column;
+    }
+    .env-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 8px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+    }
+    .env-body {
+      padding: 16px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    /* macOS Dock mock */
+    .dock-scene {
+      border-radius: 10px;
+      padding: 18px 12px 10px;
+      display: flex;
+      justify-content: center;
+    }
+    .dock-scene.light-wp {
+      background: linear-gradient(135deg, #dfe8f3 0%, #f5ece0 55%, #e6dfd5 100%);
+    }
+    .dock-scene.dark-wp {
+      background: linear-gradient(135deg, #1b2234 0%, #10131a 60%, #241b17 100%);
+    }
+    .dock-bar {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 10px;
+      padding: 7px 12px;
+      border-radius: 18px;
+      backdrop-filter: blur(14px);
+    }
+    .dock-scene.light-wp .dock-bar {
+      background: rgba(255, 255, 255, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+    }
+    .dock-scene.dark-wp .dock-bar {
+      background: rgba(28, 30, 36, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+    }
+    .dock-item {
+      width: 48px;
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .dock-item.melo::after {
+      content: "";
+      position: absolute;
+      bottom: -5px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.7;
+    }
+    .dock-scene.light-wp .dock-item.melo { color: #16181c; }
+    .dock-scene.dark-wp .dock-item.melo { color: #ffffff; }
+    .peer-app {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 700;
+      color: #fff;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.18);
+    }
+
+    /* Browser tab & Menubar mock */
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 10px 0;
+      border-radius: 9px;
+      overflow: hidden;
+    }
+    .browser-bar.light {
+      background: #e5e7eb;
+      color: #1f2937;
+    }
+    .browser-bar.dark {
+      background: #1f2228;
+      color: #e5e7eb;
+    }
+    .browser-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 8px 8px 0 0;
+      font-size: 12px;
+      font-weight: 500;
+      min-width: 158px;
+    }
+    .browser-bar.light .browser-tab { background: #ffffff; }
+    .browser-bar.dark .browser-tab { background: #2d3139; }
+    .browser-tab-muted {
+      font-size: 11.5px;
+      opacity: 0.55;
+      padding: 6px 10px;
+    }
+
+    .menubar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .menubar.light {
+      background: #eceae5;
+      color: #16181c;
+    }
+    .menubar.dark {
+      background: #17191e;
+      color: #f2f3f5;
+    }
+    .menubar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* Sidebar & Windows Taskbar mock */
+    .sidebar-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .sidebar-mock {
+      border-radius: 10px;
+      padding: 12px;
+      border: 1px solid var(--border);
+    }
+    .sidebar-mock.paper {
+      background: #ffffff;
+      color: #16181c;
+    }
+    .sidebar-mock.obsidian {
+      background: #131518;
+      color: #f2f3f5;
+      border-color: rgba(255,255,255,0.08);
+    }
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .sidebar-brand-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .sidebar-ver {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      opacity: 0.65;
+      border: 1px solid currentColor;
+    }
+    .sidebar-item {
+      font-size: 11.5px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      opacity: 0.72;
+    }
+    .sidebar-mock.paper .sidebar-item.active {
+      background: rgba(181, 116, 32, 0.11);
+      color: #b57420;
+      font-weight: 600;
+      opacity: 1;
+    }
+    .sidebar-mock.obsidian .sidebar-item.active {
+      background: rgba(224, 168, 92, 0.14);
+      color: #e0a85c;
+      font-weight: 600;
+      opacity: 1;
+    }
+
+    .size-ladder {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-around;
+      gap: 12px;
+      padding: 8px 4px;
+    }
+    .size-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .size-slot span {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    /* Rationale Box */
+    .rationale {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    .rationale-item strong {
+      display: block;
+      font-size: 12px;
+      margin-bottom: 3px;
+    }
+    .rationale-item p {
+      margin: 0;
+      color: var(--muted);
+    }
+
+    /* Sticky Submit Bar */
+    .submit-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.08);
+      padding: 12px 20px;
+      z-index: 20;
+    }
+    .submit-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      justify-content: space-between;
+    }
+    .selection-summary {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 240px;
+    }
+    .selection-summary strong {
+      font-size: 13.5px;
+      display: block;
+    }
+    .selection-summary span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .note-input {
+      flex: 1;
+      min-width: 220px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--ground);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+    }
+    .note-input:focus {
+      outline: 2px solid rgba(181, 116, 32, 0.35);
+      border-color: var(--accent);
+    }
+    .btn-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover {
+      border-color: var(--text);
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+    .btn-primary:hover {
+      filter: brightness(1.06);
+      border-color: var(--accent);
+    }
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .status-toast {
+      font-size: 12px;
+      color: #0f8a64;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div>
+        <div class="hero-badge">♪ Melo = Melody · 品牌图标视觉评审</div>
+        <h1>Melo 品牌图标候选方案（5 套旋律方向 × 4 套配色混搭）</h1>
+        <p>
+          围绕 <strong>Melody（流动的旋律）</strong> 与 <code>DESIGN.md</code> 的 <strong>Studio Paper / Obsidian</strong> 声学工作台气质设计。点击任意卡片切换下方多端实景预览，也可自由混搭配色与壁纸环境，选中后在底部直接提交结论。
+        </p>
+      </div>
+    </header>
+
+    <section class="controls" aria-label="预览控制栏">
+      <div class="control-group" id="palette-controls">
+        <span class="control-label">配色材质：</span>
+        <button class="pill active" data-palette="auto">✨ 各方案推荐色</button>
+        <button class="pill" data-palette="obsidian"><span class="swatch" style="background:#15171c"></span>深石墨暖金</button>
+        <button class="pill" data-palette="paper"><span class="swatch" style="background:#f6f3ec"></span>暖纸白黑金</button>
+        <button class="pill" data-palette="silver"><span class="swatch" style="background:#d9dce2"></span>银灰监听器材</button>
+        <button class="pill" data-palette="indigo"><span class="swatch" style="background:#26377a"></span>极光靛蓝</button>
+      </div>
+      <div class="control-group" id="bg-controls">
+        <span class="control-label">预览底衬：</span>
+        <button class="pill active" data-bg="wallpaper">桌面壁纸</button>
+        <button class="pill" data-bg="light">浅色背景</button>
+        <button class="pill" data-bg="dark">暗色背景</button>
+      </div>
+    </section>
+
+    <section class="grid" id="candidate-grid" aria-label="图标候选列表"></section>
+
+    <section class="inspector" aria-label="多端实景预览">
+      <div class="inspector-head">
+        <h2 id="inspector-title">实景预览</h2>
+        <span id="inspector-subtitle">包含 macOS Dock 安全边距、16px 标签页 Favicon、单色菜单栏托盘与 Melo 应用内侧边栏</span>
+      </div>
+
+      <div class="env-grid">
+        <!-- macOS Dock -->
+        <div class="env-box">
+          <div class="env-title">
+            <span>macOS Dock（已按 ~10% 安全边距规范）</span>
+            <span>浅 / 深壁纸对照</span>
+          </div>
+          <div class="env-body">
+            <div class="dock-scene light-wp">
+              <div class="dock-bar">
+                <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#4ea1ff,#1f6feb)">F</div></div>
+                <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#34d399,#059669)">♪</div></div>
+                <div class="dock-item melo" id="dock-light-slot"></div>
+                <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#f59e0b,#d97706)">N</div></div>
+                <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#374151,#111827)">&gt;_</div></div>
+              </div>
+            </div>
+            <div class="dock-scene dark-wp">
+              <div class="dock-bar">
+                <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#4ea1ff,#1f6feb)">F</div></div>
+                <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#34d399,#059669)">♪</div></div>
+                <div class="dock-item melo" id="dock-dark-slot"></div>
+                <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#f59e0b,#d97706)">N</div></div>
+                <div class="dock-item"><div class="peer-app" style="background:linear-gradient(180deg,#374151,#111827)">&gt;_</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Browser Tabs + Tray -->
+        <div class="env-box">
+          <div class="env-title">
+            <span>浏览器标签页（16px Favicon） &amp; 系统托盘单色剪影</span>
+            <span>浅 / 深系统栏</span>
+          </div>
+          <div class="env-body">
+            <div class="browser-bar light">
+              <div class="browser-tab">
+                <span id="fav-light-slot" style="display:inline-flex"></span>
+                <span>Melo · 全部歌曲</span>
+              </div>
+              <div class="browser-tab-muted">GitHub</div>
+            </div>
+            <div class="browser-bar dark">
+              <div class="browser-tab">
+                <span id="fav-dark-slot" style="display:inline-flex"></span>
+                <span>Melo · 正在播放</span>
+              </div>
+              <div class="browser-tab-muted">GitHub</div>
+            </div>
+
+            <div class="menubar light">
+              <span> &nbsp; Melo &nbsp; 文件 &nbsp; 播放</span>
+              <div class="menubar-right">
+                <span id="tray-light-slot" style="display:inline-flex" title="macOS 浅色菜单栏 Template 图标"></span>
+                <span>Wi-Fi</span>
+                <span>22:30</span>
+              </div>
+            </div>
+            <div class="menubar dark">
+              <span> &nbsp; Melo &nbsp; 文件 &nbsp; 播放</span>
+              <div class="menubar-right">
+                <span id="tray-dark-slot" style="display:inline-flex" title="macOS 深色菜单栏 Template 图标"></span>
+                <span>Wi-Fi</span>
+                <span>22:30</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- App Sidebar + Size Ladder -->
+        <div class="env-box">
+          <div class="env-title">
+            <span>应用内侧边栏（24px） &amp; 多尺寸锐度阶梯</span>
+            <span>Paper / Obsidian</span>
+          </div>
+          <div class="env-body">
+            <div class="sidebar-pair">
+              <div class="sidebar-mock paper">
+                <div class="sidebar-brand">
+                  <div class="sidebar-brand-left">
+                    <span id="side-paper-slot" style="display:inline-flex"></span>
+                    <span>Melo</span>
+                  </div>
+                  <span class="sidebar-ver">v2.0</span>
+                </div>
+                <div class="sidebar-item active">全部歌曲</div>
+                <div class="sidebar-item">专辑墙</div>
+                <div class="sidebar-item">正在播放</div>
+              </div>
+              <div class="sidebar-mock obsidian">
+                <div class="sidebar-brand">
+                  <div class="sidebar-brand-left">
+                    <span id="side-obsidian-slot" style="display:inline-flex"></span>
+                    <span>Melo</span>
+                  </div>
+                  <span class="sidebar-ver">v2.0</span>
+                </div>
+                <div class="sidebar-item active">全部歌曲</div>
+                <div class="sidebar-item">专辑墙</div>
+                <div class="sidebar-item">正在播放</div>
+              </div>
+            </div>
+
+            <div class="size-ladder" id="size-ladder"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="rationale" id="rationale-box"></div>
+    </section>
+  </div>
+
+  <footer class="submit-bar">
+    <div class="submit-inner">
+      <div class="selection-summary">
+        <div id="submit-thumb" style="width:40px;height:40px;flex-shrink:0"></div>
+        <div>
+          <strong id="submit-name">方案 A · 丝带旋律</strong>
+          <span id="submit-meta">当前配色：各方案推荐色</span>
+        </div>
+      </div>
+      <input
+        id="note-input"
+        class="note-input"
+        type="text"
+        placeholder="可补充微调意见，如：喜欢 A 的丝带走势，但想用暖纸白底 / 去掉右上角绿点…"
+      />
+      <div class="btn-row">
+        <span id="status-toast" class="status-toast"></span>
+        <button class="btn" id="btn-discuss" type="button">回到对话聊聊</button>
+        <button class="btn btn-primary" id="btn-confirm" type="button">确认采用此方向</button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const PALETTES = {
+      obsidian: {
+        name: '深石墨暖金（Studio Obsidian）',
+        bgTop: '#242830',
+        bgMid: '#15181d',
+        bgBot: '#0c0e11',
+        rim: 'rgba(255, 224, 178, 0.22)',
+        outerStroke: 'rgba(255, 255, 255, 0.10)',
+        primaryTop: '#f8d79b',
+        primaryMid: '#e0a85c',
+        primaryBot: '#b57420',
+        secondary: 'rgba(224, 168, 92, 0.28)',
+        staff: 'rgba(245, 238, 225, 0.16)',
+        accentDot: '#3cc89b',
+        vinylDisk: '#121418',
+        vinylGroove: 'rgba(255, 255, 255, 0.09)',
+        vinylHole: '#14161a',
+        inkOnAccent: '#14161a',
+        isLight: false
+      },
+      paper: {
+        name: '暖纸白黑金（Studio Paper）',
+        bgTop: '#fcfbf8',
+        bgMid: '#f4f1ea',
+        bgBot: '#e7e2d6',
+        rim: 'rgba(255, 255, 255, 0.92)',
+        outerStroke: 'rgba(22, 24, 28, 0.14)',
+        primaryTop: '#252931',
+        primaryMid: '#17191e',
+        primaryBot: '#0d0f12',
+        secondary: '#b57420',
+        staff: 'rgba(22, 24, 28, 0.13)',
+        accentDot: '#b57420',
+        vinylDisk: '#1d2026',
+        vinylGroove: 'rgba(255, 255, 255, 0.12)',
+        vinylHole: '#f5f2eb',
+        inkOnAccent: '#fcfbf8',
+        isLight: true
+      },
+      silver: {
+        name: '银灰监听器材（Studio Silver）',
+        bgTop: '#f1f3f6',
+        bgMid: '#dce0e6',
+        bgBot: '#c5cbd4',
+        rim: 'rgba(255, 255, 255, 0.9)',
+        outerStroke: 'rgba(22, 24, 28, 0.16)',
+        primaryTop: '#242830',
+        primaryMid: '#15181e',
+        primaryBot: '#0e1014',
+        secondary: '#c88329',
+        staff: 'rgba(22, 24, 28, 0.15)',
+        accentDot: '#0f8a64',
+        vinylDisk: '#20242c',
+        vinylGroove: 'rgba(255, 255, 255, 0.12)',
+        vinylHole: '#e1e5eb',
+        inkOnAccent: '#14161a',
+        isLight: true
+      },
+      indigo: {
+        name: '极光靛蓝（Midnight Aurora）',
+        bgTop: '#2b3f8c',
+        bgMid: '#1d2658',
+        bgBot: '#111635',
+        rim: 'rgba(182, 212, 255, 0.28)',
+        outerStroke: 'rgba(160, 198, 255, 0.16)',
+        primaryTop: '#eef6ff',
+        primaryMid: '#a5d8ff',
+        primaryBot: '#60a5fa',
+        secondary: 'rgba(165, 216, 255, 0.34)',
+        staff: 'rgba(224, 240, 255, 0.18)',
+        accentDot: '#5eead4',
+        vinylDisk: '#121836',
+        vinylGroove: 'rgba(165, 216, 255, 0.14)',
+        vinylHole: '#172047',
+        inkOnAccent: '#101533',
+        isLight: false
+      }
+    };
+
+    const CANDIDATES = [
+      {
+        id: 'ribbon',
+        key: 'A',
+        name: '丝带旋律 · Melodic Ribbon',
+        tag: '推荐 · 流动 M 曲线',
+        defaultPalette: 'obsidian',
+        shortDesc: '一笔流畅起伏的声波曲线自然走成 M，兼具温暖乐感与极简识别度。',
+        metaphor: '将「Melody 旋律的流动」与首字母 M 融为一体——不再是僵硬折角，而是像声音在空气里优雅呼吸起伏的曲线。',
+        smallSize: '单一粗笔触轮廓，缩到 16×16 标签页或菜单栏托盘时依然干净不断裂。',
+        fit: '与 Studio Paper / Obsidian 的克制高质感天然契合，百搭所有内置皮肤。',
+        renderMark(p, uid, mode) {
+          const isMono = mode === 'tray';
+          const stroke = isMono ? 'currentColor' : `url(#g-pri-${uid})`;
+          const echoStroke = isMono ? 'currentColor' : p.secondary;
+          const dotFill = isMono ? 'currentColor' : p.accentDot;
+          const sw = mode === 'favicon' ? 46 : (isMono ? 48 : 42);
+          return `
+            ${!isMono ? `
+              <path d="M 118 342 C 136 205, 190 156, 224 236 C 248 292, 266 292, 290 232 C 324 146, 376 196, 396 322"
+                fill="none" stroke="${echoStroke}" stroke-width="${sw + 22}" stroke-linecap="round" stroke-linejoin="round" opacity="0.22" />
+            ` : ''}
+            <path d="M 118 346 C 122 210, 178 148, 220 228 C 245 276, 267 276, 292 228 C 334 148, 390 210, 394 346"
+              fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="394" cy="166" r="${isMono ? 22 : 20}" fill="${dotFill}" />
+          `;
+        }
+      },
+      {
+        id: 'staff',
+        key: 'B',
+        name: '谱间跃音 · Staff & Melody',
+        tag: '乐谱音高 · 文艺精致',
+        defaultPalette: 'obsidian',
+        shortDesc: '极细三线音轨上跃动着一道旋律弧线与高光音高节点，连缀出 M 乐句。',
+        metaphor: '把乐谱上最动人的一小节旋律凝固在方寸之间：三道轻盈音轨线构建秩序，四个音高节点连成起伏的 M 旋律线。',
+        smallSize: '托盘单色版自动隐去细音轨线，只保留粗旋律折弧与圆润节点，保证 16px 清晰。',
+        fit: '自带“精致曲库、乐谱歌词、专注听音”的书卷与音乐厅气质。',
+        renderMark(p, uid, mode) {
+          const isMono = mode === 'tray';
+          const isFav = mode === 'favicon';
+          const stroke = isMono ? 'currentColor' : `url(#g-pri-${uid})`;
+          const lineColor = isMono ? 'currentColor' : p.staff;
+          const nodeFill = isMono ? 'currentColor' : (p.isLight ? p.secondary : p.primaryTop);
+          const dotAccent = isMono ? 'currentColor' : p.accentDot;
+          return `
+            ${!isMono && !isFav ? `
+              <g stroke="${lineColor}" stroke-width="6" stroke-linecap="round">
+                <line x1="104" y1="196" x2="408" y2="196" />
+                <line x1="104" y1="258" x2="408" y2="258" />
+                <line x1="104" y1="320" x2="408" y2="320" />
+              </g>
+            ` : ''}
+            <path d="M 128 320 C 148 250, 174 176, 200 184 C 228 192, 236 276, 260 274 C 284 272, 304 170, 336 176 C 364 182, 378 248, 390 296"
+              fill="none" stroke="${stroke}" stroke-width="${isMono ? 38 : 30}" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="128" cy="320" r="${isMono ? 24 : 21}" fill="${stroke}" />
+            <circle cx="198" cy="184" r="${isMono ? 26 : 24}" fill="${nodeFill}" />
+            <circle cx="260" cy="274" r="${isMono ? 22 : 19}" fill="${stroke}" />
+            <circle cx="336" cy="176" r="${isMono ? 28 : 26}" fill="${dotAccent}" />
+            <circle cx="390" cy="296" r="${isMono ? 22 : 19}" fill="${stroke}" />
+          `;
+        }
+      },
+      {
+        id: 'bars',
+        key: 'C',
+        name: '声纹折峰 · Harmonic Bars',
+        tag: 'Hi-Fi 器材 · 极致锐利',
+        defaultPalette: 'silver',
+        shortDesc: '五根圆润错落的音频电平柱组成 M 字包络，精密克制的 Studio 器材风。',
+        metaphor: '呼应 Melo 的 Bit-Perfect 直出与实时频谱：五根律动音柱如琴弦/电平表高低起伏，整体自然读出 M。',
+        smallSize: '纯垂直圆头柱体天然贴合像素网格，在 16px / 24px / 32px 下锐度全场最高。',
+        fit: '极度贴近 Teenage Engineering / 专业监听声卡的工业美学，配合翠绿信号灯很出彩。',
+        renderMark(p, uid, mode) {
+          const isMono = mode === 'tray';
+          const fillMain = isMono ? 'currentColor' : `url(#g-pri-${uid})`;
+          const fillMid = isMono ? 'currentColor' : (p.isLight ? p.secondary : p.primaryMid);
+          const dotFill = isMono ? 'currentColor' : p.accentDot;
+          // 5 bars forming an unmistakable rhythmic M silhouette
+          const w = isMono ? 44 : 40;
+          const r = w / 2;
+          return `
+            <rect x="112" y="196" width="${w}" height="168" rx="${r}" fill="${fillMain}" opacity="${isMono ? 1 : 0.86}" />
+            <rect x="174" y="138" width="${w}" height="226" rx="${r}" fill="${fillMain}" />
+            <rect x="236" y="232" width="${w}" height="132" rx="${r}" fill="${fillMid}" opacity="${isMono ? 0.78 : 0.92}" />
+            <rect x="298" y="156" width="${w}" height="208" rx="${r}" fill="${fillMain}" />
+            <rect x="360" y="216" width="${w}" height="148" rx="${r}" fill="${fillMain}" opacity="${isMono ? 1 : 0.86}" />
+            ${!isMono ? `<circle cx="380" cy="166" r="18" fill="${dotFill}" />` : ''}
+          `;
+        }
+      },
+      {
+        id: 'notes',
+        key: 'D',
+        name: '双音连符 · Beamed Notes M',
+        tag: '双关巧思 · Paper 纸白首推',
+        defaultPalette: 'paper',
+        shortDesc: '两枚几何连音八分音符用折梁相连，一眼既是音符 ♫，又是优雅的字母 M。',
+        metaphor: '经典的“双连音符”经过现代几何重构：两根竖杆、两颗饱满音符头与中央 V 形折梁，同时完成“旋律符号”与“字母 M”的视觉双关。',
+        smallSize: '块面饱满扎实，浅色暖纸白底板在满屏深色 App 的 Dock 中辨识度极强。',
+        fit: '与 Melo 默认浅色主题 Studio Paper 浑然一体，像压印在美术纸上的黑金唱片封套。',
+        renderMark(p, uid, mode) {
+          const isMono = mode === 'tray';
+          const fillMain = isMono ? 'currentColor' : `url(#g-pri-${uid})`;
+          const accent = isMono ? 'currentColor' : (p.isLight ? p.secondary : p.primaryTop);
+          return `
+            <!-- Left & right stems + V-shaped melody beam forming M -->
+            <path d="M 164 338 L 164 156 C 164 142, 178 135, 190 144 L 256 202 L 322 144 C 334 135, 348 142, 348 156 L 348 318"
+              fill="none" stroke="${fillMain}" stroke-width="${isMono ? 38 : 34}" stroke-linecap="round" stroke-linejoin="round" />
+            <!-- Secondary harmonic beam accent -->
+            ${!isMono ? `
+              <path d="M 184 202 L 256 260 L 328 202"
+                fill="none" stroke="${accent}" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" opacity="0.92" />
+            ` : ''}
+            <!-- Left & right tilted musical note heads -->
+            <ellipse cx="136" cy="344" rx="46" ry="34" transform="rotate(-22 136 344)" fill="${fillMain}" />
+            <ellipse cx="320" cy="328" rx="46" ry="34" transform="rotate(-22 320 328)" fill="${isMono ? 'currentColor' : accent}" />
+          `;
+        }
+      },
+      {
+        id: 'vinyl',
+        key: 'E',
+        name: '黑胶旋韵 · Vinyl Pulse',
+        tag: '发烧经典 · 唱盘 × 旋律波',
+        defaultPalette: 'obsidian',
+        shortDesc: '极简黑胶同心圆腔包裹暖金唱片芯，中央刻画一道灵动起伏的旋律 M 波峰。',
+        metaphor: '致敬 Melo 沉浸播放页的「黑胶旋转模式」，但用中央跃动的旋律曲线替代传统圆孔，兼具经典发烧味与 Melo 专属印记。',
+        smallSize: '中心暖金圆芯占比充足，小尺寸下靠“外暗环 + 亮金芯 + 曲线”依然保持清晰层次。',
+        fit: '如果你希望图标第一眼就大声说出“这是一款高品质黑胶/无损播放器”，这套最直给。',
+        renderMark(p, uid, mode) {
+          const isMono = mode === 'tray';
+          if (isMono) {
+            return `
+              <circle cx="256" cy="256" r="186" fill="none" stroke="currentColor" stroke-width="34" />
+              <path d="M 164 294 C 176 218, 206 196, 232 246 C 246 272, 266 272, 280 246 C 306 196, 336 218, 348 294"
+                fill="none" stroke="currentColor" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" />
+            `;
+          }
+          const isFav = mode === 'favicon';
+          return `
+            <!-- Vinyl outer disk -->
+            <circle cx="256" cy="256" r="186" fill="${p.vinylDisk}" stroke="${p.outerStroke}" stroke-width="4" />
+            ${!isFav ? `
+              <circle cx="256" cy="256" r="158" fill="none" stroke="${p.vinylGroove}" stroke-width="3" />
+              <circle cx="256" cy="256" r="134" fill="none" stroke="${p.vinylGroove}" stroke-width="3" />
+              <!-- Subtle specular arc -->
+              <path d="M 134 146 A 164 164 0 0 1 244 94" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="10" stroke-linecap="round" />
+            ` : ''}
+            <!-- Center golden label -->
+            <circle cx="256" cy="256" r="106" fill="url(#g-pri-${uid})" />
+            <!-- Carved melody M inside label -->
+            <path d="M 190 292 C 198 228, 220 208, 238 248 C 248 268, 264 268, 274 248 C 292 208, 314 228, 322 292"
+              fill="none" stroke="${p.inkOnAccent}" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+            <!-- Stylus indicator dot -->
+            <circle cx="384" cy="144" r="15" fill="${p.accentDot}" />
+          `;
+        }
+      }
+    ];
+
+    let state = {
+      selectedId: 'ribbon',
+      paletteOverride: 'auto', // 'auto' | 'obsidian' | 'paper' | 'silver' | 'indigo'
+      bgMode: 'wallpaper'      // 'wallpaper' | 'light' | 'dark'
+    };
+
+    let uidCounter = 0;
+
+    function getEffectivePaletteKey(candidate) {
+      return state.paletteOverride === 'auto' ? candidate.defaultPalette : state.paletteOverride;
+    }
+
+    /**
+     * Render full App Icon SVG (macOS squircle safe margin optional, favicon compact mode, or monochrome tray mode).
+     */
+    function renderIconSVG(candidate, paletteKey, opts = {}) {
+      const { size = 108, mode = 'app', macInset = false } = opts;
+      const p = PALETTES[paletteKey];
+      const uid = `u${++uidCounter}`;
+
+      if (mode === 'tray') {
+        return `
+          <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512" aria-hidden="true">
+            <g transform="translate(256 256) scale(1.18) translate(-256 -256)">
+              ${candidate.renderMark(p, uid, 'tray')}
+            </g>
+          </svg>
+        `;
+      }
+
+      // macOS HIG safe margin ~10% (412/512 inside 512 canvas); regular/Windows ~4%
+      const pad = mode === 'favicon' ? 10 : (macInset ? 48 : 22);
+      const box = 512 - pad * 2;
+      const radius = Math.round(box * 0.228);
+      const markScale = mode === 'favicon' ? 1.06 : (macInset ? 0.84 : 0.94);
+
+      return `
+        <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512" aria-hidden="true">
+          <defs>
+            <linearGradient id="g-bg-${uid}" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="${p.bgTop}" />
+              <stop offset="52%" stop-color="${p.bgMid}" />
+              <stop offset="100%" stop-color="${p.bgBot}" />
+            </linearGradient>
+            <linearGradient id="g-pri-${uid}" x1="15%" y1="10%" x2="85%" y2="90%">
+              <stop offset="0%" stop-color="${p.primaryTop}" />
+              <stop offset="50%" stop-color="${p.primaryMid}" />
+              <stop offset="100%" stop-color="${p.primaryBot}" />
+            </linearGradient>
+            <radialGradient id="g-sheen-${uid}" cx="30%" cy="14%" r="72%">
+              <stop offset="0%" stop-color="#ffffff" stop-opacity="${p.isLight ? '0.65' : '0.11'}" />
+              <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+
+          <!-- App Squircle Container -->
+          <rect x="${pad}" y="${pad}" width="${box}" height="${box}" rx="${radius}" fill="url(#g-bg-${uid})" />
+          <rect x="${pad}" y="${pad}" width="${box}" height="${box}" rx="${radius}" fill="url(#g-sheen-${uid})" />
+          <rect x="${pad + 2}" y="${pad + 2}" width="${box - 4}" height="${box - 4}" rx="${radius - 2}" fill="none" stroke="${p.rim}" stroke-width="${mode === 'favicon' ? 6 : 3.5}" />
+          <rect x="${pad}" y="${pad}" width="${box}" height="${box}" rx="${radius}" fill="none" stroke="${p.outerStroke}" stroke-width="${mode === 'favicon' ? 4 : 2.5}" />
+
+          <!-- Core Symbol -->
+          <g transform="translate(256 256) scale(${markScale}) translate(-256 -256)">
+            ${candidate.renderMark(p, uid, mode)}
+          </g>
+        </svg>
+      `;
+    }
+
+    function renderGrid() {
+      const grid = document.getElementById('candidate-grid');
+      grid.innerHTML = CANDIDATES.map(c => {
+        const pk = getEffectivePaletteKey(c);
+        const isSelected = c.id === state.selectedId;
+        return `
+          <article class="card ${isSelected ? 'selected' : ''}" data-id="${c.id}" tabindex="0" role="button" aria-pressed="${isSelected}">
+            <div class="card-top">
+              <span class="card-key">方案 ${c.key}</span>
+              <span class="card-tag">${c.tag}</span>
+            </div>
+            <div class="stage bg-${state.bgMode}">
+              ${renderIconSVG(c, pk, { size: 108, mode: 'app', macInset: false })}
+            </div>
+            <div>
+              <h3 class="card-title">${c.name}</h3>
+              <p class="card-sub">${c.shortDesc}</p>
+            </div>
+            <div class="mini-strip">
+              <div class="mini-group">
+                <span class="mini-label">16px</span>
+                ${renderIconSVG(c, pk, { size: 16, mode: 'favicon' })}
+              </div>
+              <div class="mini-group">
+                <span class="mini-label">托盘</span>
+                <span class="tray-chip light">${renderIconSVG(c, pk, { size: 15, mode: 'tray' })}</span>
+                <span class="tray-chip dark">${renderIconSVG(c, pk, { size: 15, mode: 'tray' })}</span>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('.card').forEach(el => {
+        const pick = () => {
+          state.selectedId = el.dataset.id;
+          renderAll();
+        };
+        el.addEventListener('click', pick);
+        el.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            pick();
+          }
+        });
+      });
+    }
+
+    function renderInspector() {
+      const c = CANDIDATES.find(x => x.id === state.selectedId) || CANDIDATES[0];
+      const pk = getEffectivePaletteKey(c);
+      const p = PALETTES[pk];
+
+      document.getElementById('inspector-title').textContent = `实景预览 · 方案 ${c.key}「${c.name}」`;
+      document.getElementById('inspector-subtitle').textContent = `当前材质：${p.name}`;
+
+      // macOS Dock (with ~10% safe margin)
+      const dockSvg = renderIconSVG(c, pk, { size: 48, mode: 'app', macInset: true });
+      document.getElementById('dock-light-slot').innerHTML = dockSvg;
+      document.getElementById('dock-dark-slot').innerHTML = dockSvg;
+
+      // Browser Favicon 16px
+      const favSvg = renderIconSVG(c, pk, { size: 16, mode: 'favicon' });
+      document.getElementById('fav-light-slot').innerHTML = favSvg;
+      document.getElementById('fav-dark-slot').innerHTML = favSvg;
+
+      // Tray Icon 16px monochrome
+      const traySvg = renderIconSVG(c, pk, { size: 16, mode: 'tray' });
+      document.getElementById('tray-light-slot').innerHTML = traySvg;
+      document.getElementById('tray-dark-slot').innerHTML = traySvg;
+
+      // Sidebar 24px
+      const sideSvg = renderIconSVG(c, pk, { size: 24, mode: 'favicon' });
+      document.getElementById('side-paper-slot').innerHTML = sideSvg;
+      document.getElementById('side-obsidian-slot').innerHTML = sideSvg;
+
+      // Size ladder
+      const sizes = [64, 48, 32, 24, 16];
+      document.getElementById('size-ladder').innerHTML = sizes.map(s => `
+        <div class="size-slot">
+          ${renderIconSVG(c, pk, { size: s, mode: s <= 24 ? 'favicon' : 'app', macInset: false })}
+          <span>${s}px</span>
+        </div>
+      `).join('');
+
+      // Rationale
+      document.getElementById('rationale-box').innerHTML = `
+        <div class="rationale-item">
+          <strong>旋律隐喻</strong>
+          <p>${c.metaphor}</p>
+        </div>
+        <div class="rationale-item">
+          <strong>小尺寸与托盘表现</strong>
+          <p>${c.smallSize}</p>
+        </div>
+        <div class="rationale-item">
+          <strong>与 Melo DESIGN.md 契合度</strong>
+          <p>${c.fit}</p>
+        </div>
+      `;
+
+      // Submit bar
+      document.getElementById('submit-thumb').innerHTML = renderIconSVG(c, pk, { size: 40, mode: 'app', macInset: false });
+      document.getElementById('submit-name').textContent = `方案 ${c.key} · ${c.name}`;
+      document.getElementById('submit-meta').textContent = `配色材质：${p.name}${state.paletteOverride === 'auto' ? '（该方案默认推荐）' : '（已自定义混搭）'}`;
+    }
+
+    function renderAll() {
+      renderGrid();
+      renderInspector();
+    }
+
+    // Palette controls
+    document.getElementById('palette-controls').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-palette]');
+      if (!btn) return;
+      state.paletteOverride = btn.dataset.palette;
+      document.querySelectorAll('#palette-controls .pill').forEach(b => b.classList.toggle('active', b === btn));
+      renderAll();
+    });
+
+    // Background controls
+    document.getElementById('bg-controls').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-bg]');
+      if (!btn) return;
+      state.bgMode = btn.dataset.bg;
+      document.querySelectorAll('#bg-controls .pill').forEach(b => b.classList.toggle('active', b === btn));
+      renderGrid();
+    });
+
+    // Askify interactive bridge submission
+    async function sendDecision(decision) {
+      const c = CANDIDATES.find(x => x.id === state.selectedId) || CANDIDATES[0];
+      const pk = getEffectivePaletteKey(c);
+      const p = PALETTES[pk];
+      const note = document.getElementById('note-input').value.trim();
+      const toast = document.getElementById('status-toast');
+      const btnConfirm = document.getElementById('btn-confirm');
+      const btnDiscuss = document.getElementById('btn-discuss');
+
+      const payload = {
+        decision,
+        candidate_id: c.id,
+        candidate_key: c.key,
+        candidate_name: c.name,
+        palette_key: pk,
+        palette_name: p.name,
+        palette_overridden: state.paletteOverride !== 'auto',
+        note
+      };
+
+      const summary = decision === 'discuss'
+        ? `回到对话继续讨论（当前浏览：方案 ${c.key} ${c.name} / ${p.name}${note ? `；备注：${note}` : ''}）`
+        : `选择方案 ${c.key}「${c.name}」+ 配色「${p.name}」${note ? `；微调备注：${note}` : ''}`;
+
+      if (!window.askify || typeof window.askify.submit !== 'function') {
+        toast.textContent = '本地预览模式：' + summary;
+        return;
+      }
+
+      btnConfirm.disabled = true;
+      btnDiscuss.disabled = true;
+      toast.textContent = '正在提交选择…';
+
+      try {
+        await window.askify.submit(payload, summary, decision === 'discuss' ? { decision: 'discuss' } : undefined);
+        toast.textContent = '已提交回执 ✓';
+      } catch (err) {
+        toast.textContent = '提交失败：' + (err && err.message ? err.message : String(err));
+        btnConfirm.disabled = false;
+        btnDiscuss.disabled = false;
+      }
+    }
+
+    document.getElementById('btn-confirm').addEventListener('click', () => sendDecision('approved'));
+    document.getElementById('btn-discuss').addEventListener('click', () => sendDecision('discuss'));
+
+    renderAll();
+  </script>
+</body>
+</html>
