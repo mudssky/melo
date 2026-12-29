@@ -101,6 +101,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 校验个人访问令牌并下发 `HttpOnly; SameSite=Lax` 会话 Cookie。
+         * @description 成功后同源浏览器内的 API、`<audio>` 音频流、封面 `<img>` 与 WebSocket 均自动携带 Cookie 鉴权，
+         *     不再需要在 URL query 中暴露明文 token。
+         *
+         *     # 参数
+         *     - `state`：应用状态
+         *     - `headers`：HTTP 请求头（用于识别 HTTPS 反代自动开启 `Secure`）
+         *     - `request`：包含 token 的请求体
+         *
+         *     # 返回值
+         *     - `Result<Response, ApiError>`：签发 Cookie 的 200 响应或 401
+         */
+        post: operations["create_session"];
+        /**
+         * 清除当前浏览器的 `melo_session` 会话 Cookie（登出）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `headers`：HTTP 请求头
+         *
+         *     # 返回值
+         *     - `Response`：清除 Cookie 的 200 响应
+         */
+        delete: operations["delete_session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询当前请求的认证状态（免鉴权入口，避免前端初始化触发噪音 401）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `headers`：HTTP 请求头
+         *
+         *     # 返回值
+         *     - `Json<ApiResponse<AuthStatusResponse>>`：当前认证状态
+         */
+        get: operations["auth_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bootstrap": {
         parameters: {
             query?: never;
@@ -224,6 +287,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/roots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出全部已注册的曲库根目录。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<LibraryRootListResponse>>, ApiError>`：根目录列表
+         */
+        get: operations["list_roots"];
+        put?: never;
+        /**
+         * 注册或更新一个曲库根目录。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `request`：根目录参数
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<LibraryRootRecord>>, ApiError>`：已持久化的根目录记录
+         */
+        post: operations["create_root"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/roots/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 删除一个已注册曲库根目录（可选清理其下歌曲索引，绝不删除磁盘原文件）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `root_id`：根目录 ID
+         *     - `query`：是否同步清理歌曲索引
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<DeleteLibraryRootResponse>>, ApiError>`：删除结果
+         */
+        delete: operations["delete_root"];
+        options?: never;
+        head?: never;
+        /**
+         * 更新指定曲库根目录的名称、只读保护或启用状态。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `root_id`：根目录 ID
+         *     - `request`：更新内容
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<LibraryRootRecord>>, ApiError>`：更新后的根目录
+         */
+        patch: operations["update_root"];
+        trace?: never;
+    };
     "/api/library/scan": {
         parameters: {
             query?: never;
@@ -243,6 +375,79 @@ export interface paths {
          *     - `Result<Json<ApiResponse<LibraryScanResponse>>, ApiError>`：扫描结果
          */
         post: operations["scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/scan/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 取消当前正在运行的后台曲库扫描任务。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Json<ApiResponse<CancelLibraryScanResponse>>`：取消结果
+         */
+        post: operations["cancel_scan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/scan/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 启动非阻塞后台曲库扫描任务（支持按根目录 ID、指定路径或全部已启用目录执行增量/全量扫描）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `request`：扫描启动参数
+         *
+         *     # 返回值
+         *     - `Result<(StatusCode, Json<ApiResponse<ScanProgressSnapshot>>), ApiError>`：202 与初始任务快照
+         */
+        post: operations["start_scan_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/scan/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询当前或最近一次后台曲库扫描任务的进度与错误摘要。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Json<ApiResponse<LibraryScanStatusResponse>>`：扫描状态快照
+         */
+        get: operations["scan_status"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1643,6 +1848,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/fs/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 浏览服务端可见目录（供 Web 端可视化点选曲库根目录）。
+         * @description 安全约束：
+         *     - 必须通过鉴权中间件保护；
+         *     - 拒绝包含 `..` 的路径穿越；
+         *     - 若配置了 `library.browse_allowed_roots`，严格限制只能在白名单目录及其子树内浏览。
+         *
+         *     # 参数
+         *     - `state`：应用状态
+         *     - `query`：目标目录参数
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<FsBrowseResponse>>, ApiError>`：子目录列表
+         */
+        get: operations["browse_fs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/health": {
         parameters: {
             query?: never;
@@ -1651,7 +1886,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 返回 daemon 健康状态。
+         * 返回 daemon 健康状态（同时挂载于 `/api/health` 与 `/api/system/health`）。
          * @description # 参数
          *     - `state`：应用状态
          *
@@ -2128,6 +2363,31 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_AuthStatusResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 鉴权状态查询响应（匿名可访问，用于前端判断是否展示解锁页）。 */
+            data?: {
+                /** @description 服务端是否开启鉴权。 */
+                auth_enabled: boolean;
+                /** @description 当前请求是否已通过认证（含免登、Bearer 或 Cookie）。 */
+                authenticated: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_CachedPluginStream: {
             /**
              * Format: int32
@@ -2158,6 +2418,29 @@ export interface components {
                 sample_rate?: number | null;
                 /** @description 插件曲目 ID。 */
                 track_id: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_CancelLibraryScanResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 取消扫描响应。 */
+            data?: {
+                /** @description 是否成功向运行中的任务发出取消信号。 */
+                cancelled: boolean;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -2236,18 +2519,89 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_DeleteLibraryRootResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 删除曲库根目录响应。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 被删除的根目录 ID。
+                 */
+                id: number;
+                /**
+                 * Format: int64
+                 * @description 同步从数据库移除的歌曲索引数。
+                 */
+                pruned_songs: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_FsBrowseResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 服务端目录浏览响应。 */
+            data?: {
+                /** @description 当前生效的允许浏览根路径白名单（空表示未限制）。 */
+                allowed_roots: string[];
+                /** @description 当前浏览路径（若处于白名单虚拟顶层列表则为空字符串）。 */
+                current_path: string;
+                /** @description 子目录列表（按名称排序）。 */
+                entries: components["schemas"]["FsBrowseEntry"][];
+                /** @description 上一级目录路径（无法再向上返回时为 `None`）。 */
+                parent_path?: string | null;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_HealthResponse: {
             /**
              * Format: int32
              * @description 业务错误码，`0` 表示成功。
              */
             code: number;
-            /** @description 健康检查响应。 */
+            /** @description 健康检查响应（匿名可访问，适配 Gatus /反代 / systemd 探活）。 */
             data?: {
+                /** @description 数据库探针是否正常。 */
+                db_ok: boolean;
                 /** @description 当前实例 ID。 */
                 instance_id: string;
-                /** @description 服务状态。 */
+                /** @description 当前是否存在活跃的后台曲库扫描任务。 */
+                scanning: boolean;
+                /** @description 服务状态（`ok` / `degraded`）。 */
                 status: string;
+                /**
+                 * Format: int64
+                 * @description 已运行时长（秒）。
+                 */
+                uptime_seconds: number;
+                /** @description 当前 Melo 版本。 */
+                version: string;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -2379,6 +2733,108 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_LibraryRootListResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 曲库根目录列表响应。 */
+            data?: {
+                /** @description 已注册的曲库根目录列表。 */
+                items: components["schemas"]["LibraryRootRecord"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_LibraryRootRecord: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 曲库根目录注册记录（运行态真源位于 SQLite `library_roots` 表）。 */
+            data?: {
+                /** @description 创建时间。 */
+                created_at: string;
+                /** @description 是否参与全库扫描。 */
+                enabled: boolean;
+                /** @description 是否由 `config.toml` 的 `[[library.roots]]` 声明式同步而来。 */
+                from_config: boolean;
+                /**
+                 * Format: int64
+                 * @description 根目录 ID。
+                 */
+                id: number;
+                /**
+                 * Format: int64
+                 * @description 最近一次扫描新增歌曲数。
+                 */
+                last_scan_added: number;
+                /**
+                 * Format: int64
+                 * @description 最近一次扫描耗时（毫秒）。
+                 */
+                last_scan_duration_ms?: number | null;
+                /** @description 最近一次扫描错误/告警摘要。 */
+                last_scan_error_summary?: string | null;
+                /**
+                 * Format: int64
+                 * @description 最近一次扫描单曲失败数。
+                 */
+                last_scan_errors: number;
+                /**
+                 * Format: int64
+                 * @description 最近一次扫描清理失效歌曲数。
+                 */
+                last_scan_pruned: number;
+                /**
+                 * Format: int64
+                 * @description 最近一次扫描增量跳过歌曲数。
+                 */
+                last_scan_skipped: number;
+                /**
+                 * Format: int64
+                 * @description 最近一次扫描更新歌曲数。
+                 */
+                last_scan_updated: number;
+                /** @description 最近一次扫描完成时间（RFC3339）。 */
+                last_scanned_at?: string | null;
+                /** @description 可选展示名称。 */
+                name?: string | null;
+                /** @description 规范化后的目录路径。 */
+                path: string;
+                /** @description 单目录只读保护开关。 */
+                read_only: boolean;
+                /**
+                 * Format: int64
+                 * @description 该目录下当前已索引歌曲数。
+                 */
+                song_count: number;
+                /** @description 更新时间。 */
+                updated_at: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_LibraryScanResponse: {
             /**
              * Format: int32
@@ -2391,6 +2847,30 @@ export interface components {
                 path: string;
                 /** @description 扫描后库中的歌曲总数。 */
                 song_count: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_LibraryScanStatusResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 后台扫描状态查询响应。 */
+            data?: {
+                job?: components["schemas"]["ScanProgressSnapshot"] | null;
+                /** @description 当前是否正在执行扫描。 */
+                running: boolean;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -3008,6 +3488,64 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_ScanProgressSnapshot: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 后台扫描任务进度与结果快照。 */
+            data?: {
+                /** @description 本次新增入库数。 */
+                added_count: number;
+                /** @description 当前正在处理的文件或根目录路径。 */
+                current_path?: string | null;
+                /** @description 已发现的音频文件总数。 */
+                discovered_count: number;
+                /**
+                 * Format: int64
+                 * @description 已耗时或总耗时（毫秒）。
+                 */
+                duration_ms: number;
+                /** @description 单曲读取或写入失败总数。 */
+                error_count: number;
+                /** @description 单曲失败样本（最多保留 100 条）。 */
+                errors: components["schemas"]["ScanErrorItem"][];
+                /** @description 任务结束时间（RFC3339，进行中为 `None`）。 */
+                finished_at?: string | null;
+                /** @description 扫描任务 ID。 */
+                job_id: string;
+                /** @description 扫描模式（增量 / 全量）。 */
+                mode: components["schemas"]["ScanMode"];
+                /** @description 已处理的音频文件数（新增 + 更新 + 跳过 + 失败）。 */
+                processed_count: number;
+                /** @description 本次清理的磁盘已缺失歌曲索引数。 */
+                pruned_count: number;
+                /** @description 本次扫描覆盖的根目录列表。 */
+                roots: string[];
+                /** @description 本次增量指纹命中跳过数。 */
+                skipped_count: number;
+                /** @description 任务开始时间（RFC3339）。 */
+                started_at: string;
+                /** @description 当前状态。 */
+                status: components["schemas"]["ScanJobStatus"];
+                /** @description 本次检测到变更并更新的歌曲数。 */
+                updated_count: number;
+                /** @description 非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。 */
+                warnings: string[];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_TasksCurrentResponse: {
             /**
              * Format: int32
@@ -3448,6 +3986,13 @@ export interface components {
              */
             sample_rate: number;
         };
+        /** @description 鉴权状态查询响应（匿名可访问，用于前端判断是否展示解锁页）。 */
+        AuthStatusResponse: {
+            /** @description 服务端是否开启鉴权。 */
+            auth_enabled: boolean;
+            /** @description 当前请求是否已通过认证（含免登、Bearer 或 Cookie）。 */
+            authenticated: boolean;
+        };
         /** @description 在线音源缓存结果（边下边播/缓存复用后可直接交给 `AudioEngineBackend` 播放）。 */
         CachedPluginStream: {
             /**
@@ -3473,6 +4018,11 @@ export interface components {
             /** @description 插件曲目 ID。 */
             track_id: string;
         };
+        /** @description 取消扫描响应。 */
+        CancelLibraryScanResponse: {
+            /** @description 是否成功向运行中的任务发出取消信号。 */
+            cancelled: boolean;
+        };
         /** @description 新客户端初始化所需的低频 bootstrap 快照。 */
         ClientBootstrapSnapshot: {
             /** @description 初始化时当前播放来源引用。 */
@@ -3481,6 +4031,22 @@ export interface components {
             default_playback_mode: components["schemas"]["PlaybackMode"];
             /** @description 初始化时的播放运行时快照。 */
             runtime: components["schemas"]["PlaybackRuntimeSnapshot"];
+        };
+        /** @description 浏览器登录换取 `HttpOnly` Cookie 的请求体。 */
+        CreateAuthSessionRequest: {
+            /** @description 个人静态访问令牌（对应 `MELO_API_TOKEN` / `[auth].token`）。 */
+            token: string;
+        };
+        /** @description 新增曲库根目录请求体。 */
+        CreateLibraryRootRequest: {
+            /** @description 是否参与全库扫描（默认 true）。 */
+            enabled?: boolean;
+            /** @description 可选展示名称。 */
+            name?: string | null;
+            /** @description 宿主机/服务端可见的绝对目录路径。 */
+            path: string;
+            /** @description 是否开启该目录只读保护（禁止内嵌标签/封面/歌词写回）。 */
+            read_only?: boolean;
         };
         /** @description 当前播放曲目的聚合详情快照。 */
         CurrentTrackSnapshot: {
@@ -3517,12 +4083,56 @@ export interface components {
             /** @description 当前 Melo 版本。 */
             version: string;
         };
-        /** @description 健康检查响应。 */
+        /** @description 删除曲库根目录响应。 */
+        DeleteLibraryRootResponse: {
+            /**
+             * Format: int64
+             * @description 被删除的根目录 ID。
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @description 同步从数据库移除的歌曲索引数。
+             */
+            pruned_songs: number;
+        };
+        /** @description 服务端目录浏览单项。 */
+        FsBrowseEntry: {
+            /** @description 浅层探测是否直接包含常见音频文件（用于 UI 辅助提示）。 */
+            has_audio_hint: boolean;
+            /** @description 目录显示名。 */
+            name: string;
+            /** @description 目录完整绝对路径。 */
+            path: string;
+        };
+        /** @description 服务端目录浏览响应。 */
+        FsBrowseResponse: {
+            /** @description 当前生效的允许浏览根路径白名单（空表示未限制）。 */
+            allowed_roots: string[];
+            /** @description 当前浏览路径（若处于白名单虚拟顶层列表则为空字符串）。 */
+            current_path: string;
+            /** @description 子目录列表（按名称排序）。 */
+            entries: components["schemas"]["FsBrowseEntry"][];
+            /** @description 上一级目录路径（无法再向上返回时为 `None`）。 */
+            parent_path?: string | null;
+        };
+        /** @description 健康检查响应（匿名可访问，适配 Gatus /反代 / systemd 探活）。 */
         HealthResponse: {
+            /** @description 数据库探针是否正常。 */
+            db_ok: boolean;
             /** @description 当前实例 ID。 */
             instance_id: string;
-            /** @description 服务状态。 */
+            /** @description 当前是否存在活跃的后台曲库扫描任务。 */
+            scanning: boolean;
+            /** @description 服务状态（`ok` / `degraded`）。 */
             status: string;
+            /**
+             * Format: int64
+             * @description 已运行时长（秒）。
+             */
+            uptime_seconds: number;
+            /** @description 当前 Melo 版本。 */
+            version: string;
         };
         /** @description 「一键收入本地曲库」请求载荷。 */
         ImportPluginTrackRequest: {
@@ -3656,6 +4266,72 @@ export interface components {
             /** @description 按 played_at 倒序的条目。 */
             items: components["schemas"]["LibraryRecentItem"][];
         };
+        /** @description 曲库根目录列表响应。 */
+        LibraryRootListResponse: {
+            /** @description 已注册的曲库根目录列表。 */
+            items: components["schemas"]["LibraryRootRecord"][];
+        };
+        /** @description 曲库根目录注册记录（运行态真源位于 SQLite `library_roots` 表）。 */
+        LibraryRootRecord: {
+            /** @description 创建时间。 */
+            created_at: string;
+            /** @description 是否参与全库扫描。 */
+            enabled: boolean;
+            /** @description 是否由 `config.toml` 的 `[[library.roots]]` 声明式同步而来。 */
+            from_config: boolean;
+            /**
+             * Format: int64
+             * @description 根目录 ID。
+             */
+            id: number;
+            /**
+             * Format: int64
+             * @description 最近一次扫描新增歌曲数。
+             */
+            last_scan_added: number;
+            /**
+             * Format: int64
+             * @description 最近一次扫描耗时（毫秒）。
+             */
+            last_scan_duration_ms?: number | null;
+            /** @description 最近一次扫描错误/告警摘要。 */
+            last_scan_error_summary?: string | null;
+            /**
+             * Format: int64
+             * @description 最近一次扫描单曲失败数。
+             */
+            last_scan_errors: number;
+            /**
+             * Format: int64
+             * @description 最近一次扫描清理失效歌曲数。
+             */
+            last_scan_pruned: number;
+            /**
+             * Format: int64
+             * @description 最近一次扫描增量跳过歌曲数。
+             */
+            last_scan_skipped: number;
+            /**
+             * Format: int64
+             * @description 最近一次扫描更新歌曲数。
+             */
+            last_scan_updated: number;
+            /** @description 最近一次扫描完成时间（RFC3339）。 */
+            last_scanned_at?: string | null;
+            /** @description 可选展示名称。 */
+            name?: string | null;
+            /** @description 规范化后的目录路径。 */
+            path: string;
+            /** @description 单目录只读保护开关。 */
+            read_only: boolean;
+            /**
+             * Format: int64
+             * @description 该目录下当前已索引歌曲数。
+             */
+            song_count: number;
+            /** @description 更新时间。 */
+            updated_at: string;
+        };
         /** @description 扫描请求体。 */
         LibraryScanRequest: {
             /** @description 待扫描的根路径。 */
@@ -3667,6 +4343,12 @@ export interface components {
             path: string;
             /** @description 扫描后库中的歌曲总数。 */
             song_count: number;
+        };
+        /** @description 后台扫描状态查询响应。 */
+        LibraryScanStatusResponse: {
+            job?: components["schemas"]["ScanProgressSnapshot"] | null;
+            /** @description 当前是否正在执行扫描。 */
+            running: boolean;
         };
         /** @description 搜索查询参数。 */
         LibrarySearchQuery: {
@@ -4391,6 +5073,63 @@ export interface components {
             /** @description 任务 ID。 */
             task_id: string;
         };
+        /** @description 单曲扫描失败记录。 */
+        ScanErrorItem: {
+            /** @description 错误原因描述。 */
+            error: string;
+            /** @description 失败音频文件路径。 */
+            path: string;
+        };
+        /**
+         * @description 扫描任务运行状态。
+         * @enum {string}
+         */
+        ScanJobStatus: "running" | "completed" | "cancelled" | "failed";
+        /**
+         * @description 扫描模式。
+         * @enum {string}
+         */
+        ScanMode: "incremental" | "full";
+        /** @description 后台扫描任务进度与结果快照。 */
+        ScanProgressSnapshot: {
+            /** @description 本次新增入库数。 */
+            added_count: number;
+            /** @description 当前正在处理的文件或根目录路径。 */
+            current_path?: string | null;
+            /** @description 已发现的音频文件总数。 */
+            discovered_count: number;
+            /**
+             * Format: int64
+             * @description 已耗时或总耗时（毫秒）。
+             */
+            duration_ms: number;
+            /** @description 单曲读取或写入失败总数。 */
+            error_count: number;
+            /** @description 单曲失败样本（最多保留 100 条）。 */
+            errors: components["schemas"]["ScanErrorItem"][];
+            /** @description 任务结束时间（RFC3339，进行中为 `None`）。 */
+            finished_at?: string | null;
+            /** @description 扫描任务 ID。 */
+            job_id: string;
+            /** @description 扫描模式（增量 / 全量）。 */
+            mode: components["schemas"]["ScanMode"];
+            /** @description 已处理的音频文件数（新增 + 更新 + 跳过 + 失败）。 */
+            processed_count: number;
+            /** @description 本次清理的磁盘已缺失歌曲索引数。 */
+            pruned_count: number;
+            /** @description 本次扫描覆盖的根目录列表。 */
+            roots: string[];
+            /** @description 本次增量指纹命中跳过数。 */
+            skipped_count: number;
+            /** @description 任务开始时间（RFC3339）。 */
+            started_at: string;
+            /** @description 当前状态。 */
+            status: components["schemas"]["ScanJobStatus"];
+            /** @description 本次检测到变更并更新的歌曲数。 */
+            updated_count: number;
+            /** @description 非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。 */
+            warnings: string[];
+        };
         /** @description 调整播放位置的请求体。 */
         SeekRequest: {
             /** @description 目标位置：纯数字表示绝对秒，`+N`/`-N` 表示相对偏移，支持 `s`/`m` 后缀。 */
@@ -4421,6 +5160,22 @@ export interface components {
         SourceTracksQuery: {
             /** @description 来源名称。 */
             name: string;
+        };
+        /** @description 启动后台增量/全量扫描请求体。 */
+        StartLibraryScanRequest: {
+            /** @description 扫描模式（`incremental` | `full`，默认 `incremental`）。 */
+            mode?: components["schemas"]["ScanMode"];
+            /** @description 可选指定临时扫描路径（若尚未注册且 `register_root = true` 则自动登记）。 */
+            path?: string | null;
+            /** @description 扫描结束后是否清理磁盘缺失的失效索引（默认 true，受掉盘保护约束）。 */
+            prune_missing?: boolean;
+            /** @description 当传入 `path` 时是否同步登记为持久化根目录（默认 false）。 */
+            register_root?: boolean;
+            /**
+             * Format: int64
+             * @description 可选指定单个根目录 ID；与 `path` 均留空时扫描全部已启用的根目录。
+             */
+            root_id?: number | null;
         };
         /** @description 当前运行时任务查询响应（单槽 store）。 */
         TasksCurrentResponse: {
@@ -4484,6 +5239,15 @@ export interface components {
          * @enum {string}
          */
         TuiViewKind: "playlist";
+        /** @description 更新曲库根目录请求体。 */
+        UpdateLibraryRootRequest: {
+            /** @description 可选更新启用开关。 */
+            enabled?: boolean | null;
+            /** @description 可选更新展示名称（空字符串清空）。 */
+            name?: string | null;
+            /** @description 可选更新只读保护开关。 */
+            read_only?: boolean | null;
+        };
         /** @description 内嵌标签编辑请求（仅提供需要更新的字段；遵循 `library.read_only` 保护）。 */
         UpdateSongTagsRequest: {
             /** @description 专辑名。 */
@@ -4630,6 +5394,77 @@ export interface operations {
             };
         };
     };
+    create_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAuthSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description 登录成功并签发会话 Cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AuthStatusResponse"];
+                };
+            };
+            /** @description 令牌无效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已清除会话 Cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AuthStatusResponse"];
+                };
+            };
+        };
+    };
+    auth_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 认证状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AuthStatusResponse"];
+                };
+            };
+        };
+    };
     show: {
         parameters: {
             query?: never;
@@ -4756,6 +5591,124 @@ export interface operations {
             };
         };
     };
+    list_roots: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 曲库根目录列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LibraryRootListResponse"];
+                };
+            };
+        };
+    };
+    create_root: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLibraryRootRequest"];
+            };
+        };
+        responses: {
+            /** @description 已注册或更新的曲库根目录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LibraryRootRecord"];
+                };
+            };
+            /** @description 路径无效或不存在 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_root: {
+        parameters: {
+            query?: {
+                /** @description 是否一并清理该目录下已索引歌曲（默认 false，绝不删除磁盘原文件）。 */
+                prune_songs?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description 曲库根目录 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除曲库根目录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeleteLibraryRootResponse"];
+                };
+            };
+            /** @description 根目录不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_root: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 曲库根目录 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLibraryRootRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的曲库根目录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LibraryRootRecord"];
+                };
+            };
+            /** @description 根目录不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     scan: {
         parameters: {
             query?: never;
@@ -4776,6 +5729,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_LibraryScanResponse"];
+                };
+            };
+        };
+    };
+    cancel_scan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取消扫描信号已发送 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CancelLibraryScanResponse"];
+                };
+            };
+        };
+    };
+    start_scan_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartLibraryScanRequest"];
+            };
+        };
+        responses: {
+            /** @description 后台扫描任务已启动 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ScanProgressSnapshot"];
+                };
+            };
+            /** @description 没有可扫描的有效根目录 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 已有扫描任务正在运行 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    scan_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 后台扫描任务状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LibraryScanStatusResponse"];
                 };
             };
         };
@@ -6524,6 +7555,43 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Value"];
                 };
+            };
+        };
+    };
+    browse_fs: {
+        parameters: {
+            query?: {
+                /** @description 目标目录绝对路径；留空时返回允许根列表或默认根目录。 */
+                path?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 服务端目录浏览结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FsBrowseResponse"];
+                };
+            };
+            /** @description 超出允许浏览的根路径白名单 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 目标目录不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

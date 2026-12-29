@@ -1,0 +1,18 @@
+# Melo v2 Caddy 反代示例（自动 HTTPS + 禁止流媒体缓冲 + WebSocket 透传）
+music.example.com {
+    # 对音频流接口关闭响应缓冲，确保大体积 FLAC/ALAC 秒开与 iOS Safari Range 拖动顺滑
+    @audio_stream path /api/library/songs/*/stream
+    handle @audio_stream {
+        reverse_proxy 127.0.0.1:38123 {
+            flush_interval -1
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # 其余 Web UI（SPA）、业务 API、封面图与 WebSocket 统一反代至单二进制 melo daemon
+    handle {
+        reverse_proxy 127.0.0.1:38123 {
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+}

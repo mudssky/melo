@@ -1,0 +1,18 @@
+{
+  "name": "Melo 自托管音乐中枢",
+  "short_name": "Melo",
+  "description": "个人高音质自托管音乐播放器与曲库管理工作台",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f5f2",
+  "theme_color": "#1a1c20",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

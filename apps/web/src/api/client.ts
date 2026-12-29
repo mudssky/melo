@@ -17,6 +17,13 @@ export type UpdateSongTagsRequest =
   components['schemas']['UpdateSongTagsRequest']
 export type LyricsResponse = components['schemas']['LibraryLyricsResponse']
 export type PlayerSnapshot = components['schemas']['PlayerSnapshot']
+export type AuthStatus = components['schemas']['AuthStatusResponse']
+export type LibraryRootRecord = components['schemas']['LibraryRootRecord']
+export type ScanProgressSnapshot = components['schemas']['ScanProgressSnapshot']
+export type LibraryScanStatus =
+  components['schemas']['LibraryScanStatusResponse']
+export type FsBrowseResponse = components['schemas']['FsBrowseResponse']
+export type FsBrowseEntry = components['schemas']['FsBrowseEntry']
 
 const BASE_URL_KEY = 'melo.v2.baseUrl'
 const TOKEN_KEY = 'melo.v2.apiToken'
@@ -116,6 +123,7 @@ export function setApiToken(token: string): void {
 export function createApiClient() {
   const client = createClient<paths>({
     baseUrl: getApiBaseUrl(),
+    credentials: 'include',
   })
   client.use({
     onRequest({ request }) {

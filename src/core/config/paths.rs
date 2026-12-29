@@ -3,15 +3,36 @@ use std::path::{Path, PathBuf};
 
 /// 返回平台默认 Melo 根目录。
 ///
+/// 优先尊重统一应用数据目录 `MELO_DATA_DIR`（自托管 / systemd 推荐单一数据目录），
+/// 未设置时回退到平台标准配置目录 `<config_dir>/melo`。
+///
 /// # 参数
 /// - 无
 ///
 /// # 返回值
 /// - `PathBuf`：平台标准 Melo 根目录
 pub fn default_melo_root() -> PathBuf {
+    if let Some(data_dir) = explicit_data_dir() {
+        return data_dir;
+    }
     dirs::config_dir()
         .unwrap_or_else(|| env::current_dir().expect("current dir unavailable"))
         .join("melo")
+}
+
+/// 读取显式设置的统一应用数据目录 `MELO_DATA_DIR`。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `Option<PathBuf>`：当环境变量存在且非空时返回对应目录路径
+pub fn explicit_data_dir() -> Option<PathBuf> {
+    env::var("MELO_DATA_DIR")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
 /// 返回默认配置文件路径。

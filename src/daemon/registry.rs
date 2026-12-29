@@ -77,7 +77,9 @@ pub fn runtime_paths_from_env(
 /// # 返回值
 /// - `MeloResult<DaemonPaths>`：当前用户作用域下的运行期文件路径
 pub fn runtime_paths() -> MeloResult<DaemonPaths> {
-    let explicit = std::env::var_os("MELO_DAEMON_STATE_FILE").map(PathBuf::from);
+    let explicit = std::env::var_os("MELO_DAEMON_STATE_FILE")
+        .map(PathBuf::from)
+        .or_else(crate::core::config::paths::explicit_data_dir);
     let local_app_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let home_dir = std::env::var_os("HOME")
         .map(PathBuf::from)

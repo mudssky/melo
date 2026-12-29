@@ -109,6 +109,50 @@ impl LibraryService {
         Self::new(settings, Arc::new(LoftyMetadataReader))
     }
 
+    /// 返回内部元数据读取器克隆（供增量扫描引擎复用）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Arc<dyn MetadataReader>`：元数据读取器
+    pub fn metadata_reader(&self) -> Arc<dyn MetadataReader> {
+        Arc::clone(&self.reader)
+    }
+
+    /// 返回关联的媒体库仓储对象。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `&LibraryRepository`：媒体库仓储
+    pub fn repository(&self) -> &LibraryRepository {
+        &self.repository
+    }
+
+    /// 广播媒体库领域事件（供扫描引擎在增量扫描完成后通知订阅者）。
+    ///
+    /// # 参数
+    /// - `event`：领域事件
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn emit_event(&self, event: LibraryEvent) {
+        self.publish(event);
+    }
+
+    /// 返回当前媒体库服务绑定的全局配置引用。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `&Settings`：全局配置
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     /// 构造一个仅用于测试的服务。
     ///
     /// # 参数
@@ -398,7 +442,8 @@ impl LibraryService {
             .await?
             .ok_or_else(|| MeloError::Message(format!("song_not_found:{song_id}")))?;
         let path = std::path::PathBuf::from(&record.path);
-        let read_only = self.settings.library.read_only;
+        let read_only = self.settings.library.read_only
+            || self.repository.is_path_under_read_only_root(&path).await?;
         let patch_owned = patch.clone();
         let path_for_write = path.clone();
 

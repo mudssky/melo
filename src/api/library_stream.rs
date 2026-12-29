@@ -3,7 +3,7 @@ use std::path::{Component, Path, PathBuf};
 
 use axum::body::Body;
 use axum::extract::{Path as AxumPath, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
@@ -273,12 +273,13 @@ async fn open_range_body(path: &Path, start: u64, len: u64) -> Result<Body, ApiE
 pub async fn stream_song(
     State(state): State<AppState>,
     AxumPath(song_id): AxumPath<i64>,
+    method: Method,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     // future: transcode hook — e.g. honor `?max_bitrate=` once a StreamTranscode
     // backend exists. Unknown query keys are ignored today (forward-compatible).
-    // Range: clients (HTMLAudio) may send `Range: bytes=` for seek; we answer 206 +
-    // Accept-Ranges: bytes. Verified by `src/api/library_stream/tests.rs`.
+    // Range: clients (HTMLAudio / iOS Safari) may send `HEAD` or `Range: bytes=0-1` for
+    // probing and seek; we answer 206 + Accept-Ranges: bytes + Content-Range + no-transform.
     let repo = LibraryRepository::new(state.settings.clone());
     let record = repo
         .track_content(song_id)
@@ -299,9 +300,29 @@ pub async fn stream_song(
         data: None,
     })?;
     let file_size = metadata.len();
+    let mtime_secs = metadata
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or_default();
+    let etag = format!("\"{song_id}-{file_size}-{mtime_secs}\"");
     let content_type = guess_content_type(&path);
 
-    let range = parse_byte_range(&headers, file_size)?;
+    let range = match parse_byte_range(&headers, file_size) {
+        Ok(range) => range,
+        Err(err) if err.status == StatusCode::RANGE_NOT_SATISFIABLE => {
+            // RFC 9110: 416 响应应携带 `Content-Range: bytes */<size>`，供 iOS Safari 等播放器恢复探测。
+            return Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::ACCEPT_RANGES, "bytes")
+                .header(header::CONTENT_RANGE, format!("bytes */{file_size}"))
+                .body(Body::empty())
+                .map_err(|e| ApiError::internal(format!("stream_416_build_failed:{e}")));
+        }
+        Err(err) => return Err(err),
+    };
+
     let (status, start, end) = match range {
         None => {
             if file_size == 0 {
@@ -318,14 +339,20 @@ pub async fn stream_song(
     } else {
         end.saturating_sub(start).saturating_add(1)
     };
-    let body = open_range_body(&path, start, len).await?;
+    let body = if method == Method::HEAD {
+        Body::empty()
+    } else {
+        open_range_body(&path, start, len).await?
+    };
 
     let mut response = Response::builder()
         .status(status)
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::CONTENT_TYPE, content_type)
         .header(header::CONTENT_LENGTH, len.to_string())
-        .header(header::CACHE_CONTROL, "private, max-age=0");
+        .header(header::ETAG, etag)
+        // no-transform 禁止反代对二进制音频流二次压缩或改写分片边界
+        .header(header::CACHE_CONTROL, "private, max-age=0, no-transform");
 
     if status == StatusCode::PARTIAL_CONTENT {
         let content_range = format!("bytes {start}-{end}/{file_size}");
@@ -333,7 +360,7 @@ pub async fn stream_song(
     }
 
     // 允许 audio 元素跨源读取时的基础暴露（同源/代理场景下无害）
-    if let Ok(value) = HeaderValue::from_str("Accept-Ranges, Content-Range, Content-Length") {
+    if let Ok(value) = HeaderValue::from_str("Accept-Ranges, Content-Range, Content-Length, ETag") {
         response = response.header(header::ACCESS_CONTROL_EXPOSE_HEADERS, value);
     }
 

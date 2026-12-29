@@ -9,11 +9,85 @@ use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use futures_util::SinkExt;
+use sha2::{Digest, Sha256};
 
 use crate::api::error::ApiError;
 use crate::core::config::settings::AuthSettings;
 use crate::core::error::{MeloError, MeloResult};
 use crate::daemon::app::AppState;
+
+/// 浏览器同源会话 Cookie 名称（HttpOnly; SameSite=Lax，避免在 `<audio>`/`<img>`/WS URL 中暴露明文 token）。
+pub const SESSION_COOKIE_NAME: &str = "melo_session";
+
+/// 将个人静态 token 派生为不可逆的会话 Cookie 摘要值。
+///
+/// 使用固定域分离前缀计算 SHA-256 十六进制摘要：
+/// - Cookie 中不存明文 `MELO_API_TOKEN`；
+/// - 一旦服务端轮换 `MELO_API_TOKEN`，历史浏览器会话立即失效。
+///
+/// # 参数
+/// - `token`：个人静态 Bearer Token
+///
+/// # 返回值
+/// - `String`：64 位十六进制会话摘要
+pub fn derive_session_cookie_value(token: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"melo-session-v1:");
+    hasher.update(token.trim().as_bytes());
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
+}
+
+/// 从 `Cookie` 请求头提取 `melo_session` 的值。
+///
+/// # 参数
+/// - `headers`：HTTP 请求头
+///
+/// # 返回值
+/// - `Option<&str>`：存在且非空时返回 Cookie 值
+pub fn extract_session_cookie(headers: &HeaderMap) -> Option<&str> {
+    for raw in headers.get_all(header::COOKIE) {
+        let Ok(text) = raw.to_str() else {
+            continue;
+        };
+        for pair in text.split(';') {
+            let pair = pair.trim();
+            if let Some((key, val)) = pair.split_once('=')
+                && key.trim() == SESSION_COOKIE_NAME
+            {
+                let val = val.trim();
+                if !val.is_empty() {
+                    return Some(val);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 校验请求头中的 `melo_session` Cookie 是否有效。
+///
+/// # 参数
+/// - `auth`：鉴权配置
+/// - `headers`：请求头
+///
+/// # 返回值
+/// - `bool`：Cookie 摘要匹配时返回 `true`
+pub fn session_cookie_matches(auth: &AuthSettings, headers: &HeaderMap) -> bool {
+    if auth.token.trim().is_empty() {
+        return false;
+    }
+    let Some(presented) = extract_session_cookie(headers) else {
+        return false;
+    };
+    let expected = derive_session_cookie_value(&auth.token);
+    constant_time_eq(presented, &expected)
+}
 
 /// 插入 request extensions 的个人鉴权主体。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +202,9 @@ pub fn is_authorized_with_query(
     }
     if let Some(token) = extract_bearer_token(headers) {
         return token_matches(auth, token);
+    }
+    if session_cookie_matches(auth, headers) {
+        return true;
     }
     if let Some(token) = query_token.map(str::trim).filter(|t| !t.is_empty()) {
         return token_matches(auth, token);
@@ -249,7 +326,7 @@ enum WsAuthDecision {
     Deny,
 }
 
-/// 按优先级解析 WS 凭证：Authorization Bearer → query `token` → 首帧 auth。
+/// 按优先级解析 WS 凭证：Authorization Bearer → `melo_session` Cookie → query `token` → 首帧 auth。
 fn decide_ws_auth(
     auth: &AuthSettings,
     headers: &HeaderMap,
@@ -260,6 +337,13 @@ fn decide_ws_auth(
     }
     if let Some(token) = extract_bearer_token(headers) {
         return if token_matches(auth, token) {
+            WsAuthDecision::Allow
+        } else {
+            WsAuthDecision::Deny
+        };
+    }
+    if extract_session_cookie(headers).is_some() {
+        return if session_cookie_matches(auth, headers) {
             WsAuthDecision::Allow
         } else {
             WsAuthDecision::Deny

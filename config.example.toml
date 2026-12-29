@@ -1,5 +1,5 @@
 # Melo 示例配置（默认 TOML 格式）。
-# 复制为 config.toml，或通过 MELO_CONFIG_PATH / MELO_CONFIG 指定；
+# 复制为 config.toml，或通过 MELO_DATA_DIR（统一应用数据目录） / MELO_CONFIG_PATH 指定；
 # 也支持通过 MELO_<SECTION>__<KEY> 环境变量逐项覆盖（如 MELO_PLAYER__VOLUME=80）。
 
 [database]
@@ -14,8 +14,10 @@ base_port = 38123
 port_search_limit = 32
 # OpenAPI 文档访问策略：disabled / local / network。
 docs = "local"
-# 显式 CORS 允许 Origin 列表（本机开发可留空；远端建议显式填写）。
+# 显式 CORS 允许 Origin 列表（本机开发可留空；同源托管 Web UI 无需配置）。
 cors_origins = []
+# 可选外部 Web UI 静态目录覆盖（留空时自动使用二进制默认内嵌的前端产物）。
+# web_dist_dir = "/opt/melo/web-dist"
 
 [auth]
 # 是否启用 HTTP/WS 单 Bearer Token 鉴权（本机开发默认 false；非 loopback 监听强制要求 true）。
@@ -64,6 +66,20 @@ background_jobs = 4
 [library]
 # 全局只读保护开关：设为 true 时禁止任何音频文件内嵌标签/封面/歌词写回操作。
 read_only = false
+# daemon 启动后是否自动触发一次后台增量扫描（自托管推荐 true）。
+scan_on_startup = false
+# 后台定时增量扫描间隔（分钟）；0 表示禁用（自托管推荐 360，即每 6 小时）。
+scan_interval_minutes = 0
+# 扫描元数据并行读取并发度（1..=16，默认 4）。
+scan_concurrency = 4
+# Web 端「浏览服务器目录」允许访问的根路径白名单（留空不限制，自托管建议收敛到挂载目录）。
+browse_allowed_roots = []
+
+# 可选：声明式初始曲库根目录（daemon 启动时幂等同步至 SQLite library_roots 表，与 Web UI 管理共存）。
+# [[library.roots]]
+# path = "/mnt/data/MusicLibrary"
+# name = "主曲库"
+# read_only = true
 
 [library.covers]
 # 封面缓存体积上限（默认 512 MiB）。

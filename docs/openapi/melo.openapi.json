@@ -108,6 +108,92 @@
         }
       }
     },
+    "/api/auth/session": {
+      "post": {
+        "tags": [
+          "crate::api::auth"
+        ],
+        "summary": "校验个人访问令牌并下发 `HttpOnly; SameSite=Lax` 会话 Cookie。",
+        "description": "成功后同源浏览器内的 API、`<audio>` 音频流、封面 `<img>` 与 WebSocket 均自动携带 Cookie 鉴权，\n不再需要在 URL query 中暴露明文 token。\n\n# 参数\n- `state`：应用状态\n- `headers`：HTTP 请求头（用于识别 HTTPS 反代自动开启 `Secure`）\n- `request`：包含 token 的请求体\n\n# 返回值\n- `Result<Response, ApiError>`：签发 Cookie 的 200 响应或 401",
+        "operationId": "create_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAuthSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "登录成功并签发会话 Cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AuthStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "令牌无效"
+          }
+        },
+        "security": [
+          {}
+        ]
+      },
+      "delete": {
+        "tags": [
+          "crate::api::auth"
+        ],
+        "summary": "清除当前浏览器的 `melo_session` 会话 Cookie（登出）。",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：HTTP 请求头\n\n# 返回值\n- `Response`：清除 Cookie 的 200 响应",
+        "operationId": "delete_session",
+        "responses": {
+          "200": {
+            "description": "已清除会话 Cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AuthStatusResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/api/auth/status": {
+      "get": {
+        "tags": [
+          "crate::api::auth"
+        ],
+        "summary": "查询当前请求的认证状态（免鉴权入口，避免前端初始化触发噪音 401）。",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：HTTP 请求头\n\n# 返回值\n- `Json<ApiResponse<AuthStatusResponse>>`：当前认证状态",
+        "operationId": "auth_status",
+        "responses": {
+          "200": {
+            "description": "认证状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AuthStatusResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
     "/api/bootstrap": {
       "get": {
         "tags": [
@@ -275,6 +361,152 @@
         }
       }
     },
+    "/api/library/roots": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "列出全部已注册的曲库根目录。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryRootListResponse>>, ApiError>`：根目录列表",
+        "operationId": "list_roots",
+        "responses": {
+          "200": {
+            "description": "曲库根目录列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryRootListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "注册或更新一个曲库根目录。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：根目录参数\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryRootRecord>>, ApiError>`：已持久化的根目录记录",
+        "operationId": "create_root",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLibraryRootRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已注册或更新的曲库根目录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryRootRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "路径无效或不存在"
+          }
+        }
+      }
+    },
+    "/api/library/roots/{id}": {
+      "delete": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "删除一个已注册曲库根目录（可选清理其下歌曲索引，绝不删除磁盘原文件）。",
+        "description": "# 参数\n- `state`：应用状态\n- `root_id`：根目录 ID\n- `query`：是否同步清理歌曲索引\n\n# 返回值\n- `Result<Json<ApiResponse<DeleteLibraryRootResponse>>, ApiError>`：删除结果",
+        "operationId": "delete_root",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "曲库根目录 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "prune_songs",
+            "in": "query",
+            "description": "是否一并清理该目录下已索引歌曲（默认 false，绝不删除磁盘原文件）。",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已删除曲库根目录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeleteLibraryRootResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "根目录不存在"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "更新指定曲库根目录的名称、只读保护或启用状态。",
+        "description": "# 参数\n- `state`：应用状态\n- `root_id`：根目录 ID\n- `request`：更新内容\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryRootRecord>>, ApiError>`：更新后的根目录",
+        "operationId": "update_root",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "曲库根目录 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLibraryRootRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的曲库根目录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryRootRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "根目录不存在"
+          }
+        }
+      }
+    },
     "/api/library/scan": {
       "post": {
         "tags": [
@@ -300,6 +532,88 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_LibraryScanResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/scan/cancel": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "取消当前正在运行的后台曲库扫描任务。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<ApiResponse<CancelLibraryScanResponse>>`：取消结果",
+        "operationId": "cancel_scan",
+        "responses": {
+          "200": {
+            "description": "取消扫描信号已发送",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CancelLibraryScanResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/scan/start": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "启动非阻塞后台曲库扫描任务（支持按根目录 ID、指定路径或全部已启用目录执行增量/全量扫描）。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：扫描启动参数\n\n# 返回值\n- `Result<(StatusCode, Json<ApiResponse<ScanProgressSnapshot>>), ApiError>`：202 与初始任务快照",
+        "operationId": "start_scan_job",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartLibraryScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "后台扫描任务已启动",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScanProgressSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "没有可扫描的有效根目录"
+          },
+          "409": {
+            "description": "已有扫描任务正在运行"
+          }
+        }
+      }
+    },
+    "/api/library/scan/status": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询当前或最近一次后台曲库扫描任务的进度与错误摘要。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<ApiResponse<LibraryScanStatusResponse>>`：扫描状态快照",
+        "operationId": "scan_status",
+        "responses": {
+          "200": {
+            "description": "后台扫描任务状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryScanStatusResponse"
                 }
               }
             }
@@ -2556,12 +2870,54 @@
         }
       }
     },
+    "/api/system/fs/browse": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "浏览服务端可见目录（供 Web 端可视化点选曲库根目录）。",
+        "description": "安全约束：\n- 必须通过鉴权中间件保护；\n- 拒绝包含 `..` 的路径穿越；\n- 若配置了 `library.browse_allowed_roots`，严格限制只能在白名单目录及其子树内浏览。\n\n# 参数\n- `state`：应用状态\n- `query`：目标目录参数\n\n# 返回值\n- `Result<Json<ApiResponse<FsBrowseResponse>>, ApiError>`：子目录列表",
+        "operationId": "browse_fs",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "目标目录绝对路径；留空时返回允许根列表或默认根目录。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "服务端目录浏览结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FsBrowseResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "超出允许浏览的根路径白名单"
+          },
+          "404": {
+            "description": "目标目录不存在"
+          }
+        }
+      }
+    },
     "/api/system/health": {
       "get": {
         "tags": [
           "crate::api::system"
         ],
-        "summary": "返回 daemon 健康状态。",
+        "summary": "返回 daemon 健康状态（同时挂载于 `/api/health` 与 `/api/system/health`）。",
         "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<ApiResponse<HealthResponse>>`：健康检查响应",
         "operationId": "health",
         "responses": {
@@ -3117,6 +3473,43 @@
           }
         }
       },
+      "ApiResponse_AuthStatusResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "鉴权状态查询响应（匿名可访问，用于前端判断是否展示解锁页）。",
+            "required": [
+              "auth_enabled",
+              "authenticated"
+            ],
+            "properties": {
+              "auth_enabled": {
+                "type": "boolean",
+                "description": "服务端是否开启鉴权。"
+              },
+              "authenticated": {
+                "type": "boolean",
+                "description": "当前请求是否已通过认证（含免登、Bearer 或 Cookie）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_CachedPluginStream": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3185,6 +3578,38 @@
               "track_id": {
                 "type": "string",
                 "description": "插件曲目 ID。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_CancelLibraryScanResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "取消扫描响应。",
+            "required": [
+              "cancelled"
+            ],
+            "properties": {
+              "cancelled": {
+                "type": "boolean",
+                "description": "是否成功向运行中的任务发出取消信号。"
               }
             }
           },
@@ -3302,6 +3727,101 @@
           }
         }
       },
+      "ApiResponse_DeleteLibraryRootResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "删除曲库根目录响应。",
+            "required": [
+              "id",
+              "pruned_songs"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "被删除的根目录 ID。"
+              },
+              "pruned_songs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "同步从数据库移除的歌曲索引数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_FsBrowseResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "服务端目录浏览响应。",
+            "required": [
+              "current_path",
+              "allowed_roots",
+              "entries"
+            ],
+            "properties": {
+              "allowed_roots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "当前生效的允许浏览根路径白名单（空表示未限制）。"
+              },
+              "current_path": {
+                "type": "string",
+                "description": "当前浏览路径（若处于白名单虚拟顶层列表则为空字符串）。"
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FsBrowseEntry"
+                },
+                "description": "子目录列表（按名称排序）。"
+              },
+              "parent_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "上一级目录路径（无法再向上返回时为 `None`）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_HealthResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3317,19 +3837,41 @@
           },
           "data": {
             "type": "object",
-            "description": "健康检查响应。",
+            "description": "健康检查响应（匿名可访问，适配 Gatus /反代 / systemd 探活）。",
             "required": [
               "status",
-              "instance_id"
+              "instance_id",
+              "version",
+              "uptime_seconds",
+              "db_ok",
+              "scanning"
             ],
             "properties": {
+              "db_ok": {
+                "type": "boolean",
+                "description": "数据库探针是否正常。"
+              },
               "instance_id": {
                 "type": "string",
                 "description": "当前实例 ID。"
               },
+              "scanning": {
+                "type": "boolean",
+                "description": "当前是否存在活跃的后台曲库扫描任务。"
+              },
               "status": {
                 "type": "string",
-                "description": "服务状态。"
+                "description": "服务状态（`ok` / `degraded`）。"
+              },
+              "uptime_seconds": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已运行时长（秒）。",
+                "minimum": 0
+              },
+              "version": {
+                "type": "string",
+                "description": "当前 Melo 版本。"
               }
             }
           },
@@ -3531,6 +4073,175 @@
           }
         }
       },
+      "ApiResponse_LibraryRootListResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "曲库根目录列表响应。",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LibraryRootRecord"
+                },
+                "description": "已注册的曲库根目录列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryRootRecord": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "曲库根目录注册记录（运行态真源位于 SQLite `library_roots` 表）。",
+            "required": [
+              "id",
+              "path",
+              "read_only",
+              "enabled",
+              "from_config",
+              "song_count",
+              "last_scan_added",
+              "last_scan_updated",
+              "last_scan_skipped",
+              "last_scan_pruned",
+              "last_scan_errors",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "description": "创建时间。"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "是否参与全库扫描。"
+              },
+              "from_config": {
+                "type": "boolean",
+                "description": "是否由 `config.toml` 的 `[[library.roots]]` 声明式同步而来。"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "根目录 ID。"
+              },
+              "last_scan_added": {
+                "type": "integer",
+                "format": "int64",
+                "description": "最近一次扫描新增歌曲数。",
+                "minimum": 0
+              },
+              "last_scan_duration_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "最近一次扫描耗时（毫秒）。"
+              },
+              "last_scan_error_summary": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "最近一次扫描错误/告警摘要。"
+              },
+              "last_scan_errors": {
+                "type": "integer",
+                "format": "int64",
+                "description": "最近一次扫描单曲失败数。",
+                "minimum": 0
+              },
+              "last_scan_pruned": {
+                "type": "integer",
+                "format": "int64",
+                "description": "最近一次扫描清理失效歌曲数。",
+                "minimum": 0
+              },
+              "last_scan_skipped": {
+                "type": "integer",
+                "format": "int64",
+                "description": "最近一次扫描增量跳过歌曲数。",
+                "minimum": 0
+              },
+              "last_scan_updated": {
+                "type": "integer",
+                "format": "int64",
+                "description": "最近一次扫描更新歌曲数。",
+                "minimum": 0
+              },
+              "last_scanned_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "最近一次扫描完成时间（RFC3339）。"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选展示名称。"
+              },
+              "path": {
+                "type": "string",
+                "description": "规范化后的目录路径。"
+              },
+              "read_only": {
+                "type": "boolean",
+                "description": "单目录只读保护开关。"
+              },
+              "song_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "该目录下当前已索引歌曲数。",
+                "minimum": 0
+              },
+              "updated_at": {
+                "type": "string",
+                "description": "更新时间。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_LibraryScanResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3560,6 +4271,49 @@
                 "type": "integer",
                 "description": "扫描后库中的歌曲总数。",
                 "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryScanStatusResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "后台扫描状态查询响应。",
+            "required": [
+              "running"
+            ],
+            "properties": {
+              "job": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScanProgressSnapshot",
+                    "description": "当前或最近一次扫描快照（从未扫描过时为 `None`）。"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "running": {
+                "type": "boolean",
+                "description": "当前是否正在执行扫描。"
               }
             }
           },
@@ -4588,6 +5342,140 @@
           }
         }
       },
+      "ApiResponse_ScanProgressSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "后台扫描任务进度与结果快照。",
+            "required": [
+              "job_id",
+              "status",
+              "mode",
+              "roots",
+              "discovered_count",
+              "processed_count",
+              "added_count",
+              "updated_count",
+              "skipped_count",
+              "pruned_count",
+              "error_count",
+              "warnings",
+              "errors",
+              "started_at",
+              "duration_ms"
+            ],
+            "properties": {
+              "added_count": {
+                "type": "integer",
+                "description": "本次新增入库数。",
+                "minimum": 0
+              },
+              "current_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "当前正在处理的文件或根目录路径。"
+              },
+              "discovered_count": {
+                "type": "integer",
+                "description": "已发现的音频文件总数。",
+                "minimum": 0
+              },
+              "duration_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已耗时或总耗时（毫秒）。",
+                "minimum": 0
+              },
+              "error_count": {
+                "type": "integer",
+                "description": "单曲读取或写入失败总数。",
+                "minimum": 0
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ScanErrorItem"
+                },
+                "description": "单曲失败样本（最多保留 100 条）。"
+              },
+              "finished_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "任务结束时间（RFC3339，进行中为 `None`）。"
+              },
+              "job_id": {
+                "type": "string",
+                "description": "扫描任务 ID。"
+              },
+              "mode": {
+                "$ref": "#/components/schemas/ScanMode",
+                "description": "扫描模式（增量 / 全量）。"
+              },
+              "processed_count": {
+                "type": "integer",
+                "description": "已处理的音频文件数（新增 + 更新 + 跳过 + 失败）。",
+                "minimum": 0
+              },
+              "pruned_count": {
+                "type": "integer",
+                "description": "本次清理的磁盘已缺失歌曲索引数。",
+                "minimum": 0
+              },
+              "roots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "本次扫描覆盖的根目录列表。"
+              },
+              "skipped_count": {
+                "type": "integer",
+                "description": "本次增量指纹命中跳过数。",
+                "minimum": 0
+              },
+              "started_at": {
+                "type": "string",
+                "description": "任务开始时间（RFC3339）。"
+              },
+              "status": {
+                "$ref": "#/components/schemas/ScanJobStatus",
+                "description": "当前状态。"
+              },
+              "updated_count": {
+                "type": "integer",
+                "description": "本次检测到变更并更新的歌曲数。",
+                "minimum": 0
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_TasksCurrentResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -5416,6 +6304,24 @@
           }
         }
       },
+      "AuthStatusResponse": {
+        "type": "object",
+        "description": "鉴权状态查询响应（匿名可访问，用于前端判断是否展示解锁页）。",
+        "required": [
+          "auth_enabled",
+          "authenticated"
+        ],
+        "properties": {
+          "auth_enabled": {
+            "type": "boolean",
+            "description": "服务端是否开启鉴权。"
+          },
+          "authenticated": {
+            "type": "boolean",
+            "description": "当前请求是否已通过认证（含免登、Bearer 或 Cookie）。"
+          }
+        }
+      },
       "CachedPluginStream": {
         "type": "object",
         "description": "在线音源缓存结果（边下边播/缓存复用后可直接交给 `AudioEngineBackend` 播放）。",
@@ -5474,6 +6380,19 @@
           }
         }
       },
+      "CancelLibraryScanResponse": {
+        "type": "object",
+        "description": "取消扫描响应。",
+        "required": [
+          "cancelled"
+        ],
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "description": "是否成功向运行中的任务发出取消信号。"
+          }
+        }
+      },
       "ClientBootstrapSnapshot": {
         "type": "object",
         "description": "新客户端初始化所需的低频 bootstrap 快照。",
@@ -5496,6 +6415,47 @@
           "runtime": {
             "$ref": "#/components/schemas/PlaybackRuntimeSnapshot",
             "description": "初始化时的播放运行时快照。"
+          }
+        }
+      },
+      "CreateAuthSessionRequest": {
+        "type": "object",
+        "description": "浏览器登录换取 `HttpOnly` Cookie 的请求体。",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "个人静态访问令牌（对应 `MELO_API_TOKEN` / `[auth].token`）。"
+          }
+        }
+      },
+      "CreateLibraryRootRequest": {
+        "type": "object",
+        "description": "新增曲库根目录请求体。",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "是否参与全库扫描（默认 true）。"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选展示名称。"
+          },
+          "path": {
+            "type": "string",
+            "description": "宿主机/服务端可见的绝对目录路径。"
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "是否开启该目录只读保护（禁止内嵌标签/封面/歌词写回）。"
           }
         }
       },
@@ -5590,21 +6550,123 @@
           }
         }
       },
-      "HealthResponse": {
+      "DeleteLibraryRootResponse": {
         "type": "object",
-        "description": "健康检查响应。",
+        "description": "删除曲库根目录响应。",
         "required": [
-          "status",
-          "instance_id"
+          "id",
+          "pruned_songs"
         ],
         "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "被删除的根目录 ID。"
+          },
+          "pruned_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "同步从数据库移除的歌曲索引数。",
+            "minimum": 0
+          }
+        }
+      },
+      "FsBrowseEntry": {
+        "type": "object",
+        "description": "服务端目录浏览单项。",
+        "required": [
+          "name",
+          "path",
+          "has_audio_hint"
+        ],
+        "properties": {
+          "has_audio_hint": {
+            "type": "boolean",
+            "description": "浅层探测是否直接包含常见音频文件（用于 UI 辅助提示）。"
+          },
+          "name": {
+            "type": "string",
+            "description": "目录显示名。"
+          },
+          "path": {
+            "type": "string",
+            "description": "目录完整绝对路径。"
+          }
+        }
+      },
+      "FsBrowseResponse": {
+        "type": "object",
+        "description": "服务端目录浏览响应。",
+        "required": [
+          "current_path",
+          "allowed_roots",
+          "entries"
+        ],
+        "properties": {
+          "allowed_roots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "当前生效的允许浏览根路径白名单（空表示未限制）。"
+          },
+          "current_path": {
+            "type": "string",
+            "description": "当前浏览路径（若处于白名单虚拟顶层列表则为空字符串）。"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FsBrowseEntry"
+            },
+            "description": "子目录列表（按名称排序）。"
+          },
+          "parent_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "上一级目录路径（无法再向上返回时为 `None`）。"
+          }
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "description": "健康检查响应（匿名可访问，适配 Gatus /反代 / systemd 探活）。",
+        "required": [
+          "status",
+          "instance_id",
+          "version",
+          "uptime_seconds",
+          "db_ok",
+          "scanning"
+        ],
+        "properties": {
+          "db_ok": {
+            "type": "boolean",
+            "description": "数据库探针是否正常。"
+          },
           "instance_id": {
             "type": "string",
             "description": "当前实例 ID。"
           },
+          "scanning": {
+            "type": "boolean",
+            "description": "当前是否存在活跃的后台曲库扫描任务。"
+          },
           "status": {
             "type": "string",
-            "description": "服务状态。"
+            "description": "服务状态（`ok` / `degraded`）。"
+          },
+          "uptime_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已运行时长（秒）。",
+            "minimum": 0
+          },
+          "version": {
+            "type": "string",
+            "description": "当前 Melo 版本。"
           }
         }
       },
@@ -5913,6 +6975,137 @@
           }
         }
       },
+      "LibraryRootListResponse": {
+        "type": "object",
+        "description": "曲库根目录列表响应。",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRootRecord"
+            },
+            "description": "已注册的曲库根目录列表。"
+          }
+        }
+      },
+      "LibraryRootRecord": {
+        "type": "object",
+        "description": "曲库根目录注册记录（运行态真源位于 SQLite `library_roots` 表）。",
+        "required": [
+          "id",
+          "path",
+          "read_only",
+          "enabled",
+          "from_config",
+          "song_count",
+          "last_scan_added",
+          "last_scan_updated",
+          "last_scan_skipped",
+          "last_scan_pruned",
+          "last_scan_errors",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "description": "创建时间。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "是否参与全库扫描。"
+          },
+          "from_config": {
+            "type": "boolean",
+            "description": "是否由 `config.toml` 的 `[[library.roots]]` 声明式同步而来。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "根目录 ID。"
+          },
+          "last_scan_added": {
+            "type": "integer",
+            "format": "int64",
+            "description": "最近一次扫描新增歌曲数。",
+            "minimum": 0
+          },
+          "last_scan_duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "最近一次扫描耗时（毫秒）。"
+          },
+          "last_scan_error_summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近一次扫描错误/告警摘要。"
+          },
+          "last_scan_errors": {
+            "type": "integer",
+            "format": "int64",
+            "description": "最近一次扫描单曲失败数。",
+            "minimum": 0
+          },
+          "last_scan_pruned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "最近一次扫描清理失效歌曲数。",
+            "minimum": 0
+          },
+          "last_scan_skipped": {
+            "type": "integer",
+            "format": "int64",
+            "description": "最近一次扫描增量跳过歌曲数。",
+            "minimum": 0
+          },
+          "last_scan_updated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "最近一次扫描更新歌曲数。",
+            "minimum": 0
+          },
+          "last_scanned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近一次扫描完成时间（RFC3339）。"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选展示名称。"
+          },
+          "path": {
+            "type": "string",
+            "description": "规范化后的目录路径。"
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "单目录只读保护开关。"
+          },
+          "song_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "该目录下当前已索引歌曲数。",
+            "minimum": 0
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "更新时间。"
+          }
+        }
+      },
       "LibraryScanRequest": {
         "type": "object",
         "description": "扫描请求体。",
@@ -5942,6 +7135,30 @@
             "type": "integer",
             "description": "扫描后库中的歌曲总数。",
             "minimum": 0
+          }
+        }
+      },
+      "LibraryScanStatusResponse": {
+        "type": "object",
+        "description": "后台扫描状态查询响应。",
+        "required": [
+          "running"
+        ],
+        "properties": {
+          "job": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScanProgressSnapshot",
+                "description": "当前或最近一次扫描快照（从未扫描过时为 `None`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running": {
+            "type": "boolean",
+            "description": "当前是否正在执行扫描。"
           }
         }
       },
@@ -7757,6 +8974,157 @@
           }
         }
       },
+      "ScanErrorItem": {
+        "type": "object",
+        "description": "单曲扫描失败记录。",
+        "required": [
+          "path",
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "错误原因描述。"
+          },
+          "path": {
+            "type": "string",
+            "description": "失败音频文件路径。"
+          }
+        }
+      },
+      "ScanJobStatus": {
+        "type": "string",
+        "description": "扫描任务运行状态。",
+        "enum": [
+          "running",
+          "completed",
+          "cancelled",
+          "failed"
+        ]
+      },
+      "ScanMode": {
+        "type": "string",
+        "description": "扫描模式。",
+        "enum": [
+          "incremental",
+          "full"
+        ]
+      },
+      "ScanProgressSnapshot": {
+        "type": "object",
+        "description": "后台扫描任务进度与结果快照。",
+        "required": [
+          "job_id",
+          "status",
+          "mode",
+          "roots",
+          "discovered_count",
+          "processed_count",
+          "added_count",
+          "updated_count",
+          "skipped_count",
+          "pruned_count",
+          "error_count",
+          "warnings",
+          "errors",
+          "started_at",
+          "duration_ms"
+        ],
+        "properties": {
+          "added_count": {
+            "type": "integer",
+            "description": "本次新增入库数。",
+            "minimum": 0
+          },
+          "current_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前正在处理的文件或根目录路径。"
+          },
+          "discovered_count": {
+            "type": "integer",
+            "description": "已发现的音频文件总数。",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已耗时或总耗时（毫秒）。",
+            "minimum": 0
+          },
+          "error_count": {
+            "type": "integer",
+            "description": "单曲读取或写入失败总数。",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScanErrorItem"
+            },
+            "description": "单曲失败样本（最多保留 100 条）。"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "任务结束时间（RFC3339，进行中为 `None`）。"
+          },
+          "job_id": {
+            "type": "string",
+            "description": "扫描任务 ID。"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ScanMode",
+            "description": "扫描模式（增量 / 全量）。"
+          },
+          "processed_count": {
+            "type": "integer",
+            "description": "已处理的音频文件数（新增 + 更新 + 跳过 + 失败）。",
+            "minimum": 0
+          },
+          "pruned_count": {
+            "type": "integer",
+            "description": "本次清理的磁盘已缺失歌曲索引数。",
+            "minimum": 0
+          },
+          "roots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "本次扫描覆盖的根目录列表。"
+          },
+          "skipped_count": {
+            "type": "integer",
+            "description": "本次增量指纹命中跳过数。",
+            "minimum": 0
+          },
+          "started_at": {
+            "type": "string",
+            "description": "任务开始时间（RFC3339）。"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanJobStatus",
+            "description": "当前状态。"
+          },
+          "updated_count": {
+            "type": "integer",
+            "description": "本次检测到变更并更新的歌曲数。",
+            "minimum": 0
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。"
+          }
+        }
+      },
       "SeekRequest": {
         "type": "object",
         "description": "调整播放位置的请求体。",
@@ -7826,6 +9194,39 @@
           "name": {
             "type": "string",
             "description": "来源名称。"
+          }
+        }
+      },
+      "StartLibraryScanRequest": {
+        "type": "object",
+        "description": "启动后台增量/全量扫描请求体。",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/ScanMode",
+            "description": "扫描模式（`incremental` | `full`，默认 `incremental`）。"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选指定临时扫描路径（若尚未注册且 `register_root = true` 则自动登记）。"
+          },
+          "prune_missing": {
+            "type": "boolean",
+            "description": "扫描结束后是否清理磁盘缺失的失效索引（默认 true，受掉盘保护约束）。"
+          },
+          "register_root": {
+            "type": "boolean",
+            "description": "当传入 `path` 时是否同步登记为持久化根目录（默认 false）。"
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选指定单个根目录 ID；与 `path` 均留空时扫描全部已启用的根目录。"
           }
         }
       },
@@ -7983,6 +9384,33 @@
         "enum": [
           "playlist"
         ]
+      },
+      "UpdateLibraryRootRequest": {
+        "type": "object",
+        "description": "更新曲库根目录请求体。",
+        "properties": {
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "可选更新启用开关。"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选更新展示名称（空字符串清空）。"
+          },
+          "read_only": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "可选更新只读保护开关。"
+          }
+        }
       },
       "UpdateSongTagsRequest": {
         "type": "object",

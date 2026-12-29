@@ -122,11 +122,25 @@ pub fn is_dev_cors_origin(origin: &str) -> bool {
 /// # 返回值
 /// - `Router`：Axum 路由
 pub fn router(state: AppState) -> Router {
-    // health 保持匿名，便于反代探活。
-    let public = Router::new().route(
-        "/api/system/health",
-        axum::routing::get(crate::api::system::health),
-    );
+    // health 与 auth 会话入口保持匿名，便于反代探活和浏览器解锁登录。
+    let public = Router::new()
+        .route(
+            "/api/health",
+            axum::routing::get(crate::api::system::health),
+        )
+        .route(
+            "/api/system/health",
+            axum::routing::get(crate::api::system::health),
+        )
+        .route(
+            "/api/auth/status",
+            axum::routing::get(crate::api::auth::status),
+        )
+        .route(
+            "/api/auth/session",
+            axum::routing::post(crate::api::auth::create_session)
+                .delete(crate::api::auth::delete_session),
+        );
 
     // HTTP 业务路由走 Bearer 中间件；WS 在 handler 内按统一三通道鉴权。
     let protected = Router::new()
@@ -151,6 +165,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::system::config),
         )
         .route("/api/system/me", axum::routing::get(crate::api::system::me))
+        .route(
+            "/api/system/fs/browse",
+            axum::routing::get(crate::api::system::browse_fs),
+        )
         .route(
             "/api/player/status",
             axum::routing::get(crate::api::player::status),
@@ -302,6 +320,28 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::library::scan),
         )
         .route(
+            "/api/library/scan/start",
+            axum::routing::post(crate::api::library::start_scan_job),
+        )
+        .route(
+            "/api/library/scan/status",
+            axum::routing::get(crate::api::library::scan_status),
+        )
+        .route(
+            "/api/library/scan/cancel",
+            axum::routing::post(crate::api::library::cancel_scan),
+        )
+        .route(
+            "/api/library/roots",
+            axum::routing::get(crate::api::library::list_roots)
+                .post(crate::api::library::create_root),
+        )
+        .route(
+            "/api/library/roots/{id}",
+            axum::routing::patch(crate::api::library::update_root)
+                .delete(crate::api::library::delete_root),
+        )
+        .route(
             "/api/library/songs",
             axum::routing::get(crate::api::library::list_songs),
         )
@@ -319,7 +359,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/api/library/songs/{id}/stream",
-            axum::routing::get(crate::api::library_stream::stream_song),
+            axum::routing::get(crate::api::library_stream::stream_song)
+                .head(crate::api::library_stream::stream_song),
         )
         .route(
             "/api/library/songs/{id}/tags",
@@ -440,6 +481,7 @@ pub fn router(state: AppState) -> Router {
     let mut router = public
         .merge(protected)
         .merge(websocket)
+        .fallback(crate::daemon::web_ui::serve_web_ui)
         .layer(build_cors_layer(&state.settings.daemon))
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());

@@ -588,7 +588,8 @@ async fn run_clap(
             crate::core::db::maintenance::backup(
                 settings.database.path.as_std_path(),
                 std::path::Path::new(&dest),
-            )?;
+            )
+            .await?;
             println!("{dest}");
         }
         Some(Command::Db {
@@ -844,6 +845,7 @@ async fn run_daemon_server() -> MeloResult<()> {
         "daemon_listening"
     );
     let state = crate::daemon::app::AppState::new().await?;
+    spawn_library_auto_scan_tasks(state.clone());
     let shutdown_state = state.clone();
     crate::daemon::registry::store_registration(&state.daemon_registration(listener_addr)).await?;
     let serve_result = axum::serve(
@@ -854,7 +856,23 @@ async fn run_daemon_server() -> MeloResult<()> {
     .with_graceful_shutdown(async move {
         await_daemon_shutdown_signal(&shutdown_state).await;
         shutdown_state.request_shutdown();
+        // 优雅停机：先取消活跃后台扫描任务并等待落盘，再刷新播放会话并做 WAL checkpoint。
+        shutdown_state
+            .scan_manager
+            .cancel_and_wait(std::time::Duration::from_secs(5))
+            .await;
         shutdown_state.flush_persisted_session().await;
+        if let Err(err) = crate::core::db::maintenance::checkpoint_wal(
+            shutdown_state.settings.database.path.as_std_path(),
+        )
+        .await
+        {
+            tracing::warn!(
+                target: "melo::daemon",
+                error = %err,
+                "failed to checkpoint SQLite WAL on shutdown"
+            );
+        }
     })
     .await
     .map_err(|err| crate::core::error::MeloError::Message(err.to_string()));
@@ -862,6 +880,92 @@ async fn run_daemon_server() -> MeloResult<()> {
     serve_result?;
     clear_result?;
     Ok(())
+}
+
+/// 按配置启动可选的“启动后自动增量扫描”与“定时增量扫描”后台循环。
+///
+/// # 参数
+/// - `state`：daemon 应用状态
+///
+/// # 返回值
+/// - 无
+fn spawn_library_auto_scan_tasks(state: crate::daemon::app::AppState) {
+    let scan_on_startup = state.settings.library.scan_on_startup;
+    let interval_minutes = state.settings.library.scan_interval_minutes;
+    if !scan_on_startup && interval_minutes == 0 {
+        return;
+    }
+
+    tokio::spawn(async move {
+        if scan_on_startup {
+            trigger_enabled_roots_incremental_scan(&state, "startup").await;
+        }
+        if interval_minutes == 0 {
+            return;
+        }
+        let period = std::time::Duration::from_secs(interval_minutes.saturating_mul(60));
+        let mut ticker = tokio::time::interval(period);
+        // 跳过首拍立即触发，确保间隔严格生效。
+        ticker.tick().await;
+        loop {
+            tokio::select! {
+                _ = state.wait_for_shutdown() => break,
+                _ = ticker.tick() => {
+                    trigger_enabled_roots_incremental_scan(&state, "periodic").await;
+                }
+            }
+        }
+    });
+}
+
+/// 对全部已启用曲库根目录发起一次非阻塞增量扫描（若当前已有扫描或无目录则静默跳过）。
+async fn trigger_enabled_roots_incremental_scan(
+    state: &crate::daemon::app::AppState,
+    reason: &'static str,
+) {
+    if state.scan_manager.is_running() {
+        return;
+    }
+    let Ok(roots) = state.library.repository().list_library_roots().await else {
+        return;
+    };
+    let enabled_paths: Vec<std::path::PathBuf> = roots
+        .into_iter()
+        .filter(|r| r.enabled)
+        .map(|r| std::path::PathBuf::from(r.path))
+        .collect();
+    if enabled_paths.is_empty() {
+        return;
+    }
+    let options = crate::domain::library::scanner::ScanOptions {
+        mode: crate::domain::library::scanner::ScanMode::Incremental,
+        prune_missing: true,
+        concurrency: state.settings.library.scan_concurrency,
+    };
+    match state.scan_manager.start_background_scan(
+        state.library.clone(),
+        Some(state.runtime_tasks_store()),
+        enabled_paths,
+        options,
+    ) {
+        Ok(job) => {
+            tracing::info!(
+                target: "melo::daemon",
+                reason,
+                job_id = %job.job_id,
+                roots = job.roots.len(),
+                "library_auto_scan_started"
+            );
+        }
+        Err(err) => {
+            tracing::debug!(
+                target: "melo::daemon",
+                reason,
+                error = %err,
+                "library_auto_scan_skipped"
+            );
+        }
+    }
 }
 
 /// 等待 API 关闭请求或进程信号（SIGINT/SIGTERM）。

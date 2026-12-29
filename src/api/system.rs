@@ -1,18 +1,33 @@
-use axum::{Extension, Json, extract::State, http::StatusCode};
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use std::path::{Component, Path, PathBuf};
 
+use axum::{
+    Extension, Json,
+    extract::{Query, State},
+    http::StatusCode,
+};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+
+use crate::api::error::ApiError;
 use crate::api::response::ApiResponse;
 use crate::daemon::app::AppState;
 use crate::daemon::auth::AuthPrincipal;
 
-/// 健康检查响应。
+/// 健康检查响应（匿名可访问，适配 Gatus /反代 / systemd 探活）。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct HealthResponse {
-    /// 服务状态。
+    /// 服务状态（`ok` / `degraded`）。
     pub status: String,
     /// 当前实例 ID。
     pub instance_id: String,
+    /// 当前 Melo 版本。
+    pub version: String,
+    /// 已运行时长（秒）。
+    pub uptime_seconds: u64,
+    /// 数据库探针是否正常。
+    pub db_ok: bool,
+    /// 当前是否存在活跃的后台曲库扫描任务。
+    pub scanning: bool,
 }
 
 /// daemon 系统状态响应。
@@ -34,7 +49,38 @@ pub struct DaemonStatusResponse {
     pub shutdown_requested: bool,
 }
 
-/// 返回 daemon 健康状态。
+/// 服务端目录浏览请求参数。
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+pub struct FsBrowseQuery {
+    /// 目标目录绝对路径；留空时返回允许根列表或默认根目录。
+    pub path: Option<String>,
+}
+
+/// 服务端目录浏览单项。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct FsBrowseEntry {
+    /// 目录显示名。
+    pub name: String,
+    /// 目录完整绝对路径。
+    pub path: String,
+    /// 浅层探测是否直接包含常见音频文件（用于 UI 辅助提示）。
+    pub has_audio_hint: bool,
+}
+
+/// 服务端目录浏览响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct FsBrowseResponse {
+    /// 当前浏览路径（若处于白名单虚拟顶层列表则为空字符串）。
+    pub current_path: String,
+    /// 上一级目录路径（无法再向上返回时为 `None`）。
+    pub parent_path: Option<String>,
+    /// 当前生效的允许浏览根路径白名单（空表示未限制）。
+    pub allowed_roots: Vec<String>,
+    /// 子目录列表（按名称排序）。
+    pub entries: Vec<FsBrowseEntry>,
+}
+
+/// 返回 daemon 健康状态（同时挂载于 `/api/health` 与 `/api/system/health`）。
 ///
 /// # 参数
 /// - `state`：应用状态
@@ -50,9 +96,16 @@ pub struct DaemonStatusResponse {
     )
 )]
 pub async fn health(State(state): State<AppState>) -> Json<ApiResponse<HealthResponse>> {
+    let sys = state.system_status();
+    let db_ok = state.library.repository().library_stats().await.is_ok();
+    let status = if db_ok { "ok" } else { "degraded" }.to_string();
     Json(ApiResponse::ok(HealthResponse {
-        status: "ok".to_string(),
-        instance_id: state.system_status().instance_id,
+        status,
+        instance_id: sys.instance_id,
+        version: sys.version,
+        uptime_seconds: state.uptime_seconds(),
+        db_ok,
+        scanning: state.scan_manager.is_running(),
     }))
 }
 
@@ -113,6 +166,183 @@ pub async fn config(State(state): State<AppState>) -> Json<ApiResponse<serde_jso
     Json(ApiResponse::ok(public_settings_value(&state.settings)))
 }
 
+/// 浏览服务端可见目录（供 Web 端可视化点选曲库根目录）。
+///
+/// 安全约束：
+/// - 必须通过鉴权中间件保护；
+/// - 拒绝包含 `..` 的路径穿越；
+/// - 若配置了 `library.browse_allowed_roots`，严格限制只能在白名单目录及其子树内浏览。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `query`：目标目录参数
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<FsBrowseResponse>>, ApiError>`：子目录列表
+#[utoipa::path(
+    get,
+    path = "/api/system/fs/browse",
+    params(FsBrowseQuery),
+    responses(
+        (status = 200, description = "服务端目录浏览结果", body = crate::api::response::ApiResponse<FsBrowseResponse>),
+        (status = 403, description = "超出允许浏览的根路径白名单"),
+        (status = 404, description = "目标目录不存在")
+    )
+)]
+pub async fn browse_fs(
+    State(state): State<AppState>,
+    Query(query): Query<FsBrowseQuery>,
+) -> Result<Json<ApiResponse<FsBrowseResponse>>, ApiError> {
+    let allowed_raw = state.settings.library.browse_allowed_roots.clone();
+    let allowed_canon: Vec<PathBuf> = allowed_raw
+        .iter()
+        .filter_map(|p| std::fs::canonicalize(p.trim()).ok())
+        .collect();
+
+    let requested = query
+        .path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    // 若未指定路径且配置了白名单根路径，直接返回白名单目录作为顶层可选入口。
+    if requested.is_none() && !allowed_raw.is_empty() {
+        let mut entries = Vec::new();
+        for canon in &allowed_canon {
+            if !canon.is_dir() {
+                continue;
+            }
+            let path_str = canon.to_string_lossy().into_owned();
+            let name = canon
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| path_str.clone());
+            entries.push(FsBrowseEntry {
+                name,
+                path: path_str,
+                has_audio_hint: directory_has_audio_hint(canon),
+            });
+        }
+        return Ok(Json(ApiResponse::ok(FsBrowseResponse {
+            current_path: String::new(),
+            parent_path: None,
+            allowed_roots: allowed_raw,
+            entries,
+        })));
+    }
+
+    let raw_target = match requested {
+        Some(path) => {
+            if Path::new(path)
+                .components()
+                .any(|c| matches!(c, Component::ParentDir))
+            {
+                return Err(ApiError {
+                    status: StatusCode::FORBIDDEN,
+                    code: 1403,
+                    msg: "browse_path_traversal_forbidden".to_string(),
+                    data: None,
+                });
+            }
+            PathBuf::from(path)
+        }
+        None => {
+            if cfg!(windows) {
+                dirs::home_dir().unwrap_or_else(|| PathBuf::from("C:\\"))
+            } else {
+                PathBuf::from("/")
+            }
+        }
+    };
+
+    let target = std::fs::canonicalize(&raw_target).map_err(|_| ApiError {
+        status: StatusCode::NOT_FOUND,
+        code: 1404,
+        msg: format!("browse_path_not_found:{}", raw_target.display()),
+        data: None,
+    })?;
+
+    if !target.is_dir() {
+        return Err(ApiError::invalid_request("browse_path_not_directory"));
+    }
+
+    if !allowed_raw.is_empty() && !allowed_canon.iter().any(|root| target.starts_with(root)) {
+        return Err(ApiError {
+            status: StatusCode::FORBIDDEN,
+            code: 1403,
+            msg: "browse_path_outside_allowed_roots".to_string(),
+            data: None,
+        });
+    }
+
+    let parent_path = target.parent().map(|parent| {
+        if allowed_raw.is_empty() || allowed_canon.iter().any(|root| parent.starts_with(root)) {
+            parent.to_string_lossy().into_owned()
+        } else {
+            // 已经到达某个白名单根，再向上退回白名单虚拟顶层（空串）
+            String::new()
+        }
+    });
+
+    let target_for_read = target.clone();
+    let entries = tokio::task::spawn_blocking(move || list_child_directories(&target_for_read))
+        .await
+        .map_err(|err| ApiError::internal(format!("browse_join_failed:{err}")))?;
+
+    Ok(Json(ApiResponse::ok(FsBrowseResponse {
+        current_path: target.to_string_lossy().into_owned(),
+        parent_path,
+        allowed_roots: allowed_raw,
+        entries,
+    })))
+}
+
+/// 读取指定目录下的所有可见子目录，按名称不区分大小写排序。
+fn list_child_directories(dir: &Path) -> Vec<FsBrowseEntry> {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    for entry in read_dir.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        let is_dir = file_type.is_dir() || (file_type.is_symlink() && path.is_dir());
+        if !is_dir {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        entries.push(FsBrowseEntry {
+            name,
+            path: path.to_string_lossy().into_owned(),
+            has_audio_hint: directory_has_audio_hint(&path),
+        });
+    }
+    entries.sort_by_key(|a| a.name.to_ascii_lowercase());
+    entries
+}
+
+/// 轻量浅层探测目录内前 32 项中是否直接包含音频文件，辅助前端展示音乐目录提示。
+fn directory_has_audio_hint(dir: &Path) -> bool {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in read_dir.take(32).flatten() {
+        let path = entry.path();
+        if path.is_file() && crate::domain::open::formats::is_supported_audio_path(&path) {
+            return true;
+        }
+    }
+    false
+}
+
 /// 当前鉴权主体响应。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct MeResponse {
@@ -150,7 +380,7 @@ pub async fn me(
 
 /// 将生效配置序列化为可对外暴露的 JSON 值。
 ///
-/// 一期无 secret 字段；若未来出现 token/password 类字段，在此统一替换为 `"***"`。
+/// 严禁输出任何 token/password 明文字段。
 ///
 /// # 参数
 /// - `settings`：全局配置
@@ -169,6 +399,7 @@ pub fn public_settings_value(
             "base_port": settings.daemon.base_port,
             "port_search_limit": settings.daemon.port_search_limit,
             "docs": settings.daemon.docs.as_str(),
+            "web_dist_dir": settings.daemon.web_dist_dir.as_ref().map(|p| p.as_str()),
         },
         "logging": {
             "level": settings.logging.level.as_str(),
@@ -189,6 +420,10 @@ pub fn public_settings_value(
         },
         "library": {
             "read_only": settings.library.read_only,
+            "scan_on_startup": settings.library.scan_on_startup,
+            "scan_interval_minutes": settings.library.scan_interval_minutes,
+            "scan_concurrency": settings.library.scan_concurrency,
+            "browse_allowed_roots": settings.library.browse_allowed_roots,
         },
         "open": {
             "scan_current_dir": settings.open.scan_current_dir,

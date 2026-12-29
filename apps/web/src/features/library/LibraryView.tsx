@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   FolderPlus,
@@ -18,6 +18,7 @@ import {
 } from '../../api/client'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import { type PlayableTrack, usePlayerStore } from '../player/playerStore'
+import { LibraryRootsPanel } from './LibraryRootsPanel'
 
 interface LibraryViewProps {
   onEditTags: (songId: number) => void
@@ -54,11 +55,9 @@ function toPlayableTrack(song: SongSummary): PlayableTrack {
  * - `JSX.Element`
  */
 export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
-  const queryClient = useQueryClient()
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const [searchText, setSearchText] = useState('')
   const [lyricsOnly, setLyricsOnly] = useState(false)
-  const [scanInput, setScanInput] = useState('')
   const [scanOpen, setScanOpen] = useState(false)
 
   const tracks = usePlayerStore((s) => s.tracks)
@@ -94,24 +93,6 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
         params: { query: { limit: 500, offset: 0 } },
       })
       return unwrapApiData(resp)
-    },
-  })
-
-  const scanMutation = useMutation({
-    mutationFn: async (path: string) => {
-      const api = createApiClient()
-      const resp = await api.POST('/api/library/scan', { body: { path } })
-      return unwrapApiData(resp)
-    },
-    onSuccess: (res) => {
-      setScanOpen(false)
-      setScanInput('')
-      void queryClient.invalidateQueries({ queryKey: ['library-songs'] })
-      void queryClient.invalidateQueries({ queryKey: ['library-stats'] })
-      onNotify(`扫描完成：共索引 ${res.song_count} 首曲目`)
-    },
-    onError: (err) => {
-      onNotify(`扫描失败：${err instanceof Error ? err.message : String(err)}`)
     },
   })
 
@@ -191,7 +172,7 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
             }}
           >
             <FolderPlus className="h-3.5 w-3.5" />
-            <span>扫描目录</span>
+            <span>曲库目录与扫描</span>
           </button>
         </div>
 
@@ -229,44 +210,13 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
         </div>
       </div>
 
-      {/* Inline Scan Panel */}
+      {/* Library Roots & Background Incremental Scan Panel */}
       {scanOpen && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            const target = scanInput.trim()
-            if (target) scanMutation.mutate(target)
-          }}
-          className="flex shrink-0 items-center gap-2 border-b px-4 py-2"
-          style={{
-            background: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          <input
-            type="text"
-            value={scanInput}
-            onChange={(e) => setScanInput(e.target.value)}
-            placeholder="输入本地曲库绝对路径（只读扫描，例如 /mnt/data/MusicLibrary）"
-            className="h-8 flex-1 rounded-md border px-3 text-xs outline-none"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-primary)',
-            }}
-          />
-          <button
-            type="submit"
-            disabled={scanMutation.isPending}
-            className="h-8 rounded-md px-3 text-xs font-medium"
-            style={{
-              background: 'var(--accent-primary)',
-              color: '#fff',
-            }}
-          >
-            {scanMutation.isPending ? '扫描中…' : '开始扫描'}
-          </button>
-        </form>
+        <LibraryRootsPanel
+          compact
+          onNotify={onNotify}
+          onClose={() => setScanOpen(false)}
+        />
       )}
 
       {/* Controlled Virtual Scroll Container with Sticky Table Header */}

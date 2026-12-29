@@ -68,6 +68,8 @@ pub struct DaemonSettings {
     pub docs: DaemonDocsMode,
     /// 显式 CORS 允许的 Origin 列表（含 scheme/host/port）。
     pub cors_origins: Vec<String>,
+    /// 可选外部 Web UI 静态目录覆盖（留空时优先使用编译期默认内嵌的前端产物）。
+    pub web_dist_dir: Option<Utf8PathBuf>,
 }
 
 impl Default for DaemonSettings {
@@ -78,6 +80,7 @@ impl Default for DaemonSettings {
             port_search_limit: 32,
             docs: DaemonDocsMode::Local,
             cors_origins: Vec::new(),
+            web_dist_dir: None,
         }
     }
 }
@@ -459,16 +462,53 @@ impl Default for CoverSettings {
     }
 }
 
+/// 配置文件中可选声明的初始曲库根目录（daemon 启动时幂等同步进 SQLite `library_roots` 表）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct LibraryRootConfig {
+    /// 曲库根目录绝对路径（如 `/mnt/data/MusicLibrary`）。
+    pub path: String,
+    /// 可选展示名称。
+    pub name: Option<String>,
+    /// 该根目录是否启用只读保护（禁止任何内嵌标签/封面/歌词写回）。
+    pub read_only: bool,
+}
+
 /// 媒体库配置。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LibrarySettings {
     /// 全局只读保护开关：开启时禁止任何音频文件内嵌标签/封面/歌词写回。
     pub read_only: bool,
+    /// 声明式初始曲库根目录列表；daemon 启动时会与 SQLite `library_roots` 合并同步。
+    pub roots: Vec<LibraryRootConfig>,
+    /// daemon 启动后是否自动触发一次后台增量扫描。
+    pub scan_on_startup: bool,
+    /// 定时后台增量扫描间隔（分钟）；`0` 表示禁用定时扫描。
+    pub scan_interval_minutes: u64,
+    /// 扫描时并行读取音频标签的工作并发度（1..=16，默认 4）。
+    pub scan_concurrency: usize,
+    /// Web 端服务端目录浏览器（`/api/system/fs/browse`）允许浏览的根路径白名单；留空表示允许系统根目录浏览。
+    pub browse_allowed_roots: Vec<String>,
     /// 歌词与在线抓取配置。
     pub lyrics: LibraryLyricsSettings,
     /// 封面 BLOB 缓存配置。
     pub covers: CoverSettings,
+}
+
+impl Default for LibrarySettings {
+    fn default() -> Self {
+        Self {
+            read_only: false,
+            roots: Vec::new(),
+            scan_on_startup: false,
+            scan_interval_minutes: 0,
+            scan_concurrency: 4,
+            browse_allowed_roots: Vec::new(),
+            lyrics: LibraryLyricsSettings::default(),
+            covers: CoverSettings::default(),
+        }
+    }
 }
 
 /// 插件系统配置（基于嵌入式 `rquickjs` 沙盒）。

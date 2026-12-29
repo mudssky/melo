@@ -6,5 +6,6 @@ pub mod metadata;
 pub mod play_history;
 pub mod query;
 pub mod repository;
+pub mod scanner;
 pub mod service;
 pub mod tag_writer;

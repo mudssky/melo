@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Cpu, Globe, KeyRound, Speaker } from 'lucide-react'
+import { Cpu, Globe, KeyRound, LogOut, Speaker } from 'lucide-react'
 import { useState } from 'react'
 import {
   createApiClient,
@@ -9,6 +9,7 @@ import {
   setApiToken,
   unwrapApiData,
 } from '../../api/client'
+import { LibraryRootsPanel } from '../library/LibraryRootsPanel'
 import { usePlayerStore } from '../player/playerStore'
 
 interface AudioSettingsViewProps {
@@ -77,6 +78,29 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
     },
   })
 
+  const { data: authStatus } = useQuery({
+    queryKey: ['auth-status'],
+    queryFn: async () => {
+      const api = createApiClient()
+      const resp = await api.GET('/api/auth/status')
+      return unwrapApiData(resp)
+    },
+  })
+
+  const logoutMutation = useMutation({
+    mutationFn: async () => {
+      const api = createApiClient()
+      const resp = await api.DELETE('/api/auth/session')
+      return unwrapApiData(resp)
+    },
+    onSuccess: () => {
+      setApiToken('')
+      setTokenInput('')
+      void queryClient.invalidateQueries()
+      onNotify('已退出当前自托管会话')
+    },
+  })
+
   const saveConnection = () => {
     setApiBaseUrl(baseUrl)
     setApiToken(token)
@@ -85,7 +109,8 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
   }
 
   return (
-    <section className="flex-1 overflow-y-auto p-4">
+    <section className="flex-1 space-y-4 overflow-y-auto p-4">
+      <LibraryRootsPanel onNotify={onNotify} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Output Channel Selection */}
         <div
@@ -357,17 +382,34 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
                 }}
               />
             </label>
-            <button
-              type="button"
-              onClick={saveConnection}
-              className="rounded-md px-3 py-1.5 text-xs font-medium"
-              style={{
-                background: 'var(--text-primary)',
-                color: 'var(--bg-surface)',
-              }}
-            >
-              保存并重连
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={saveConnection}
+                className="rounded-md px-3 py-1.5 text-xs font-medium"
+                style={{
+                  background: 'var(--text-primary)',
+                  color: 'var(--bg-surface)',
+                }}
+              >
+                保存并重连
+              </button>
+              {authStatus?.auth_enabled && (
+                <button
+                  type="button"
+                  disabled={logoutMutation.isPending}
+                  onClick={() => logoutMutation.mutate()}
+                  className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs hover:border-red-400/50 hover:text-red-500"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>退出 Cookie 会话</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

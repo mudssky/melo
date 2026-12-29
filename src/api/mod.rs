@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod auth;
 pub mod bootstrap;
 pub mod docs;
 pub mod error;

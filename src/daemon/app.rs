@@ -173,6 +173,8 @@ pub struct AppState {
     pub settings: Settings,
     /// 媒体库服务。
     pub library: LibraryService,
+    /// 后台增量曲库扫描调度器。
+    pub scan_manager: crate::domain::library::scanner::LibraryScanManager,
     /// 歌单服务。
     pub playlists: PlaylistService,
     /// 直接打开服务。
@@ -193,6 +195,8 @@ pub struct AppState {
     shutdown_notify: Arc<Notify>,
     /// daemon 是否已收到关闭请求。
     shutdown_requested: Arc<AtomicBool>,
+    /// 进程单调启动时刻（用于 `/api/health` 运行时长计算）。
+    started_instant: Arc<std::time::Instant>,
 }
 
 impl AppState {
@@ -224,6 +228,20 @@ impl AppState {
         state
             .install_session_store(session_store, settings.player.restore_last_session)
             .await?;
+        // 启动时将 config.toml 中可选声明的 [[library.roots]] 幂等合并同步进 SQLite library_roots 表。
+        if !settings.library.roots.is_empty()
+            && let Err(err) = state
+                .library
+                .repository()
+                .sync_config_library_roots(&settings.library.roots)
+                .await
+        {
+            tracing::warn!(
+                target: "melo::daemon",
+                error = %err,
+                "failed to sync config library.roots on startup"
+            );
+        }
         Ok(state)
     }
 
@@ -298,6 +316,7 @@ impl AppState {
             output_lock: Arc::new(crate::domain::player::output_lock::OutputLockRegistry::new()),
             settings,
             library: library.clone(),
+            scan_manager: crate::domain::library::scanner::LibraryScanManager::new(),
             playlists,
             open,
             events,
@@ -308,6 +327,7 @@ impl AppState {
             session_store: None,
             shutdown_notify: Arc::new(Notify::new()),
             shutdown_requested: Arc::new(AtomicBool::new(false)),
+            started_instant: Arc::new(std::time::Instant::now()),
         }
     }
 
@@ -793,6 +813,28 @@ impl AppState {
     /// - `bool`：是否已请求关闭
     pub fn shutdown_requested(&self) -> bool {
         self.shutdown_requested.load(Ordering::SeqCst)
+    }
+
+    /// 返回 daemon 自启动以来已运行的秒数。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `u64`：运行时长（秒）
+    pub fn uptime_seconds(&self) -> u64 {
+        self.started_instant.elapsed().as_secs()
+    }
+
+    /// 返回共享运行时任务存储（供后台扫描同步汇报）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Arc<crate::daemon::tasks::RuntimeTaskStore>`：运行时任务存储
+    pub fn runtime_tasks_store(&self) -> Arc<crate::daemon::tasks::RuntimeTaskStore> {
+        Arc::clone(&self.runtime_tasks)
     }
 }
 

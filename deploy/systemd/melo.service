@@ -1,0 +1,40 @@
+[Unit]
+Description=Melo v2 Self-Hosted Music Hub (Single-Binary Web + API Daemon)
+Documentation=https://github.com/mudssky/melo
+After=network-online.target local-fs.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 建议使用独立非特权用户，或改成你的个人用户名（需对音乐目录有读权限、对 MELO_DATA_DIR 有读写权限）
+User=melo
+Group=melo
+
+# 敏感令牌与环境变量（例如 MELO_API_TOKEN、MELO_DATA_DIR）通过独立 0600 文件注入
+EnvironmentFile=/etc/melo/melo.env
+
+# 单二进制同时提供 Web UI（默认编译期嵌入 apps/web/dist）与 /api/* 服务
+ExecStart=/usr/local/bin/melo daemon run
+
+# 优雅停机：发送 SIGTERM 触发 Melo 中止活跃扫描、落盘会话并执行 SQLite WAL checkpoint
+KillSignal=SIGTERM
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=3
+
+# --- Linux 内核级只读沙盒防护 ---
+# 默认将整个文件系统设为只读，仅显式放行应用数据目录可写，彻底锁死原始音乐库防止误写
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+
+# 统一应用数据目录（存放 config.toml、melo.db、covers/、cache/、plugins/、logs/）
+StateDirectory=melo
+ReadWritePaths=/var/lib/melo
+
+# 原始音乐库只读放行（请按实际宿主机曲库路径修改；如无需写标签则始终保持 ReadOnlyPaths）
+ReadOnlyPaths=/mnt/data/MusicLibrary
+
+[Install]
+WantedBy=multi-user.target

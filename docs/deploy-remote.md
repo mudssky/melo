@@ -1,167 +1,90 @@
-# Melo 远端部署指南
+# Melo v2 自托管原生部署指南
 
-> 与 `docs/roadmap-remote-multi-device.md`、任务 `07-26-remote-deploy-hardening` / `07-26-daemon-auth` 配套。  
-> **默认安全**：`daemon.host = 127.0.0.1`，鉴权关闭仅适合本机开发。  
-> **找服务器 / 主机名**：见 [`docs/service-discovery.md`](./service-discovery.md)（发现仍须 token）。  
-> **只读分享链**：见 [`docs/share-links.md`](./share-links.md)。
+Melo v2 针对个人 Linux 服务器（如 `systemd` / `native-services`）提供**单二进制原生部署**：编译时默认把 `apps/web/dist` 前端静态资源内嵌进 `melo` 可执行文件，单个进程同时提供 Web 界面、HTTP/WS API 与 `/api/health` 探针，零外部动态库依赖。
 
-## 1. 威胁模型（先选场景）
+## 1. 目录设计原则（数据目录 vs 曲库目录彻底解耦）
 
-| 场景 | 信任边界 | 必须 |
-|---|---|---|
-| **本机开发** | 仅本机进程 | 默认 loopback；可不启用 auth |
-| **家庭局域网** | 同 Wi‑Fi 设备 | `host=0.0.0.0` **或** 局域网 IP + **auth 必开** + CORS allowlist |
-| **公网 / 反向代理** | 不可信互联网 | 反代 **TLS 终结** + melo Bearer token + daemon 尽量只听 `127.0.0.1` |
+- **统一应用数据目录（`MELO_DATA_DIR`）**：默认推荐 `/var/lib/melo`。`config.toml`、`melo.db`、`covers/`、`cache/streams/`、`plugins/`、`logs/`、`downloads/` 全部收口于此，备份与迁移只需管理这一个目录。
+- **独立曲库根目录（`library_roots`）**：原始音频目录（如 `/mnt/data/MusicLibrary`）保持完全独立，通过 SQLite `library_roots` 表管理，支持登记多个目录并为每个目录单独设置 `read_only` 保护；也可在 `config.toml` 的 `[[library.roots]]` 中做声明式初始化（daemon 启动时幂等同步合并）。
 
-**明确禁止**：无 auth 的 `0.0.0.0` 暴露。daemon 会在启动时硬拒（见排障表）。
-
-TLS **不在** daemon 内做 ACME；由 Caddy/Nginx 等反代终结 HTTPS，daemon 侧保持内网明文 HTTP。
-
-## 2. 配置开关速查
-
-```toml
-[daemon]
-# 默认：仅本机
-host = "127.0.0.1"
-base_port = 38123
-# 文档：local | network | disabled
-docs = "local"
-# 生产 / 手机浏览器访问时填写完整 Origin（含 scheme 与端口）
-# cors_origins = ["https://music.example.com", "http://192.168.1.20:5173"]
-
-[auth]
-enabled = true
-# 推荐用环境变量注入，勿把真实 token 写进仓库
-# token = ""
-```
+## 2. 构建单二进制产物（含内嵌 Web UI）
 
 ```bash
-export MELO_API_TOKEN='long-random-secret'
-# 非空时覆盖 auth.token 并强制 auth.enabled=true
+# 1. 先构建前端静态产物到 apps/web/dist
+pnpm web:build
+
+# 2. 编译 Rust release 二进制（build.rs 自动将 apps/web/dist 嵌入单二进制）
+cargo build --release --bin melo
+
+# 产物位于 ./target/release/melo
 ```
 
-### CORS 模式状态机
+> 若运维阶段需要临时替换前端静态文件而不想重新编译，可设置 `daemon.web_dist_dir` 或环境变量 `MELO_DAEMON__WEB_DIST_DIR=/path/to/dist` 优先覆盖内嵌资源。
 
-| 条件 | 模式（启动日志 `cors_mode=`） | 行为 |
-|---|---|---|
-| `cors_origins` **非空** | `allowlist` | 仅精确匹配列表中的 Origin |
-| 列表空且 `host` 为 loopback / `localhost` | `dev_predicate` | 允许本地 Vite / Tauri 开发 Origin |
-| 列表空且 `host` 非 loopback | `deny_cross_origin` | **不**反射任何 Origin，浏览器跨域预检失败 |
+## 3. Linux `systemd` 原生部署（带内核级曲库只读沙盒）
 
-允许头包含：`Authorization`、`Content-Type`、`Accept`、`X-Melo-Client-Id`（多客户端预留）。
+仓库已在 `deploy/systemd/` 提供可直接复用的模板：
 
-启动日志示例（**不会**打印 token）：
+1. 安装二进制与配置：
 
-```text
-daemon_listening bind=0.0.0.0:38123 auth_enabled=true cors_mode=allowlist
-```
-
-## 3. 最小局域网步骤（两台设备）
-
-假设 PC 跑 daemon +（可选）Web 构建；手机浏览器访问。
-
-1. **准备 token**  
-   `export MELO_API_TOKEN="$(openssl rand -hex 32)"`
-
-2. **改配置**（示例 `config.toml`）：
-
-   ```toml
-   [daemon]
-   host = "0.0.0.0"
-   base_port = 38123
-   # 手机访问的 Web 页面 Origin；纯静态托管时改成实际地址
-   cors_origins = ["http://192.168.1.10:5173", "http://192.168.1.10:4173"]
-
-   [auth]
-   enabled = true
-   # token 由 MELO_API_TOKEN 注入
+   ```bash
+   sudo install -m 0755 target/release/melo /usr/local/bin/melo
+   sudo mkdir -p /etc/melo /var/lib/melo
+   sudo cp deploy/systemd/melo.env.example /etc/melo/melo.env
+   sudo chmod 600 /etc/melo/melo.env
+   # 编辑 /etc/melo/melo.env，填入 openssl rand -hex 32 生成的 MELO_API_TOKEN
    ```
 
-3. **启动 daemon**  
-   `melo daemon run`  
-   - 若未开 auth / token 空 → 进程退出，消息含 `auth_required_for_non_loopback_bind`  
-   - 成功则日志含 `bind=... auth_enabled=true cors_mode=allowlist`
+2. 可选在 `/var/lib/melo/config.toml` 声明初始曲库与目录浏览器白名单：
 
-4. **防火墙**  
-   放行 `38123/tcp`（或你的端口）到局域网，不要对公网 0.0.0.0 裸奔。
+   ```toml
+   [library]
+   read_only = true
+   scan_on_startup = true
+   scan_interval_minutes = 360
+   browse_allowed_roots = ["/mnt/data"]
 
-5. **Web 客户端**  
-   - Base URL 指到 `http://<pc-lan-ip>:38123`  
-   - 请求头：`Authorization: Bearer <token>`  
-   - 详见 `web-auth-client` 任务；浏览器 WS 可用 `?token=`（代理 access log 可能记 query，优先 TLS）
+   [[library.roots]]
+   path = "/mnt/data/MusicLibrary"
+   name = "主曲库"
+   read_only = true
+   ```
 
-6. **探活**  
-   `curl -s http://<pc-lan-ip>:38123/api/system/health`  
-   health **允许匿名**；业务 API 无 token 应返回 `401` / `code=1401`。
+3. 注册并启动服务（`deploy/systemd/melo.service` 通过 `ProtectSystem=strict` + `ReadOnlyPaths=/mnt/data/MusicLibrary` 在内核层锁死原曲库只读）：
 
-## 4. 公网：Caddy 反代 + TLS（推荐）
+   ```bash
+   sudo cp deploy/systemd/melo.service /etc/systemd/system/melo.service
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now melo
+   ```
 
-Daemon 只绑 loopback，公网只暴露 Caddy。
+## 4. 反向代理与浏览器安全会话
 
-```toml
-[daemon]
-host = "127.0.0.1"
-base_port = 38123
-cors_origins = ["https://music.example.com"]
+- **反代模板**：见 `deploy/caddy/Caddyfile.example` 与 `deploy/nginx/melo.conf.example`。
+  - 务必对 `/api/library/songs/*/stream` 关闭缓冲（Caddy `flush_interval -1` / Nginx `proxy_buffering off`），避免大体积 FLAC 缓冲阻塞起播与拖动；
+  - 务必透传 `X-Forwarded-Proto`，以便 Melo 在 HTTPS 下自动为会话 Cookie 加上 `Secure` 属性。
+- **鉴权方式**：
+  - **浏览器同源访问**：首次打开触发解锁页，输入 `MELO_API_TOKEN` 后调用 `POST /api/auth/session` 换取 `HttpOnly; SameSite=Lax` 的 `melo_session` Cookie（存摘要不存明文）。随后同源 API、`<audio>` 音频流、封面 `<img>` 与 WebSocket 全部自动带 Cookie，**不在反代访问日志暴露明文 Token**。
+  - **CLI / TUI / MCP / 桌面端**：继续使用 `Authorization: Bearer <token>`。
+  - **非 loopback 硬保护**：若未开启鉴权直接监听非 `127.0.0.1`，daemon 会直接拒绝启动。
 
-[auth]
-enabled = true
-```
+## 5. 运维探针、大曲库扫描与热备份
 
-```bash
-export MELO_API_TOKEN='...'
-melo daemon run
-```
+- **健康探针（免鉴权，适配 Gatus / Homepage）**：
 
-**Caddyfile** 最小示例：
+  ```bash
+  curl -fsS http://127.0.0.1:38123/api/health
+  # 返回 { status, instance_id, version, uptime_seconds, db_ok, scanning }
+  ```
 
-```caddyfile
-music.example.com {
-        encode gzip
-        reverse_proxy 127.0.0.1:38123
-        # 可选：额外 basicauth；仍建议保留 melo Bearer（API 客户端用 token）
-        # basicauth /* {
-        #         user $2a$14$...
-        # }
-}
-```
+- **大曲库扫描保障**：
+  - 后台异步扫描 + 实时进度与取消，按 `(file_size, file_mtime)` 增量跳过未改动文件；
+  - 单曲损坏自动隔离记录，不中断其余曲目；
+  - 失效文件自动清理，但遇到根目录不存在或挂载点变空时自动触发**掉盘保护**，绝不误清空数据库曲库与歌单。
+- **在线不停服热备份（SQLite `VACUUM INTO`）**：
 
-- TLS 由 Caddy 自动申请/续期（或你已有证书）。  
-- Cloudflare Tunnel 等可作为「可选用」隧道，**不能**替代 melo token。  
-- 不要把 daemon 端口直接映射到公网。
+  ```bash
+  MELO_DATA_DIR=/var/lib/melo melo db backup /mnt/backup/melo-$(date +%F).db
+  ```
 
-### Nginx 示意
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name music.example.com;
-    # ssl_certificate ...;
-    location / {
-        proxy_pass http://127.0.0.1:38123;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Authorization $http_authorization;
-    }
-}
-```
-
-## 5. 排障表
-
-| 现象 | 可能原因 | 处理 |
-|---|---|---|
-| 启动失败，`auth_required_for_non_loopback_bind` | `host` 非 loopback 且未开 auth / token 空 | `auth.enabled=true` 且设置 `auth.token` 或 `MELO_API_TOKEN` |
-| HTTP `401` / `code=1401` | 未带或错 Bearer | 检查 `Authorization: Bearer …` 与 env 是否一致 |
-| 浏览器 CORS 红字 / 预检失败 | Origin 不在 allowlist，或非 loopback 却空 `cors_origins` | 把页面 Origin **完整**写入 `cors_origins`；看启动日志 `cors_mode` |
-| 本机 Vite 突然跨域失败 | 误填了错误 allowlist，或 host 改成非 loopback 却空列表 | 本机开发：`host=127.0.0.1` 且清空 `cors_origins` 回 `dev_predicate` |
-| health 通但业务全挂 | 正常：health 匿名 | 业务接口必须带 token |
-| 反代后 WS 失败 | 未转发 `Upgrade` / `Connection` | 按上文 Caddy/Nginx 示例补 WebSocket 头 |
-| 担心 token 进日志 | access log / query | 优先 Authorization；TLS 后反代；勿把 token 打进应用日志（daemon 已脱敏） |
-
-## 6. 相关链接
-
-- 路线图：[`docs/roadmap-remote-multi-device.md`](./roadmap-remote-multi-device.md)
-- 鉴权设计：`.trellis/tasks/07-26-daemon-auth/design.md`
-- 示例配置：仓库根目录 `config.example.toml`（`[daemon]` / `[auth]` 注释）
+- **优雅停机**：`systemctl stop/restart melo` 发送 `SIGTERM` 后，daemon 会自动取消活跃扫描任务、落盘播放会话并执行 `PRAGMA wal_checkpoint(TRUNCATE)`。

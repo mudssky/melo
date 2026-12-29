@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import {
+  buildSongArtworkUrl,
   buildSongStreamUrl,
   createApiClient,
   unwrapApiData,
@@ -32,6 +33,10 @@ export function AudioPlaybackBridge() {
   const syncClock = usePlayerStore((s) => s.syncClock)
   const setPlaying = usePlayerStore((s) => s.setPlaying)
   const stepNext = usePlayerStore((s) => s.stepNext)
+  const stepPrev = usePlayerStore((s) => s.stepPrev)
+  const seekTo = usePlayerStore((s) => s.seekTo)
+  const positionSeconds = usePlayerStore((s) => s.positionSeconds)
+  const durationSeconds = usePlayerStore((s) => s.durationSeconds)
 
   const currentTrack =
     currentIndex >= 0 && currentIndex < tracks.length
@@ -174,6 +179,82 @@ export function AudioPlaybackBridge() {
     }, 500)
     return () => window.clearInterval(timer)
   }, [outputTarget, isPlaying, syncClock])
+
+  // 6. Media Session API：接入手机锁屏封面、控制中心进度条与蓝牙耳机/车载切歌
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+      return
+    }
+    const ms = navigator.mediaSession
+    if (!currentTrack) {
+      ms.metadata = null
+      ms.playbackState = 'none'
+      return
+    }
+
+    if (typeof MediaMetadata !== 'undefined') {
+      const thumbUrl = buildSongArtworkUrl(currentTrack.id, 'thumb')
+      const fullUrl = buildSongArtworkUrl(currentTrack.id, 'full')
+      ms.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album ?? 'Melo',
+        artwork: [
+          { src: thumbUrl, sizes: '256x256' },
+          { src: fullUrl, sizes: '512x512' },
+        ],
+      })
+    }
+    ms.playbackState = isPlaying ? 'playing' : 'paused'
+
+    const safeSetHandler = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler | null,
+    ) => {
+      try {
+        ms.setActionHandler(action, handler)
+      } catch {
+        // 部分浏览器不支持特定 action（如 seekto），静默降级即可
+      }
+    }
+
+    safeSetHandler('play', () => setPlaying(true))
+    safeSetHandler('pause', () => setPlaying(false))
+    safeSetHandler('previoustrack', () => stepPrev())
+    safeSetHandler('nexttrack', () => stepNext(false))
+    safeSetHandler('seekto', (details) => {
+      if (details.seekTime != null && Number.isFinite(details.seekTime)) {
+        seekTo(details.seekTime)
+      }
+    })
+  }, [currentTrack, isPlaying, setPlaying, stepNext, stepPrev, seekTo])
+
+  // 7. 同步系统控制中心播放进度条
+  useEffect(() => {
+    if (
+      typeof navigator === 'undefined' ||
+      !('mediaSession' in navigator) ||
+      typeof navigator.mediaSession.setPositionState !== 'function'
+    ) {
+      return
+    }
+    if (
+      !currentTrack ||
+      !Number.isFinite(durationSeconds) ||
+      durationSeconds <= 0
+    ) {
+      return
+    }
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: durationSeconds,
+        playbackRate: isPlaying ? 1 : 0,
+        position: Math.max(0, Math.min(positionSeconds, durationSeconds)),
+      })
+    } catch {
+      // 某些 WebKit 环境在刚切歌瞬间可能拒绝超界 position
+    }
+  }, [currentTrack, isPlaying, positionSeconds, durationSeconds])
 
   return (
     <audio
