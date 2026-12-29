@@ -83,27 +83,6 @@ async fn cli_library_scan_list_search_show_stats() {
         .stdout(predicate::str::contains("\"songs\""));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn cli_library_organize_defaults_to_preview() {
-    let (base_url, _harness) = spawn_library_daemon().await;
-
-    let mut preview = Command::cargo_bin("melo").unwrap();
-    preview.env("MELO_BASE_URL", &base_url);
-    preview.args(["library", "organize", "--preview"]);
-    preview
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("items"));
-
-    let mut default_preview = Command::cargo_bin("melo").unwrap();
-    default_preview.env("MELO_BASE_URL", &base_url);
-    default_preview.args(["library", "organize"]);
-    default_preview
-        .assert()
-        .success()
-        .stdout(predicate::str::contains("items"));
-}
-
 #[test]
 fn cli_library_help_lists_subcommands() {
     let mut cmd = Command::cargo_bin("melo").unwrap();
@@ -115,7 +94,6 @@ fn cli_library_help_lists_subcommands() {
         .stdout(predicate::str::contains("search"))
         .stdout(predicate::str::contains("show"))
         .stdout(predicate::str::contains("stats"))
-        .stdout(predicate::str::contains("organize"))
         .stdout(predicate::str::contains("melo library scan D:/Music"));
 }
 

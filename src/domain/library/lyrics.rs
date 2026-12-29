@@ -8,6 +8,18 @@ const LRC_METADATA_TAGS: &[&str] = &[
     "ti", "ar", "al", "by", "offset", "length", "re", "ve", "tool", "id",
 ];
 
+/// 判断歌词文本是否包含标准 LRC 时间标签（`[mm:ss.xx]`）。
+///
+/// # 参数
+/// - `raw`：原始歌词文本
+///
+/// # 返回值
+/// - `bool`：存在至少一条有效 LRC 时间戳时为 `true`
+pub fn has_lrc_timestamps(raw: &str) -> bool {
+    raw.lines()
+        .any(|line| !extract_lrc_timestamps(line.trim()).0.is_empty())
+}
+
 /// 将原始歌词文本解析为可按时间轴消费的歌词行。
 ///
 /// 支持：

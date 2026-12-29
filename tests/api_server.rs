@@ -557,17 +557,20 @@ async fn playlist_play_endpoint_starts_from_selected_index_and_updates_current_s
     harness.seed_song("Two", "Aimer", "Singles", 2015).await;
     let one_path = harness.write_song_file("audio/one.flac").await;
     let two_path = harness.write_song_file("audio/two.flac").await;
-    let conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path()).unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 1",
-        [one_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 2",
-        [two_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 1")
+        .bind(one_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 2")
+        .bind(two_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
     playlist_service
         .create_static("Favorites", None)
         .await
@@ -788,23 +791,31 @@ async fn track_content_endpoint_returns_parsed_lyrics_and_artwork_summary() {
     harness
         .seed_song("Blue Bird", "Ikimono-gakari", "Blue Bird", 2008)
         .await;
-    let conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path()).unwrap();
-    conn.execute(
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query(
         "UPDATE songs
-         SET lyrics = ?1,
+         SET lyrics = ?,
              lyrics_source_kind = 'sidecar',
-             lyrics_source_path = ?2,
+             lyrics_source_path = ?,
              duration_seconds = 212.0
          WHERE id = 1",
-        rusqlite::params!["[00:01.00]hello\n[00:05.50]world", "D:/Music/Blue Bird.lrc"],
     )
+    .bind("[00:01.00]hello\n[00:05.50]world")
+    .bind("D:/Music/Blue Bird.lrc")
+    .execute(&pool)
+    .await
     .unwrap();
-    conn.execute(
+    sqlx::query(
         "INSERT INTO artwork_refs (owner_kind, owner_id, source_kind, source_path, embedded_song_id, mime, cache_path, hash, updated_at)
-         VALUES ('song', 1, 'sidecar', ?1, NULL, 'image/jpeg', NULL, NULL, datetime('now'))",
-        ["D:/Music/cover.jpg"],
+         VALUES ('song', 1, 'sidecar', ?, NULL, 'image/jpeg', NULL, NULL, datetime('now'))",
     )
+    .bind("D:/Music/cover.jpg")
+    .execute(&pool)
+    .await
     .unwrap();
+    pool.close().await;
 
     let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
     let server = spawn_test_server(app).await;
@@ -881,17 +892,20 @@ async fn playlist_play_command_returns_lightweight_ack_without_tui_snapshot() {
     harness.seed_song("Two", "Aimer", "Singles", 2015).await;
     let one_path = harness.write_song_file("audio/one.flac").await;
     let two_path = harness.write_song_file("audio/two.flac").await;
-    let conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path()).unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 1",
-        [one_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 2",
-        [two_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 1")
+        .bind(one_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 2")
+        .bind(two_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
     playlist_service
         .create_static("Favorites", None)
         .await
@@ -931,17 +945,20 @@ async fn runtime_ws_confirms_playlist_play_command_after_submission() {
     harness.seed_song("Two", "Aimer", "Singles", 2015).await;
     let one_path = harness.write_song_file("audio/one.flac").await;
     let two_path = harness.write_song_file("audio/two.flac").await;
-    let conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path()).unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 1",
-        [one_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 2",
-        [two_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 1")
+        .bind(one_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 2")
+        .bind(two_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
     playlist_service
         .create_static("Favorites", None)
         .await

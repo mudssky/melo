@@ -39,11 +39,11 @@ about = "Melo デーモンの実行/管理"
 long_about = "Melo デーモンを実行または管理します。"
 
 [cli.library]
-about = "ライブラリのスキャン・照会・整理"
-long_about = "ライブラリ内容のスキャン、照会、整理を行います。"
+about = "ライブラリのスキャンと照会"
+long_about = "ライブラリ内容のスキャン、検索、照会を行います。"
 after_help = """例:
   melo library scan D:/Music
-  melo library organize --preview"""
+  melo library search Aimer"""
 
 [cli.queue]
 about = "メモリ上の再生キューを操作"

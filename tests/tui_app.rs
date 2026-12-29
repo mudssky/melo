@@ -241,11 +241,7 @@ fn active_task_bar_renders_current_item_name() {
         current_track: melo::core::model::tui::CurrentTrackSnapshot::default(),
     });
 
-    let text = app.task_bar_text(
-        &melo::core::runtime_templates::RuntimeTemplateRenderer::default(),
-        &melo::core::config::settings::Settings::default(),
-        120,
-    );
+    let text = app.task_bar_text(120);
 
     assert!(text.is_some());
     assert!(text.unwrap().contains("Ref:rain.flac"));
@@ -273,13 +269,7 @@ fn active_task_bar_truncates_long_text_to_available_width() {
         current_track: melo::core::model::tui::CurrentTrackSnapshot::default(),
     });
 
-    let text = app
-        .task_bar_text(
-            &melo::core::runtime_templates::RuntimeTemplateRenderer::default(),
-            &melo::core::config::settings::Settings::default(),
-            40,
-        )
-        .unwrap();
+    let text = app.task_bar_text(40).unwrap();
 
     assert!(unicode_width::UnicodeWidthStr::width(text.as_str()) <= 40);
 }

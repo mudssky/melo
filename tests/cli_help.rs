@@ -35,17 +35,16 @@ fn cli_help_lists_core_commands_and_examples() {
 }
 
 #[test]
-fn library_help_describes_scan_and_organize_boundaries() {
+fn library_help_describes_scan_and_inspect_boundaries() {
     let mut cmd = melo_en();
     cmd.arg("library").arg("--help");
 
     cmd.assert()
         .success()
         .stdout(predicate::str::contains(
-            "Scan, inspect, and organize library content",
+            "Scan, search, and inspect local music library",
         ))
-        .stdout(predicate::str::contains("melo library scan D:/Music"))
-        .stdout(predicate::str::contains("melo library organize --preview"));
+        .stdout(predicate::str::contains("melo library scan D:/Music"));
 }
 
 #[test]

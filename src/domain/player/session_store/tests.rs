@@ -1,10 +1,8 @@
-use sea_orm::{ActiveModelTrait, Set};
 use tempfile::tempdir;
 
 use crate::core::config::settings::Settings;
 use crate::core::db::bootstrap::DatabaseBootstrap;
-use crate::core::db::connection::connect;
-use crate::core::db::entities::songs;
+use crate::core::db::connection::{DbPool, connect};
 use crate::core::model::player::{PlaybackState, QueueItem, RepeatMode};
 use crate::domain::player::session_store::{PersistedPlayerSession, PlayerSessionStore};
 
@@ -18,29 +16,17 @@ fn item(song_id: i64, title: &str) -> QueueItem {
 }
 
 /// 向测试库插入一首可被 session 校验通过的歌曲。
-///
-/// # 参数
-/// - `db`：数据库连接
-/// - `title`：歌曲标题
-///
-/// # 返回值
-/// - `i64`：插入后的 song_id
-async fn insert_song(db: &sea_orm::DatabaseConnection, title: &str) -> i64 {
-    songs::ActiveModel {
-        path: Set(format!("tests/fixtures/{title}.mp3")),
-        title: Set(title.to_string()),
-        lyrics_source_kind: Set("none".to_string()),
-        file_size: Set(1),
-        file_mtime: Set(0),
-        added_at: Set("0".to_string()),
-        scanned_at: Set("0".to_string()),
-        updated_at: Set("0".to_string()),
-        ..Default::default()
-    }
-    .insert(db)
+async fn insert_song(db: &DbPool, title: &str) -> i64 {
+    sqlx::query(
+        "INSERT INTO songs (path, title, lyrics_source_kind, file_size, file_mtime, added_at, scanned_at, updated_at)
+         VALUES (?, ?, 'none', 1, 0, '0', '0', '0')",
+    )
+    .bind(format!("tests/fixtures/{title}.mp3"))
+    .bind(title)
+    .execute(db)
     .await
     .unwrap()
-    .id
+    .last_insert_rowid()
 }
 
 #[tokio::test]

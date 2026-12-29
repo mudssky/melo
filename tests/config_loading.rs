@@ -13,6 +13,7 @@ fn env_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 #[test]
 fn settings_load_new_player_open_and_ephemeral_fields() {
+    let _guard = env_lock();
     let temp = tempdir().unwrap();
     let path = temp.path().join("config.toml");
     fs::write(
@@ -77,6 +78,7 @@ backend = "native"
 
 #[test]
 fn config_example_toml_parses_successfully() {
+    let _guard = env_lock();
     assert!(std::path::Path::new("config.example.toml").exists());
     let settings = Settings::load_from_path("config.example.toml").unwrap();
     assert_eq!(settings.player.volume, 100);
@@ -167,7 +169,8 @@ fn settings_allow_database_path_override_from_env() {
 }
 
 #[test]
-fn settings_load_runtime_scan_template_overrides() {
+fn settings_figment_supports_env_overrides_and_rejects_unknown_fields() {
+    let _guard = env_lock();
     let temp = tempdir().unwrap();
     let path = temp.path().join("config.toml");
     fs::write(
@@ -176,26 +179,31 @@ fn settings_load_runtime_scan_template_overrides() {
 [database]
 path = "local/melo.db"
 
-[templates.runtime.scan]
-cli_start = "Start {{ source_label }}"
-cli_handoff = "Into TUI"
-tui_active = "{{ indexed_count }} / {{ discovered_count }} · {{ current_item_name }}"
-tui_done = "Done {{ queued_count }}"
-tui_failed = "Failed {{ error_message }}"
+[library]
+read_only = true
+
+[player]
+exclusive_mode = true
 "#,
     )
     .unwrap();
 
+    // SAFETY: 测试串行持有 env_lock，避免并行污染。
+    unsafe {
+        std::env::set_var("MELO_PLAYER__VOLUME", "42");
+    }
     let settings = Settings::load_from_path(&path).unwrap();
+    unsafe {
+        std::env::remove_var("MELO_PLAYER__VOLUME");
+    }
 
-    assert_eq!(
-        settings.templates.runtime.scan.cli_start.as_deref(),
-        Some("Start {{ source_label }}")
-    );
-    assert_eq!(
-        settings.templates.runtime.scan.tui_active.as_deref(),
-        Some("{{ indexed_count }} / {{ discovered_count }} · {{ current_item_name }}")
-    );
+    assert!(settings.library.read_only);
+    assert!(settings.player.exclusive_mode);
+    assert_eq!(settings.player.volume, 42);
+
+    let bad_path = temp.path().join("bad.toml");
+    fs::write(&bad_path, "[unknown_section]\nfoo = 1\n").unwrap();
+    assert!(Settings::load_from_path(&bad_path).is_err());
 }
 
 #[test]
@@ -337,7 +345,6 @@ fn settings_auth_debug_redacts_token() {
     let auth = melo::core::config::settings::AuthSettings {
         enabled: true,
         token: "super-secret".to_string(),
-        listener_token: "guest-secret".to_string(),
     };
     let rendered = format!("{auth:?}");
     assert!(rendered.contains("***"));

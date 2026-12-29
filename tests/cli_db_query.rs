@@ -53,12 +53,13 @@ path = "{}"
 ///
 /// # 返回值
 /// - 无
-fn write_beets_fixture(path: &Path) {
-    let conn = rusqlite::Connection::open(path).unwrap();
-    conn.execute_batch(
-        r#"
-        CREATE TABLE albums (id INTEGER PRIMARY KEY, album TEXT, year INTEGER, artpath TEXT);
-        CREATE TABLE items (
+async fn write_beets_fixture(path: &Path) {
+    let pool = melo::core::db::connection::connect_path(path)
+        .await
+        .unwrap();
+    for stmt in [
+        "CREATE TABLE albums (id INTEGER PRIMARY KEY, album TEXT, year INTEGER, artpath TEXT)",
+        "CREATE TABLE items (
             id INTEGER PRIMARY KEY,
             path TEXT,
             album_id INTEGER,
@@ -75,13 +76,14 @@ fn write_beets_fixture(path: &Path) {
             samplerate INTEGER,
             bitdepth INTEGER,
             channels INTEGER
-        );
-        INSERT INTO albums (id, album, year, artpath) VALUES (1, 'Brave Shine', 2015, 'D:/covers/cover.jpg');
-        INSERT INTO items (id, path, album_id, title, artist, album, track, disc, length, genre, lyrics, format, bitrate, samplerate, bitdepth, channels)
-        VALUES (1, 'D:/Music/brave-shine.flac', 1, 'Brave Shine', 'Aimer', 'Brave Shine', 1, 1, 212.0, 'J-Pop', 'fly high', 'FLAC', 900000, 48000, 24, 2);
-        "#,
-    )
-    .unwrap();
+        )",
+        "INSERT INTO albums (id, album, year, artpath) VALUES (1, 'Brave Shine', 2015, 'D:/covers/cover.jpg')",
+        "INSERT INTO items (id, path, album_id, title, artist, album, track, disc, length, genre, lyrics, format, bitrate, samplerate, bitdepth, channels)
+         VALUES (1, 'D:/Music/brave-shine.flac', 1, 'Brave Shine', 'Aimer', 'Brave Shine', 1, 1, 212.0, 'J-Pop', 'fly high', 'FLAC', 900000, 48000, 24, 2)",
+    ] {
+        sqlx::query(stmt).execute(&pool).await.unwrap();
+    }
+    pool.close().await;
 }
 
 #[test]
@@ -104,33 +106,43 @@ fn db_query_rejects_destructive_sql() {
     }
 }
 
-#[test]
-fn db_query_returns_rows_and_respects_limit() {
+#[tokio::test]
+async fn db_query_returns_rows_and_respects_limit() {
     let temp = tempdir().unwrap();
     let (config_path, db_path) = prepare_config(&temp);
 
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    conn.execute(
+    let pool = melo::core::db::connection::connect_path(&db_path)
+        .await
+        .unwrap();
+    let artist_id = sqlx::query(
         "INSERT INTO artists (name, sort_name, search_name, created_at, updated_at) VALUES ('Aimer', 'Aimer', 'aimer', '1', '1')",
-        [],
     )
-    .unwrap();
-    let artist_id = conn.last_insert_rowid();
-    conn.execute(
-        "INSERT INTO albums (title, album_artist_id, year, source_dir, created_at, updated_at) VALUES ('Brave Shine', ?1, 2015, NULL, '1', '1')",
-        rusqlite::params![artist_id],
+    .execute(&pool)
+    .await
+    .unwrap()
+    .last_insert_rowid();
+    let album_id = sqlx::query(
+        "INSERT INTO albums (title, album_artist_id, year, source_dir, created_at, updated_at) VALUES ('Brave Shine', ?, 2015, NULL, '1', '1')",
     )
-    .unwrap();
-    let album_id = conn.last_insert_rowid();
+    .bind(artist_id)
+    .execute(&pool)
+    .await
+    .unwrap()
+    .last_insert_rowid();
     for title in ["Alpha", "Beta", "Gamma"] {
-        conn.execute(
+        sqlx::query(
             "INSERT INTO songs (path, title, artist_id, album_id, track_no, disc_no, duration_seconds, genre, lyrics, lyrics_source_kind, lyrics_source_path, lyrics_format, lyrics_updated_at, format, bitrate, sample_rate, bit_depth, channels, file_size, file_mtime, added_at, scanned_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, 1, 1, 180.0, NULL, NULL, 'none', NULL, NULL, NULL, 'flac', NULL, NULL, NULL, NULL, 0, 0, '1', '1', '1')",
-            rusqlite::params![format!("/tmp/{title}.flac"), title, artist_id, album_id],
+             VALUES (?, ?, ?, ?, 1, 1, 180.0, NULL, NULL, 'none', NULL, NULL, NULL, 'flac', NULL, NULL, NULL, NULL, 0, 0, '1', '1', '1')",
         )
+        .bind(format!("/tmp/{title}.flac"))
+        .bind(title)
+        .bind(artist_id)
+        .bind(album_id)
+        .execute(&pool)
+        .await
         .unwrap();
     }
-    drop(conn);
+    pool.close().await;
 
     let mut cmd = Command::cargo_bin("melo").unwrap();
     cmd.env("MELO_CONFIG_PATH", &config_path);
@@ -150,12 +162,12 @@ fn db_query_returns_rows_and_respects_limit() {
         .stdout(predicate::str::contains("\"ok\": true"));
 }
 
-#[test]
-fn db_import_beets_dry_run_prints_plan_without_writing() {
+#[tokio::test]
+async fn db_import_beets_dry_run_prints_plan_without_writing() {
     let temp = tempdir().unwrap();
     let (config_path, db_path) = prepare_config(&temp);
     let beets_db = temp.path().join("beets.db");
-    write_beets_fixture(&beets_db);
+    write_beets_fixture(&beets_db).await;
 
     // dry-run 前先记下目标库 size，确认不写入。
     let before = std::fs::metadata(&db_path).unwrap();
@@ -179,12 +191,12 @@ fn db_import_beets_dry_run_prints_plan_without_writing() {
     assert_eq!(before.len(), after.len());
 }
 
-#[test]
-fn db_import_beets_runs_script_and_imports_song() {
+#[tokio::test]
+async fn db_import_beets_runs_script_and_imports_song() {
     let temp = tempdir().unwrap();
     let (config_path, db_path) = prepare_config(&temp);
     let beets_db = temp.path().join("beets.db");
-    write_beets_fixture(&beets_db);
+    write_beets_fixture(&beets_db).await;
 
     let mut cmd = Command::cargo_bin("melo").unwrap();
     cmd.env("MELO_CONFIG_PATH", &config_path);
@@ -194,25 +206,23 @@ fn db_import_beets_runs_script_and_imports_song() {
         .stdout(predicate::str::contains("\"ok\": true"))
         .stdout(predicate::str::contains("\"dry_run\": false"));
 
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    let song: (String, Option<String>, Option<String>) = conn
-        .query_row(
-            "SELECT title, lyrics, format FROM songs WHERE title = 'Brave Shine'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
+    let pool = melo::core::db::connection::connect_path(&db_path)
+        .await
         .unwrap();
+    let song: (String, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT title, lyrics, format FROM songs WHERE title = 'Brave Shine'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(song.0, "Brave Shine");
     assert_eq!(song.1.as_deref(), Some("fly high"));
     assert_eq!(song.2.as_deref(), Some("FLAC"));
 
-    let album: (String, Option<i64>) = conn
-        .query_row(
-            "SELECT title, year FROM albums WHERE title = 'Brave Shine'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
+    let album: (String, Option<i64>) =
+        sqlx::query_as("SELECT title, year FROM albums WHERE title = 'Brave Shine'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(album.0, "Brave Shine");
     assert_eq!(album.1, Some(2015));
 }

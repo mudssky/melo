@@ -1,196 +1,103 @@
-# Melo 示例配置。复制为 config.toml，或通过 MELO_CONFIG_PATH / MELO_CONFIG 指定。
+# Melo 示例配置（默认 TOML 格式）。
+# 复制为 config.toml，或通过 MELO_CONFIG_PATH / MELO_CONFIG 指定；
+# 也支持通过 MELO_<SECTION>__<KEY> 环境变量逐项覆盖（如 MELO_PLAYER__VOLUME=80）。
 
 [database]
-# SQLite 数据库文件路径。相对路径会以当前配置文件所在目录为锚点解析。
+# SQLite 数据库文件路径；相对路径以配置文件所在目录为基准解析（可用 MELO_DB_PATH 覆盖）。
 path = "melo.db"
 
 [daemon]
-# Daemon 默认监听主机。保持 127.0.0.1 为安全默认（仅本机）。
-# 局域网示例：host = "0.0.0.0"  —— 必须同时启用 [auth]（否则启动失败）。
-# 公网推荐：host 仍绑 127.0.0.1，由 Caddy/Nginx 反代并终结 TLS（见 docs/deploy-remote.md）。
+# 监听主机：默认 127.0.0.1（仅本机免登）。
+# 绑定 0.0.0.0 / 局域网 IP 时必须同时启用 [auth] 且配置非空 token。
 host = "127.0.0.1"
-# Daemon 首选基础端口。
 base_port = 38123
-# 首选端口被占用时的自动避让次数。
 port_search_limit = 32
-# 文档访问策略：disabled / local / network。
+# OpenAPI 文档访问策略：disabled / local / network。
 docs = "local"
-# CORS 允许的 Origin 列表（完整 scheme+host+port）。
-# - 空 + host 为 loopback：本地 Vite/Tauri 开发谓词（dev_predicate）
-# - 空 + host 非 loopback：拒绝跨域（deny_cross_origin），须填写本列表
-# - 非空：精确 allowlist（生产 / 手机浏览器推荐）
-# 本机开发可保持空；局域网示例：
-# cors_origins = ["http://192.168.1.10:5173"]
-# 反代后示例：
-# cors_origins = ["https://music.example.com"]
+# 显式 CORS 允许 Origin 列表（本机开发可留空；远端建议显式填写）。
 cors_origins = []
-# 局域网找服务器：优先路由器 DHCP 主机名 / 固定 IP，见 docs/service-discovery.md。
-# 二期可选 mDNS（默认关闭；当前实现可不解析下列键，保留注释作为约定）：
-# [daemon.discovery]
-# mdns = false
-# service_name = "melo"
-# # TXT 禁止含 token；发现后仍须鉴权
 
 [auth]
-# 是否启用 HTTP/WS Bearer 鉴权。默认 false，仅适合 loopback 本地开发。
-# 绑定 0.0.0.0 / 局域网 IP 时必须 enabled=true 且 token 非空，否则 daemon 拒绝启动。
+# 是否启用 HTTP/WS 单 Bearer Token 鉴权（本机开发默认 false；非 loopback 监听强制要求 true）。
 enabled = false
-# 静态 Bearer token。也可用环境变量 MELO_API_TOKEN 注入（非空时覆盖本字段并强制 enabled=true）。
-# 切勿把真实 token 提交进仓库；token 不会出现在日志或错误响应中。
+# 静态 Bearer Token；也可通过环境变量 MELO_API_TOKEN 注入（非空时自动启用鉴权）。
 token = ""
-# 访客只读/听控 token（可选）。与 token 同时启用时：admin 全权，listener 禁扫库/整理/歌单写/关机。
-# 也可用环境变量 MELO_LISTENER_TOKEN 注入（不单独强制 enabled）。
-# listener_token = ""
-# 二期预留：password_hash = ""
 
 [logging]
-# 终端与文件日志的默认等级。
+# 默认日志等级：error / warning / info / debug / trace。
 level = "warning"
-# 终端输出格式：pretty / json。
 terminal_format = "pretty"
-# 文件输出格式：pretty / json。
 file_format = "json"
-# 是否默认启用组件前缀。
 prefix_enabled = true
-# CLI 终端前缀。
-cli_prefix = "cli"
-# Daemon 终端前缀。
-daemon_prefix = "daemon"
 
 [logging.cli]
-# 是否启用 CLI 文件日志。
-file_enabled = true
-# CLI 文件日志路径。相对路径以配置文件所在目录解析。
+file_enabled = false
 file_path = "logs/cli.log"
 
 [logging.daemon]
-# 是否启用 daemon 文件日志。
 file_enabled = true
-# daemon 文件日志路径。相对路径以配置文件所在目录解析。
 file_path = "logs/daemon.log"
-# 是否允许命令通过 --daemon-log-level 临时覆盖 daemon 级别。
-# 当前阶段只对“由本次命令自动拉起的 daemon”生效。
 allow_runtime_level_override = true
 
 [player]
-# 后端选择：`auto`（或 `native` / `rodio`），v2 默认使用纯 Rust 内置音频引擎。
+# 播放后端：`auto` / `native`（纯 Rust 内置音频引擎）。
 backend = "auto"
-# 无恢复会话时的默认音量。
+# 默认音量（0-100）。
 volume = 100
-# 是否恢复上一次 daemon 会话。
+# 是否开启独占 / Bit-Perfect 输出模式（绕过系统软件混音与软件音量衰减）。
+exclusive_mode = false
+# 可选输出设备名称/ID；留空使用系统默认设备。
+# output_device = ""
+# 是否恢复上一次 daemon 会话，以及恢复后是否自动续播。
 restore_last_session = true
-# 恢复后是否自动继续播放。
 resume_after_restore = false
-# 服务器出声控制权租约秒数。0=禁用互斥（单机 CLI 友好）；多设备 remote 建议 30。
+# 服务器出声控制权租约秒数（0 表示禁用互斥锁）。
 output_lock_ttl_secs = 30
-# 是否允许 POST /api/player/output/steal 强制接管（家庭默认 true）。
 output_allow_steal = true
 
 [open]
-# 裸 `melo` 是否先尝试扫描当前目录。
 scan_current_dir = true
-# 目录型打开的递归深度。
 max_depth = 2
-# 进入 TUI 前同步预热的曲目数。
 prewarm_limit = 20
-# 后台补扫并发度。
 background_jobs = 4
 
-[playlists.ephemeral]
-# 默认 TTL，单位为秒。`0` 表示永不过期。
-default_ttl_seconds = 0
+[library]
+# 全局只读保护开关：设为 true 时禁止任何音频文件内嵌标签/封面/歌词写回操作。
+read_only = false
 
-[playlists.ephemeral.visibility]
-# 单文件临时歌单是否出现在常规列表中。
-path_file = false
-# 目录临时歌单是否出现在常规列表中。
-path_dir = true
-# 当前目录临时歌单是否出现在常规列表中。
-cwd_dir = true
+[library.covers]
+# 封面缓存体积上限（默认 512 MiB）。
+max_bytes = 536870912
 
-[cli]
-# 帮助文案语言覆盖：zh-CN / en / ja。留空则跟随 LC_ALL / LANG。
-# locale = "zh-CN"
-
-[tui]
-# 是否显示底部快捷键提示。
-show_footer_hints = true
-# 是否启用鼠标操作。
-mouse_enabled = true
-
-[tui.keymap]
-# 焦点切换。
-focus_next = ["tab", "l"]
-focus_prev = ["shift+tab", "h", "esc"]
-# 列表导航。
-move_up = ["up", "k"]
-move_down = ["down", "j"]
-jump_top = ["home", ["g", "g"]]
-jump_bottom = ["end", "shift+g"]
-page_up = ["pageup"]
-page_down = ["pagedown"]
-# 通用确认与播放器控制。
-activate = ["enter"]
-toggle_playback = ["space"]
-next = [">"]
-prev = ["<"]
-cycle_repeat_mode = ["r"]
-toggle_shuffle = ["s"]
-open_help = ["?"]
-quit = ["q"]
-
-[templates.runtime.scan]
-# 目录扫描开始时输出给 CLI 的提示。
-cli_start = "Scanning {{ source_label }}..."
-# 预热完成、即将进入 TUI 时输出给 CLI 的提示。
-cli_handoff = "Launching TUI, background scan continues..."
-# TUI 顶部活动任务条。
-tui_active = "Scanning {{ source_label }}... {{ indexed_count }} / {{ discovered_count }} · {{ current_item_name }}"
-# 扫描完成后短暂显示的任务摘要。
-tui_done = "Scan complete: {{ queued_count }} tracks indexed"
-# 扫描失败后短暂显示的任务摘要。
-tui_failed = "Scan failed: {{ error_message }}"
-
-
-# ---------------------------------------------------------------------------
-# 在线歌词（官方 lrclib provider；默认全部关闭，不访问外网）
-# 详见 docs/online-lyrics-lrclib.md
-# ---------------------------------------------------------------------------
 [library.lyrics]
-# 总开关：false 时不构造任何在线 provider（离线优先）。
+# 在线歌词总开关（默认离线优先）。
 online_enabled = false
-# 是否把 provider 请求/失败打到 tracing（可能含曲名；生产谨慎开启）。
 log_provider_calls = false
 
 [library.lyrics.providers.lrclib]
-# 单独启用 lrclib；须同时 online_enabled=true。
 enabled = false
-# 仅允许 http/https；禁止私网字面量 IP（loopback 仅本地 mock/调试）。
 base_url = "https://lrclib.net"
-# 单次请求超时（毫秒）。
 timeout_ms = 5000
 
-[library.organize]
-# 文件整理的基础目录。
-base_dir = "D:/Library"
-# 冲突处理策略。
-conflict_policy = "first_match"
+[playlists.ephemeral]
+default_ttl_seconds = 0
 
-[[library.organize.rules]]
-name = "default"
-priority = 0
-template = "{{ artist|sanitize }}/{{ album|default('Unknown Album')|sanitize }}/{{ title|sanitize }}"
+[playlists.ephemeral.visibility]
+path_file = false
+path_dir = true
+cwd_dir = true
 
-[playlists.smart.aimer]
-query = "artist:\"Aimer\""
-description = "All songs whose artist contains Aimer"
+[cli]
+# 帮助文案语言覆盖：zh-CN / en / ja（留空跟随系统环境）。
+# locale = "zh-CN"
+
+[tui]
+show_footer_hints = true
+mouse_enabled = true
+lyrics_resume_delay_ms = 3000
 
 [plugins]
-# 是否在 daemon 启动时加载 Wasm 插件。
+# 是否启用插件加载（v2.1 升级为 rquickjs 沙盒插件平台）。
 enabled = false
-# 插件目录：可为插件根目录（含 plugin.toml），或包含多个子插件的父目录。
 dirs = ["plugins"]
-# 每次 hook 调用的指令配额（fuel）。
-fuel = 1000000
-# 插件线性内存上限（字节）。
 max_memory_bytes = 16777216

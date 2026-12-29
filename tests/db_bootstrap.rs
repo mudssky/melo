@@ -1,54 +1,50 @@
-use sea_orm::{ConnectionTrait, Database, Statement};
-
 use melo::core::config::settings::Settings;
 use melo::core::db::bootstrap::DatabaseBootstrap;
+use melo::core::db::connection::connect;
+use sqlx::Row;
 use tempfile::tempdir;
 
 #[tokio::test]
-async fn db_init_runs_seaorm_migrations() {
+async fn db_init_runs_sqlx_migrations_with_wal_and_fts5() {
     let temp = tempdir().unwrap();
     let db_path = temp.path().join("melo.db");
 
     let settings = Settings::for_test(db_path.clone());
     DatabaseBootstrap::new(&settings).init().await.unwrap();
 
-    let database_url = format!(
-        "sqlite://{}?mode=rwc",
-        db_path.to_string_lossy().replace('\\', "/")
-    );
-    let connection = Database::connect(&database_url).await.unwrap();
-    let rows = connection
-        .query_all(Statement::from_string(
-            sea_orm::DatabaseBackend::Sqlite,
-            "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name".to_string(),
-        ))
+    let pool = connect(&settings).await.unwrap();
+    let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+        .fetch_one(&pool)
         .await
         .unwrap();
-    let tables = rows
-        .into_iter()
-        .map(|row| row.try_get::<String>("", "name").unwrap())
-        .collect::<Vec<_>>();
+    assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
 
     assert!(tables.contains(&"artists".to_string()));
     assert!(tables.contains(&"albums".to_string()));
     assert!(tables.contains(&"songs".to_string()));
+    assert!(tables.contains(&"songs_fts".to_string()));
     assert!(tables.contains(&"playlists".to_string()));
     assert!(tables.contains(&"playlist_entries".to_string()));
     assert!(tables.contains(&"artwork_refs".to_string()));
     assert!(tables.contains(&"player_sessions".to_string()));
     assert!(tables.contains(&"player_session_items".to_string()));
-    assert!(tables.contains(&"seaql_migrations".to_string()));
+    assert!(tables.contains(&"play_history".to_string()));
+    assert!(tables.contains(&"_sqlx_migrations".to_string()));
 
-    let playlist_columns = connection
-        .query_all(Statement::from_string(
-            sea_orm::DatabaseBackend::Sqlite,
-            "PRAGMA table_info(playlists)".to_string(),
-        ))
+    let rows = sqlx::query("PRAGMA table_info(playlists)")
+        .fetch_all(&pool)
         .await
-        .unwrap()
+        .unwrap();
+    let playlist_columns: Vec<String> = rows
         .into_iter()
-        .map(|row| row.try_get::<String>("", "name").unwrap())
-        .collect::<Vec<_>>();
+        .map(|row| row.try_get::<String, _>("name").unwrap())
+        .collect();
 
     assert!(playlist_columns.contains(&"kind".to_string()));
     assert!(playlist_columns.contains(&"source_kind".to_string()));

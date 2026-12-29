@@ -180,13 +180,13 @@ async fn artwork_cache_scan_full_thumb_range_and_missing() {
 
     // 无封面歌曲返回 404
     harness.seed_song("no-cover", "Artist", "Album", 2024).await;
-    let conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path()).unwrap();
-    let bare_id: i64 = conn
-        .query_row(
-            "SELECT id FROM songs WHERE title = ?1",
-            ["no-cover"],
-            |row| row.get(0),
-        )
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    let bare_id: i64 = sqlx::query_scalar("SELECT id FROM songs WHERE title = ?")
+        .bind("no-cover")
+        .fetch_one(&pool)
+        .await
         .unwrap();
     let missing_response = app
         .oneshot(

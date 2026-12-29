@@ -460,7 +460,6 @@ async fn run_loop(
     context: LaunchContext,
 ) -> MeloResult<()> {
     let settings = crate::core::config::settings::Settings::load().unwrap_or_default();
-    let renderer = crate::core::runtime_templates::RuntimeTemplateRenderer::default();
     let theme = crate::tui::theme::Theme::default();
     let mut keymap = crate::tui::keymap::Keymap::from_settings(&settings.tui.keymap)?;
     let mut click_tracker = crate::tui::mouse::ClickTracker::default();
@@ -579,8 +578,7 @@ async fn run_loop(
                 let status_lines = crate::tui::ui::playlist::render_status_lines(&app).join("\n");
 
                 if let Some(task_area) = layout.task_bar
-                    && let Some(text) =
-                        app.task_bar_text(&renderer, &settings, task_area.width as usize)
+                    && let Some(text) = app.task_bar_text(task_area.width as usize)
                 {
                     frame.render_widget(Paragraph::new(text), task_area);
                 }

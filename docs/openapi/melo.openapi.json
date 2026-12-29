@@ -138,70 +138,6 @@
         }
       }
     },
-    "/api/library/organize/apply": {
-      "post": {
-        "tags": [
-          "crate::api::library"
-        ],
-        "summary": "执行 organize（逐文件；失败进入 failed 列表，不中断整批）。",
-        "description": "# 参数\n- `state`：应用状态\n- `request`：organize 请求\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryOrganizeApplyResponse>>, ApiError>`：执行结果",
-        "operationId": "organize_apply",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LibraryOrganizeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "organize 已执行",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_LibraryOrganizeApplyResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/library/organize/preview": {
-      "post": {
-        "tags": [
-          "crate::api::library"
-        ],
-        "summary": "预览 organize 结果。",
-        "description": "# 参数\n- `state`：应用状态\n- `request`：organize 请求\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryOrganizePreviewResponse>>, ApiError>`：预览结果",
-        "operationId": "organize_preview",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LibraryOrganizeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "organize 预览",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_LibraryOrganizePreviewResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/library/recent": {
       "get": {
         "tags": [
@@ -2231,103 +2167,6 @@
         }
       }
     },
-    "/api/shares": {
-      "get": {
-        "tags": [
-          "crate::api::shares"
-        ],
-        "summary": "列出分享（admin，无明文）。",
-        "description": "# 参数\n- `state`：应用状态\n- `principal`：主体\n\n# 返回值\n- `Result<Json<ApiResponse<Vec<ShareListItem>>>, ApiError>`",
-        "operationId": "list",
-        "responses": {
-          "200": {
-            "description": "分享列表",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_Vec_ShareListItem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "无权限"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "crate::api::shares"
-        ],
-        "summary": "创建只读分享链接（admin）。",
-        "description": "# 参数\n- `state`：应用状态\n- `principal`：主体\n- `request`：创建体\n\n# 返回值\n- `Result<Json<ApiResponse<CreateShareResponse>>, ApiError>`",
-        "operationId": "create",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateShareRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "创建成功，token 仅此一次",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_CreateShareResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未认证"
-          },
-          "403": {
-            "description": "无权限"
-          }
-        }
-      }
-    },
-    "/api/shares/{id}": {
-      "delete": {
-        "tags": [
-          "crate::api::shares"
-        ],
-        "summary": "撤销分享（admin）。",
-        "description": "# 参数\n- `state`：应用状态\n- `principal`：主体\n- `id`：公开 id\n\n# 返回值\n- `Result<Json<ApiResponse<serde_json::Value>>, ApiError>`",
-        "operationId": "revoke",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "分享公开 id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "已撤销",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_Value"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "不存在"
-          }
-        }
-      }
-    },
     "/api/sources": {
       "get": {
         "tags": [
@@ -2413,60 +2252,6 @@
         }
       }
     },
-    "/api/system/clients": {
-      "get": {
-        "tags": [
-          "crate::api::system"
-        ],
-        "summary": "列出活跃客户端 presence。",
-        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Json<ApiResponse<ClientPresenceListResponse>>`：列表",
-        "operationId": "clients_list",
-        "responses": {
-          "200": {
-            "description": "在线客户端列表",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ClientPresenceListResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/system/clients/hello": {
-      "post": {
-        "tags": [
-          "crate::api::system"
-        ],
-        "summary": "登记或刷新客户端 presence。",
-        "description": "# 参数\n- `state`：应用状态\n- `headers`：可选 User-Agent\n- `request`：hello 体\n\n# 返回值\n- `Json<ApiResponse<ClientPresenceItem>>`：登记后的快照",
-        "operationId": "clients_hello",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ClientHelloRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "presence 已登记",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_ClientPresenceItem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/system/config": {
       "get": {
         "tags": [
@@ -2519,12 +2304,12 @@
         "tags": [
           "crate::api::system"
         ],
-        "summary": "返回当前 token 对应角色，供 Web 藏写入口。",
-        "description": "# 参数\n- `state`：应用状态\n- `principal`：中间件注入的主体\n\n# 返回值\n- `Json<ApiResponse<MeResponse>>`：角色信息",
+        "summary": "返回当前鉴权状态。",
+        "description": "# 参数\n- `state`：应用状态\n- `principal`：中间件注入的主体\n\n# 返回值\n- `Json<ApiResponse<MeResponse>>`：鉴权状态",
         "operationId": "me",
         "responses": {
           "200": {
-            "description": "当前鉴权主体",
+            "description": "当前鉴权状态",
             "content": {
               "application/json": {
                 "schema": {
@@ -2887,172 +2672,6 @@
           }
         }
       },
-      "ApiResponse_ClientPresenceItem": {
-        "type": "object",
-        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
-        "required": [
-          "code",
-          "msg"
-        ],
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32",
-            "description": "业务错误码，`0` 表示成功。"
-          },
-          "data": {
-            "type": "object",
-            "description": "在线客户端列表项。",
-            "required": [
-              "client_id",
-              "last_seen_age_ms",
-              "holds_output_lock"
-            ],
-            "properties": {
-              "client_id": {
-                "type": "string",
-                "description": "客户端 ID。"
-              },
-              "holds_output_lock": {
-                "type": "boolean",
-                "description": "是否持有服务器出声锁。"
-              },
-              "last_seen_age_ms": {
-                "type": "integer",
-                "format": "int64",
-                "description": "距上次心跳的毫秒数。",
-                "minimum": 0
-              },
-              "mode": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "播放模式。"
-              },
-              "name": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "自报名称。"
-              },
-              "user_agent_short": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "User-Agent 短摘要。"
-              }
-            }
-          },
-          "msg": {
-            "type": "string",
-            "description": "对调用方稳定的文本消息。"
-          }
-        }
-      },
-      "ApiResponse_ClientPresenceListResponse": {
-        "type": "object",
-        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
-        "required": [
-          "code",
-          "msg"
-        ],
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32",
-            "description": "业务错误码，`0` 表示成功。"
-          },
-          "data": {
-            "type": "object",
-            "description": "在线客户端列表响应。",
-            "required": [
-              "items"
-            ],
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ClientPresenceItem"
-                },
-                "description": "活跃客户端（未过 TTL）。"
-              }
-            }
-          },
-          "msg": {
-            "type": "string",
-            "description": "对调用方稳定的文本消息。"
-          }
-        }
-      },
-      "ApiResponse_CreateShareResponse": {
-        "type": "object",
-        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
-        "required": [
-          "code",
-          "msg"
-        ],
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32",
-            "description": "业务错误码，`0` 表示成功。"
-          },
-          "data": {
-            "type": "object",
-            "description": "创建分享响应（含一次性明文 token）。",
-            "required": [
-              "id",
-              "token",
-              "url_hint",
-              "scope_kind",
-              "expires_at"
-            ],
-            "properties": {
-              "expires_at": {
-                "type": "string",
-                "description": "过期时间。"
-              },
-              "id": {
-                "type": "string",
-                "description": "公开 id。"
-              },
-              "label": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "标签。"
-              },
-              "scope_kind": {
-                "type": "string",
-                "description": "范围。"
-              },
-              "scope_ref": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "范围引用。"
-              },
-              "token": {
-                "type": "string",
-                "description": "明文 token（仅创建时返回）。"
-              },
-              "url_hint": {
-                "type": "string",
-                "description": "建议的分享 URL 片段（host 由客户端拼）。"
-              }
-            }
-          },
-          "msg": {
-            "type": "string",
-            "description": "对调用方稳定的文本消息。"
-          }
-        }
-      },
       "ApiResponse_DaemonStatusResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3255,93 +2874,6 @@
                   "$ref": "#/components/schemas/TimedLyricLineResponse"
                 },
                 "description": "时间轴歌词。"
-              }
-            }
-          },
-          "msg": {
-            "type": "string",
-            "description": "对调用方稳定的文本消息。"
-          }
-        }
-      },
-      "ApiResponse_LibraryOrganizeApplyResponse": {
-        "type": "object",
-        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
-        "required": [
-          "code",
-          "msg"
-        ],
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32",
-            "description": "业务错误码，`0` 表示成功。"
-          },
-          "data": {
-            "type": "object",
-            "description": "organize 执行响应。",
-            "required": [
-              "applied",
-              "skipped",
-              "failed"
-            ],
-            "properties": {
-              "applied": {
-                "type": "integer",
-                "description": "实际移动成功数。",
-                "minimum": 0
-              },
-              "failed": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/LibraryOrganizeFailureItem"
-                },
-                "description": "文件级失败列表。"
-              },
-              "skipped": {
-                "type": "integer",
-                "description": "跳过数。",
-                "minimum": 0
-              }
-            }
-          },
-          "msg": {
-            "type": "string",
-            "description": "对调用方稳定的文本消息。"
-          }
-        }
-      },
-      "ApiResponse_LibraryOrganizePreviewResponse": {
-        "type": "object",
-        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
-        "required": [
-          "code",
-          "msg"
-        ],
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32",
-            "description": "业务错误码，`0` 表示成功。"
-          },
-          "data": {
-            "type": "object",
-            "description": "organize 预览响应。",
-            "required": [
-              "items",
-              "summary"
-            ],
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/LibraryOrganizePreviewItem"
-                },
-                "description": "预览行列表。"
-              },
-              "summary": {
-                "$ref": "#/components/schemas/LibraryOrganizeSummary",
-                "description": "汇总统计。"
               }
             }
           },
@@ -3605,33 +3137,19 @@
           },
           "data": {
             "type": "object",
-            "description": "当前鉴权主体（角色）响应。",
+            "description": "当前鉴权主体响应。",
             "required": [
-              "role",
+              "authenticated",
               "auth_enabled"
             ],
             "properties": {
               "auth_enabled": {
                 "type": "boolean",
-                "description": "是否启用了鉴权。"
+                "description": "是否启用了远端 Bearer Token 鉴权。"
               },
-              "role": {
-                "type": "string",
-                "description": "当前角色：`admin` 或 `listener`；鉴权关闭时为 `admin`。"
-              },
-              "share_id": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "分享链 id（非分享主体时为 null）。"
-              },
-              "share_scope": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "分享 scope kind。"
+              "authenticated": {
+                "type": "boolean",
+                "description": "当前是否已通过鉴权（个人模式恒为 true）。"
               }
             }
           },
@@ -4725,83 +4243,6 @@
           }
         }
       },
-      "ApiResponse_Vec_ShareListItem": {
-        "type": "object",
-        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
-        "required": [
-          "code",
-          "msg"
-        ],
-        "properties": {
-          "code": {
-            "type": "integer",
-            "format": "int32",
-            "description": "业务错误码，`0` 表示成功。"
-          },
-          "data": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "description": "列表项（无明文 token）。",
-              "required": [
-                "id",
-                "scope_kind",
-                "expires_at",
-                "created_at",
-                "use_count"
-              ],
-              "properties": {
-                "created_at": {
-                  "type": "string",
-                  "description": "创建时间。"
-                },
-                "expires_at": {
-                  "type": "string",
-                  "description": "过期。"
-                },
-                "id": {
-                  "type": "string",
-                  "description": "公开 id。"
-                },
-                "label": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "标签。"
-                },
-                "revoked_at": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "撤销时间。"
-                },
-                "scope_kind": {
-                  "type": "string",
-                  "description": "范围。"
-                },
-                "scope_ref": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "范围引用。"
-                },
-                "use_count": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "使用次数。"
-                }
-              }
-            }
-          },
-          "msg": {
-            "type": "string",
-            "description": "对调用方稳定的文本消息。"
-          }
-        }
-      },
       "ArtworkRefSnapshot": {
         "type": "object",
         "description": "当前曲目封面引用快照。",
@@ -4869,178 +4310,6 @@
           "runtime": {
             "$ref": "#/components/schemas/PlaybackRuntimeSnapshot",
             "description": "初始化时的播放运行时快照。"
-          }
-        }
-      },
-      "ClientHelloRequest": {
-        "type": "object",
-        "description": "客户端 hello 请求体。",
-        "required": [
-          "client_id"
-        ],
-        "properties": {
-          "client_id": {
-            "type": "string",
-            "description": "客户端 ID（UUID 等）。"
-          },
-          "mode": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "播放模式：`local` / `remote`。"
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "自报名称。"
-          }
-        }
-      },
-      "ClientPresenceItem": {
-        "type": "object",
-        "description": "在线客户端列表项。",
-        "required": [
-          "client_id",
-          "last_seen_age_ms",
-          "holds_output_lock"
-        ],
-        "properties": {
-          "client_id": {
-            "type": "string",
-            "description": "客户端 ID。"
-          },
-          "holds_output_lock": {
-            "type": "boolean",
-            "description": "是否持有服务器出声锁。"
-          },
-          "last_seen_age_ms": {
-            "type": "integer",
-            "format": "int64",
-            "description": "距上次心跳的毫秒数。",
-            "minimum": 0
-          },
-          "mode": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "播放模式。"
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "自报名称。"
-          },
-          "user_agent_short": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "User-Agent 短摘要。"
-          }
-        }
-      },
-      "ClientPresenceListResponse": {
-        "type": "object",
-        "description": "在线客户端列表响应。",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ClientPresenceItem"
-            },
-            "description": "活跃客户端（未过 TTL）。"
-          }
-        }
-      },
-      "CreateShareRequest": {
-        "type": "object",
-        "description": "创建分享请求。",
-        "required": [
-          "scope"
-        ],
-        "properties": {
-          "label": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "可选标签。"
-          },
-          "scope": {
-            "type": "string",
-            "description": "`library` 或 `playlist`。"
-          },
-          "scope_ref": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "playlist 名（scope=playlist 时必填）。"
-          },
-          "ttl_hours": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int32",
-            "description": "有效小时数，默认 24。",
-            "minimum": 0
-          }
-        }
-      },
-      "CreateShareResponse": {
-        "type": "object",
-        "description": "创建分享响应（含一次性明文 token）。",
-        "required": [
-          "id",
-          "token",
-          "url_hint",
-          "scope_kind",
-          "expires_at"
-        ],
-        "properties": {
-          "expires_at": {
-            "type": "string",
-            "description": "过期时间。"
-          },
-          "id": {
-            "type": "string",
-            "description": "公开 id。"
-          },
-          "label": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "标签。"
-          },
-          "scope_kind": {
-            "type": "string",
-            "description": "范围。"
-          },
-          "scope_ref": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "范围引用。"
-          },
-          "token": {
-            "type": "string",
-            "description": "明文 token（仅创建时返回）。"
-          },
-          "url_hint": {
-            "type": "string",
-            "description": "建议的分享 URL 片段（host 由客户端拼）。"
           }
         }
       },
@@ -5268,176 +4537,6 @@
               "$ref": "#/components/schemas/TimedLyricLineResponse"
             },
             "description": "时间轴歌词。"
-          }
-        }
-      },
-      "LibraryOrganizeApplyResponse": {
-        "type": "object",
-        "description": "organize 执行响应。",
-        "required": [
-          "applied",
-          "skipped",
-          "failed"
-        ],
-        "properties": {
-          "applied": {
-            "type": "integer",
-            "description": "实际移动成功数。",
-            "minimum": 0
-          },
-          "failed": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LibraryOrganizeFailureItem"
-            },
-            "description": "文件级失败列表。"
-          },
-          "skipped": {
-            "type": "integer",
-            "description": "跳过数。",
-            "minimum": 0
-          }
-        }
-      },
-      "LibraryOrganizeFailureItem": {
-        "type": "object",
-        "description": "organize 单文件失败。",
-        "required": [
-          "song_id",
-          "source_path",
-          "target_path",
-          "error"
-        ],
-        "properties": {
-          "error": {
-            "type": "string",
-            "description": "错误原因。"
-          },
-          "song_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "歌曲 ID。"
-          },
-          "source_path": {
-            "type": "string",
-            "description": "源路径。"
-          },
-          "target_path": {
-            "type": "string",
-            "description": "目标路径。"
-          }
-        }
-      },
-      "LibraryOrganizePreviewItem": {
-        "type": "object",
-        "description": "organize 预览行。",
-        "required": [
-          "song_id",
-          "rule_name",
-          "source_path",
-          "target_path",
-          "conflict",
-          "skipped"
-        ],
-        "properties": {
-          "conflict": {
-            "type": "boolean",
-            "description": "目标已存在冲突。"
-          },
-          "rule_name": {
-            "type": "string",
-            "description": "命中规则名。"
-          },
-          "skipped": {
-            "type": "boolean",
-            "description": "无需移动（同路径或源缺失）。"
-          },
-          "song_id": {
-            "type": "integer",
-            "format": "int64",
-            "description": "歌曲 ID。"
-          },
-          "source_path": {
-            "type": "string",
-            "description": "原始路径。"
-          },
-          "target_path": {
-            "type": "string",
-            "description": "目标路径。"
-          }
-        }
-      },
-      "LibraryOrganizePreviewResponse": {
-        "type": "object",
-        "description": "organize 预览响应。",
-        "required": [
-          "items",
-          "summary"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LibraryOrganizePreviewItem"
-            },
-            "description": "预览行列表。"
-          },
-          "summary": {
-            "$ref": "#/components/schemas/LibraryOrganizeSummary",
-            "description": "汇总统计。"
-          }
-        }
-      },
-      "LibraryOrganizeRequest": {
-        "type": "object",
-        "description": "organize 请求体。",
-        "properties": {
-          "rule": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "可选：仅保留命中该规则名的预览行。"
-          },
-          "song_id": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "可选：仅处理指定歌曲。"
-          }
-        }
-      },
-      "LibraryOrganizeSummary": {
-        "type": "object",
-        "description": "organize 预览汇总。",
-        "required": [
-          "total",
-          "movable",
-          "conflicts",
-          "skipped"
-        ],
-        "properties": {
-          "conflicts": {
-            "type": "integer",
-            "description": "冲突行数。",
-            "minimum": 0
-          },
-          "movable": {
-            "type": "integer",
-            "description": "可移动行数（无冲突且不跳过）。",
-            "minimum": 0
-          },
-          "skipped": {
-            "type": "integer",
-            "description": "跳过行数。",
-            "minimum": 0
-          },
-          "total": {
-            "type": "integer",
-            "description": "预览总行数。",
-            "minimum": 0
           }
         }
       },
@@ -5786,33 +4885,19 @@
       },
       "MeResponse": {
         "type": "object",
-        "description": "当前鉴权主体（角色）响应。",
+        "description": "当前鉴权主体响应。",
         "required": [
-          "role",
+          "authenticated",
           "auth_enabled"
         ],
         "properties": {
           "auth_enabled": {
             "type": "boolean",
-            "description": "是否启用了鉴权。"
+            "description": "是否启用了远端 Bearer Token 鉴权。"
           },
-          "role": {
-            "type": "string",
-            "description": "当前角色：`admin` 或 `listener`；鉴权关闭时为 `admin`。"
-          },
-          "share_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "分享链 id（非分享主体时为 null）。"
-          },
-          "share_scope": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "分享 scope kind。"
+          "authenticated": {
+            "type": "boolean",
+            "description": "当前是否已通过鉴权（个人模式恒为 true）。"
           }
         }
       },
@@ -6840,61 +5925,6 @@
           "target": {
             "type": "string",
             "description": "目标位置：纯数字表示绝对秒，`+N`/`-N` 表示相对偏移，支持 `s`/`m` 后缀。"
-          }
-        }
-      },
-      "ShareListItem": {
-        "type": "object",
-        "description": "列表项（无明文 token）。",
-        "required": [
-          "id",
-          "scope_kind",
-          "expires_at",
-          "created_at",
-          "use_count"
-        ],
-        "properties": {
-          "created_at": {
-            "type": "string",
-            "description": "创建时间。"
-          },
-          "expires_at": {
-            "type": "string",
-            "description": "过期。"
-          },
-          "id": {
-            "type": "string",
-            "description": "公开 id。"
-          },
-          "label": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "标签。"
-          },
-          "revoked_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "撤销时间。"
-          },
-          "scope_kind": {
-            "type": "string",
-            "description": "范围。"
-          },
-          "scope_ref": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "范围引用。"
-          },
-          "use_count": {
-            "type": "integer",
-            "format": "int64",
-            "description": "使用次数。"
           }
         }
       },

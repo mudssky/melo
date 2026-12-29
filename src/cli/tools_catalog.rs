@@ -610,26 +610,6 @@ fn library_tools() -> Vec<ToolSpec> {
             t.needs_daemon = true;
             t
         },
-        {
-            let mut t = tool(
-                "library.organize",
-                "melo library organize --preview|--apply --yes",
-                "Preview (default) or apply library file organization; apply requires --yes",
-            );
-            t.args = vec![
-                ArgSpec::new("preview", "bool", false),
-                ArgSpec::new("apply", "bool", false),
-                ArgSpec::new("yes", "bool", false),
-                ArgSpec::new("song", "i64", false),
-                ArgSpec::new("rule", "string", false),
-            ];
-            t.openapi_path = Some("/api/library/organize/preview".into());
-            t.http_method = Some("POST".into());
-            t.needs_daemon = true;
-            t.side_effects = vec!["may_rename_files".into()];
-            t.danger_level = DangerLevel::Mutates;
-            t
-        },
     ]
 }
 

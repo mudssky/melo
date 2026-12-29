@@ -99,11 +99,11 @@ about = "设置循环模式为 off/one/all"
 about = "用 true/false 或 on/off 开关随机播放"
 
 [cli.library]
-about = "扫描、查看与整理媒体库内容"
-long_about = "扫描、查看与整理媒体库内容；入库扫描与文件整理预览分开。"
+about = "扫描与查看媒体库内容"
+long_about = "扫描、检索并查看本地音乐库的元数据、歌词与封面。"
 after_help = """示例:
   melo library scan D:/Music
-  melo library organize --preview"""
+  melo library search Aimer"""
 
 [cli.library.scan]
 about = "扫描目录并入库"

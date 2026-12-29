@@ -152,22 +152,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/system/me", axum::routing::get(crate::api::system::me))
         .route(
-            "/api/system/clients",
-            axum::routing::get(crate::api::system::clients_list),
-        )
-        .route(
-            "/api/system/clients/hello",
-            axum::routing::post(crate::api::system::clients_hello),
-        )
-        .route(
-            "/api/shares",
-            axum::routing::get(crate::api::shares::list).post(crate::api::shares::create),
-        )
-        .route(
-            "/api/shares/{id}",
-            axum::routing::delete(crate::api::shares::revoke),
-        )
-        .route(
             "/api/player/status",
             axum::routing::get(crate::api::player::status),
         )
@@ -356,14 +340,6 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/library/recent",
             axum::routing::get(crate::api::library::list_recent),
-        )
-        .route(
-            "/api/library/organize/preview",
-            axum::routing::post(crate::api::library::organize_preview),
-        )
-        .route(
-            "/api/library/organize/apply",
-            axum::routing::post(crate::api::library::organize_apply),
         )
         .route(
             "/api/library/artwork/{owner_kind}/{owner_id}",

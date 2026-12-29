@@ -1,11 +1,12 @@
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, Set,
-};
+use async_trait::async_trait;
 use serde::Serialize;
+use sqlx::{QueryBuilder, Row};
 
+use crate::core::db::connection::DbPool;
+use crate::core::db::traits::PlayerSessionStoreTrait;
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::{PlaybackState, QueueItem, RepeatMode};
 
@@ -45,32 +46,19 @@ pub struct PlayerSessionIntegrity {
     pub detail: String,
 }
 
-/// 播放会话持久化仓储。
+/// 播放会话持久化仓储（基于 `sqlx` SQLite）。
 #[derive(Clone)]
 pub struct PlayerSessionStore {
-    db: DatabaseConnection,
+    db: DbPool,
 }
 
 impl PlayerSessionStore {
     /// 创建新的播放器会话仓储。
-    ///
-    /// # 参数
-    /// - `db`：数据库连接
-    ///
-    /// # 返回值
-    /// - `Self`：播放器会话仓储
-    pub fn new(db: DatabaseConnection) -> Self {
+    pub fn new(db: DbPool) -> Self {
         Self { db }
     }
 
     /// 判断当前会话是否值得落盘。
-    ///
-    /// # 参数
-    /// - `previous`：上一次成功落盘的会话
-    /// - `current`：当前待持久化会话
-    ///
-    /// # 返回值
-    /// - `bool`：是否应该持久化
     pub fn should_persist(
         &self,
         previous: Option<&PersistedPlayerSession>,
@@ -92,63 +80,63 @@ impl PlayerSessionStore {
             }
     }
 
-    /// 保存当前播放器会话。
-    ///
-    /// # 参数
-    /// - `session`：待保存的播放器会话
-    ///
-    /// # 返回值
-    /// - `MeloResult<()>`：持久化结果
+    /// 在单个事务中原子保存当前播放器会话。
     pub async fn save(&self, session: &PersistedPlayerSession) -> MeloResult<()> {
-        use crate::core::db::entities::{player_session_items, player_sessions};
-
-        player_session_items::Entity::delete_many()
-            .exec(&self.db)
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        player_sessions::Entity::delete_many()
-            .exec(&self.db)
+        let mut tx = self
+            .db
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
-        let header = player_sessions::ActiveModel {
-            playback_state: Set(session.playback_state.as_str().to_string()),
-            queue_index: Set(session.queue_index.map(|value| value as i64)),
-            position_seconds: Set(session.position_seconds),
-            repeat_mode: Set(session.repeat_mode.as_str().to_string()),
-            shuffle_enabled: Set(session.shuffle_enabled),
-            updated_at: Set(current_timestamp_string()),
-            ..Default::default()
-        }
-        .insert(&self.db)
+        sqlx::query("DELETE FROM player_session_items")
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        sqlx::query("DELETE FROM player_sessions")
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let header_id = sqlx::query(
+            "INSERT INTO player_sessions
+             (playback_state, queue_index, position_seconds, repeat_mode, shuffle_enabled, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(session.playback_state.as_str())
+        .bind(session.queue_index.map(|value| value as i64))
+        .bind(session.position_seconds)
+        .bind(session.repeat_mode.as_str())
+        .bind(session.shuffle_enabled)
+        .bind(current_timestamp_string())
+        .execute(&mut *tx)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(|err| MeloError::Message(err.to_string()))?
+        .last_insert_rowid();
 
         for (position, item) in session.queue.iter().enumerate() {
-            player_session_items::ActiveModel {
-                session_id: Set(header.id),
-                position: Set(position as i64),
-                song_id: Set(item.song_id),
-                path: Set(item.path.clone()),
-                title: Set(item.title.clone()),
-                duration_seconds: Set(item.duration_seconds),
-                ..Default::default()
-            }
-            .insert(&self.db)
+            sqlx::query(
+                "INSERT INTO player_session_items
+                 (session_id, position, song_id, path, title, duration_seconds)
+                 VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(header_id)
+            .bind(position as i64)
+            .bind(item.song_id)
+            .bind(&item.path)
+            .bind(&item.title)
+            .bind(item.duration_seconds)
+            .execute(&mut *tx)
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
         }
 
+        tx.commit()
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
         Ok(())
     }
 
     /// 读取最近一次持久化的播放器会话，并过滤已不存在的曲目。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `MeloResult<Option<PersistedPlayerSession>>`：读取结果
     pub async fn load(&self) -> MeloResult<Option<PersistedPlayerSession>> {
         let Some(raw) = self.load_raw().await? else {
             return Ok(None);
@@ -157,12 +145,6 @@ impl PlayerSessionStore {
     }
 
     /// 检查持久化会话完整性，不修改库内容。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `MeloResult<PlayerSessionIntegrity>`：完整性报告
     pub async fn check_integrity(&self) -> MeloResult<PlayerSessionIntegrity> {
         let Some(raw) = self.load_raw().await? else {
             return Ok(PlayerSessionIntegrity {
@@ -209,55 +191,73 @@ impl PlayerSessionStore {
     }
 
     /// 读取未过滤的原始会话快照。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `MeloResult<Option<PersistedPlayerSession>>`：原始会话
     async fn load_raw(&self) -> MeloResult<Option<PersistedPlayerSession>> {
-        use crate::core::db::entities::{player_session_items, player_sessions};
-
-        let Some(header) = player_sessions::Entity::find()
-            .one(&self.db)
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?
+        let Some(header) = sqlx::query(
+            "SELECT id, playback_state, queue_index, position_seconds, repeat_mode, shuffle_enabled
+             FROM player_sessions
+             LIMIT 1",
+        )
+        .fetch_optional(&self.db)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?
         else {
             return Ok(None);
         };
 
-        let items = player_session_items::Entity::find()
-            .filter(player_session_items::Column::SessionId.eq(header.id))
-            .order_by_asc(player_session_items::Column::Position)
-            .all(&self.db)
-            .await
+        let header_id: i64 = header
+            .try_get("id")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let playback_state_text: String = header
+            .try_get("playback_state")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let queue_index: Option<i64> = header
+            .try_get("queue_index")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let position_seconds: Option<f64> = header
+            .try_get("position_seconds")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let repeat_mode_text: String = header
+            .try_get("repeat_mode")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let shuffle_enabled: bool = header
+            .try_get("shuffle_enabled")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let rows = sqlx::query(
+            "SELECT song_id, path, title, duration_seconds
+             FROM player_session_items
+             WHERE session_id = ?
+             ORDER BY position ASC",
+        )
+        .bind(header_id)
+        .fetch_all(&self.db)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let queue = rows
+            .into_iter()
+            .map(|row| {
+                Ok(QueueItem {
+                    song_id: row.try_get("song_id")?,
+                    path: row.try_get("path")?,
+                    title: row.try_get("title")?,
+                    duration_seconds: row.try_get("duration_seconds")?,
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
         Ok(Some(PersistedPlayerSession {
-            playback_state: parse_playback_state(&header.playback_state),
-            queue_index: header.queue_index.map(|value| value as usize),
-            position_seconds: header.position_seconds,
-            repeat_mode: parse_repeat_mode(&header.repeat_mode),
-            shuffle_enabled: header.shuffle_enabled,
-            queue: items
-                .into_iter()
-                .map(|item| QueueItem {
-                    song_id: item.song_id,
-                    path: item.path,
-                    title: item.title,
-                    duration_seconds: item.duration_seconds,
-                })
-                .collect(),
+            playback_state: parse_playback_state(&playback_state_text),
+            queue_index: queue_index.map(|value| value as usize),
+            position_seconds,
+            repeat_mode: parse_repeat_mode(&repeat_mode_text),
+            shuffle_enabled,
+            queue,
         }))
     }
 
     /// 过滤不存在的 song，并修正索引/进度。
-    ///
-    /// # 参数
-    /// - `session`：原始会话
-    ///
-    /// # 返回值
-    /// - `MeloResult<PersistedPlayerSession>`：清洗后的会话
     async fn sanitize_session(
         &self,
         session: PersistedPlayerSession,
@@ -300,35 +300,31 @@ impl PlayerSessionStore {
     }
 
     /// 返回队列中仍存在于 songs 表的 song_id 集合。
-    ///
-    /// # 参数
-    /// - `queue`：待检查队列
-    ///
-    /// # 返回值
-    /// - `MeloResult<HashSet<i64>>`：仍存在的 song_id
     async fn existing_song_ids(&self, queue: &[QueueItem]) -> MeloResult<HashSet<i64>> {
-        use crate::core::db::entities::songs;
-
         if queue.is_empty() {
             return Ok(HashSet::new());
         }
 
-        let ids = queue.iter().map(|item| item.song_id).collect::<Vec<_>>();
-        let models = songs::Entity::find()
-            .filter(songs::Column::Id.is_in(ids))
-            .all(&self.db)
+        let mut qb = QueryBuilder::<sqlx::Sqlite>::new("SELECT id FROM songs WHERE id IN (");
+        let mut separated = qb.separated(", ");
+        for item in queue {
+            separated.push_bind(item.song_id);
+        }
+        separated.push_unseparated(")");
+
+        let rows = qb
+            .build()
+            .fetch_all(&self.db)
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
-        Ok(models.into_iter().map(|model| model.id).collect())
+
+        rows.into_iter()
+            .map(|row| row.try_get::<i64, _>("id"))
+            .collect::<Result<HashSet<_>, sqlx::Error>>()
+            .map_err(|err| MeloError::Message(err.to_string()))
     }
 
     /// 返回队列中已从 songs 表消失的 song_id。
-    ///
-    /// # 参数
-    /// - `queue`：待检查队列
-    ///
-    /// # 返回值
-    /// - `MeloResult<Vec<i64>>`：缺失 song_id（保持队列顺序、去重）
     async fn missing_song_ids(&self, queue: &[QueueItem]) -> MeloResult<Vec<i64>> {
         let existing = self.existing_song_ids(queue).await?;
         let mut missing = Vec::new();
@@ -343,13 +339,21 @@ impl PlayerSessionStore {
     }
 }
 
-/// 将持久化字符串状态还原为领域层播放状态。
-///
-/// # 参数
-/// - `value`：数据库中的状态字符串
-///
-/// # 返回值
-/// - `PlaybackState`：解析后的播放状态
+#[async_trait]
+impl PlayerSessionStoreTrait for PlayerSessionStore {
+    async fn save(&self, session: &PersistedPlayerSession) -> MeloResult<()> {
+        Self::save(self, session).await
+    }
+
+    async fn load(&self) -> MeloResult<Option<PersistedPlayerSession>> {
+        Self::load(self).await
+    }
+
+    async fn check_integrity(&self) -> MeloResult<PlayerSessionIntegrity> {
+        Self::check_integrity(self).await
+    }
+}
+
 fn parse_playback_state(value: &str) -> PlaybackState {
     match value {
         "idle" => PlaybackState::Idle,
@@ -361,13 +365,6 @@ fn parse_playback_state(value: &str) -> PlaybackState {
     }
 }
 
-/// 将持久化字符串还原为循环模式。
-///
-/// # 参数
-/// - `value`：数据库中的模式字符串
-///
-/// # 返回值
-/// - `RepeatMode`：解析后的循环模式
 fn parse_repeat_mode(value: &str) -> RepeatMode {
     match value {
         "one" => RepeatMode::One,
@@ -376,13 +373,6 @@ fn parse_repeat_mode(value: &str) -> RepeatMode {
     }
 }
 
-/// 生成用于落盘的时间戳字符串。
-///
-/// # 参数
-/// - 无
-///
-/// # 返回值
-/// - `String`：当前时间戳字符串
 fn current_timestamp_string() -> String {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

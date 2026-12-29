@@ -86,31 +86,42 @@ async fn execute_query_respects_limit_and_returns_rows() {
     let settings = Settings::for_test(db_path.clone());
     DatabaseBootstrap::new(&settings).init().await.unwrap();
 
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    conn.execute(
+    let pool = crate::core::db::connection::connect(&settings)
+        .await
+        .unwrap();
+    let artist_id = sqlx::query(
         "INSERT INTO artists (name, sort_name, search_name, created_at, updated_at) VALUES ('Aimer', 'Aimer', 'aimer', '1', '1')",
-        [],
     )
-    .unwrap();
-    let artist_id = conn.last_insert_rowid();
-    conn.execute(
-        "INSERT INTO albums (title, album_artist_id, year, source_dir, created_at, updated_at) VALUES ('Brave Shine', ?1, 2015, NULL, '1', '1')",
-        rusqlite::params![artist_id],
+    .execute(&pool)
+    .await
+    .unwrap()
+    .last_insert_rowid();
+    let album_id = sqlx::query(
+        "INSERT INTO albums (title, album_artist_id, year, source_dir, created_at, updated_at) VALUES ('Brave Shine', ?, 2015, NULL, '1', '1')",
     )
-    .unwrap();
-    let album_id = conn.last_insert_rowid();
+    .bind(artist_id)
+    .execute(&pool)
+    .await
+    .unwrap()
+    .last_insert_rowid();
     for title in ["One", "Two", "Three"] {
-        conn.execute(
+        sqlx::query(
             "INSERT INTO songs (path, title, artist_id, album_id, track_no, disc_no, duration_seconds, genre, lyrics, lyrics_source_kind, lyrics_source_path, lyrics_format, lyrics_updated_at, format, bitrate, sample_rate, bit_depth, channels, file_size, file_mtime, added_at, scanned_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, 1, 1, 180.0, NULL, NULL, 'none', NULL, NULL, NULL, 'flac', NULL, NULL, NULL, NULL, 0, 0, '1', '1', '1')",
-            rusqlite::params![format!("/tmp/{title}.flac"), title, artist_id, album_id],
+             VALUES (?, ?, ?, ?, 1, 1, 180.0, NULL, NULL, 'none', NULL, NULL, NULL, 'flac', NULL, NULL, NULL, NULL, 0, 0, '1', '1', '1')",
         )
+        .bind(format!("/tmp/{title}.flac"))
+        .bind(title)
+        .bind(artist_id)
+        .bind(album_id)
+        .execute(&pool)
+        .await
         .unwrap();
     }
-    drop(conn);
+    pool.close().await;
 
-    let result =
-        execute_readonly_query(&db_path, "SELECT title FROM songs ORDER BY title", 2).unwrap();
+    let result = execute_readonly_query(&db_path, "SELECT title FROM songs ORDER BY title", 2)
+        .await
+        .unwrap();
     assert_eq!(result["count"], 2);
     assert_eq!(result["truncated"], true);
     assert_eq!(result["rows"][0]["title"], "One");

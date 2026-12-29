@@ -39,7 +39,6 @@ pub async fn run_prepared(prepared: crate::cli::global_flags::PreparedArgs) -> M
                 crate::core::logging::LogComponent::Cli,
                 &prepared.logging,
             );
-            let renderer = crate::core::runtime_templates::RuntimeTemplateRenderer::default();
             let launch_cwd = std::env::current_dir()
                 .map_err(|err| crate::core::error::MeloError::Message(err.to_string()))?;
             let launch_cwd_text = launch_cwd_text(&launch_cwd);
@@ -75,17 +74,13 @@ pub async fn run_prepared(prepared: crate::cli::global_flags::PreparedArgs) -> M
                         ..
                     } => (None, Some("Continuing current playback".to_string())),
                     crate::cli::launch::DefaultLaunchDecision::OpenLaunchCwd { launch_cwd } => {
-                        if let Some(line) =
-                            render_scan_cli_lines(&renderer, &settings, &launch_cwd).first()
-                        {
+                        if let Some(line) = render_scan_cli_lines(&launch_cwd).first() {
                             println!("{line}");
                         }
                         let opened = crate::cli::client::ApiClient::new(base_url.clone())
                             .open_target(launch_cwd.clone(), "cwd_dir")
                             .await?;
-                        if let Some(line) =
-                            render_scan_cli_lines(&renderer, &settings, &opened.source_label).get(1)
-                        {
+                        if let Some(line) = render_scan_cli_lines(&opened.source_label).get(1) {
                             println!("{line}");
                         }
                         (Some(opened.source_label), None)
@@ -112,7 +107,6 @@ pub async fn run_prepared(prepared: crate::cli::global_flags::PreparedArgs) -> M
                 crate::core::logging::LogComponent::Cli,
                 &prepared.logging,
             );
-            let renderer = crate::core::runtime_templates::RuntimeTemplateRenderer::default();
             let (base_url, source_label) = {
                 let _mirror = if prepared.logging.verbose {
                     Some(crate::core::logging::attach_daemon_log_mirror(
@@ -141,7 +135,7 @@ pub async fn run_prepared(prepared: crate::cli::global_flags::PreparedArgs) -> M
                     "path_file"
                 };
                 if mode == "path_dir"
-                    && let Some(line) = render_scan_cli_lines(&renderer, &settings, &target).first()
+                    && let Some(line) = render_scan_cli_lines(&target).first()
                 {
                     println!("{line}");
                 }
@@ -149,8 +143,7 @@ pub async fn run_prepared(prepared: crate::cli::global_flags::PreparedArgs) -> M
                     .open_target(target, mode)
                     .await?;
                 if mode == "path_dir"
-                    && let Some(line) =
-                        render_scan_cli_lines(&renderer, &settings, &opened.source_label).get(1)
+                    && let Some(line) = render_scan_cli_lines(&opened.source_label).get(1)
                 {
                     println!("{line}");
                 }
@@ -405,9 +398,7 @@ async fn run_clap(
                         return Err(print_unavailable_and_error(&reason, &hint));
                     }
                 },
-                LibraryCommand::Scan { .. } | LibraryCommand::Organize { .. } => {
-                    daemon_client_with_autostart(logging).await?
-                }
+                LibraryCommand::Scan { .. } => daemon_client_with_autostart(logging).await?,
             };
             crate::cli::library::run_library_command(command, &client).await?;
         }
@@ -746,28 +737,14 @@ async fn run_tasks_wait(
 /// 生成目录扫描启动阶段要输出给 CLI 的提示行。
 ///
 /// # 参数
-/// - `renderer`：运行时模板渲染器
-/// - `settings`：全局配置
 /// - `source_label`：当前扫描来源标签
 ///
 /// # 返回值
 /// - `Vec<String>`：按顺序返回启动提示与切入 TUI 提示
-fn render_scan_cli_lines(
-    renderer: &crate::core::runtime_templates::RuntimeTemplateRenderer,
-    settings: &crate::core::config::settings::Settings,
-    source_label: &str,
-) -> Vec<String> {
+fn render_scan_cli_lines(source_label: &str) -> Vec<String> {
     vec![
-        renderer.render(
-            settings,
-            crate::core::runtime_templates::RuntimeTemplateKey::CliScanStart,
-            serde_json::json!({ "source_label": source_label }),
-        ),
-        renderer.render(
-            settings,
-            crate::core::runtime_templates::RuntimeTemplateKey::CliScanHandoff,
-            serde_json::json!({ "source_label": source_label }),
-        ),
+        format!("Scanning {source_label}..."),
+        "Launching TUI, background scan continues...".to_string(),
     ]
 }
 

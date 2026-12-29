@@ -1,12 +1,13 @@
 use std::fs;
 
-use sea_orm_migration::MigratorTrait;
-
 use crate::core::config::settings::Settings;
-use crate::core::db::connection::connect;
+use crate::core::db::connection::connect_for_bootstrap;
 use crate::core::error::{MeloError, MeloResult};
 
-/// 数据库初始化器，负责确保迁移按顺序执行。
+/// 内嵌于二进制的 SQLite 数据库迁移集（由 `sqlx::migrate!()` 编译期校验）。
+static SQLITE_MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations/sqlite");
+
+/// 数据库初始化器，负责确保目录存在、WAL 生效并按顺序执行 `sqlx` 迁移。
 pub struct DatabaseBootstrap<'a> {
     settings: &'a Settings,
 }
@@ -23,7 +24,7 @@ impl<'a> DatabaseBootstrap<'a> {
         Self { settings }
     }
 
-    /// 初始化数据库并执行所有未完成的迁移。
+    /// 初始化数据库并执行所有未完成的 `sqlx` 迁移。
     ///
     /// # 参数
     /// - 无
@@ -36,10 +37,11 @@ impl<'a> DatabaseBootstrap<'a> {
             fs::create_dir_all(parent).map_err(|err| map_prepare_error("create_dir", err))?;
         }
 
-        let connection = connect(self.settings)
+        let pool = connect_for_bootstrap(path)
             .await
             .map_err(|err| map_prepare_error("connect", err))?;
-        crate::core::db::migrator::Migrator::up(&connection, None)
+        SQLITE_MIGRATOR
+            .run(&pool)
             .await
             .map_err(|err| map_prepare_error("migrate", err))?;
         Ok(())
@@ -58,13 +60,6 @@ impl<'a> DatabaseBootstrap<'a> {
 }
 
 /// 统一包装数据库准备阶段错误。
-///
-/// # 参数
-/// - `stage`：失败阶段
-/// - `err`：底层错误
-///
-/// # 返回值
-/// - `MeloError`：带稳定前缀的准备错误
 fn map_prepare_error(stage: &str, err: impl std::fmt::Display) -> MeloError {
     MeloError::Message(format!("failed to prepare database: {stage}: {err}"))
 }

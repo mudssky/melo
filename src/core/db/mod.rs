@@ -1,9 +1,7 @@
 pub mod bootstrap;
 pub mod connection;
-pub mod entities;
 pub mod maintenance;
-pub mod migrations;
-pub mod migrator;
+pub mod traits;
 
 /// 生成统一使用的文本时间戳。
 ///

@@ -1,40 +1,26 @@
 use std::sync::Arc;
 
-use sea_orm::{ActiveModelTrait, Set};
 use tempfile::tempdir;
 
 use melo::core::config::settings::Settings;
 use melo::core::db::bootstrap::DatabaseBootstrap;
-use melo::core::db::connection::connect;
-use melo::core::db::entities::songs;
+use melo::core::db::connection::{DbPool, connect};
 use melo::core::model::player::{PlaybackState, QueueItem, RepeatMode};
 use melo::domain::player::backend::NoopBackend;
 use melo::domain::player::session_store::{PersistedPlayerSession, PlayerSessionStore};
 
 /// 插入一首测试歌曲。
-///
-/// # 参数
-/// - `db`：数据库连接
-/// - `title`：标题
-///
-/// # 返回值
-/// - `i64`：song_id
-async fn insert_song(db: &sea_orm::DatabaseConnection, title: &str) -> i64 {
-    songs::ActiveModel {
-        path: Set(format!("tests/fixtures/{title}.mp3")),
-        title: Set(title.to_string()),
-        lyrics_source_kind: Set("none".to_string()),
-        file_size: Set(1),
-        file_mtime: Set(0),
-        added_at: Set("0".to_string()),
-        scanned_at: Set("0".to_string()),
-        updated_at: Set("0".to_string()),
-        ..Default::default()
-    }
-    .insert(db)
+async fn insert_song(db: &DbPool, title: &str) -> i64 {
+    sqlx::query(
+        "INSERT INTO songs (path, title, lyrics_source_kind, file_size, file_mtime, added_at, scanned_at, updated_at)
+         VALUES (?, ?, 'none', 1, 0, '0', '0', '0')",
+    )
+    .bind(format!("tests/fixtures/{title}.mp3"))
+    .bind(title)
+    .execute(db)
     .await
     .unwrap()
-    .id
+    .last_insert_rowid()
 }
 
 #[tokio::test]

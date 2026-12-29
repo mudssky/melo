@@ -99,11 +99,11 @@ about = "Set the repeat mode to off/one/all"
 about = "Enable or disable shuffle with true/false or on/off"
 
 [cli.library]
-about = "Scan, inspect, and organize library content"
-long_about = "Scan, inspect, and organize library content without mixing one-off ingest operations with file organization previews."
+about = "Scan and inspect library content"
+long_about = "Scan, search, and inspect local music library metadata, lyrics, and artwork."
 after_help = """Examples:
   melo library scan D:/Music
-  melo library organize --preview"""
+  melo library search Aimer"""
 
 [cli.library.scan]
 about = "Scan a directory into the library"

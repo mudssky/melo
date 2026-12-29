@@ -5,14 +5,11 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use crate::api::error::ApiError;
 use crate::api::response::ApiResponse;
-use crate::core::db::connection::connect;
-use crate::core::db::entities::{albums, artists, artwork_refs, songs};
 use crate::daemon::app::AppState;
 use crate::domain::library::repository::LibraryRepository;
 use crate::domain::library::service::LibraryService;
@@ -166,78 +163,6 @@ pub struct LibraryStatsResponse {
     pub artists: u64,
     /// 专辑数。
     pub albums: u64,
-}
-
-/// organize 请求体。
-#[derive(Debug, Clone, Default, Deserialize, Serialize, ToSchema)]
-pub struct LibraryOrganizeRequest {
-    /// 可选：仅处理指定歌曲。
-    pub song_id: Option<i64>,
-    /// 可选：仅保留命中该规则名的预览行。
-    pub rule: Option<String>,
-}
-
-/// organize 预览行。
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
-pub struct LibraryOrganizePreviewItem {
-    /// 歌曲 ID。
-    pub song_id: i64,
-    /// 命中规则名。
-    pub rule_name: String,
-    /// 原始路径。
-    pub source_path: String,
-    /// 目标路径。
-    pub target_path: String,
-    /// 目标已存在冲突。
-    pub conflict: bool,
-    /// 无需移动（同路径或源缺失）。
-    pub skipped: bool,
-}
-
-/// organize 预览汇总。
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
-pub struct LibraryOrganizeSummary {
-    /// 预览总行数。
-    pub total: usize,
-    /// 可移动行数（无冲突且不跳过）。
-    pub movable: usize,
-    /// 冲突行数。
-    pub conflicts: usize,
-    /// 跳过行数。
-    pub skipped: usize,
-}
-
-/// organize 预览响应。
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
-pub struct LibraryOrganizePreviewResponse {
-    /// 预览行列表。
-    pub items: Vec<LibraryOrganizePreviewItem>,
-    /// 汇总统计。
-    pub summary: LibraryOrganizeSummary,
-}
-
-/// organize 单文件失败。
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
-pub struct LibraryOrganizeFailureItem {
-    /// 歌曲 ID。
-    pub song_id: i64,
-    /// 源路径。
-    pub source_path: String,
-    /// 目标路径。
-    pub target_path: String,
-    /// 错误原因。
-    pub error: String,
-}
-
-/// organize 执行响应。
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
-pub struct LibraryOrganizeApplyResponse {
-    /// 实际移动成功数。
-    pub applied: usize,
-    /// 跳过数。
-    pub skipped: usize,
-    /// 文件级失败列表。
-    pub failed: Vec<LibraryOrganizeFailureItem>,
 }
 
 /// 时间轴歌词行。
@@ -464,14 +389,11 @@ pub async fn show_song(
 pub async fn list_artists(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<LibraryArtistItem>>>, ApiError> {
-    let connection = connect(&state.settings).await.map_err(ApiError::from)?;
-    let models = artists::Entity::find()
-        .order_by_asc(artists::Column::Name)
-        .all(&connection)
+    let repo = LibraryRepository::new(state.settings.clone());
+    let items = repo
+        .list_artists()
         .await
-        .map_err(|err| ApiError::internal(err.to_string()))?;
-
-    let items = models
+        .map_err(ApiError::from)?
         .into_iter()
         .map(|model| LibraryArtistItem {
             id: model.id,
@@ -498,14 +420,11 @@ pub async fn list_artists(
 pub async fn list_albums(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<LibraryAlbumItem>>>, ApiError> {
-    let connection = connect(&state.settings).await.map_err(ApiError::from)?;
-    let models = albums::Entity::find()
-        .order_by_asc(albums::Column::Title)
-        .all(&connection)
+    let repo = LibraryRepository::new(state.settings.clone());
+    let items = repo
+        .list_albums()
         .await
-        .map_err(|err| ApiError::internal(err.to_string()))?;
-
-    let items = models
+        .map_err(ApiError::from)?
         .into_iter()
         .map(|model| LibraryAlbumItem {
             id: model.id,
@@ -573,24 +492,13 @@ pub async fn search(
 pub async fn stats(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<LibraryStatsResponse>>, ApiError> {
-    let connection = connect(&state.settings).await.map_err(ApiError::from)?;
-    let songs = songs::Entity::find()
-        .count(&connection)
-        .await
-        .map_err(|err| ApiError::internal(err.to_string()))?;
-    let artists = artists::Entity::find()
-        .count(&connection)
-        .await
-        .map_err(|err| ApiError::internal(err.to_string()))?;
-    let albums = albums::Entity::find()
-        .count(&connection)
-        .await
-        .map_err(|err| ApiError::internal(err.to_string()))?;
+    let repo = LibraryRepository::new(state.settings.clone());
+    let stats = repo.library_stats().await.map_err(ApiError::from)?;
 
     Ok(Json(ApiResponse::ok(LibraryStatsResponse {
-        songs,
-        artists,
-        albums,
+        songs: stats.songs,
+        artists: stats.artists,
+        albums: stats.albums,
     })))
 }
 
@@ -634,109 +542,6 @@ pub async fn list_recent(
         })
         .collect();
     Ok(Json(ApiResponse::ok(LibraryRecentResponse { items })))
-}
-
-/// 预览 organize 结果。
-///
-/// # 参数
-/// - `state`：应用状态
-/// - `request`：organize 请求
-///
-/// # 返回值
-/// - `Result<Json<ApiResponse<LibraryOrganizePreviewResponse>>, ApiError>`：预览结果
-#[utoipa::path(
-    post,
-    path = "/api/library/organize/preview",
-    request_body = LibraryOrganizeRequest,
-    responses(
-        (status = 200, description = "organize 预览", body = crate::api::response::ApiResponse<LibraryOrganizePreviewResponse>)
-    )
-)]
-pub async fn organize_preview(
-    State(state): State<AppState>,
-    Json(request): Json<LibraryOrganizeRequest>,
-) -> Result<Json<ApiResponse<LibraryOrganizePreviewResponse>>, ApiError> {
-    let mut items = state
-        .library
-        .preview_organize(request.song_id)
-        .await
-        .map_err(ApiError::from)?
-        .into_iter()
-        .map(|row| LibraryOrganizePreviewItem {
-            song_id: row.song_id,
-            rule_name: row.rule_name,
-            source_path: row.source_path,
-            target_path: row.target_path,
-            conflict: row.conflict,
-            skipped: row.skipped,
-        })
-        .collect::<Vec<_>>();
-
-    if let Some(rule) = request
-        .rule
-        .as_ref()
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-    {
-        items.retain(|item| item.rule_name == rule);
-    }
-
-    let summary = LibraryOrganizeSummary {
-        total: items.len(),
-        movable: items
-            .iter()
-            .filter(|item| !item.conflict && !item.skipped)
-            .count(),
-        conflicts: items.iter().filter(|item| item.conflict).count(),
-        skipped: items.iter().filter(|item| item.skipped).count(),
-    };
-
-    Ok(Json(ApiResponse::ok(LibraryOrganizePreviewResponse {
-        items,
-        summary,
-    })))
-}
-
-/// 执行 organize（逐文件；失败进入 failed 列表，不中断整批）。
-///
-/// # 参数
-/// - `state`：应用状态
-/// - `request`：organize 请求
-///
-/// # 返回值
-/// - `Result<Json<ApiResponse<LibraryOrganizeApplyResponse>>, ApiError>`：执行结果
-#[utoipa::path(
-    post,
-    path = "/api/library/organize/apply",
-    request_body = LibraryOrganizeRequest,
-    responses(
-        (status = 200, description = "organize 已执行", body = crate::api::response::ApiResponse<LibraryOrganizeApplyResponse>)
-    )
-)]
-pub async fn organize_apply(
-    State(state): State<AppState>,
-    Json(request): Json<LibraryOrganizeRequest>,
-) -> Result<Json<ApiResponse<LibraryOrganizeApplyResponse>>, ApiError> {
-    let result = state
-        .library
-        .apply_organize(request.song_id, request.rule.as_deref())
-        .await
-        .map_err(ApiError::from)?;
-
-    Ok(Json(ApiResponse::ok(LibraryOrganizeApplyResponse {
-        applied: result.applied,
-        skipped: result.skipped,
-        failed: result
-            .failed
-            .into_iter()
-            .map(|item| LibraryOrganizeFailureItem {
-                song_id: item.song_id,
-                source_path: item.source_path,
-                target_path: item.target_path,
-                error: item.error,
-            })
-            .collect(),
-    })))
 }
 
 /// 返回歌曲歌词。
@@ -821,13 +626,11 @@ pub async fn artwork(
         return Err(ApiError::invalid_request("invalid_owner_kind"));
     }
 
-    let connection = connect(&state.settings).await.map_err(ApiError::from)?;
-    let record = artwork_refs::Entity::find()
-        .filter(artwork_refs::Column::OwnerKind.eq(owner_kind.clone()))
-        .filter(artwork_refs::Column::OwnerId.eq(owner_id))
-        .one(&connection)
+    let repo = LibraryRepository::new(state.settings.clone());
+    let record = repo
+        .artwork_ref(&owner_kind, owner_id)
         .await
-        .map_err(|err| ApiError::internal(err.to_string()))?
+        .map_err(ApiError::from)?
         .ok_or_else(|| ApiError {
             status: axum::http::StatusCode::NOT_FOUND,
             code: 1404,

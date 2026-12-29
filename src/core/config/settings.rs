@@ -2,14 +2,17 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use camino::Utf8PathBuf;
-use serde::Deserialize;
+use figment::Figment;
+use figment::providers::{Env, Format, Serialized, Toml};
+use serde::{Deserialize, Serialize};
 
 use crate::core::config::paths;
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::playback_mode::PlaybackMode;
 
 /// 数据库相关配置。
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct DatabaseSettings {
     /// SQLite 数据库文件路径。
     pub path: Utf8PathBuf,
@@ -25,7 +28,7 @@ impl Default for DatabaseSettings {
 }
 
 /// Daemon 文档可见性模式。
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum DaemonDocsMode {
     Disabled,
@@ -52,8 +55,8 @@ impl DaemonDocsMode {
 }
 
 /// Daemon 相关配置。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct DaemonSettings {
     /// Daemon 绑定主机。
     pub host: String,
@@ -64,10 +67,6 @@ pub struct DaemonSettings {
     /// docs 对外可见性策略。
     pub docs: DaemonDocsMode,
     /// 显式 CORS 允许的 Origin 列表（含 scheme/host/port）。
-    ///
-    /// - 非空：精确 allowlist（生产推荐）
-    /// - 空且 host 为 loopback：使用本地 Vite/Tauri 开发谓词
-    /// - 空且 host 非 loopback：拒绝跨域，迫使运维填写列表
     pub cors_origins: Vec<String>,
 }
 
@@ -83,20 +82,17 @@ impl Default for DaemonSettings {
     }
 }
 
-/// API 鉴权配置（静态 Bearer token + 可选 listener）。
+/// 个人单机/远控 API 鉴权配置（单一 Bearer Token）。
 ///
-/// - `token`：admin 主密钥；`MELO_API_TOKEN` 非空时覆盖并强制 `enabled=true`
-/// - `listener_token`：访客只读/听控密钥；`MELO_LISTENER_TOKEN` 可覆盖
-/// - 仅配置 `token` 时行为与一期完全兼容（一律 admin）
-#[derive(Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(default)]
+/// - 本机 loopback 监听默认免登；非 loopback 监听要求 `enabled = true` 且 `token` 非空
+/// - `MELO_API_TOKEN` 非空时覆盖 `token` 并强制 `enabled = true`
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
 pub struct AuthSettings {
     /// 是否启用 HTTP/WS 鉴权。
     pub enabled: bool,
-    /// Admin Bearer token；勿写入日志或错误响应。
+    /// 个人静态 Bearer Token；禁止写入日志或错误响应。
     pub token: String,
-    /// Listener Bearer token（可选）；空表示未配置访客档。
-    pub listener_token: String,
 }
 
 impl std::fmt::Debug for AuthSettings {
@@ -104,20 +100,12 @@ impl std::fmt::Debug for AuthSettings {
         f.debug_struct("AuthSettings")
             .field("enabled", &self.enabled)
             .field("token", &if self.token.is_empty() { "" } else { "***" })
-            .field(
-                "listener_token",
-                &if self.listener_token.is_empty() {
-                    ""
-                } else {
-                    "***"
-                },
-            )
             .finish()
     }
 }
 
 /// 日志等级配置。
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LoggingLevel {
     Error,
@@ -162,12 +150,6 @@ impl LoggingLevel {
     }
 
     /// 返回日志等级的比较权重。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `u8`：日志等级权重，越大表示越详细
     fn rank(self) -> u8 {
         match self {
             Self::Error => 1,
@@ -195,7 +177,7 @@ impl std::str::FromStr for LoggingLevel {
 }
 
 /// 日志输出格式。
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LoggingFormat {
     #[default]
@@ -220,8 +202,8 @@ impl LoggingFormat {
 }
 
 /// 单组件日志配置。
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
 pub struct LoggingComponentSettings {
     /// 组件级日志等级覆盖。
     pub level: Option<LoggingLevel>,
@@ -234,8 +216,8 @@ pub struct LoggingComponentSettings {
 }
 
 /// Daemon 组件日志配置。
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
 pub struct DaemonLoggingSettings {
     /// 组件级日志等级覆盖。
     pub level: Option<LoggingLevel>,
@@ -262,8 +244,8 @@ impl Default for DaemonLoggingSettings {
 }
 
 /// 日志总配置。
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
 pub struct LoggingSettings {
     /// 全局默认日志等级。
     pub level: LoggingLevel,
@@ -299,47 +281,27 @@ impl Default for LoggingSettings {
 }
 
 /// 播放器相关配置。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct PlayerSettings {
-    /// 播放后端选择。
+    /// 播放后端选择（`auto` / `native`）。
     pub backend: String,
-    /// 默认音量。
+    /// 默认音量（0-100）。
     pub volume: u8,
     /// 默认播放模式。
     pub default_mode: PlaybackMode,
+    /// 是否开启独占 / Bit-Perfect 输出模式。
+    pub exclusive_mode: bool,
+    /// 可选输出设备名称/ID；空表示系统默认设备。
+    pub output_device: Option<String>,
     /// 是否恢复上一次 daemon 会话。
     pub restore_last_session: bool,
     /// 恢复后是否自动继续播放。
     pub resume_after_restore: bool,
     /// 服务器出声控制权租约秒数；`0` 表示禁用互斥锁。
-    #[serde(default = "default_output_lock_ttl_secs")]
     pub output_lock_ttl_secs: u64,
     /// 是否允许 `steal` 强制接管出声控制权。
-    #[serde(default = "default_output_allow_steal")]
     pub output_allow_steal: bool,
-}
-
-/// 默认出声锁租约：30 秒。
-///
-/// # 参数
-/// - 无
-///
-/// # 返回值
-/// - `u64`：秒
-fn default_output_lock_ttl_secs() -> u64 {
-    30
-}
-
-/// 默认允许家庭场景 steal。
-///
-/// # 参数
-/// - 无
-///
-/// # 返回值
-/// - `bool`：是否允许
-fn default_output_allow_steal() -> bool {
-    true
 }
 
 impl Default for PlayerSettings {
@@ -348,16 +310,18 @@ impl Default for PlayerSettings {
             backend: "auto".to_string(),
             volume: 100,
             default_mode: PlaybackMode::Ordered,
+            exclusive_mode: false,
+            output_device: None,
             restore_last_session: true,
             resume_after_restore: false,
-            output_lock_ttl_secs: default_output_lock_ttl_secs(),
-            output_allow_steal: default_output_allow_steal(),
+            output_lock_ttl_secs: 30,
+            output_allow_steal: true,
         }
     }
 }
 
-/// TUI 相关配置。
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// TUI 按键绑定配置项。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum TuiBindingSpec {
     /// 单个按键或组合键。
@@ -367,16 +331,16 @@ pub enum TuiBindingSpec {
 }
 
 /// CLI 相关配置。
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct CliSettings {
     /// 帮助文案 locale 覆盖（如 `zh-CN` / `en` / `ja`）；空则跟随环境变量。
     pub locale: Option<String>,
 }
 
 /// TUI 相关配置。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct TuiSettings {
     /// 是否显示底部帮助提示。
     pub show_footer_hints: bool,
@@ -399,41 +363,9 @@ impl Default for TuiSettings {
     }
 }
 
-/// 运行时扫描模板配置。
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct RuntimeScanTemplateSettings {
-    /// CLI 扫描启动提示模板。
-    pub cli_start: Option<String>,
-    /// CLI 切入 TUI 的提示模板。
-    pub cli_handoff: Option<String>,
-    /// TUI 中活动扫描任务提示模板。
-    pub tui_active: Option<String>,
-    /// TUI 中扫描完成提示模板。
-    pub tui_done: Option<String>,
-    /// TUI 中扫描失败提示模板。
-    pub tui_failed: Option<String>,
-}
-
-/// 运行时模板配置。
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct RuntimeTemplateSettings {
-    /// 扫描相关的运行时模板集合。
-    pub scan: RuntimeScanTemplateSettings,
-}
-
-/// 模板总配置。
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct TemplateSettings {
-    /// 运行时动态提示模板。
-    pub runtime: RuntimeTemplateSettings,
-}
-
 /// 直接打开相关配置。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct OpenSettings {
     /// 裸 `melo` 是否扫描当前目录。
     pub scan_current_dir: bool,
@@ -457,7 +389,8 @@ impl Default for OpenSettings {
 }
 
 /// Smart playlist 配置项。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct SmartPlaylistDefinition {
     /// 查询字符串。
     pub query: String,
@@ -466,8 +399,8 @@ pub struct SmartPlaylistDefinition {
 }
 
 /// 临时歌单可见性配置。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct EphemeralVisibilitySettings {
     /// 文件路径临时歌单是否可见。
     pub path_file: bool,
@@ -488,8 +421,8 @@ impl Default for EphemeralVisibilitySettings {
 }
 
 /// 临时歌单配置。
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct EphemeralPlaylistSettings {
     /// 默认过期时间，单位为秒。
     pub default_ttl_seconds: u64,
@@ -498,8 +431,8 @@ pub struct EphemeralPlaylistSettings {
 }
 
 /// 播放列表配置。
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct PlaylistSettings {
     /// 智能歌单集合。
     pub smart: BTreeMap<String, SmartPlaylistDefinition>,
@@ -507,51 +440,13 @@ pub struct PlaylistSettings {
     pub ephemeral: EphemeralPlaylistSettings,
 }
 
-/// organize 规则匹配条件。
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct OrganizeMatchSettings {
-    /// 静态歌单名。
-    pub static_playlist: Option<String>,
-}
-
-/// organize 单条规则。
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct OrganizeRuleSettings {
-    /// 规则名称。
-    pub name: String,
-    /// 优先级。
-    pub priority: i32,
-    /// 匹配条件。
-    #[serde(rename = "match", default)]
-    pub match_rule: OrganizeMatchSettings,
-    /// 路径模板。
-    pub template: String,
-}
-
-/// organize 配置。
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct OrganizeSettings {
-    /// 文件组织根目录。
-    pub base_dir: Option<String>,
-    /// 冲突策略。
-    pub conflict_policy: Option<String>,
-    /// 规则列表。
-    #[serde(default)]
-    pub rules: Vec<OrganizeRuleSettings>,
-}
-
 /// 封面缓存体积与路径策略。
-///
-/// - 默认目录：与数据库同级的 `covers/`
-/// - 默认上限：512 MiB；超限时按文件 mtime 做 LRU 清理
-/// - 原始图：`<covers>/<sha1>.{jpg,png,...}`
-/// - 缩略图：`<covers>/<sha1>_thumb.webp`（按需生成）
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct CoverSettings {
     /// 可选覆盖缓存目录；相对路径相对配置文件目录解析。
     pub path: Option<Utf8PathBuf>,
-    /// 缓存总字节上限。
+    /// 缓存总字节上限（默认 512 MiB）。
     pub max_bytes: u64,
 }
 
@@ -559,171 +454,118 @@ impl Default for CoverSettings {
     fn default() -> Self {
         Self {
             path: None,
-            // 512 MiB：单库封面缓存默认上限
             max_bytes: 512 * 1024 * 1024,
         }
     }
 }
 
 /// 媒体库配置。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct LibrarySettings {
-    /// 文件组织配置。
-    #[serde(default)]
-    pub organize: OrganizeSettings,
+    /// 全局只读保护开关：开启时禁止任何音频文件内嵌标签/封面/歌词写回。
+    pub read_only: bool,
     /// 歌词与在线抓取配置。
-    #[serde(default)]
     pub lyrics: LibraryLyricsSettings,
     /// 封面 BLOB 缓存配置。
-    #[serde(default)]
     pub covers: CoverSettings,
 }
 
-/// Wasm 插件系统配置。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
+/// 插件系统配置。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct PluginSettings {
     /// 是否启用插件加载。
     pub enabled: bool,
-    /// 插件目录列表；每项可为插件根（含 plugin.toml）或含多个子插件的父目录。
+    /// 插件目录列表。
     pub dirs: Vec<String>,
-    /// 每次 hook 调用的 fuel 配额。
+    /// 单次调用指令配额（v2.1 将收敛为超时毫秒与内存上限）。
     pub fuel: u64,
-    /// 插件线性内存上限（字节）。
+    /// 插件内存上限（字节）。
     pub max_memory_bytes: usize,
+    /// 单次插件调用超时（毫秒）。
+    pub timeout_ms: u64,
 }
 
 impl Default for PluginSettings {
-    /// 默认关闭插件；开启后使用仓库 `plugins/` 与 100 万 fuel / 16MiB。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `Self`：默认配置
     fn default() -> Self {
         Self {
-            // 默认关闭，避免无配置环境意外加载外部 wasm。
             enabled: false,
             dirs: vec!["plugins".to_string()],
             fuel: 1_000_000,
             max_memory_bytes: 16 * 1024 * 1024,
+            timeout_ms: 10_000,
         }
     }
 }
 
 /// 歌词子系统配置。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct LibraryLyricsSettings {
     /// 是否允许在线抓取歌词（总开关，默认关闭）。
-    #[serde(default)]
     pub online_enabled: bool,
     /// 是否记录 provider 调用日志。
-    #[serde(default)]
     pub log_provider_calls: bool,
     /// 各 provider 细项配置。
-    #[serde(default)]
     pub providers: LibraryLyricsProvidersSettings,
 }
 
 /// 在线歌词 provider 集合配置。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct LibraryLyricsProvidersSettings {
     /// lrclib.net provider。
-    #[serde(default)]
     pub lrclib: LrclibProviderSettings,
 }
 
 /// lrclib provider 配置。
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct LrclibProviderSettings {
     /// 是否启用该 provider（默认关闭）。
-    #[serde(default)]
     pub enabled: bool,
     /// API 根地址。
-    #[serde(default = "default_lrclib_base_url")]
     pub base_url: String,
     /// 请求超时毫秒。
-    #[serde(default = "default_lrclib_timeout_ms")]
     pub timeout_ms: u64,
 }
 
 impl Default for LrclibProviderSettings {
-    /// 返回默认关闭的 lrclib 配置。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `Self`：默认配置
     fn default() -> Self {
         Self {
             enabled: false,
-            base_url: default_lrclib_base_url(),
-            timeout_ms: default_lrclib_timeout_ms(),
+            base_url: "https://lrclib.net".to_string(),
+            timeout_ms: 5_000,
         }
     }
 }
 
-/// lrclib 默认 API 根地址。
-///
-/// # 参数
-/// - 无
-///
-/// # 返回值
-/// - `String`：默认 base URL
-fn default_lrclib_base_url() -> String {
-    "https://lrclib.net".to_string()
-}
-
-/// lrclib 默认超时毫秒。
-///
-/// # 参数
-/// - 无
-///
-/// # 返回值
-/// - `u64`：超时毫秒
-fn default_lrclib_timeout_ms() -> u64 {
-    5_000
-}
-
 /// Melo 的全局配置。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// 数据库配置。
     pub database: DatabaseSettings,
     /// Daemon 配置。
-    #[serde(default)]
     pub daemon: DaemonSettings,
     /// API 鉴权配置。
-    #[serde(default)]
     pub auth: AuthSettings,
     /// 日志配置。
-    #[serde(default)]
     pub logging: LoggingSettings,
     /// 播放器配置。
-    #[serde(default)]
     pub player: PlayerSettings,
     /// 直接打开配置。
-    #[serde(default)]
     pub open: OpenSettings,
     /// 媒体库配置。
-    #[serde(default)]
     pub library: LibrarySettings,
     /// 播放列表配置。
-    #[serde(default)]
     pub playlists: PlaylistSettings,
     /// CLI 配置。
-    #[serde(default)]
     pub cli: CliSettings,
     /// TUI 配置。
-    #[serde(default)]
     pub tui: TuiSettings,
-    /// 模板配置。
-    #[serde(default)]
-    pub templates: TemplateSettings,
-    /// Wasm 插件配置。
-    #[serde(default)]
+    /// 插件配置。
     pub plugins: PluginSettings,
 }
 
@@ -733,7 +575,7 @@ impl Settings {
     /// # 参数
     /// - 无
     ///
-    /// # 返回
+    /// # 返回值
     /// - `MeloResult<Self>`：解析后的配置
     pub fn load() -> MeloResult<Self> {
         let path = std::env::var("MELO_CONFIG_PATH")
@@ -743,111 +585,28 @@ impl Settings {
         Self::load_from_path(path)
     }
 
-    /// 从指定路径加载设置，未提供时回退到默认值。
+    /// 通过 `Figment` 按「默认值 < TOML 文件 < `MELO_*__*` 环境变量 < 专用快捷环境变量」分层加载配置。
     ///
     /// # 参数
-    /// - `path`：配置文件路径
+    /// - `path`：TOML 配置文件路径（文件不存在时自动使用默认值）
     ///
-    /// # 返回
-    /// - `MeloResult<Self>`：解析后的配置
+    /// # 返回值
+    /// - `MeloResult<Self>`：解析后的强类型配置
     pub fn load_from_path(path: impl AsRef<std::path::Path>) -> MeloResult<Self> {
         let config_path = path.as_ref().to_path_buf();
-        let builder = config::Config::builder()
-            .add_source(config::File::from(config_path.as_path()).required(false))
-            .set_default("database.path", "melo.db")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("daemon.host", "127.0.0.1")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("daemon.base_port", 38123)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("daemon.port_search_limit", 32)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("daemon.docs", DaemonDocsMode::Local.as_str())
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("daemon.cors_origins", Vec::<String>::new())
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("logging.level", LoggingLevel::Warning.as_str())
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("logging.terminal_format", LoggingFormat::Pretty.as_str())
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("logging.file_format", LoggingFormat::Json.as_str())
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("logging.prefix_enabled", true)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("logging.cli_prefix", "cli")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("logging.daemon_prefix", "daemon")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("logging.cli.file_enabled", false)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("logging.daemon.file_enabled", true)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("logging.daemon.allow_runtime_level_override", true)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.backend", "auto")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.volume", 100)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.default_mode", PlaybackMode::Ordered.as_str())
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.restore_last_session", true)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.resume_after_restore", false)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.output_lock_ttl_secs", 30)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.output_allow_steal", true)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("open.scan_current_dir", true)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("open.max_depth", 2)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("open.prewarm_limit", 20)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("open.background_jobs", 4)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("playlists.ephemeral.default_ttl_seconds", 0)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("tui.show_footer_hints", true)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("tui.mouse_enabled", true)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("tui.lyrics_resume_delay_ms", 3000)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("library.lyrics.online_enabled", false)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("library.lyrics.log_provider_calls", false)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("library.lyrics.providers.lrclib.enabled", false)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default(
-                "library.lyrics.providers.lrclib.base_url",
-                "https://lrclib.net",
-            )
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("library.lyrics.providers.lrclib.timeout_ms", 5000)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("library.covers.max_bytes", 512u64 * 1024 * 1024)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("plugins.enabled", false)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("auth.enabled", false)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("auth.token", "")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("auth.listener_token", "")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("plugins.dirs", vec!["plugins".to_string()])
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("plugins.fuel", 1_000_000u64)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("plugins.max_memory_bytes", 16u64 * 1024 * 1024)
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let mut defaults = Self::default();
+        // 相对配置文件目录的默认数据库名，保持与历史 `melo.db` 锚点语义一致。
+        defaults.database.path = Utf8PathBuf::from("melo.db");
 
-        let mut settings: Self = builder
-            .build()
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .try_deserialize()
+        // 仅接管包含双下划线的分层环境变量（MELO_<SECTION>__<KEY>），避免与 MELO_CONFIG_PATH 等平铺变量冲突。
+        let env_provider = Env::prefixed("MELO_")
+            .filter(|key| key.as_str().contains("__"))
+            .split("__");
+
+        let mut settings: Self = Figment::from(Serialized::defaults(defaults))
+            .merge(Toml::file(&config_path))
+            .merge(env_provider)
+            .extract()
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
         let resolved_db = std::env::var("MELO_DB_PATH")
@@ -858,19 +617,12 @@ impl Settings {
         settings.database.path = Utf8PathBuf::from_path_buf(resolved_db)
             .map_err(|_| MeloError::Message("database path must be utf-8".to_string()))?;
 
-        // 部署注入密钥时自动启用鉴权；仅覆盖 token 会留下 enabled=false 的危险窗口。
+        // 部署注入密钥时自动启用鉴权，避免仅覆盖 token 却忘了开 enabled。
         if let Ok(token) = std::env::var("MELO_API_TOKEN") {
             let token = token.trim();
             if !token.is_empty() {
                 settings.auth.token = token.to_string();
                 settings.auth.enabled = true;
-            }
-        }
-        // 访客 token 不单独强制 enabled；须配合 admin token / 配置启用。
-        if let Ok(token) = std::env::var("MELO_LISTENER_TOKEN") {
-            let token = token.trim();
-            if !token.is_empty() {
-                settings.auth.listener_token = token.to_string();
             }
         }
 
@@ -882,7 +634,7 @@ impl Settings {
     /// # 参数
     /// - `path`：测试数据库路径
     ///
-    /// # 返回
+    /// # 返回值
     /// - `Self`：测试用配置
     pub fn for_test(path: std::path::PathBuf) -> Self {
         Self {

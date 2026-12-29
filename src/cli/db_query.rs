@@ -1,10 +1,11 @@
-use rusqlite::{Connection, types::ValueRef};
 use serde_json::{Map, Value};
 use sqlparser::ast::{Query, SetExpr, Statement};
 use sqlparser::dialect::SQLiteDialect;
 use sqlparser::parser::Parser;
+use sqlx::{Column, Row, TypeInfo, ValueRef};
 
 use crate::core::config::settings::Settings;
+use crate::core::db::connection::connect_readonly;
 use crate::core::error::{MeloError, MeloResult};
 
 /// 默认返回行数上限。
@@ -32,7 +33,7 @@ pub async fn run_db_query(sql: &str, limit: usize) -> MeloResult<()> {
         )));
     }
 
-    let result = execute_readonly_query(path, &validated, effective_limit)?;
+    let result = execute_readonly_query(path, &validated, effective_limit).await?;
     println!(
         "{}",
         serde_json::to_string_pretty(&result).map_err(|err| MeloError::Message(err.to_string()))?
@@ -41,12 +42,6 @@ pub async fn run_db_query(sql: &str, limit: usize) -> MeloResult<()> {
 }
 
 /// 规范化 limit：拒绝 0，并钳制到硬上限。
-///
-/// # 参数
-/// - `limit`：命令行传入的行数上限
-///
-/// # 返回值
-/// - `MeloResult<usize>`：生效后的 limit
 pub fn normalize_limit(limit: usize) -> MeloResult<usize> {
     if limit == 0 {
         return Err(MeloError::Message(
@@ -57,12 +52,6 @@ pub fn normalize_limit(limit: usize) -> MeloResult<usize> {
 }
 
 /// 校验 SQL 是否为单条只读 SELECT，并拒绝锁/写操作语义。
-///
-/// # 参数
-/// - `sql`：原始 SQL
-///
-/// # 返回值
-/// - `MeloResult<String>`：通过校验的 SQL 原文（trim 后）
 pub fn validate_readonly_select(sql: &str) -> MeloResult<String> {
     let trimmed = sql.trim();
     if trimmed.is_empty() {
@@ -92,15 +81,8 @@ pub fn validate_readonly_select(sql: &str) -> MeloResult<String> {
 }
 
 /// 确保 Query AST 不包含写锁 / 非 SELECT 主体。
-///
-/// # 参数
-/// - `query`：已解析的查询 AST
-///
-/// # 返回值
-/// - `MeloResult<()>`：通过校验时为 Ok
 fn ensure_query_is_readonly(query: &Query) -> MeloResult<()> {
     if !query.locks.is_empty() {
-        // SELECT ... FOR UPDATE / FOR SHARE 都不是只读维护查询需要的语义。
         return Err(MeloError::Message(
             "SELECT with locking clause (FOR UPDATE/SHARE) is not allowed".to_string(),
         ));
@@ -122,12 +104,6 @@ fn ensure_query_is_readonly(query: &Query) -> MeloResult<()> {
 }
 
 /// 递归检查 SetExpr 是否只包含 SELECT / 集合运算 / VALUES。
-///
-/// # 参数
-/// - `expr`：查询主体
-///
-/// # 返回值
-/// - `MeloResult<()>`：通过校验时为 Ok
 fn ensure_set_expr_readonly(expr: &SetExpr) -> MeloResult<()> {
     match expr {
         SetExpr::Select(_) | SetExpr::Values(_) | SetExpr::Table(_) => Ok(()),
@@ -142,7 +118,7 @@ fn ensure_set_expr_readonly(expr: &SetExpr) -> MeloResult<()> {
     }
 }
 
-/// 在本地 SQLite 上执行已校验的只读查询，并按 limit 截断。
+/// 在本地 SQLite 上通过 `sqlx` 只读连接池执行已校验的只读查询，并按 limit 截断。
 ///
 /// # 参数
 /// - `path`：数据库文件路径
@@ -151,50 +127,43 @@ fn ensure_set_expr_readonly(expr: &SetExpr) -> MeloResult<()> {
 ///
 /// # 返回值
 /// - `MeloResult<Value>`：JSON 友好的结果对象
-pub fn execute_readonly_query(
+pub async fn execute_readonly_query(
     path: &std::path::Path,
     sql: &str,
     limit: usize,
 ) -> MeloResult<Value> {
-    let conn = Connection::open(path)
+    let pool = connect_readonly(path)
+        .await
         .map_err(|err| MeloError::Message(format!("failed to open database: {err}")))?;
 
-    // 防御性：即便解析器漏网，也用 query_only 阻止写事务。
-    conn.pragma_update(None, "query_only", true)
+    // 防御性：即便解析器漏网，也在会话层开启 query_only 阻止写事务。
+    sqlx::query("PRAGMA query_only = ON")
+        .execute(&pool)
+        .await
         .map_err(|err| MeloError::Message(format!("failed to enable query_only: {err}")))?;
 
-    let mut stmt = conn
-        .prepare(sql)
-        .map_err(|err| MeloError::Message(format!("failed to prepare SQL: {err}")))?;
-
-    let columns: Vec<String> = stmt
-        .column_names()
-        .iter()
-        .map(|name| (*name).to_string())
-        .collect();
-
-    let mut rows = stmt
-        .query([])
+    let rows = sqlx::query(sql)
+        .fetch_all(&pool)
+        .await
         .map_err(|err| MeloError::Message(format!("failed to execute SQL: {err}")))?;
 
-    let mut result_rows: Vec<Value> = Vec::new();
-    let mut truncated = false;
+    let columns: Vec<String> = rows
+        .first()
+        .map(|row| {
+            row.columns()
+                .iter()
+                .map(|col| col.name().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
 
-    while let Some(row) = rows
-        .next()
-        .map_err(|err| MeloError::Message(format!("failed to read row: {err}")))?
-    {
-        if result_rows.len() >= limit {
-            truncated = true;
-            break;
-        }
+    let truncated = rows.len() > limit;
+    let mut result_rows: Vec<Value> = Vec::with_capacity(rows.len().min(limit));
 
+    for row in rows.into_iter().take(limit) {
         let mut object = Map::new();
         for (index, column) in columns.iter().enumerate() {
-            let value = row.get_ref(index).map_err(|err| {
-                MeloError::Message(format!("failed to read column {column}: {err}"))
-            })?;
-            object.insert(column.clone(), sqlite_value_to_json(value));
+            object.insert(column.clone(), sqlite_row_value_to_json(&row, index));
         }
         result_rows.push(Value::Object(object));
     }
@@ -209,35 +178,53 @@ pub fn execute_readonly_query(
     }))
 }
 
-/// 将 rusqlite 列值转为 JSON。
-///
-/// # 参数
-/// - `value`：SQLite 值引用
-///
-/// # 返回值
-/// - `Value`：对应的 serde_json 值
-fn sqlite_value_to_json(value: ValueRef<'_>) -> Value {
-    match value {
-        ValueRef::Null => Value::Null,
-        ValueRef::Integer(v) => Value::from(v),
-        ValueRef::Real(v) => serde_json::Number::from_f64(v)
+/// 将 `sqlx::sqlite::SqliteRow` 单元格动态转换为 `serde_json::Value`。
+fn sqlite_row_value_to_json(row: &sqlx::sqlite::SqliteRow, index: usize) -> Value {
+    let Ok(raw) = row.try_get_raw(index) else {
+        return Value::Null;
+    };
+    if raw.is_null() {
+        return Value::Null;
+    }
+
+    match raw.type_info().name() {
+        "INTEGER" => row
+            .try_get::<i64, _>(index)
+            .map(Value::from)
+            .unwrap_or(Value::Null),
+        "REAL" => row
+            .try_get::<f64, _>(index)
+            .ok()
+            .and_then(serde_json::Number::from_f64)
             .map(Value::Number)
             .unwrap_or(Value::Null),
-        ValueRef::Text(v) => Value::String(String::from_utf8_lossy(v).into_owned()),
-        ValueRef::Blob(v) => {
-            // Blob 以 base64 文本输出，避免二进制污染终端。
-            Value::String(format!("base64:{}", base64_encode(v)))
+        "TEXT" => row
+            .try_get::<String, _>(index)
+            .map(Value::String)
+            .unwrap_or(Value::Null),
+        "BLOB" => row
+            .try_get::<Vec<u8>, _>(index)
+            .map(|bytes| Value::String(format!("base64:{}", base64_encode(&bytes))))
+            .unwrap_or(Value::Null),
+        _ => {
+            if let Ok(v) = row.try_get::<i64, _>(index) {
+                Value::from(v)
+            } else if let Ok(v) = row.try_get::<f64, _>(index) {
+                serde_json::Number::from_f64(v)
+                    .map(Value::Number)
+                    .unwrap_or(Value::Null)
+            } else if let Ok(v) = row.try_get::<String, _>(index) {
+                Value::String(v)
+            } else if let Ok(bytes) = row.try_get::<Vec<u8>, _>(index) {
+                Value::String(format!("base64:{}", base64_encode(&bytes)))
+            } else {
+                Value::Null
+            }
         }
     }
 }
 
 /// 极简 base64 编码，避免额外依赖。
-///
-/// # 参数
-/// - `bytes`：原始字节
-///
-/// # 返回值
-/// - `String`：base64 文本
 fn base64_encode(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -263,12 +250,6 @@ fn base64_encode(bytes: &[u8]) -> String {
 }
 
 /// 返回语句类型短名，便于错误信息阅读。
-///
-/// # 参数
-/// - `statement`：任意 AST 语句
-///
-/// # 返回值
-/// - `&'static str`：类型标签
 fn statement_kind(statement: &Statement) -> &'static str {
     match statement {
         Statement::Query(_) => "SELECT",

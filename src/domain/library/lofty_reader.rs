@@ -63,6 +63,13 @@ impl MetadataReader for LoftyMetadataReader {
             .and_then(|tag| tag.get_string(ItemKey::UnsyncLyrics))
             .or_else(|| tag.and_then(|tag| tag.get_string(ItemKey::Lyrics)))
             .map(|value| value.to_string());
+        let lyrics_format = lyrics.as_deref().map(|raw| {
+            if crate::domain::library::lyrics::has_lrc_timestamps(raw) {
+                "lrc".to_string()
+            } else {
+                "plain".to_string()
+            }
+        });
         let properties = tagged_file.properties();
         let title = tag
             .and_then(|tag| tag.title().map(|value| value.to_string()))
@@ -91,7 +98,7 @@ impl MetadataReader for LoftyMetadataReader {
             } else {
                 LyricsSourceKind::None
             },
-            lyrics_format: lyrics.map(|_| "plain".to_string()),
+            lyrics_format,
             embedded_artwork: tag.and_then(Self::embedded_artwork),
             format: Self::format_from_path(path),
             bitrate: properties.audio_bitrate(),

@@ -36,18 +36,20 @@ async fn playlist_api_crud_load_and_sync() {
     // 写入真实音频文件，确保 load --play 链路可起播。
     let one_path = harness.write_song_file("audio/one.flac").await;
     let two_path = harness.write_song_file("audio/two.flac").await;
-    let conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path()).unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 1",
-        [one_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 2",
-        [two_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
-    drop(conn);
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 1")
+        .bind(one_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 2")
+        .bind(two_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
 
     let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
 
@@ -182,8 +184,14 @@ async fn playlist_api_crud_load_and_sync() {
         )
         .await
         .unwrap();
-    assert_eq!(sync.status(), StatusCode::OK);
+    let sync_status = sync.status();
     let sync_body = to_bytes(sync.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(
+        sync_status,
+        StatusCode::OK,
+        "body={}",
+        String::from_utf8_lossy(&sync_body)
+    );
     let sync_data = data_from_body(&sync_body);
     assert_eq!(sync_data["kind"], "smart");
     assert_eq!(sync_data["noop"], false);

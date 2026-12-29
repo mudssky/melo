@@ -96,4 +96,9 @@ async fn library_repository_updates_existing_song_and_playlist_entries() {
     assert_eq!(preview.len(), 1);
     assert_eq!(preview[0].id, first_song_id);
     assert_eq!(preview[0].title, "Blue Bird (Live)");
+
+    // FTS5 全文索引验证
+    let fts_hits = library_repository.search_fts("higher", 10).await.unwrap();
+    assert_eq!(fts_hits.len(), 1);
+    assert_eq!(fts_hits[0].id, first_song_id);
 }

@@ -1,84 +1,56 @@
 use std::collections::BTreeSet;
 
-use rusqlite::params;
-
-fn seed_many_songs(harness: &melo::test_support::TestHarness, total: usize) {
-    let mut conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path())
+async fn seed_many_songs(harness: &melo::test_support::TestHarness, total: usize) {
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
         .expect("必须能连接测试数据库");
-    let tx = conn.transaction().expect("必须能开启事务");
-    tx.execute(
+    let mut tx = pool.begin().await.expect("必须能开启事务");
+    let artist_id = sqlx::query(
         "INSERT INTO artists (name, sort_name, search_name, created_at, updated_at)
-         VALUES (?1, ?1, lower(?1), datetime('now'), datetime('now'))",
-        ["Batch Artist"],
+         VALUES (?, ?, lower(?), datetime('now'), datetime('now'))",
     )
-    .expect("必须能插入 artist");
-    let artist_id = tx.last_insert_rowid();
-    tx.execute(
+    .bind("Batch Artist")
+    .bind("Batch Artist")
+    .bind("Batch Artist")
+    .execute(&mut *tx)
+    .await
+    .expect("必须能插入 artist")
+    .last_insert_rowid();
+    let album_id = sqlx::query(
         "INSERT INTO albums (title, album_artist_id, year, source_dir, created_at, updated_at)
-         VALUES (?1, ?2, ?3, NULL, datetime('now'), datetime('now'))",
-        params!["Batch Album", artist_id, 2026],
+         VALUES (?, ?, ?, NULL, datetime('now'), datetime('now'))",
     )
-    .expect("必须能插入 album");
-    let album_id = tx.last_insert_rowid();
+    .bind("Batch Album")
+    .bind(artist_id)
+    .bind(2026)
+    .execute(&mut *tx)
+    .await
+    .expect("必须能插入 album")
+    .last_insert_rowid();
 
     for index in 0..total {
         let title = format!("Song {index:04}");
-        tx.execute(
+        sqlx::query(
             "INSERT INTO songs (
-                path,
-                title,
-                artist_id,
-                album_id,
-                track_no,
-                disc_no,
-                duration_seconds,
-                genre,
-                lyrics,
-                lyrics_source_kind,
-                lyrics_source_path,
-                lyrics_format,
-                lyrics_updated_at,
-                format,
-                bitrate,
-                sample_rate,
-                bit_depth,
-                channels,
-                file_size,
-                file_mtime,
-                added_at,
-                scanned_at,
-                updated_at
+                path, title, artist_id, album_id, track_no, disc_no, duration_seconds,
+                genre, lyrics, lyrics_source_kind, lyrics_source_path, lyrics_format,
+                lyrics_updated_at, format, bitrate, sample_rate, bit_depth, channels,
+                file_size, file_mtime, added_at, scanned_at, updated_at
             ) VALUES (
-                ?1,
-                ?2,
-                ?3,
-                ?4,
-                1,
-                1,
-                180.0,
-                NULL,
-                NULL,
-                'none',
-                NULL,
-                NULL,
-                NULL,
-                'flac',
-                NULL,
-                NULL,
-                NULL,
-                NULL,
-                0,
-                0,
-                datetime('now'),
-                datetime('now'),
-                datetime('now')
+                ?, ?, ?, ?, 1, 1, 180.0, NULL, NULL, 'none', NULL, NULL, NULL,
+                'flac', NULL, NULL, NULL, NULL, 0, 0, datetime('now'), datetime('now'), datetime('now')
             )",
-            params![format!("D:/Music/{title}.flac"), title, artist_id, album_id],
         )
+        .bind(format!("D:/Music/{title}.flac"))
+        .bind(&title)
+        .bind(artist_id)
+        .bind(album_id)
+        .execute(&mut *tx)
+        .await
         .expect("必须能插入 song");
     }
 
-    tx.commit().expect("必须能提交事务");
+    tx.commit().await.expect("必须能提交事务");
 }
 
 #[tokio::test]
@@ -186,7 +158,7 @@ async fn upsert_ephemeral_does_not_expose_partially_rebuilt_playlist() {
     let initial_len = 600usize;
     let final_len = 2400usize;
 
-    seed_many_songs(&harness, final_len);
+    seed_many_songs(&harness, final_len).await;
 
     let initial_song_ids = (1..=initial_len as i64).collect::<Vec<_>>();
     playlist_service

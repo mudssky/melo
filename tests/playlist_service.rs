@@ -120,18 +120,20 @@ async fn playlist_service_delete_rename_remove_and_load() {
 
     let one_path = harness.write_song_file("audio/one.flac").await;
     let two_path = harness.write_song_file("audio/two.flac").await;
-    let conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path()).unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 1",
-        [one_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 2",
-        [two_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
-    drop(conn);
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 1")
+        .bind(one_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 2")
+        .bind(two_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
 
     playlist_service
         .create_static("Favorites", Some("top"))

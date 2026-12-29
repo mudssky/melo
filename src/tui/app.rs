@@ -1466,35 +1466,26 @@ impl App {
     ///
     /// # 返回值
     /// - `Option<String>`：任务栏文案；无活动任务时返回 `None`
-    pub fn task_bar_text(
-        &self,
-        renderer: &crate::core::runtime_templates::RuntimeTemplateRenderer,
-        settings: &crate::core::config::settings::Settings,
-        width: usize,
-    ) -> Option<String> {
+    pub fn task_bar_text(&self, width: usize) -> Option<String> {
         let task = self.active_task.as_ref()?;
-        let key = match task.phase {
+        let rendered = match task.phase {
             crate::core::model::runtime_task::RuntimeTaskPhase::Completed => {
-                crate::core::runtime_templates::RuntimeTemplateKey::TuiScanDone
+                format!("Scan complete: {} tracks indexed", task.queued_count)
             }
             crate::core::model::runtime_task::RuntimeTaskPhase::Failed => {
-                crate::core::runtime_templates::RuntimeTemplateKey::TuiScanFailed
+                format!(
+                    "Scan failed: {}",
+                    task.last_error.as_deref().unwrap_or("unknown error")
+                )
             }
-            _ => crate::core::runtime_templates::RuntimeTemplateKey::TuiScanActive,
+            _ => format!(
+                "Scanning {}... {} / {} · {}",
+                task.source_label,
+                task.indexed_count,
+                task.discovered_count,
+                task.current_item_name.as_deref().unwrap_or("")
+            ),
         };
-
-        let rendered = renderer.render(
-            settings,
-            key,
-            serde_json::json!({
-                "source_label": task.source_label.as_str(),
-                "discovered_count": task.discovered_count,
-                "indexed_count": task.indexed_count,
-                "queued_count": task.queued_count,
-                "current_item_name": task.current_item_name.clone(),
-                "error_message": task.last_error.clone(),
-            }),
-        );
 
         Some(crate::tui::ui::content::render_song_title(&rendered, width))
     }

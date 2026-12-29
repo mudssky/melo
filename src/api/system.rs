@@ -113,32 +113,28 @@ pub async fn config(State(state): State<AppState>) -> Json<ApiResponse<serde_jso
     Json(ApiResponse::ok(public_settings_value(&state.settings)))
 }
 
-/// 当前鉴权主体（角色）响应。
+/// 当前鉴权主体响应。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct MeResponse {
-    /// 当前角色：`admin` 或 `listener`；鉴权关闭时为 `admin`。
-    pub role: String,
-    /// 是否启用了鉴权。
+    /// 当前是否已通过鉴权（个人模式恒为 true）。
+    pub authenticated: bool,
+    /// 是否启用了远端 Bearer Token 鉴权。
     pub auth_enabled: bool,
-    /// 分享链 id（非分享主体时为 null）。
-    pub share_id: Option<String>,
-    /// 分享 scope kind。
-    pub share_scope: Option<String>,
 }
 
-/// 返回当前 token 对应角色，供 Web 藏写入口。
+/// 返回当前鉴权状态。
 ///
 /// # 参数
 /// - `state`：应用状态
 /// - `principal`：中间件注入的主体
 ///
 /// # 返回值
-/// - `Json<ApiResponse<MeResponse>>`：角色信息
+/// - `Json<ApiResponse<MeResponse>>`：鉴权状态
 #[utoipa::path(
     get,
     path = "/api/system/me",
     responses(
-        (status = 200, description = "当前鉴权主体", body = crate::api::response::ApiResponse<MeResponse>),
+        (status = 200, description = "当前鉴权状态", body = crate::api::response::ApiResponse<MeResponse>),
         (status = 401, description = "未认证")
     )
 )]
@@ -147,171 +143,9 @@ pub async fn me(
     Extension(principal): Extension<AuthPrincipal>,
 ) -> Json<ApiResponse<MeResponse>> {
     Json(ApiResponse::ok(MeResponse {
-        role: principal.role.as_str().to_string(),
+        authenticated: principal.authenticated,
         auth_enabled: state.settings.auth.enabled,
-        share_id: principal.share.as_ref().map(|s| s.id.clone()),
-        share_scope: principal.share.as_ref().map(|s| s.scope_kind.clone()),
     }))
-}
-
-/// 客户端 hello 请求体。
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
-pub struct ClientHelloRequest {
-    /// 客户端 ID（UUID 等）。
-    pub client_id: String,
-    /// 自报名称。
-    #[serde(default)]
-    pub name: Option<String>,
-    /// 播放模式：`local` / `remote`。
-    #[serde(default)]
-    pub mode: Option<String>,
-}
-
-/// 在线客户端列表项。
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
-pub struct ClientPresenceItem {
-    /// 客户端 ID。
-    pub client_id: String,
-    /// 自报名称。
-    pub name: Option<String>,
-    /// 播放模式。
-    pub mode: Option<String>,
-    /// 距上次心跳的毫秒数。
-    pub last_seen_age_ms: u64,
-    /// 是否持有服务器出声锁。
-    pub holds_output_lock: bool,
-    /// User-Agent 短摘要。
-    pub user_agent_short: Option<String>,
-}
-
-/// 在线客户端列表响应。
-#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
-pub struct ClientPresenceListResponse {
-    /// 活跃客户端（未过 TTL）。
-    pub items: Vec<ClientPresenceItem>,
-}
-
-/// 登记或刷新客户端 presence。
-///
-/// # 参数
-/// - `state`：应用状态
-/// - `headers`：可选 User-Agent
-/// - `request`：hello 体
-///
-/// # 返回值
-/// - `Json<ApiResponse<ClientPresenceItem>>`：登记后的快照
-#[utoipa::path(
-    post,
-    path = "/api/system/clients/hello",
-    request_body = ClientHelloRequest,
-    responses(
-        (status = 200, description = "presence 已登记", body = crate::api::response::ApiResponse<ClientPresenceItem>)
-    )
-)]
-pub async fn clients_hello(
-    State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
-    Json(request): Json<ClientHelloRequest>,
-) -> Result<Json<ApiResponse<ClientPresenceItem>>, crate::api::error::ApiError> {
-    let client_id = request.client_id.trim();
-    if client_id.is_empty() {
-        return Err(crate::api::error::ApiError::invalid_request(
-            "client_id_required",
-        ));
-    }
-    let ua_short = headers
-        .get(axum::http::header::USER_AGENT)
-        .and_then(|value| value.to_str().ok())
-        .map(shorten_user_agent);
-    let now = std::time::Instant::now();
-    state.presence.hello(
-        client_id,
-        request.name.clone(),
-        request.mode.clone(),
-        ua_short,
-        now,
-    );
-    let holder_id = state
-        .output_lock
-        .status(now, state.settings.player.output_allow_steal)
-        .ok()
-        .and_then(|view| view.holder.map(|holder| holder.client_id));
-    let item = state
-        .presence
-        .list(now)
-        .into_iter()
-        .find(|item| item.client_id == client_id)
-        .map(|item| ClientPresenceItem {
-            holds_output_lock: holder_id.as_deref() == Some(item.client_id.as_str()),
-            client_id: item.client_id,
-            name: item.name,
-            mode: item.mode,
-            last_seen_age_ms: item.last_seen_age_ms,
-            user_agent_short: item.user_agent_short,
-        })
-        .unwrap_or(ClientPresenceItem {
-            client_id: client_id.to_string(),
-            name: request.name,
-            mode: request.mode,
-            last_seen_age_ms: 0,
-            holds_output_lock: holder_id.as_deref() == Some(client_id),
-            user_agent_short: None,
-        });
-    Ok(Json(ApiResponse::ok(item)))
-}
-
-/// 列出活跃客户端 presence。
-///
-/// # 参数
-/// - `state`：应用状态
-///
-/// # 返回值
-/// - `Json<ApiResponse<ClientPresenceListResponse>>`：列表
-#[utoipa::path(
-    get,
-    path = "/api/system/clients",
-    responses(
-        (status = 200, description = "在线客户端列表", body = crate::api::response::ApiResponse<ClientPresenceListResponse>)
-    )
-)]
-pub async fn clients_list(
-    State(state): State<AppState>,
-) -> Json<ApiResponse<ClientPresenceListResponse>> {
-    let now = std::time::Instant::now();
-    let holder_id = state
-        .output_lock
-        .status(now, state.settings.player.output_allow_steal)
-        .ok()
-        .and_then(|view| view.holder.map(|holder| holder.client_id));
-    let items = state
-        .presence
-        .list(now)
-        .into_iter()
-        .map(|item| ClientPresenceItem {
-            holds_output_lock: holder_id.as_deref() == Some(item.client_id.as_str()),
-            client_id: item.client_id,
-            name: item.name,
-            mode: item.mode,
-            last_seen_age_ms: item.last_seen_age_ms,
-            user_agent_short: item.user_agent_short,
-        })
-        .collect();
-    Json(ApiResponse::ok(ClientPresenceListResponse { items }))
-}
-
-/// 截断 User-Agent 为短摘要（不含完整指纹堆栈）。
-///
-/// # 参数
-/// - `ua`：原始 User-Agent
-///
-/// # 返回值
-/// - `String`：最多 64 字符
-fn shorten_user_agent(ua: &str) -> String {
-    let trimmed = ua.trim();
-    if trimmed.chars().count() <= 64 {
-        return trimmed.to_string();
-    }
-    trimmed.chars().take(64).collect()
 }
 
 /// 将生效配置序列化为可对外暴露的 JSON 值。
@@ -348,8 +182,13 @@ pub fn public_settings_value(
             "backend": settings.player.backend,
             "volume": settings.player.volume,
             "default_mode": settings.player.default_mode.as_str(),
+            "exclusive_mode": settings.player.exclusive_mode,
+            "output_device": settings.player.output_device,
             "restore_last_session": settings.player.restore_last_session,
             "resume_after_restore": settings.player.resume_after_restore,
+        },
+        "library": {
+            "read_only": settings.library.read_only,
         },
         "open": {
             "scan_current_dir": settings.open.scan_current_dir,

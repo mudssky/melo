@@ -28,18 +28,20 @@ async fn spawn_playlist_daemon() -> (String, melo::test_support::TestHarness) {
 
     let one_path = harness.write_song_file("audio/one.flac").await;
     let two_path = harness.write_song_file("audio/two.flac").await;
-    let conn = rusqlite::Connection::open(harness.settings.database.path.as_std_path()).unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 1",
-        [one_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
-    conn.execute(
-        "UPDATE songs SET path = ?1 WHERE id = 2",
-        [two_path.to_string_lossy().to_string()],
-    )
-    .unwrap();
-    drop(conn);
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 1")
+        .bind(one_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET path = ? WHERE id = 2")
+        .bind(two_path.to_string_lossy().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
 
     let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
