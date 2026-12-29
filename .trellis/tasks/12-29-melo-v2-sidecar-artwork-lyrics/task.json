@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-sidecar-artwork-lyrics",
+  "name": "melo-v2-sidecar-artwork-lyrics",
+  "title": "Sidecar 独立文件封面与歌词支持策略讨论",
+  "description": "在桌面端之前盘点并讨论 Melo 对旁置独立封面图片与歌词文件（sidecar）的读取范围、与内嵌标签的优先级、多格式逐字歌词扩展名支持以及一键合入音频本体的边界",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}
