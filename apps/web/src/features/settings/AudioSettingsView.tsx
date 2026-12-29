@@ -1,10 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Cpu, Globe, KeyRound, LogOut, Speaker } from 'lucide-react'
+import {
+  AlertTriangle,
+  Cpu,
+  Gauge,
+  Globe,
+  KeyRound,
+  LogOut,
+  Speaker,
+} from 'lucide-react'
 import { useState } from 'react'
 import {
   createApiClient,
+  fetchSystemStreamCapabilities,
   getApiBaseUrl,
   getApiToken,
+  STREAM_QUALITY_OPTIONS,
   setApiBaseUrl,
   setApiToken,
   unwrapApiData,
@@ -32,9 +42,17 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
   const queryClient = useQueryClient()
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const setOutputTarget = usePlayerStore((s) => s.setOutputTarget)
+  const streamQuality = usePlayerStore((s) => s.streamQuality)
+  const setStreamQuality = usePlayerStore((s) => s.setStreamQuality)
 
   const [baseUrl, setBaseUrlInput] = useState(() => getApiBaseUrl())
   const [token, setTokenInput] = useState(() => getApiToken())
+
+  const { data: streamCaps } = useQuery({
+    queryKey: ['system-stream-capabilities'],
+    queryFn: fetchSystemStreamCapabilities,
+    staleTime: 60_000,
+  })
 
   const { data: audioStatus } = useQuery({
     queryKey: ['audio-status'],
@@ -111,6 +129,108 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
   return (
     <section className="flex-1 space-y-4 overflow-y-auto p-4">
       <LibraryRootsPanel onNotify={onNotify} />
+
+      {/* Stream Quality & On-Demand Transcode Strategy */}
+      <div
+        className="rounded-[10px] border p-4"
+        style={{
+          background: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold">
+            <Gauge
+              className="h-4 w-4"
+              style={{ color: 'var(--accent-primary)' }}
+            />
+            <span>远程流媒体音质与按需转码</span>
+          </div>
+          {streamCaps && (
+            <span
+              className="font-mono-num rounded-full border px-2.5 py-0.5 text-[11px]"
+              style={{
+                borderColor: streamCaps.transcode_available
+                  ? 'var(--signal-exclusive)'
+                  : 'rgba(245, 158, 11, 0.5)',
+                background: streamCaps.transcode_available
+                  ? 'var(--signal-exclusive-soft)'
+                  : 'rgba(245, 158, 11, 0.1)',
+                color: streamCaps.transcode_available
+                  ? 'var(--signal-exclusive)'
+                  : '#d97706',
+              }}
+            >
+              {streamCaps.transcode_available
+                ? `${streamCaps.ffmpeg_version ?? 'ffmpeg'} · AAC-M4A 按需转码就绪`
+                : '未检测到 ffmpeg · 自动原音质直出'}
+            </span>
+          )}
+        </div>
+        <p className="mb-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
+          浏览器听歌默认使用 192 kbps
+          均衡档位兼顾起播速度与流量；源文件若已是兼容低码率有损格式（如 MP3 /
+          AAC）会自动智能直通，绝不二次劣化。
+        </p>
+
+        {streamCaps && !streamCaps.transcode_available && (
+          <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              服务端当前未检测到可用的 <code>ffmpeg</code>（或配置中关闭了{' '}
+              <code>stream.transcode_enabled</code>
+              ），选择省流/均衡/高音质档位时会自动优雅降级为原文件直出。可在宿主机安装{' '}
+              <code>ffmpeg</code> 后重启 daemon 开启按需转码。
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {STREAM_QUALITY_OPTIONS.map((opt) => {
+            const selected = streamQuality === opt.value
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => {
+                  setStreamQuality(opt.value)
+                  onNotify(`✓ 已切换流媒体音质：${opt.shortLabel}`)
+                }}
+                className="rounded-lg border p-3 text-left transition"
+                style={{
+                  background: selected
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-elevated)',
+                  borderColor: selected
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{opt.shortLabel}</span>
+                  <span
+                    className="font-mono-num text-[10.5px]"
+                    style={{
+                      color: selected
+                        ? 'var(--accent-primary)'
+                        : 'var(--text-muted)',
+                    }}
+                  >
+                    {opt.bitrate}
+                  </span>
+                </div>
+                <div
+                  className="mt-1 text-[11px]"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {opt.description}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Output Channel Selection */}
         <div

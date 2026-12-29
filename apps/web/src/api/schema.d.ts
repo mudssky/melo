@@ -589,15 +589,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 流式返回歌曲音频，支持 HTTP Range。
+         * 流式返回歌曲音频，支持按需转码（`?quality=`）、`ETag`/`304` 与 HTTP `Range`。
          * @description # 参数
          *     - `state`：应用状态
          *     - `song_id`：歌曲 ID
-         *     - `headers`：请求头（读取 Range）
+         *     - `query`：音质档位参数
+         *     - `method`：HTTP 方法（支持 `GET` / `HEAD`）
+         *     - `headers`：请求头（读取 `Range` / `If-None-Match`）
          *
          *     # 返回值
-         *     - `Ok(Response)`：200/206 音频流
-         *     - `Err(ApiError)`：不存在、路径非法、Range 非法
+         *     - `Ok(Response)`：200/206/304 音频流
+         *     - `Err(ApiError)`：不存在、路径非法、参数无效或 Range 非法
          */
         get: operations["stream_song"];
         put?: never;
@@ -5979,7 +5981,10 @@ export interface operations {
     };
     stream_song: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 可选音质档位：`original`（原文件直出，默认）、`high`（320k AAC）、`balanced`（192k AAC）、`saver`（128k AAC）。 */
+                quality?: string | null;
+            };
             header?: never;
             path: {
                 /** @description 歌曲 ID */
@@ -5998,6 +6003,20 @@ export interface operations {
             };
             /** @description Range 局部音频流 */
             206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 音频流未变更（ETag 命中） */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 音质档位参数无效 */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

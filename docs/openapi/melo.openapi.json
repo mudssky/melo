@@ -875,8 +875,8 @@
         "tags": [
           "crate::api::library_stream"
         ],
-        "summary": "流式返回歌曲音频，支持 HTTP Range。",
-        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n- `headers`：请求头（读取 Range）\n\n# 返回值\n- `Ok(Response)`：200/206 音频流\n- `Err(ApiError)`：不存在、路径非法、Range 非法",
+        "summary": "流式返回歌曲音频，支持按需转码（`?quality=`）、`ETag`/`304` 与 HTTP `Range`。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n- `query`：音质档位参数\n- `method`：HTTP 方法（支持 `GET` / `HEAD`）\n- `headers`：请求头（读取 `Range` / `If-None-Match`）\n\n# 返回值\n- `Ok(Response)`：200/206/304 音频流\n- `Err(ApiError)`：不存在、路径非法、参数无效或 Range 非法",
         "operationId": "stream_song",
         "parameters": [
           {
@@ -888,6 +888,18 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "description": "可选音质档位：`original`（原文件直出，默认）、`high`（320k AAC）、`balanced`（192k AAC）、`saver`（128k AAC）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {
@@ -896,6 +908,12 @@
           },
           "206": {
             "description": "Range 局部音频流"
+          },
+          "304": {
+            "description": "音频流未变更（ETag 命中）"
+          },
+          "400": {
+            "description": "音质档位参数无效"
           },
           "403": {
             "description": "路径穿越被拒绝"

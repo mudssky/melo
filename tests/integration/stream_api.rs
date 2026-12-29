@@ -228,3 +228,271 @@ async fn stream_refuses_replaced_symlink() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn stream_rejects_invalid_quality_and_exposes_config_capability() {
+    let (_harness, app, song_id) = scan_song_fixture(b"0123456789").await;
+
+    let bad = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/songs/{song_id}/stream?quality=lossy"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+
+    let cfg_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/system/config")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cfg_resp.status(), StatusCode::OK);
+    let cfg_body = to_bytes(cfg_resp.into_body(), usize::MAX).await.unwrap();
+    let cfg = data_from_body(&cfg_body);
+    assert!(cfg["stream"]["transcode_available"].is_boolean());
+    assert_eq!(
+        cfg["stream"]["supported_qualities"],
+        serde_json::json!(["original", "high", "balanced", "saver"])
+    );
+}
+
+#[tokio::test]
+async fn stream_falls_back_to_original_and_supports_etag_304_when_disabled() {
+    let mut harness = melo::test_support::TestHarness::new().await;
+    harness.settings.stream.transcode_enabled = false;
+    let music_dir = harness.root.path().join("music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+    let payload = b"raw-flac-placeholder-bytes";
+    std::fs::write(music_dir.join("fallback.flac"), payload).unwrap();
+
+    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+    let scan_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(format!(
+                    r#"{{"path":{}}}"#,
+                    serde_json::to_string(&music_dir).unwrap()
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(scan_resp.status(), StatusCode::OK);
+
+    let list_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/songs?limit=10&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let list_body = to_bytes(list_resp.into_body(), usize::MAX).await.unwrap();
+    let song_id = data_from_body(&list_body)["items"][0]["id"]
+        .as_i64()
+        .unwrap();
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream?quality=balanced"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers().get("x-melo-stream-mode").unwrap(),
+        "fallback-original"
+    );
+    assert_eq!(
+        resp.headers().get("x-melo-stream-quality").unwrap(),
+        "original"
+    );
+    let etag = resp
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(body.as_ref(), payload);
+
+    // 携带匹配 ETag 命中 304 Not Modified
+    let not_modified = app
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream?quality=balanced"
+                ))
+                .header(header::IF_NONE_MATCH, etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(not_modified.status(), StatusCode::NOT_MODIFIED);
+}
+
+#[tokio::test]
+async fn stream_transcodes_real_flac_with_cache_range_and_304() {
+    let ffmpeg_ok = std::process::Command::new("ffmpeg")
+        .arg("-version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ffmpeg_ok {
+        return;
+    }
+
+    let harness = melo::test_support::TestHarness::new().await;
+    let music_dir = harness.root.path().join("music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+    let flac_path = music_dir.join("tone.flac");
+    let gen_status = std::process::Command::new("ffmpeg")
+        .args([
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+        ])
+        .arg(&flac_path)
+        .status()
+        .expect("run ffmpeg to generate temporary flac fixture");
+    assert!(gen_status.success());
+
+    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+    let scan_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(format!(
+                    r#"{{"path":{}}}"#,
+                    serde_json::to_string(&music_dir).unwrap()
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(scan_resp.status(), StatusCode::OK);
+
+    let list_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/songs?limit=10&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let list_body = to_bytes(list_resp.into_body(), usize::MAX).await.unwrap();
+    let song_id = data_from_body(&list_body)["items"][0]["id"]
+        .as_i64()
+        .unwrap();
+
+    // 1. 首次请求 balanced：触发按需转码为 audio/mp4 (AAC in M4A)
+    let first = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream?quality=balanced"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(
+        first.headers().get(header::CONTENT_TYPE).unwrap(),
+        "audio/mp4"
+    );
+    assert_eq!(
+        first.headers().get("x-melo-stream-mode").unwrap(),
+        "transcoded"
+    );
+    assert_eq!(
+        first.headers().get("x-melo-stream-quality").unwrap(),
+        "balanced"
+    );
+    let etag = first
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let first_bytes = to_bytes(first.into_body(), usize::MAX).await.unwrap();
+    assert!(first_bytes.len() > 64);
+    assert!(
+        first_bytes.windows(4).any(|w| w == b"ftyp"),
+        "转码输出应为标准 MP4/M4A 容器"
+    );
+
+    // 2. 二次 Range 请求：命中磁盘缓存并返回 206 Partial Content
+    let ranged = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream?quality=balanced"
+                ))
+                .header(header::RANGE, "bytes=0-31")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ranged.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        ranged.headers().get("x-melo-stream-mode").unwrap(),
+        "transcoded-cache"
+    );
+    let ranged_bytes = to_bytes(ranged.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(ranged_bytes.as_ref(), &first_bytes[..32]);
+
+    // 3. ETag 条件请求：返回 304 Not Modified
+    let cached_304 = app
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream?quality=balanced"
+                ))
+                .header(header::IF_NONE_MATCH, etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cached_304.status(), StatusCode::NOT_MODIFIED);
+}

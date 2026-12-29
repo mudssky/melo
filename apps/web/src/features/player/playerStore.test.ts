@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { type PlayableTrack, usePlayerStore } from './playerStore'
+import {
+  type PlayableTrack,
+  resolveInitialStreamQuality,
+  usePlayerStore,
+} from './playerStore'
 
 const SAMPLE_TRACKS: PlayableTrack[] = [
   { id: 1, title: '风起之时', artist: '王子健', durationSeconds: 250 },
@@ -72,5 +76,13 @@ describe('playerStore 播放列表与双出声通道模型', () => {
     usePlayerStore.getState().setOutputTarget('daemon')
     expect(usePlayerStore.getState().outputTarget).toBe('daemon')
     expect(window.localStorage.getItem('melo.v2.outputTarget')).toBe('daemon')
+  })
+
+  it('Web 端默认使用 balanced 省流档位，并支持切档持久化至 localStorage', () => {
+    expect(resolveInitialStreamQuality()).toBe('balanced')
+    usePlayerStore.getState().setStreamQuality('saver')
+    expect(usePlayerStore.getState().streamQuality).toBe('saver')
+    expect(window.localStorage.getItem('melo.v2.streamQuality')).toBe('saver')
+    expect(resolveInitialStreamQuality()).toBe('saver')
   })
 })

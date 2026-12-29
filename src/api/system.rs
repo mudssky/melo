@@ -163,7 +163,29 @@ pub async fn shutdown(
     )
 )]
 pub async fn config(State(state): State<AppState>) -> Json<ApiResponse<serde_json::Value>> {
-    Json(ApiResponse::ok(public_settings_value(&state.settings)))
+    let mut payload = public_settings_value(&state.settings);
+    if let Some(stream) = payload
+        .get_mut("stream")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        stream.insert(
+            "transcode_available".to_string(),
+            serde_json::Value::Bool(state.transcoder.is_available()),
+        );
+        stream.insert(
+            "ffmpeg_version".to_string(),
+            state
+                .transcoder
+                .ffmpeg_version()
+                .map(|v| serde_json::Value::String(v.to_string()))
+                .unwrap_or(serde_json::Value::Null),
+        );
+        stream.insert(
+            "supported_qualities".to_string(),
+            serde_json::json!(["original", "high", "balanced", "saver"]),
+        );
+    }
+    Json(ApiResponse::ok(payload))
 }
 
 /// 浏览服务端可见目录（供 Web 端可视化点选曲库根目录）。
@@ -416,6 +438,13 @@ pub fn public_settings_value(
             "output_device": settings.player.output_device,
             "restore_last_session": settings.player.restore_last_session,
             "resume_after_restore": settings.player.resume_after_restore,
+        },
+        "stream": {
+            "transcode_enabled": settings.stream.transcode_enabled,
+            "transcode_cache_dir": settings.stream.transcode_cache_dir.as_str(),
+            "transcode_cache_max_bytes": settings.stream.transcode_cache_max_bytes,
+            "transcode_max_concurrency": settings.stream.transcode_max_concurrency,
+            "transcode_timeout_secs": settings.stream.transcode_timeout_secs,
         },
         "library": {
             "read_only": settings.library.read_only,

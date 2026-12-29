@@ -2,15 +2,18 @@ use std::io::SeekFrom;
 use std::path::{Component, Path, PathBuf};
 
 use axum::body::Body;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
+use serde::Deserialize;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
+use utoipa::IntoParams;
 
 use crate::api::error::ApiError;
 use crate::daemon::app::AppState;
 use crate::domain::library::repository::LibraryRepository;
+use crate::domain::library::transcode::{StreamQuality, StreamResolution, TranscodeRequest};
 
 #[cfg(test)]
 mod tests;
@@ -229,26 +232,38 @@ async fn open_range_body(
     Ok(Body::from_stream(stream))
 }
 
-/// 流式返回歌曲音频，支持 HTTP Range。
+/// 音频流查询参数。
+#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+pub struct LibraryStreamQuery {
+    /// 可选音质档位：`original`（原文件直出，默认）、`high`（320k AAC）、`balanced`（192k AAC）、`saver`（128k AAC）。
+    pub quality: Option<String>,
+}
+
+/// 流式返回歌曲音频，支持按需转码（`?quality=`）、`ETag`/`304` 与 HTTP `Range`。
 ///
 /// # 参数
 /// - `state`：应用状态
 /// - `song_id`：歌曲 ID
-/// - `headers`：请求头（读取 Range）
+/// - `query`：音质档位参数
+/// - `method`：HTTP 方法（支持 `GET` / `HEAD`）
+/// - `headers`：请求头（读取 `Range` / `If-None-Match`）
 ///
 /// # 返回值
-/// - `Ok(Response)`：200/206 音频流
-/// - `Err(ApiError)`：不存在、路径非法、Range 非法
+/// - `Ok(Response)`：200/206/304 音频流
+/// - `Err(ApiError)`：不存在、路径非法、参数无效或 Range 非法
 #[utoipa::path(
     get,
     path = "/api/library/songs/{id}/stream",
     security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
     params(
-        ("id" = i64, Path, description = "歌曲 ID")
+        ("id" = i64, Path, description = "歌曲 ID"),
+        LibraryStreamQuery
     ),
     responses(
         (status = 200, description = "完整音频流"),
         (status = 206, description = "Range 局部音频流"),
+        (status = 304, description = "音频流未变更（ETag 命中）"),
+        (status = 400, description = "音质档位参数无效"),
         (status = 403, description = "路径穿越被拒绝"),
         (status = 404, description = "歌曲或文件不存在"),
         (status = 416, description = "Range 无法满足")
@@ -257,13 +272,13 @@ async fn open_range_body(
 pub async fn stream_song(
     State(state): State<AppState>,
     AxumPath(song_id): AxumPath<i64>,
+    Query(query): Query<LibraryStreamQuery>,
     method: Method,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    // future: transcode hook — e.g. honor `?max_bitrate=` once a StreamTranscode
-    // backend exists. Unknown query keys are ignored today (forward-compatible).
-    // Range: clients (HTMLAudio / iOS Safari) may send `HEAD` or `Range: bytes=0-1` for
-    // probing and seek; we answer 206 + Accept-Ranges: bytes + Content-Range + no-transform.
+    let requested_quality = StreamQuality::parse_optional(query.quality.as_deref())
+        .map_err(ApiError::invalid_request)?;
+
     let repo = LibraryRepository::new(state.settings.clone());
     let record = repo
         .track_content(song_id)
@@ -271,8 +286,9 @@ pub async fn stream_song(
         .map_err(ApiError::from)?
         .ok_or_else(|| ApiError::not_found(format!("song_not_found:{song_id}")))?;
 
-    let (path, file) = tokio::task::spawn_blocking(move || {
-        let path = resolve_safe_audio_path(&record.path)?;
+    let source_path_raw = record.path.clone();
+    let (path, source_file) = tokio::task::spawn_blocking(move || {
+        let path = resolve_safe_audio_path(&source_path_raw)?;
         let file = crate::domain::library::assets::safe_file(&path).map_err(|_| ApiError {
             status: StatusCode::FORBIDDEN,
             code: 1403,
@@ -283,20 +299,91 @@ pub async fn stream_song(
     })
     .await
     .map_err(|e| ApiError::internal(e.to_string()))??;
-    let file = tokio::fs::File::from_std(file);
-    let metadata = file
+
+    let source_file = tokio::fs::File::from_std(source_file);
+    let source_meta = source_file
         .metadata()
         .await
         .map_err(|e| ApiError::internal(e.to_string()))?;
-    let file_size = metadata.len();
-    let mtime_secs = metadata
+    let source_size = source_meta.len();
+    let source_mtime = source_meta
         .modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs())
         .unwrap_or_default();
-    let etag = format!("\"{song_id}-{file_size}-{mtime_secs}\"");
-    let content_type = guess_content_type(&path);
+
+    let resolution = state
+        .transcoder
+        .resolve_stream(TranscodeRequest {
+            song_id,
+            source_path: &path,
+            file_size: source_size,
+            file_mtime: source_mtime,
+            source_format: record.format.as_deref(),
+            source_bitrate_kbps: record.bitrate,
+            source_sample_rate: record.sample_rate,
+            quality: requested_quality,
+        })
+        .await
+        .map_err(ApiError::from)?;
+
+    let (file, file_size, content_type, etag, delivery_mode, effective_quality) = match resolution {
+        StreamResolution::Original { mode } => (
+            source_file,
+            source_size,
+            guess_content_type(&path),
+            format!("\"{song_id}-{source_size}-{source_mtime}-original\""),
+            mode,
+            StreamQuality::Original,
+        ),
+        StreamResolution::Transcoded {
+            cache_path,
+            mode,
+            quality,
+        } => {
+            drop(source_file);
+            let cache_file = tokio::fs::File::open(&cache_path)
+                .await
+                .map_err(|err| ApiError::internal(format!("stream_cache_open_failed:{err}")))?;
+            let cache_size = cache_file
+                .metadata()
+                .await
+                .map_err(|err| ApiError::internal(format!("stream_cache_meta_failed:{err}")))?
+                .len();
+            (
+                cache_file,
+                cache_size,
+                "audio/mp4".to_string(),
+                format!(
+                    "\"{song_id}-{source_size}-{source_mtime}-{}-{cache_size}\"",
+                    quality.as_str()
+                ),
+                mode,
+                quality,
+            )
+        }
+    };
+
+    let cache_control = "private, max-age=0, no-transform";
+    if headers.get(header::RANGE).is_none()
+        && headers
+            .get(header::IF_NONE_MATCH)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|inm| {
+                inm.split(',')
+                    .any(|candidate| candidate.trim() == etag || candidate.trim() == "*")
+            })
+    {
+        return Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, etag)
+            .header(header::CACHE_CONTROL, cache_control)
+            .header("x-melo-stream-quality", effective_quality.as_str())
+            .header("x-melo-stream-mode", delivery_mode.as_str())
+            .body(Body::empty())
+            .map_err(|err| ApiError::internal(format!("stream_304_build_failed:{err}")));
+    }
 
     let range = match parse_byte_range(&headers, file_size) {
         Ok(range) => range,
@@ -341,7 +428,9 @@ pub async fn stream_song(
         .header(header::CONTENT_LENGTH, len.to_string())
         .header(header::ETAG, etag)
         // no-transform 禁止反代对二进制音频流二次压缩或改写分片边界
-        .header(header::CACHE_CONTROL, "private, max-age=0, no-transform");
+        .header(header::CACHE_CONTROL, cache_control)
+        .header("x-melo-stream-quality", effective_quality.as_str())
+        .header("x-melo-stream-mode", delivery_mode.as_str());
 
     if status == StatusCode::PARTIAL_CONTENT {
         let content_range = format!("bytes {start}-{end}/{file_size}");
@@ -349,7 +438,9 @@ pub async fn stream_song(
     }
 
     // 允许 audio 元素跨源读取时的基础暴露（同源/代理场景下无害）
-    if let Ok(value) = HeaderValue::from_str("Accept-Ranges, Content-Range, Content-Length, ETag") {
+    if let Ok(value) = HeaderValue::from_str(
+        "Accept-Ranges, Content-Range, Content-Length, ETag, X-Melo-Stream-Quality, X-Melo-Stream-Mode",
+    ) {
         response = response.header(header::ACCESS_CONTROL_EXPOSE_HEADERS, value);
     }
 

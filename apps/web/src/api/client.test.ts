@@ -18,6 +18,9 @@ describe('api/client URL 与单 Bearer Token 组装', () => {
 
   it('同源免登模式生成不带 token 参数的流与封面 URL', () => {
     expect(buildSongStreamUrl(42)).toBe('/api/library/songs/42/stream')
+    expect(buildSongStreamUrl(42, 'balanced')).toBe(
+      '/api/library/songs/42/stream?quality=balanced',
+    )
     expect(buildSongArtworkUrl(42, 'full')).toBe(
       '/api/library/songs/42/artwork?size=full',
     )
@@ -51,6 +54,9 @@ describe('api/client URL 与单 Bearer Token 组装', () => {
     await ensureMediaTicket()
     expect(buildSongStreamUrl(7)).toBe(
       'https://music.example.com/api/library/songs/7/stream?token=read-only',
+    )
+    expect(buildSongStreamUrl(7, 'saver')).toBe(
+      'https://music.example.com/api/library/songs/7/stream?quality=saver&token=read-only',
     )
     expect(buildSongArtworkUrl(7)).toContain('token=read-only')
     expect(buildWsUrl('/api/ws/audio/meter')).toBe(

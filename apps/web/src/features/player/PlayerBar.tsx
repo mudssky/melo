@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import {
   ListMusic,
   Maximize2,
@@ -12,7 +13,12 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { useState } from 'react'
-import { buildSongArtworkUrl } from '../../api/client'
+import {
+  buildSongArtworkUrl,
+  fetchSystemStreamCapabilities,
+  STREAM_QUALITY_OPTIONS,
+  type StreamQuality,
+} from '../../api/client'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import { usePlayerStore } from './playerStore'
 
@@ -35,6 +41,8 @@ export function PlayerBar() {
   const muted = usePlayerStore((s) => s.muted)
   const repeatMode = usePlayerStore((s) => s.repeatMode)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
+  const streamQuality = usePlayerStore((s) => s.streamQuality)
+  const setStreamQuality = usePlayerStore((s) => s.setStreamQuality)
   const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const stepNext = usePlayerStore((s) => s.stepNext)
@@ -47,6 +55,16 @@ export function PlayerBar() {
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
 
   const [imgFailedId, setImgFailedId] = useState<number | null>(null)
+  const { data: streamCaps } = useQuery({
+    queryKey: ['system-stream-capabilities'],
+    queryFn: fetchSystemStreamCapabilities,
+    staleTime: 60_000,
+  })
+  const transcodeFallback =
+    outputTarget === 'browser' &&
+    streamQuality !== 'original' &&
+    streamCaps != null &&
+    !streamCaps.transcode_available
   const current =
     currentIndex >= 0 && currentIndex < tracks.length
       ? tracks[currentIndex]
@@ -203,18 +221,48 @@ export function PlayerBar() {
         </div>
       </div>
 
-      {/* Right: Output Badge + Playlist Drawer + Volume */}
-      <div className="flex items-center justify-end gap-2.5">
-        <span
-          className="hidden rounded-full border px-2 py-0.5 text-[10.5px] lg:inline-block"
-          style={{
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-secondary)',
-            background: 'var(--bg-elevated)',
-          }}
-        >
-          {outputTarget === 'browser' ? '浏览器出声' : 'Daemon 引擎'}
-        </span>
+      {/* Right: Quality Switcher + Output Badge + Playlist Drawer + Volume */}
+      <div className="flex items-center justify-end gap-2">
+        {outputTarget === 'browser' ? (
+          <select
+            value={streamQuality}
+            onChange={(e) => setStreamQuality(e.target.value as StreamQuality)}
+            aria-label="流媒体音质档位"
+            title={
+              transcodeFallback
+                ? '服务端未检测到 ffmpeg，当前已自动降级为原音质直出'
+                : '切换远程音频流音质档位（Web 默认均衡 192k 省流）'
+            }
+            className="hidden h-7 cursor-pointer rounded-md border px-2 text-[11px] outline-none transition hover:bg-[var(--bg-hover)] md:inline-block"
+            style={{
+              borderColor: transcodeFallback
+                ? 'rgba(245, 158, 11, 0.55)'
+                : 'var(--border-subtle)',
+              color: transcodeFallback ? '#d97706' : 'var(--text-secondary)',
+              background: 'var(--bg-elevated)',
+            }}
+          >
+            {STREAM_QUALITY_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.shortLabel}
+                {transcodeFallback && opt.value === streamQuality
+                  ? '（降级原音）'
+                  : ''}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span
+            className="hidden rounded-full border px-2 py-0.5 text-[10.5px] lg:inline-block"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+              background: 'var(--bg-elevated)',
+            }}
+          >
+            Daemon 引擎
+          </span>
+        )}
 
         <button
           type="button"

@@ -59,6 +59,20 @@ resume_after_restore = false
 output_lock_ttl_secs = 30
 output_allow_steal = true
 
+[stream]
+# 是否启用可选外部 ffmpeg 按需转码（Web 省流/平衡模式与冷门格式兜底；未检测到 ffmpeg 时自动降级原文件直出）。
+transcode_enabled = true
+# 可选覆盖 ffmpeg 可执行文件路径；留空自动从系统 PATH 探测。
+# ffmpeg_path = "/usr/bin/ffmpeg"
+# 转码结果磁盘缓存目录（相对路径基于 MELO_DATA_DIR / 配置文件目录解析）。
+transcode_cache_dir = "cache/transcode"
+# 转码缓存磁盘上限（字节，默认 2 GiB，超限自动 LRU 淘汰）。
+transcode_cache_max_bytes = 2147483648
+# 全局并发转码路数上限（1..=16，默认 2）。
+transcode_max_concurrency = 2
+# 单曲转码超时秒数（10..=1800，默认 180）。
+transcode_timeout_secs = 180
+
 [open]
 scan_current_dir = true
 max_depth = 2

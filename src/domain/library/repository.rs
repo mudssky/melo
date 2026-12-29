@@ -97,6 +97,12 @@ pub struct TrackContentRecord {
     pub lyrics_format: Option<String>,
     /// 时间轴 JSON 缓存。
     pub timed_lines_json: Option<String>,
+    /// 音频封装格式/扩展名（如 `flac`、`mp3`、`m4a`）。
+    pub format: Option<String>,
+    /// 音频码率（kbps）。
+    pub bitrate: Option<u32>,
+    /// 音频采样率（Hz）。
+    pub sample_rate: Option<u32>,
     /// 文件修改时间戳。
     pub file_mtime: i64,
     /// 数据库更新时间文本。
@@ -664,7 +670,8 @@ impl LibraryRepository {
         let row = sqlx::query(
             "SELECT s.id, s.path, s.title, a.name AS artist, al.title AS album,
                     s.duration_seconds, s.lyrics, s.lyrics_source_kind, s.lyrics_format,
-                    s.timed_lines_json, s.file_mtime, s.updated_at
+                    s.timed_lines_json, s.format, s.bitrate, s.sample_rate,
+                    s.file_mtime, s.updated_at
              FROM songs s
              LEFT JOIN artists a ON a.id = s.artist_id
              LEFT JOIN albums al ON al.id = s.album_id
@@ -688,6 +695,13 @@ impl LibraryRepository {
                 lyrics_source_kind: row.try_get("lyrics_source_kind")?,
                 lyrics_format: row.try_get("lyrics_format")?,
                 timed_lines_json: row.try_get("timed_lines_json")?,
+                format: row.try_get("format")?,
+                bitrate: row
+                    .try_get::<Option<i64>, _>("bitrate")?
+                    .and_then(|v| u32::try_from(v).ok()),
+                sample_rate: row
+                    .try_get::<Option<i64>, _>("sample_rate")?
+                    .and_then(|v| u32::try_from(v).ok()),
                 file_mtime: row.try_get("file_mtime")?,
                 updated_at: row.try_get("updated_at")?,
             })

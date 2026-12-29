@@ -568,6 +568,55 @@ impl Default for LrclibProviderSettings {
     }
 }
 
+/// 流媒体按需转码与磁盘缓存配置（可选外部 `ffmpeg`，未检测到时自动降级为原文件直出）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StreamSettings {
+    /// 是否启用按需音频转码（默认 true；未检测到 `ffmpeg` 时自动降级原文件直出）。
+    pub transcode_enabled: bool,
+    /// 可选 `ffmpeg` 可执行文件路径覆盖；留空时自动从系统 `PATH` 探测 `ffmpeg`。
+    pub ffmpeg_path: Option<Utf8PathBuf>,
+    /// 转码产物磁盘缓存目录（相对路径以配置目录 / `MELO_DATA_DIR` 为基准解析）。
+    pub transcode_cache_dir: Utf8PathBuf,
+    /// 转码缓存目录总字节上限（默认 2 GiB，超限时按 LRU 淘汰最久未命中的缓存）。
+    pub transcode_cache_max_bytes: u64,
+    /// 全局并发转码路数上限（默认 2，运行时限制在 1..=16）。
+    pub transcode_max_concurrency: usize,
+    /// 单曲转码超时秒数（默认 180 秒，运行时限制在 10..=1800）。
+    pub transcode_timeout_secs: u64,
+}
+
+impl Default for StreamSettings {
+    fn default() -> Self {
+        Self {
+            transcode_enabled: true,
+            ffmpeg_path: None,
+            transcode_cache_dir: Utf8PathBuf::from("cache/transcode"),
+            transcode_cache_max_bytes: 2 * 1024 * 1024 * 1024,
+            transcode_max_concurrency: 2,
+            transcode_timeout_secs: 180,
+        }
+    }
+}
+
+impl StreamSettings {
+    /// 解析转码磁盘缓存的绝对目录路径。
+    ///
+    /// # 参数
+    /// - `base_dir`：配置/数据基准目录
+    ///
+    /// # 返回值
+    /// - `PathBuf`：转码缓存绝对路径
+    pub fn resolve_cache_dir(&self, base_dir: &std::path::Path) -> PathBuf {
+        let raw = self.transcode_cache_dir.as_std_path();
+        if raw.is_absolute() {
+            raw.to_path_buf()
+        } else {
+            base_dir.join(raw)
+        }
+    }
+}
+
 /// Melo 的全局配置。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -582,6 +631,8 @@ pub struct Settings {
     pub logging: LoggingSettings,
     /// 播放器配置。
     pub player: PlayerSettings,
+    /// 流媒体按需转码与缓存配置。
+    pub stream: StreamSettings,
     /// 直接打开配置。
     pub open: OpenSettings,
     /// 媒体库配置。
@@ -642,6 +693,19 @@ impl Settings {
                 Utf8PathBuf::from_path_buf(absolute)
                     .map_err(|_| MeloError::Message("cover path must be utf-8".into()))?,
             );
+        }
+        if let Some(path) = &settings.stream.ffmpeg_path {
+            let raw = path.as_str().trim();
+            if raw.is_empty() {
+                settings.stream.ffmpeg_path = None;
+            } else if raw.contains('/') || raw.contains('\\') {
+                let absolute =
+                    paths::resolve_from_config_dir(&config_path, std::path::Path::new(raw));
+                settings.stream.ffmpeg_path = Some(
+                    Utf8PathBuf::from_path_buf(absolute)
+                        .map_err(|_| MeloError::Message("ffmpeg path must be utf-8".into()))?,
+                );
+            }
         }
         let resolved_db = std::env::var("MELO_DB_PATH")
             .map(PathBuf::from)

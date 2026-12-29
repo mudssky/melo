@@ -9,3 +9,4 @@ pub mod repository;
 pub mod scanner;
 pub mod service;
 pub mod tag_writer;
+pub mod transcode;

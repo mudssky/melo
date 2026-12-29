@@ -177,6 +177,8 @@ pub struct AppState {
     pub library: LibraryService,
     /// 后台增量曲库扫描调度器。
     pub scan_manager: crate::domain::library::scanner::LibraryScanManager,
+    /// 流媒体按需转码与 LRU 磁盘缓存调度器。
+    pub transcoder: crate::domain::library::transcode::StreamTranscoder,
     /// 歌单服务。
     pub playlists: PlaylistService,
     /// 直接打开服务。
@@ -300,6 +302,8 @@ impl AppState {
         let events = EventBus::new();
         // daemon 启动时加载 rquickjs 沙盒插件；单插件失败不影响进程。
         let plugins = Arc::new(PluginRegistry::load_from_settings(&settings));
+        let transcoder =
+            crate::domain::library::transcode::StreamTranscoder::from_settings(&settings);
         let library = library_factory(settings.clone()).with_events(events.clone());
         let playlists = PlaylistService::new(settings.clone()).with_events(events.clone());
         let runtime_tasks = Arc::new(crate::daemon::tasks::RuntimeTaskStore::new());
@@ -324,6 +328,7 @@ impl AppState {
             settings,
             library: library.clone(),
             scan_manager: library.scanner().clone(),
+            transcoder,
             playlists,
             open,
             events,

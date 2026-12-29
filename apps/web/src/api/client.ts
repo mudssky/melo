@@ -25,6 +25,91 @@ export type LibraryScanStatus =
 export type FsBrowseResponse = components['schemas']['FsBrowseResponse']
 export type FsBrowseEntry = components['schemas']['FsBrowseEntry']
 
+/** 远程音频流音质档位（与后端 `?quality=` 契约对齐）。 */
+export type StreamQuality = 'original' | 'high' | 'balanced' | 'saver'
+
+export interface StreamQualityOption {
+  value: StreamQuality
+  label: string
+  shortLabel: string
+  bitrate: string
+  description: string
+}
+
+/** 四档音质配置元数据（底栏快捷切换器与设置页共用）。 */
+export const STREAM_QUALITY_OPTIONS: StreamQualityOption[] = [
+  {
+    value: 'saver',
+    label: '省流模式',
+    shortLabel: '省流 128k',
+    bitrate: '128 kbps AAC',
+    description: '约 3.5 MB/首，弱网移动流量极限省流',
+  },
+  {
+    value: 'balanced',
+    label: '均衡模式（Web 默认）',
+    shortLabel: '均衡 192k',
+    bitrate: '192 kbps AAC',
+    description: '约 5.5 MB/首，音质与起播速度兼顾',
+  },
+  {
+    value: 'high',
+    label: '高音质模式',
+    shortLabel: '高音质 320k',
+    bitrate: '320 kbps AAC',
+    description: '约 9 MB/首，高码率有损流式播放',
+  },
+  {
+    value: 'original',
+    label: '原音质直出（桌面默认）',
+    shortLabel: '原音质',
+    bitrate: '无损原文件',
+    description: '零转码直出原始 FLAC / WAV 等母带文件',
+  },
+]
+
+/** `/api/system/config` 中 `stream` 段的运行态能力摘要。 */
+export interface SystemStreamCapabilities {
+  transcode_enabled: boolean
+  transcode_available: boolean
+  ffmpeg_version: string | null
+  transcode_cache_max_bytes: number
+  transcode_max_concurrency: number
+  supported_qualities: StreamQuality[]
+}
+
+/**
+ * 读取服务端 `/api/system/config` 中的流媒体转码能力（是否检测到 ffmpeg、版本与缓存上限）。
+ *
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `Promise<SystemStreamCapabilities | null>`：解析后的流能力摘要；旧版服务端无该字段时返回 `null`
+ */
+export async function fetchSystemStreamCapabilities(): Promise<SystemStreamCapabilities | null> {
+  const api = createApiClient()
+  const resp = await api.GET('/api/system/config')
+  const raw = unwrapApiData(resp) as {
+    stream?: Partial<SystemStreamCapabilities>
+  } | null
+  const stream = raw?.stream
+  if (!stream || typeof stream.transcode_available !== 'boolean') {
+    return null
+  }
+  return {
+    transcode_enabled: Boolean(stream.transcode_enabled),
+    transcode_available: stream.transcode_available,
+    ffmpeg_version:
+      typeof stream.ffmpeg_version === 'string' ? stream.ffmpeg_version : null,
+    transcode_cache_max_bytes: Number(stream.transcode_cache_max_bytes ?? 0),
+    transcode_max_concurrency: Number(stream.transcode_max_concurrency ?? 2),
+    supported_qualities: Array.isArray(stream.supported_qualities)
+      ? (stream.supported_qualities as StreamQuality[])
+      : ['original', 'high', 'balanced', 'saver'],
+  }
+}
+
 const BASE_URL_KEY = 'melo.v2.baseUrl'
 const TOKEN_KEY = 'melo.v2.apiToken'
 let transientSession: { base: string; token: string } | undefined
@@ -226,19 +311,30 @@ export function unwrapApiData<T>(response: {
 }
 
 /**
- * 构造音频流 URL（供浏览器原生 `<audio>` 拉流播放，支持 HTTP Range 拖动与可选短期票据）。
+ * 构造音频流 URL（供浏览器原生 `<audio>` 拉流播放，支持按需转码档位、HTTP Range 拖动与可选短期票据）。
  *
  * # 参数
  * - `songId`：歌曲 ID
+ * - `quality`：可选音质档位（`saver` / `balanced` / `high` / `original`）
  *
  * # 返回值
  * - `string`：可直接赋值给 `audio.src` 的完整流地址
  */
-export function buildSongStreamUrl(songId: number): string {
+export function buildSongStreamUrl(
+  songId: number,
+  quality?: StreamQuality,
+): string {
   const base = getApiBaseUrl()
   const token = currentTicket()
-  const query = token ? `?token=${encodeURIComponent(token)}` : ''
-  return `${base}/api/library/songs/${songId}/stream${query}`
+  const params = new URLSearchParams()
+  if (quality) {
+    params.set('quality', quality)
+  }
+  if (token) {
+    params.set('token', token)
+  }
+  const qs = params.toString()
+  return `${base}/api/library/songs/${songId}/stream${qs ? `?${qs}` : ''}`
 }
 
 /**

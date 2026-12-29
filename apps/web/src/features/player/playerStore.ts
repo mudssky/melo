@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { isTauriDesktop } from '../../api/client'
+import { isTauriDesktop, type StreamQuality } from '../../api/client'
 
 export type OutputTarget = 'browser' | 'daemon'
 export type RepeatMode = 'list' | 'one' | 'shuffle'
@@ -16,6 +16,8 @@ export interface PlayableTrack {
 interface PlayerStoreState {
   /** 出声通道：Web 浏览器默认 `browser` 前端本地播放，Tauri 桌面端默认 `daemon` 纯 Rust 音频引擎。 */
   outputTarget: OutputTarget
+  /** 远程流媒体音质档位：Web 默认 `balanced`（192k AAC 省流快起播），桌面端默认 `original`（原文件无损）。 */
+  streamQuality: StreamQuality
   /** 当前播放列表来源名称（如「全部歌曲」或「歌单 · 夏日精选」）。 */
   playlistLabel: string
   /** 当前播放列表曲目集合（随点击曲库/歌单/专辑自动生成，摒弃抽象队列）。 */
@@ -42,6 +44,7 @@ interface PlayerStoreState {
   playlistDrawerOpen: boolean
 
   setOutputTarget: (target: OutputTarget) => void
+  setStreamQuality: (quality: StreamQuality) => void
   playFromList: (
     tracks: PlayableTrack[],
     startIndex: number,
@@ -65,6 +68,7 @@ interface PlayerStoreState {
 }
 
 const OUTPUT_STORAGE_KEY = 'melo.v2.outputTarget'
+const QUALITY_STORAGE_KEY = 'melo.v2.streamQuality'
 
 /**
  * 读取默认出声目标：Tauri 桌面端默认直连本地纯 Rust `daemon`，浏览器 Web 默认前端 `browser` 播放。
@@ -85,8 +89,33 @@ function resolveInitialOutputTarget(): OutputTarget {
   return isTauriDesktop() ? 'daemon' : 'browser'
 }
 
+/**
+ * 读取默认流媒体音质档位：Web 默认 `balanced`（192k 省流快起播），桌面端默认 `original`（无损直出）。
+ *
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `StreamQuality`：初始音质档位
+ */
+export function resolveInitialStreamQuality(): StreamQuality {
+  if (typeof window !== 'undefined') {
+    const saved = window.localStorage.getItem(QUALITY_STORAGE_KEY)
+    if (
+      saved === 'original' ||
+      saved === 'high' ||
+      saved === 'balanced' ||
+      saved === 'saver'
+    ) {
+      return saved
+    }
+  }
+  return isTauriDesktop() ? 'original' : 'balanced'
+}
+
 export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   outputTarget: resolveInitialOutputTarget(),
+  streamQuality: resolveInitialStreamQuality(),
   playlistLabel: '全部歌曲',
   tracks: [],
   currentIndex: -1,
@@ -104,6 +133,13 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     set({ outputTarget, isPlaying: false })
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(OUTPUT_STORAGE_KEY, outputTarget)
+    }
+  },
+
+  setStreamQuality: (streamQuality) => {
+    set({ streamQuality })
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(QUALITY_STORAGE_KEY, streamQuality)
     }
   },
 

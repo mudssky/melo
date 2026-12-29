@@ -23,9 +23,11 @@ import { usePlayerStore } from './playerStore'
 export function AudioPlaybackBridge() {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const loadedSongIdRef = useRef<number | null>(null)
+  const loadedQualityRef = useRef<string | null>(null)
   const lastSeekSeqRef = useRef<number>(0)
 
   const outputTarget = usePlayerStore((s) => s.outputTarget)
+  const streamQuality = usePlayerStore((s) => s.streamQuality)
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -53,6 +55,7 @@ export function AudioPlaybackBridge() {
     if (outputTarget !== 'browser') {
       el.pause()
       loadedSongIdRef.current = null
+      loadedQualityRef.current = null
       return
     }
 
@@ -60,20 +63,26 @@ export function AudioPlaybackBridge() {
       el.pause()
       el.removeAttribute('src')
       loadedSongIdRef.current = null
+      loadedQualityRef.current = null
       return
     }
 
     let cancelled = false
     let retried = false
     const syncAudio = async (refresh = false) => {
-      if (refresh || loadedSongIdRef.current !== currentTrack.id) {
-        const position = refresh ? el.currentTime : 0
+      const sameTrack = loadedSongIdRef.current === currentTrack.id
+      const qualityChanged =
+        sameTrack && loadedQualityRef.current !== streamQuality
+      if (refresh || !sameTrack || qualityChanged) {
+        // 同一首歌中途切音质档位或刷新票据时，保留当前播放进度平滑续播
+        const position = refresh || qualityChanged ? el.currentTime : 0
         if (getApiToken()) await ensureMediaTicket(refresh)
         if (cancelled) return
-        el.src = buildSongStreamUrl(currentTrack.id)
+        el.src = buildSongStreamUrl(currentTrack.id, streamQuality)
         el.load()
         if (position > 0) el.currentTime = position
         loadedSongIdRef.current = currentTrack.id
+        loadedQualityRef.current = streamQuality
       }
       if (isPlaying) await el.play()
       else el.pause()
@@ -96,7 +105,7 @@ export function AudioPlaybackBridge() {
       cancelled = true
       el.removeEventListener('error', failed)
     }
-  }, [outputTarget, currentTrack, isPlaying, setPlaying])
+  }, [outputTarget, streamQuality, currentTrack, isPlaying, setPlaying])
 
   // 2. 音量与静音同步
   useEffect(() => {
