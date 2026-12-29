@@ -175,7 +175,7 @@
           "crate::api::auth"
         ],
         "summary": "查询当前请求的认证状态（免鉴权入口，避免前端初始化触发噪音 401）。",
-        "description": "# 参数\n- `state`：应用状态\n- `headers`：HTTP 请求头\n\n# 返回值\n- `Json<ApiResponse<AuthStatusResponse>>`：当前认证状态",
+        "description": "# 参数\n- `state`：应用状态\n- `headers`：HTTP 请求头\n\n# 返回值\n- `Response`：当前认证状态；有效 Bearer 另获 30 分钟媒体及 WS 专用票据（x-melo-media-ticket）。",
         "operationId": "auth_status",
         "responses": {
           "200": {
@@ -535,6 +535,12 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "扫描目录无效"
+          },
+          "409": {
+            "description": "扫描冲突"
           }
         }
       }
@@ -809,8 +815,22 @@
           },
           "404": {
             "description": "无封面"
+          },
+          "416": {
+            "description": "Range 无法满足"
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "mediaTicket": []
+          }
+        ]
       }
     },
     "/api/library/songs/{id}/lyrics": {
@@ -843,6 +863,9 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "歌曲不存在"
           }
         }
       }
@@ -883,7 +906,18 @@
           "416": {
             "description": "Range 无法满足"
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "mediaTicket": []
+          }
+        ]
       }
     },
     "/api/library/songs/{id}/tags": {
@@ -926,6 +960,15 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "曲库只读"
+          },
+          "404": {
+            "description": "歌曲或文件不存在"
+          },
+          "409": {
+            "description": "写入期间文件发生变化"
           }
         }
       }
@@ -3200,7 +3243,18 @@
           "101": {
             "description": "升级为实时音频电平/频谱 WebSocket 流"
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "mediaTicket": []
+          }
+        ]
       }
     },
     "/api/ws/library": {
@@ -3215,7 +3269,18 @@
           "101": {
             "description": "升级为媒体库变更事件 WebSocket 流"
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "mediaTicket": []
+          }
+        ]
       }
     },
     "/api/ws/playback/runtime": {
@@ -3230,7 +3295,18 @@
           "101": {
             "description": "升级为播放运行时快照 WebSocket 流"
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "mediaTicket": []
+          }
+        ]
       }
     },
     "/api/ws/player": {
@@ -3245,7 +3321,18 @@
           "101": {
             "description": "升级为播放器快照 WebSocket 流"
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "mediaTicket": []
+          }
+        ]
       }
     },
     "/api/ws/playlists": {
@@ -3260,7 +3347,18 @@
           "101": {
             "description": "升级为歌单变更事件 WebSocket 流"
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "mediaTicket": []
+          }
+        ]
       }
     },
     "/api/ws/tui": {
@@ -3275,7 +3373,18 @@
           "101": {
             "description": "升级为 TUI 聚合状态 WebSocket 流"
           }
-        }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "mediaTicket": []
+          }
+        ]
       }
     }
   },
@@ -6708,7 +6817,7 @@
               "string",
               "null"
             ],
-            "description": "可选目标根目录（留空则使用 `settings.plugins.import_target_dir` 或 `<config_dir>/downloads`）。"
+            "description": "可选导入子目录，必须位于配置的 import_target_dir（默认 downloads）下。"
           },
           "track": {
             "$ref": "#/components/schemas/PluginTrack",
@@ -8782,20 +8891,40 @@
         }
       },
       "QueueAddRequest": {
-        "type": "object",
-        "description": "队列批量追加请求。",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/QueueItem"
-            },
-            "description": "待追加的队列项列表。"
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "原有客户端提交完整队列项。",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/QueueItem"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "由服务端批量解析本地歌曲，不向 MCP 暴露路径。",
+            "required": [
+              "song_ids"
+            ],
+            "properties": {
+              "song_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
           }
-        }
+        ],
+        "description": "队列批量追加请求。"
       },
       "QueueIndexRequest": {
         "type": "object",
@@ -8812,23 +8941,47 @@
         }
       },
       "QueueInsertRequest": {
-        "type": "object",
-        "description": "队列插入请求。",
-        "required": [
-          "index",
-          "item"
-        ],
-        "properties": {
-          "index": {
-            "type": "integer",
-            "description": "插入位置。",
-            "minimum": 0
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "兼容原有单曲插入。",
+            "required": [
+              "index",
+              "item"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "item": {
+                "$ref": "#/components/schemas/QueueItem"
+              }
+            }
           },
-          "item": {
-            "$ref": "#/components/schemas/QueueItem",
-            "description": "待插入队列项。"
+          {
+            "type": "object",
+            "description": "按请求顺序一次插入全部歌曲。",
+            "required": [
+              "index",
+              "song_ids"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "song_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
           }
-        }
+        ],
+        "description": "队列插入请求。"
       },
       "QueueItem": {
         "type": "object",
@@ -9546,12 +9699,25 @@
         "scheme": "bearer",
         "bearerFormat": "token",
         "description": "静态 Bearer token（config auth.token 或环境变量 MELO_API_TOKEN）"
+      },
+      "mediaTicket": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "token"
+      },
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "melo_session"
       }
     }
   },
   "security": [
     {
       "bearerAuth": []
+    },
+    {
+      "sessionCookie": []
     }
   ]
 }

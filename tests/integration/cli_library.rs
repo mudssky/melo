@@ -18,7 +18,10 @@ async fn spawn_library_daemon() -> (String, melo::test_support::TestHarness) {
     std::fs::write(music_dir.join("blue-bird.lrc"), "[00:01.00]sidecar words").unwrap();
     std::fs::write(music_dir.join("cover.jpg"), b"jpeg").unwrap();
 
-    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+    let mut settings = harness.settings.clone();
+    settings.auth.enabled = true;
+    settings.auth.token = "cli+test&auth".into();
+    let app = melo::daemon::app::test_router_with_settings(settings).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -35,14 +38,16 @@ async fn cli_library_scan_list_search_show_stats() {
     let music_dir_text = music_dir.to_string_lossy().to_string();
 
     let mut scan = Command::cargo_bin("melo").unwrap();
-    scan.env("MELO_BASE_URL", &base_url);
+    scan.env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     scan.args(["library", "scan", &music_dir_text]);
     scan.assert()
         .success()
         .stdout(predicate::str::contains("song_count"));
 
     let mut list = Command::cargo_bin("melo").unwrap();
-    list.env("MELO_BASE_URL", &base_url);
+    list.env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     list.args(["library", "list", "--limit", "10"]);
     list.assert()
         .success()
@@ -50,7 +55,9 @@ async fn cli_library_scan_list_search_show_stats() {
         .stdout(predicate::str::contains("\"total\""));
 
     let mut search = Command::cargo_bin("melo").unwrap();
-    search.env("MELO_BASE_URL", &base_url);
+    search
+        .env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     search.args(["library", "search", "blue"]);
     search
         .assert()
@@ -60,7 +67,8 @@ async fn cli_library_scan_list_search_show_stats() {
     // show 需要真实 id：先从 list 输出解析。
     let list_output = {
         let mut list = Command::cargo_bin("melo").unwrap();
-        list.env("MELO_BASE_URL", &base_url);
+        list.env("MELO_BASE_URL", &base_url)
+            .env("MELO_API_TOKEN", "cli+test&auth");
         list.args(["library", "list"]);
         String::from_utf8(list.output().unwrap().stdout).unwrap()
     };
@@ -68,14 +76,17 @@ async fn cli_library_scan_list_search_show_stats() {
     let song_id = list_json["items"][0]["id"].as_i64().unwrap();
 
     let mut show = Command::cargo_bin("melo").unwrap();
-    show.env("MELO_BASE_URL", &base_url);
+    show.env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     show.args(["library", "show", &song_id.to_string()]);
     show.assert()
         .success()
         .stdout(predicate::str::contains("blue-bird.mp3"));
 
     let mut stats = Command::cargo_bin("melo").unwrap();
-    stats.env("MELO_BASE_URL", &base_url);
+    stats
+        .env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     stats.args(["library", "stats"]);
     stats
         .assert()

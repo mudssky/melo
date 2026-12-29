@@ -133,10 +133,12 @@ impl ApiClient {
         T: serde::de::DeserializeOwned,
     {
         let status = response.status();
-        let envelope: ApiResponse<T> = response
-            .json()
-            .await
-            .map_err(|err| MeloError::Message(format!("error decoding response body: {err}")))?;
+        let envelope: ApiResponse<T> = response.json().await.map_err(|err| {
+            MeloError::Message(format!(
+                "error decoding response body (HTTP {}): {err}",
+                status.as_u16()
+            ))
+        })?;
 
         if envelope.code != 0 {
             return Err(MeloError::Message(format!(
@@ -163,10 +165,13 @@ impl ApiClient {
             .send()
             .await
             .map_err(|err| MeloError::Message(format!("error sending request: {err}")))?;
-        let envelope: ApiResponse<serde_json::Value> = response
-            .json()
-            .await
-            .map_err(|err| MeloError::Message(format!("error decoding response body: {err}")))?;
+        let status = response.status();
+        let envelope: ApiResponse<serde_json::Value> = response.json().await.map_err(|err| {
+            MeloError::Message(format!(
+                "error decoding response body (HTTP {}): {err}",
+                status.as_u16()
+            ))
+        })?;
 
         if envelope.code != 0 {
             return Err(MeloError::Message(format!(

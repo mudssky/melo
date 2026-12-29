@@ -239,3 +239,121 @@ async fn v2_audio_plugin_tags_and_auth_endpoints_work() {
     assert_eq!(patch_json["data"]["title"], "Updated v2 Title");
     assert_eq!(patch_json["data"]["has_lyrics"], true);
 }
+
+/// 串行发送真实 MCP 帧，验证跨层字段、分页与动作结果，而不仅是工具注册。
+#[tokio::test]
+async fn rmcp_library_queue_playback_and_playlist_contracts() {
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let temp = TempDir::new().unwrap();
+    let music = temp.path().join("music");
+    std::fs::create_dir(&music).unwrap();
+    for name in ["blue bird.mp3", "blue moon.mp3"] {
+        std::fs::write(music.join(name), b"fixture").unwrap();
+    }
+    let app = melo::daemon::app::test_router().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut child = tokio::process::Command::new(assert_cmd::cargo::cargo_bin!("melo-mcp"))
+        .env("MELO_BASE_URL", base)
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let init = json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"0"}}});
+    input
+        .write_all(format!("{init}\n").as_bytes())
+        .await
+        .unwrap();
+    let _ = lines.next_line().await.unwrap().unwrap();
+    let ready = json!({"jsonrpc":"2.0","method":"notifications/initialized"});
+    input
+        .write_all(format!("{ready}\n").as_bytes())
+        .await
+        .unwrap();
+    let calls = [
+        (
+            "melo_library_search",
+            json!({"action":"scan","paths":[music]}),
+        ),
+        (
+            "melo_library_search",
+            json!({"query":"blue","page":2,"page_size":1}),
+        ),
+        (
+            "melo_library_search",
+            json!({"action":"list","page":1,"page_size":1}),
+        ),
+        (
+            "melo_queue_manage",
+            json!({"action":"add","song_ids":[1,2]}),
+        ),
+        (
+            "melo_queue_manage",
+            json!({"action":"insert","index":1,"song_ids":[2,1]}),
+        ),
+        (
+            "melo_queue_manage",
+            json!({"action":"play_index","index":0}),
+        ),
+        (
+            "melo_playback_control",
+            json!({"action":"seek","position_seconds":23}),
+        ),
+        (
+            "melo_playback_control",
+            json!({"action":"mode","shuffle":true}),
+        ),
+        (
+            "melo_playlist_manage",
+            json!({"action":"create","name":"local"}),
+        ),
+        (
+            "melo_playlist_manage",
+            json!({"action":"add_songs","name":"local","song_ids":[1]}),
+        ),
+        (
+            "melo_playlist_manage",
+            json!({"action":"load","name":"local","autoplay":true}),
+        ),
+    ];
+    for (idx, (name, args)) in calls.into_iter().enumerate() {
+        let req = json!({"jsonrpc":"2.0","id":idx+1,"method":"tools/call","params":{"name":name,"arguments":args}});
+        input
+            .write_all(format!("{req}\n").as_bytes())
+            .await
+            .unwrap();
+        let line = tokio::time::timeout(std::time::Duration::from_secs(10), lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let msg: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(msg["id"], idx + 1);
+        assert!(
+            msg.get("error").is_none() && msg["result"]["isError"] != true,
+            "{name}: {msg}"
+        );
+        let data: Value =
+            serde_json::from_str(msg["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        match idx {
+            1 => {
+                assert_eq!(data["items"][0]["id"], 2);
+                assert_eq!(data["total"], 2);
+            }
+            2 => assert_eq!(data["items"].as_array().unwrap().len(), 1),
+            4 => assert_eq!(data["queue_len"], 4),
+            6 => assert_eq!(data["position_seconds"], 23.0),
+            7 => assert_eq!(data["shuffle_enabled"], true),
+            10 => assert_eq!(data["played"], true),
+            _ => {}
+        }
+    }
+    drop(input);
+    assert!(child.wait().await.unwrap().success());
+    server.abort();
+}

@@ -153,7 +153,7 @@ export interface paths {
          *     - `headers`：HTTP 请求头
          *
          *     # 返回值
-         *     - `Json<ApiResponse<AuthStatusResponse>>`：当前认证状态
+         *     - `Response`：当前认证状态；有效 Bearer 另获 30 分钟媒体及 WS 专用票据（x-melo-media-ticket）。
          */
         get: operations["auth_status"];
         put?: never;
@@ -4144,7 +4144,7 @@ export interface components {
             plugin_id: string;
             /** @description 期望下载音质（默认 `"highest"`）。 */
             preferred_quality?: string | null;
-            /** @description 可选目标根目录（留空则使用 `settings.plugins.import_target_dir` 或 `<config_dir>/downloads`）。 */
+            /** @description 可选导入子目录，必须位于配置的 import_target_dir（默认 downloads）下。 */
             target_dir?: string | null;
             /** @description 待收入本地曲库的曲目基础信息（通常来自 `searchTracks` 或 `importPlaylist`）。 */
             track: components["schemas"]["PluginTrack"];
@@ -4998,8 +4998,9 @@ export interface components {
         };
         /** @description 队列批量追加请求。 */
         QueueAddRequest: {
-            /** @description 待追加的队列项列表。 */
             items: components["schemas"]["QueueItem"][];
+        } | {
+            song_ids: number[];
         };
         /** @description 基于单索引的队列请求。 */
         QueueIndexRequest: {
@@ -5008,10 +5009,11 @@ export interface components {
         };
         /** @description 队列插入请求。 */
         QueueInsertRequest: {
-            /** @description 插入位置。 */
             index: number;
-            /** @description 待插入队列项。 */
             item: components["schemas"]["QueueItem"];
+        } | {
+            index: number;
+            song_ids: number[];
         };
         /** @description 播放队列中的单项。 */
         QueueItem: {
@@ -5731,6 +5733,20 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_LibraryScanResponse"];
                 };
             };
+            /** @description 扫描目录无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 扫描冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     cancel_scan: {
@@ -5922,6 +5938,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Range 无法满足 */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     song_lyrics: {
@@ -5944,6 +5967,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_LibraryLyricsResponse"];
                 };
+            };
+            /** @description 歌曲不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -6020,6 +6050,27 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_UpdateSongTagsResponse"];
                 };
+            };
+            /** @description 曲库只读 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 歌曲或文件不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 写入期间文件发生变化 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

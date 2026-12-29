@@ -1,5 +1,3 @@
-use serde::de::DeserializeOwned;
-
 use crate::api::library::{
     LibraryScanRequest, LibraryScanResponse, LibrarySongDetail, LibrarySongPage,
     LibraryStatsResponse,
@@ -20,30 +18,39 @@ use crate::core::error::{MeloError, MeloResult};
 pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) -> MeloResult<()> {
     match command {
         LibraryCommand::Scan { path } => {
-            let response: LibraryScanResponse =
-                post_json(client, "/api/library/scan", &LibraryScanRequest { path }).await?;
+            let response: LibraryScanResponse = client
+                .post_json_data(
+                    "/api/library/scan",
+                    serde_json::json!(LibraryScanRequest { path }),
+                )
+                .await?;
             emit_success(&response)?;
         }
         LibraryCommand::List { limit, offset } => {
             let mut path = "/api/library/songs".to_string();
             append_page_query(&mut path, limit, offset);
-            let response: LibrarySongPage = get_json(client, &path).await?;
+            let response: LibrarySongPage = client.get_json(&path).await?;
             emit_success(&response)?;
         }
         LibraryCommand::Search { query } => {
             let mut url = reqwest::Url::parse(&format!("{}/api/library/search", client.base_url()))
                 .map_err(|err| MeloError::Message(err.to_string()))?;
             url.query_pairs_mut().append_pair("query", &query);
-            let response: LibrarySongPage = get_url(url.as_str()).await?;
+            let response: LibrarySongPage = client
+                .get_json(&format!(
+                    "/api/library/search?{}",
+                    url.query().unwrap_or_default()
+                ))
+                .await?;
             emit_success(&response)?;
         }
         LibraryCommand::Show { id } => {
             let response: LibrarySongDetail =
-                get_json(client, &format!("/api/library/songs/{id}")).await?;
+                client.get_json(&format!("/api/library/songs/{id}")).await?;
             emit_success(&response)?;
         }
         LibraryCommand::Stats => {
-            let response: LibraryStatsResponse = get_json(client, "/api/library/stats").await?;
+            let response: LibraryStatsResponse = client.get_json("/api/library/stats").await?;
             emit_success(&response)?;
         }
     }
@@ -72,81 +79,4 @@ fn append_page_query(path: &mut String, limit: Option<u32>, offset: Option<u32>)
         path.push('?');
         path.push_str(&pairs.join("&"));
     }
-}
-
-/// GET 相对路径并解包 `ApiResponse`。
-///
-/// # 参数
-/// - `client`：HTTP 客户端
-/// - `path`：以 `/` 开头的 API 路径
-///
-/// # 返回值
-/// - `MeloResult<T>`：业务数据
-async fn get_json<T>(client: &ApiClient, path: &str) -> MeloResult<T>
-where
-    T: DeserializeOwned,
-{
-    let url = format!("{}{}", client.base_url(), path);
-    get_url(&url).await
-}
-
-/// GET 完整 URL 并解包 `ApiResponse`。
-///
-/// # 参数
-/// - `url`：完整 URL
-///
-/// # 返回值
-/// - `MeloResult<T>`：业务数据
-async fn get_url<T>(url: &str) -> MeloResult<T>
-where
-    T: DeserializeOwned,
-{
-    decode_envelope(
-        reqwest::Client::new()
-            .get(url)
-            .send()
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-    )
-    .await
-}
-
-/// POST JSON 并解包 `ApiResponse`。
-///
-/// # 参数
-/// - `client`：HTTP 客户端
-/// - `path`：API 路径
-/// - `body`：可序列化请求体
-///
-/// # 返回值
-/// - `MeloResult<T>`：业务数据
-async fn post_json<T, B>(client: &ApiClient, path: &str, body: &B) -> MeloResult<T>
-where
-    T: DeserializeOwned,
-    B: serde::Serialize,
-{
-    let url = format!("{}{}", client.base_url(), path);
-    decode_envelope(
-        reqwest::Client::new()
-            .post(url)
-            .json(body)
-            .send()
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-    )
-    .await
-}
-
-/// 解包统一响应壳。
-///
-/// # 参数
-/// - `response`：HTTP 响应
-///
-/// # 返回值
-/// - `MeloResult<T>`：业务数据
-async fn decode_envelope<T>(response: reqwest::Response) -> MeloResult<T>
-where
-    T: DeserializeOwned,
-{
-    ApiClient::decode_api_response(response).await
 }

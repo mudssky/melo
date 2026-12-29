@@ -1,3 +1,4 @@
+use futures_util::{StreamExt, TryStreamExt};
 use serde_json::{Map, Value};
 use sqlparser::ast::{Query, SetExpr, Statement};
 use sqlparser::dialect::SQLiteDialect;
@@ -144,7 +145,9 @@ pub async fn execute_readonly_query(
 
     // 已通过上游 sqlparser 校验为单条只读 SELECT 且开启了 SQLite `PRAGMA query_only = ON`。
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
-        .fetch_all(&pool)
+        .fetch(&pool)
+        .take(limit.saturating_add(1))
+        .try_collect::<Vec<_>>()
         .await
         .map_err(|err| MeloError::Message(format!("failed to execute SQL: {err}")))?;
 

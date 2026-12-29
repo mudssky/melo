@@ -43,7 +43,10 @@ async fn spawn_playlist_daemon() -> (String, melo::test_support::TestHarness) {
         .unwrap();
     pool.close().await;
 
-    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+    let mut settings = harness.settings.clone();
+    settings.auth.enabled = true;
+    settings.auth.token = "cli+test&auth".into();
+    let app = melo::daemon::app::test_router_with_settings(settings).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -58,7 +61,9 @@ async fn cli_playlist_crud_load_preview_and_sync() {
     let (base_url, _harness) = spawn_playlist_daemon().await;
 
     let mut create = Command::cargo_bin("melo").unwrap();
-    create.env("MELO_BASE_URL", &base_url);
+    create
+        .env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     create.args(["playlist", "create", "Favorites", "--desc", "top"]);
     create
         .assert()
@@ -66,14 +71,16 @@ async fn cli_playlist_crud_load_preview_and_sync() {
         .stdout(predicate::str::contains("Favorites"));
 
     let mut add = Command::cargo_bin("melo").unwrap();
-    add.env("MELO_BASE_URL", &base_url);
+    add.env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     add.args(["playlist", "add", "Favorites", "1", "2"]);
     add.assert()
         .success()
         .stdout(predicate::str::contains("\"affected\": 2"));
 
     let mut list = Command::cargo_bin("melo").unwrap();
-    list.env("MELO_BASE_URL", &base_url);
+    list.env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     list.args(["playlist", "list"]);
     list.assert()
         .success()
@@ -83,7 +90,8 @@ async fn cli_playlist_crud_load_preview_and_sync() {
         .stdout(predicate::str::contains("\"kind\": \"smart\""));
 
     let mut show = Command::cargo_bin("melo").unwrap();
-    show.env("MELO_BASE_URL", &base_url);
+    show.env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     show.args(["playlist", "show", "Favorites"]);
     show.assert()
         .success()
@@ -91,7 +99,9 @@ async fn cli_playlist_crud_load_preview_and_sync() {
         .stdout(predicate::str::contains("\"count\": 2"));
 
     let mut preview = Command::cargo_bin("melo").unwrap();
-    preview.env("MELO_BASE_URL", &base_url);
+    preview
+        .env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     preview.args(["playlist", "preview", "Favorites"]);
     preview
         .assert()
@@ -99,7 +109,9 @@ async fn cli_playlist_crud_load_preview_and_sync() {
         .stdout(predicate::str::contains("I beg you"));
 
     let mut rename = Command::cargo_bin("melo").unwrap();
-    rename.env("MELO_BASE_URL", &base_url);
+    rename
+        .env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     rename.args(["playlist", "rename", "Favorites", "Loved"]);
     rename
         .assert()
@@ -107,7 +119,9 @@ async fn cli_playlist_crud_load_preview_and_sync() {
         .stdout(predicate::str::contains("Loved"));
 
     let mut remove = Command::cargo_bin("melo").unwrap();
-    remove.env("MELO_BASE_URL", &base_url);
+    remove
+        .env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     remove.args(["playlist", "remove", "Loved", "2"]);
     remove
         .assert()
@@ -115,7 +129,8 @@ async fn cli_playlist_crud_load_preview_and_sync() {
         .stdout(predicate::str::contains("\"affected\": 1"));
 
     let mut load = Command::cargo_bin("melo").unwrap();
-    load.env("MELO_BASE_URL", &base_url);
+    load.env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     load.args(["playlist", "load", "Loved", "--replace", "--play"]);
     load.assert()
         .success()
@@ -123,7 +138,8 @@ async fn cli_playlist_crud_load_preview_and_sync() {
         .stdout(predicate::str::contains("\"played\": true"));
 
     let mut sync = Command::cargo_bin("melo").unwrap();
-    sync.env("MELO_BASE_URL", &base_url);
+    sync.env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     sync.args(["playlist", "sync"]);
     sync.assert()
         .success()
@@ -133,7 +149,9 @@ async fn cli_playlist_crud_load_preview_and_sync() {
         .stdout(predicate::str::contains("\"message\": \"synced\""));
 
     let mut delete = Command::cargo_bin("melo").unwrap();
-    delete.env("MELO_BASE_URL", &base_url);
+    delete
+        .env("MELO_BASE_URL", &base_url)
+        .env("MELO_API_TOKEN", "cli+test&auth");
     delete.args(["playlist", "delete", "Loved"]);
     delete
         .assert()

@@ -12,6 +12,7 @@ use rmcp::{ErrorData as McpError, ServerHandler, schemars, tool, tool_handler, t
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::queue::{QueueAddRequest, QueueInsertRequest};
 use crate::cli::client::ApiClient;
 use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon};
 use crate::core::error::{MeloError, MeloResult};
@@ -113,7 +114,7 @@ pub struct PlaylistManageToolInput {
     /// 新歌单名称（`rename` 时必填）。
     #[serde(default)]
     pub new_name: Option<String>,
-    /// 智能歌单查询表达式（`create` 创建智能歌单时可选）。
+    /// 保留兼容旧客户端；智能歌单只能从配置创建，传入此参数将明确报错。
     #[serde(default)]
     pub query: Option<String>,
     /// 歌曲 ID 列表（`add_songs` / `remove_songs`）。
@@ -378,20 +379,24 @@ impl MeloMcpServer {
         let out = run_with_client(|client| async move {
             let page = input.page.unwrap_or(1).max(1);
             let page_size = input.page_size.unwrap_or(20).clamp(1, 200);
+            let offset = (page - 1)
+                .checked_mul(page_size)
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| MeloError::Message("page out of range".into()))?;
             match input.action.as_str() {
                 "search" => {
                     let q = input.query.unwrap_or_default();
                     let encoded = urlencoding_component(&q);
                     client
                         .get_json::<Value>(&format!(
-                            "/api/library/search?q={encoded}&page={page}&page_size={page_size}"
+                            "/api/library/search?query={encoded}&limit={page_size}&offset={offset}"
                         ))
                         .await
                 }
                 "list" => {
                     client
                         .get_json::<Value>(&format!(
-                            "/api/library/songs?page={page}&page_size={page_size}"
+                            "/api/library/songs?limit={page_size}&offset={offset}"
                         ))
                         .await
                 }
@@ -402,12 +407,16 @@ impl MeloMcpServer {
                             "paths is required when action=scan".to_string(),
                         ));
                     }
-                    client
-                        .post_json_data::<Value>(
-                            "/api/library/scan",
-                            json!({ "paths": input.paths }),
-                        )
-                        .await
+                    let mut results = Vec::new();
+                    for path in input.paths {
+                        let body = crate::api::library::LibraryScanRequest { path };
+                        results.push(
+                            client
+                                .post_json_data::<Value>("/api/library/scan", json!(body))
+                                .await?,
+                        );
+                    }
+                    Ok(json!(results))
                 }
                 other => Err(MeloError::Message(format!(
                     "unsupported library action: {other}"
@@ -449,7 +458,10 @@ impl MeloMcpServer {
                         MeloError::Message("position_seconds is required".to_string())
                     })?;
                     client
-                        .post_json_with_body("/api/player/seek", json!({ "position_seconds": pos }))
+                        .post_json_with_body(
+                            "/api/player/seek",
+                            json!({ "target": pos.max(0.0).to_string() }),
+                        )
                         .await?
                 }
                 "mode" => {
@@ -458,7 +470,7 @@ impl MeloMcpServer {
                         body.insert("repeat_mode".to_string(), json!(repeat));
                     }
                     if let Some(shuffle) = input.shuffle {
-                        body.insert("shuffle".to_string(), json!(shuffle));
+                        body.insert("shuffle_enabled".to_string(), json!(shuffle));
                     }
                     client
                         .post_json_with_body("/api/player/mode", Value::Object(body))
@@ -492,7 +504,9 @@ impl MeloMcpServer {
                     client
                         .post_json_with_body(
                             "/api/queue/add",
-                            json!({ "song_ids": input.song_ids }),
+                            json!(QueueAddRequest::Ids {
+                                song_ids: input.song_ids
+                            }),
                         )
                         .await?
                 }
@@ -501,7 +515,10 @@ impl MeloMcpServer {
                     client
                         .post_json_with_body(
                             "/api/queue/insert",
-                            json!({ "song_ids": input.song_ids, "index": index }),
+                            json!(QueueInsertRequest::Ids {
+                                song_ids: input.song_ids,
+                                index
+                            }),
                         )
                         .await?
                 }
@@ -566,11 +583,17 @@ impl MeloMcpServer {
                         .await
                 }
                 "create" => {
+                    if input.query.is_some() {
+                        return Err(MeloError::Message("smart_playlist_requires_config".into()));
+                    }
                     let name = require_name(input.name)?;
                     client
                         .post_json_data::<Value>(
                             "/api/playlists",
-                            json!({ "name": name, "query": input.query }),
+                            json!(crate::api::playlist::PlaylistCreateRequest {
+                                name,
+                                description: None
+                            }),
                         )
                         .await
                 }
@@ -617,7 +640,7 @@ impl MeloMcpServer {
                     let name = require_name(input.name)?;
                     client
                         .post_json_typed::<Value>(&format!(
-                            "/api/playlists/{}/load?autoplay={}",
+                            "/api/playlists/{}/load?play={}",
                             urlencoding_component(&name),
                             input.autoplay
                         ))
@@ -641,28 +664,26 @@ impl MeloMcpServer {
         Parameters(input): Parameters<TrackInspectToolInput>,
     ) -> Result<CallToolResult, McpError> {
         let out = run_with_client(|client| async move {
-            let detail = client
-                .get_json::<Value>(&format!("/api/library/songs/{}", input.song_id))
+            // 刷新先于读取详情，避免同一个结果混用新旧快照；请求的字段失败必须可见。
+            let operation = if input.refresh { "refresh" } else { "content" };
+            let content = client
+                .get_json::<Value>(&format!(
+                    "/api/tracks/{operation}?song_id={}",
+                    input.song_id
+                ))
                 .await?;
-            let content = if input.refresh {
-                client
-                    .get_json::<Value>(&format!("/api/tracks/refresh?song_id={}", input.song_id))
-                    .await
-                    .ok()
-            } else {
-                client
-                    .get_json::<Value>(&format!("/api/tracks/content?song_id={}", input.song_id))
-                    .await
-                    .ok()
-            };
             let lyrics = if input.include_lyrics {
-                client
-                    .get_json::<Value>(&format!("/api/library/songs/{}/lyrics", input.song_id))
-                    .await
-                    .ok()
+                Some(
+                    client
+                        .get_json::<Value>(&format!("/api/library/songs/{}/lyrics", input.song_id))
+                        .await?,
+                )
             } else {
                 None
             };
+            let detail = client
+                .get_json::<Value>(&format!("/api/library/songs/{}", input.song_id))
+                .await?;
             Ok(json!({
                 "detail": detail,
                 "content": content,

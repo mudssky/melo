@@ -9,10 +9,24 @@ use crate::core::model::player::{PlayerSnapshot, QueueItem};
 use crate::daemon::app::AppState;
 
 /// 队列批量追加请求。
-#[derive(Debug, serde::Deserialize, ToSchema)]
-pub struct QueueAddRequest {
-    /// 待追加的队列项列表。
-    pub items: Vec<QueueItem>,
+#[derive(Debug, serde::Serialize, serde::Deserialize, ToSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum QueueAddRequest {
+    /// 原有客户端提交完整队列项。
+    Items { items: Vec<QueueItem> },
+    /// 由服务端批量解析本地歌曲，不向 MCP 暴露路径。
+    Ids { song_ids: Vec<i64> },
+}
+
+async fn resolve_ids(state: &AppState, ids: Vec<i64>) -> Result<Vec<QueueItem>, ApiError> {
+    if ids.is_empty() {
+        return Err(ApiError::invalid_request("song_ids_required"));
+    }
+    state
+        .library
+        .queue_items_for_song_ids(&ids)
+        .await
+        .map_err(ApiError::from)
 }
 
 /// 基于单索引的队列请求。
@@ -23,12 +37,13 @@ pub struct QueueIndexRequest {
 }
 
 /// 队列插入请求。
-#[derive(Debug, serde::Deserialize, ToSchema)]
-pub struct QueueInsertRequest {
-    /// 插入位置。
-    pub index: usize,
-    /// 待插入队列项。
-    pub item: QueueItem,
+#[derive(Debug, serde::Serialize, serde::Deserialize, ToSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum QueueInsertRequest {
+    /// 兼容原有单曲插入。
+    Item { index: usize, item: QueueItem },
+    /// 按请求顺序一次插入全部歌曲。
+    Ids { index: usize, song_ids: Vec<i64> },
 }
 
 /// 队列删除请求。
@@ -74,29 +89,19 @@ pub async fn add(
     headers: HeaderMap,
     Json(request): Json<QueueAddRequest>,
 ) -> Result<Json<ApiResponse<PlayerSnapshot>>, ApiError> {
-    match resolve_playback_scope(&headers)? {
+    let items = match request {
+        QueueAddRequest::Items { items } => items,
+        QueueAddRequest::Ids { song_ids } => resolve_ids(&state, song_ids).await?,
+    };
+    let snapshot = match resolve_playback_scope(&headers)? {
         PlaybackScope::Server => {
-            let mut snapshot = state.player.snapshot().await;
-            for item in request.items {
-                snapshot = state.player.append(item).await.map_err(ApiError::from)?;
-            }
+            let snapshot = state.player.append_batch(items).await?;
             state.clear_current_playlist_context();
-            Ok(Json(ApiResponse::ok(snapshot)))
+            snapshot
         }
-        PlaybackScope::Client(client_id) => {
-            let mut snapshot = state
-                .client_sessions
-                .snapshot(&client_id)
-                .map_err(ApiError::from)?;
-            for item in request.items {
-                snapshot = state
-                    .client_sessions
-                    .append(&client_id, item)
-                    .map_err(ApiError::from)?;
-            }
-            Ok(Json(ApiResponse::ok(snapshot)))
-        }
-    }
+        PlaybackScope::Client(id) => state.client_sessions.append_batch(&id, items)?,
+    };
+    Ok(Json(ApiResponse::ok(snapshot)))
 }
 
 /// 在指定位置插入歌曲。
@@ -123,24 +128,21 @@ pub async fn insert(
     headers: HeaderMap,
     Json(request): Json<QueueInsertRequest>,
 ) -> Result<Json<ApiResponse<PlayerSnapshot>>, ApiError> {
-    match resolve_playback_scope(&headers)? {
+    let (index, items) = match request {
+        QueueInsertRequest::Item { index, item } => (index, vec![item]),
+        QueueInsertRequest::Ids { index, song_ids } => {
+            (index, resolve_ids(&state, song_ids).await?)
+        }
+    };
+    let snapshot = match resolve_playback_scope(&headers)? {
         PlaybackScope::Server => {
-            let snapshot = state
-                .player
-                .insert(request.index, request.item)
-                .await
-                .map_err(ApiError::from)?;
+            let snapshot = state.player.insert_batch(index, items).await?;
             state.clear_current_playlist_context();
-            Ok(Json(ApiResponse::ok(snapshot)))
+            snapshot
         }
-        PlaybackScope::Client(client_id) => {
-            let snapshot = state
-                .client_sessions
-                .insert(&client_id, request.index, request.item)
-                .map_err(ApiError::from)?;
-            Ok(Json(ApiResponse::ok(snapshot)))
-        }
-    }
+        PlaybackScope::Client(id) => state.client_sessions.insert_batch(&id, index, items)?,
+    };
+    Ok(Json(ApiResponse::ok(snapshot)))
 }
 
 /// 清空整个播放队列。

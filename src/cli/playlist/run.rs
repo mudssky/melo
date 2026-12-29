@@ -24,13 +24,14 @@ pub async fn run_playlist_command(
     match command {
         PlaylistCommand::List => {
             let client = require_client(client)?;
-            let response: Vec<PlaylistSummaryResponse> = get_json(client, "/api/playlists").await?;
+            let response: Vec<PlaylistSummaryResponse> = client.get_json("/api/playlists").await?;
             emit_success(&response)?;
         }
         PlaylistCommand::Show { name } => {
             let client = require_client(client)?;
-            let response: PlaylistDetailResponse =
-                get_json(client, &format!("/api/playlists/{}", encode_path(&name))).await?;
+            let response: PlaylistDetailResponse = client
+                .get_json(&format!("/api/playlists/{}", encode_path(&name)))
+                .await?;
             emit_success(&response)?;
         }
         PlaylistCommand::Create { name, desc } => {
@@ -48,8 +49,9 @@ pub async fn run_playlist_command(
         }
         PlaylistCommand::Delete { name } => {
             let client = require_client(client)?;
-            let response: PlaylistMutationResponse =
-                delete_json(client, &format!("/api/playlists/{}", encode_path(&name))).await?;
+            let response: PlaylistMutationResponse = client
+                .delete_json(&format!("/api/playlists/{}", encode_path(&name)))
+                .await?;
             emit_success(&response)?;
         }
         PlaylistCommand::Rename { old, new } => {
@@ -115,7 +117,12 @@ pub async fn run_playlist_command(
                 reqwest::Url::parse(&format!("{}/api/playlists/preview", client.base_url()))
                     .map_err(|err| MeloError::Message(err.to_string()))?;
             url.query_pairs_mut().append_pair("name", &name);
-            let response: PlaylistPreviewResponse = get_url(url.as_str()).await?;
+            let response: PlaylistPreviewResponse = client
+                .get_json(&format!(
+                    "/api/playlists/preview?{}",
+                    url.query().unwrap_or_default()
+                ))
+                .await?;
             emit_success(&response)?;
         }
         PlaylistCommand::Sync { name } => {
@@ -202,99 +209,16 @@ fn urlencoding_simple(value: &str) -> String {
     out
 }
 
-/// GET 相对路径并解包 `ApiResponse`。
-///
-/// # 参数
-/// - `client`：HTTP 客户端
-/// - `path`：API 路径
-///
-/// # 返回值
-/// - `MeloResult<T>`：业务数据
-async fn get_json<T>(client: &ApiClient, path: &str) -> MeloResult<T>
-where
-    T: DeserializeOwned,
-{
-    get_url(&format!("{}{path}", client.base_url())).await
-}
-
-/// GET 完整 URL 并解包 `ApiResponse`。
-///
-/// # 参数
-/// - `url`：完整 URL
-///
-/// # 返回值
-/// - `MeloResult<T>`：业务数据
-async fn get_url<T>(url: &str) -> MeloResult<T>
-where
-    T: DeserializeOwned,
-{
-    decode_envelope(
-        reqwest::Client::new()
-            .get(url)
-            .send()
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-    )
-    .await
-}
-
-/// POST JSON 并解包 `ApiResponse`。
-///
-/// # 参数
-/// - `client`：HTTP 客户端
-/// - `path`：API 路径
-/// - `body`：请求体
-///
-/// # 返回值
-/// - `MeloResult<T>`：业务数据
-async fn post_json<T, B>(client: &ApiClient, path: &str, body: &B) -> MeloResult<T>
-where
-    T: DeserializeOwned,
-    B: serde::Serialize,
-{
-    decode_envelope(
-        reqwest::Client::new()
-            .post(format!("{}{path}", client.base_url()))
-            .json(body)
-            .send()
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-    )
-    .await
-}
-
-/// DELETE 并解包 `ApiResponse`。
-///
-/// # 参数
-/// - `client`：HTTP 客户端
-/// - `path`：API 路径
-///
-/// # 返回值
-/// - `MeloResult<T>`：业务数据
-async fn delete_json<T>(client: &ApiClient, path: &str) -> MeloResult<T>
-where
-    T: DeserializeOwned,
-{
-    decode_envelope(
-        reqwest::Client::new()
-            .delete(format!("{}{path}", client.base_url()))
-            .send()
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-    )
-    .await
-}
-
-/// 解包统一响应壳。
-///
-/// # 参数
-/// - `response`：HTTP 响应
-///
-/// # 返回值
-/// - `MeloResult<T>`：业务数据
-async fn decode_envelope<T>(response: reqwest::Response) -> MeloResult<T>
-where
-    T: DeserializeOwned,
-{
-    ApiClient::decode_api_response(response).await
+/// CLI 与 MCP 复用统一鉴权及响应解包。
+async fn post_json<T: DeserializeOwned, B: serde::Serialize>(
+    client: &ApiClient,
+    path: &str,
+    body: &B,
+) -> MeloResult<T> {
+    client
+        .post_json_data(
+            path,
+            serde_json::to_value(body).map_err(|err| MeloError::Message(err.to_string()))?,
+        )
+        .await
 }
