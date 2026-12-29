@@ -1,0 +1,386 @@
+use std::collections::BTreeMap;
+use std::net::IpAddr;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use reqwest::{Client, Method, Url};
+use serde::{Deserialize, Serialize};
+
+use super::error::{PluginError, PluginResult};
+use super::manifest::PluginManifest;
+
+/// 默认单次 HTTP 桥接响应体上限（8 MiB，防止插件拉取超大响应耗尽内存）。
+pub const DEFAULT_MAX_HTTP_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+/// 默认单插件每分钟 HTTP 请求速率上限。
+pub const DEFAULT_MAX_REQUESTS_PER_MINUTE: usize = 60;
+/// 默认 HTTP 请求超时（8 秒）。
+pub const DEFAULT_HTTP_TIMEOUT_MS: u64 = 8_000;
+
+/// 宿主机受控 HTTP 桥接安全策略。
+#[derive(Debug, Clone)]
+pub struct HttpBridgePolicy {
+    /// 是否阻止访问回环地址与私网 IP（生产默认 `true` 防 SSRF；仅本地 mock 测试按需关闭）。
+    pub block_private_ips: bool,
+    /// 单次文本/JSON 响应最大字节数。
+    pub max_response_bytes: usize,
+    /// 单插件滑动窗口（60s）内最大请求次数。
+    pub max_requests_per_minute: usize,
+    /// 单次 HTTP 请求超时。
+    pub request_timeout: Duration,
+}
+
+impl Default for HttpBridgePolicy {
+    /// 构造默认生产安全策略。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：默认策略（阻止私网 IP、8 MiB 上限、60 req/min）
+    fn default() -> Self {
+        Self {
+            block_private_ips: true,
+            max_response_bytes: DEFAULT_MAX_HTTP_RESPONSE_BYTES,
+            max_requests_per_minute: DEFAULT_MAX_REQUESTS_PER_MINUTE,
+            request_timeout: Duration::from_millis(DEFAULT_HTTP_TIMEOUT_MS),
+        }
+    }
+}
+
+impl HttpBridgePolicy {
+    /// 构造允许本地回环地址的测试策略（仍强制执行 `permissions.domains` 白名单）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：允许访问本机 mock 服务的策略
+    pub fn allow_loopback_for_tests() -> Self {
+        Self {
+            block_private_ips: false,
+            ..Self::default()
+        }
+    }
+}
+
+/// 插件侧调用 `melo.http.fetch` 的请求载荷。
+#[derive(Debug, Clone, Deserialize)]
+pub struct BridgeHttpRequest {
+    /// 目标 URL（仅允许 `http` / `https`，且主机须命中 `permissions.domains`）。
+    pub url: String,
+    /// HTTP 方法（默认 `GET`，仅允许常见安全方法）。
+    #[serde(default = "default_method")]
+    pub method: String,
+    /// 可选自定义请求头。
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+    /// 可选请求体字符串（UTF-8）。
+    #[serde(default)]
+    pub body: Option<String>,
+    /// 可选单次超时毫秒（会被宿主机上限截断）。
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    /// 是否以 Base64 返回响应体（适用于二进制数据）。
+    #[serde(default)]
+    pub response_as_base64: bool,
+}
+
+/// 默认 HTTP 方法。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `String`：`"GET"`
+fn default_method() -> String {
+    "GET".to_string()
+}
+
+/// 宿主机返回给插件的 HTTP 响应载荷。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BridgeHttpResponse {
+    /// HTTP 状态码。
+    pub status: u16,
+    /// 状态码是否在 `200..300` 范围内。
+    pub ok: bool,
+    /// 响应头（键统一小写）。
+    pub headers: BTreeMap<String, String>,
+    /// UTF-8 文本响应体（当 `response_as_base64=false` 时填充）。
+    pub body: String,
+    /// Base64 响应体（当 `response_as_base64=true` 时填充）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body_base64: Option<String>,
+}
+
+/// 宿主机受控 HTTP 桥接器（绑定单个插件清单与滑动窗口限流器）。
+pub struct PluginHttpBridge {
+    manifest: PluginManifest,
+    policy: HttpBridgePolicy,
+    client: Client,
+    rate_window: Mutex<Vec<Instant>>,
+}
+
+impl PluginHttpBridge {
+    /// 创建绑定到指定插件清单的受控 HTTP 桥接器。
+    ///
+    /// # 参数
+    /// - `manifest`：插件清单（提供 `permissions.domains` 白名单）
+    /// - `policy`：宿主机安全与限流策略
+    ///
+    /// # 返回值
+    /// - `PluginResult<Self>`：初始化后的桥接器
+    pub fn new(manifest: PluginManifest, policy: HttpBridgePolicy) -> PluginResult<Self> {
+        // 禁止自动跟随重定向，避免攻击者通过 302 跳转到未授权域名或内网地址绕过白名单
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(policy.request_timeout)
+            .user_agent(format!("melo-plugin/{}", manifest.id))
+            .build()
+            .map_err(|err| PluginError::Http(format!("build_http_client_failed: {err}")))?;
+
+        Ok(Self {
+            manifest,
+            policy,
+            client,
+            rate_window: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// 校验目标 URL 是否满足协议、白名单与 SSRF 安全约束。
+    ///
+    /// # 参数
+    /// - `raw_url`：待校验的 URL 字符串
+    ///
+    /// # 返回值
+    /// - `PluginResult<Url>`：通过校验的 `Url`
+    pub fn validate_url(&self, raw_url: &str) -> PluginResult<Url> {
+        let parsed = Url::parse(raw_url)
+            .map_err(|err| PluginError::Permission(format!("invalid url `{raw_url}`: {err}")))?;
+        let scheme = parsed.scheme();
+        if scheme != "http" && scheme != "https" {
+            return Err(PluginError::Permission(format!(
+                "scheme `{scheme}` is forbidden; only http/https allowed"
+            )));
+        }
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| PluginError::Permission("url missing host".to_string()))?;
+
+        if !self.manifest.is_domain_allowed(host) {
+            return Err(PluginError::Permission(format!(
+                "domain `{host}` is not in plugin `{}` permissions.domains allowlist",
+                self.manifest.id
+            )));
+        }
+
+        if self.policy.block_private_ips && is_private_or_loopback_host(host) {
+            return Err(PluginError::Permission(format!(
+                "access to private or loopback host `{host}` is blocked"
+            )));
+        }
+
+        Ok(parsed)
+    }
+
+    /// 执行一次受控 HTTP 请求（给 JS `melo.http.fetch` 调用）。
+    ///
+    /// # 参数
+    /// - `req`：插件构造的 HTTP 请求参数
+    ///
+    /// # 返回值
+    /// - `PluginResult<BridgeHttpResponse>`：响应状态、头与受限大小响应体
+    pub async fn fetch(&self, req: BridgeHttpRequest) -> PluginResult<BridgeHttpResponse> {
+        self.check_rate_limit()?;
+        let url = self.validate_url(&req.url)?;
+
+        let method = Method::from_bytes(req.method.trim().to_ascii_uppercase().as_bytes())
+            .map_err(|_| PluginError::Http(format!("invalid http method: {}", req.method)))?;
+        if !matches!(
+            method,
+            Method::GET
+                | Method::POST
+                | Method::PUT
+                | Method::DELETE
+                | Method::HEAD
+                | Method::PATCH
+        ) {
+            return Err(PluginError::Permission(format!(
+                "http method `{method}` is not allowed"
+            )));
+        }
+
+        let timeout = req
+            .timeout_ms
+            .map(Duration::from_millis)
+            .map(|d| d.min(self.policy.request_timeout))
+            .unwrap_or(self.policy.request_timeout);
+
+        let mut builder = self.client.request(method, url).timeout(timeout);
+        for (key, value) in &req.headers {
+            builder = builder.header(key, value);
+        }
+        if let Some(body) = req.body {
+            builder = builder.body(body);
+        }
+
+        let resp = builder
+            .send()
+            .await
+            .map_err(|err| PluginError::Http(format!("http request failed: {err}")))?;
+
+        let status = resp.status();
+        let mut headers = BTreeMap::new();
+        for (name, val) in resp.headers() {
+            if let Ok(text) = val.to_str() {
+                headers.insert(name.as_str().to_ascii_lowercase(), text.to_string());
+            }
+        }
+
+        let bytes = read_limited_bytes(resp, self.policy.max_response_bytes).await?;
+        let (body, body_base64) = if req.response_as_base64 {
+            (
+                String::new(),
+                Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+            )
+        } else {
+            (String::from_utf8_lossy(&bytes).into_owned(), None)
+        };
+
+        Ok(BridgeHttpResponse {
+            status: status.as_u16(),
+            ok: status.is_success(),
+            headers,
+            body,
+            body_base64,
+        })
+    }
+
+    /// 获取已校验通过 URL 的二进制响应流（供音频缓存下载与封面抓取使用）。
+    ///
+    /// # 参数
+    /// - `raw_url`：目标资源 URL（必须命中插件域名白名单）
+    /// - `headers`：附加 HTTP 请求头
+    ///
+    /// # 返回值
+    /// - `PluginResult<reqwest::Response>`：已建立连接的 HTTP 响应流
+    pub async fn open_allowed_stream(
+        &self,
+        raw_url: &str,
+        headers: &BTreeMap<String, String>,
+    ) -> PluginResult<reqwest::Response> {
+        self.check_rate_limit()?;
+        let url = self.validate_url(raw_url)?;
+        let mut builder = self.client.get(url);
+        for (k, v) in headers {
+            builder = builder.header(k, v);
+        }
+        let resp = builder
+            .send()
+            .await
+            .map_err(|err| PluginError::Http(format!("stream request failed: {err}")))?;
+        if !resp.status().is_success() {
+            return Err(PluginError::Http(format!(
+                "upstream returned status {}",
+                resp.status()
+            )));
+        }
+        Ok(resp)
+    }
+
+    /// 检查并记录滑动 60 秒窗口内的请求频率限制。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `PluginResult<()>`：未超限返回 `Ok(())`
+    fn check_rate_limit(&self) -> PluginResult<()> {
+        let mut guard = self
+            .rate_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let now = Instant::now();
+        let cutoff = now.checked_sub(Duration::from_secs(60)).unwrap_or(now);
+        guard.retain(|ts| *ts >= cutoff);
+        if guard.len() >= self.policy.max_requests_per_minute {
+            return Err(PluginError::Permission(format!(
+                "plugin `{}` exceeded rate limit ({} req/min)",
+                self.manifest.id, self.policy.max_requests_per_minute
+            )));
+        }
+        guard.push(now);
+        Ok(())
+    }
+}
+
+/// 以流式上限读取 HTTP 响应体，防止超限响应造成内存膨胀。
+///
+/// # 参数
+/// - `resp`：`reqwest::Response`
+/// - `max_bytes`：最大允许字节数
+///
+/// # 返回值
+/// - `PluginResult<Vec<u8>>`：完整响应字节
+async fn read_limited_bytes(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+) -> PluginResult<Vec<u8>> {
+    if let Some(len) = resp.content_length()
+        && len as usize > max_bytes
+    {
+        return Err(PluginError::Http(format!(
+            "response content-length {len} exceeds limit {max_bytes}"
+        )));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|err| PluginError::Http(format!("read response chunk failed: {err}")))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(PluginError::Http(format!(
+                "response body exceeds limit {max_bytes} bytes"
+            )));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
+/// 判断主机名是否指向回环或常见私网 IP（基础 SSRF 防护）。
+///
+/// # 参数
+/// - `host`：URL 解析出的主机名（IPv6 可能含方括号）
+///
+/// # 返回值
+/// - `bool`：属于回环或私网返回 `true`
+fn is_private_or_loopback_host(host: &str) -> bool {
+    let clean = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if clean == "localhost" || clean.ends_with(".localhost") || clean.ends_with(".local") {
+        return true;
+    }
+    if let Ok(ip) = clean.parse::<IpAddr>() {
+        return match ip {
+            IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+            }
+            IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+            }
+        };
+    }
+    false
+}

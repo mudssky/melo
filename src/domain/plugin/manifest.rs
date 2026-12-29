@@ -1,120 +1,319 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use super::error::{PluginError, PluginResult};
-use super::hooks::HookKind;
 
-/// 插件权限声明。默认全部关闭（禁网、无宿主额外能力）。
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
-#[serde(default)]
-pub struct PluginPermissions {
-    /// 是否允许访问网络。当前宿主不支持，声明为 true 将拒绝加载。
-    pub network: bool,
+/// 插件支持声明的 5 类核心扩展点能力。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginCapability {
+    /// 音源搜索与播放流解析（`searchTracks` / `resolveStream`）。
+    Source,
+    /// 歌词搜索（`searchLyrics`）。
+    Lyrics,
+    /// 元数据与封面刮削（`scrapeMetadata`）。
+    Metadata,
+    /// 播放记录上报（`scrobble`）。
+    Scrobbler,
+    /// 外部歌单导入（`importPlaylist`）。
+    PlaylistImport,
 }
 
-/// `plugin.toml` 清单。
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+impl PluginCapability {
+    /// 返回能力对应的规范字符串标识。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `&'static str`：规范能力名
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Source => "source",
+            Self::Lyrics => "lyrics",
+            Self::Metadata => "metadata",
+            Self::Scrobbler => "scrobbler",
+            Self::PlaylistImport => "playlist_import",
+        }
+    }
+}
+
+/// 插件权限声明（仅开放显式声明的 HTTP 域名白名单）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PluginPermissions {
+    /// 允许通过宿主机 `melo.http.fetch` 访问的域名白名单（支持精确域名与 `*.example.com`）。
+    pub domains: Vec<String>,
+}
+
+/// 单目录插件包 `manifest.json` 清单。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PluginManifest {
-    /// 插件唯一名称。
+    /// 插件唯一 ID（须匹配 `[a-z0-9][a-z0-9_-]{0,63}`）。
+    pub id: String,
+    /// 人类可读名称。
     pub name: String,
-    /// 语义化版本字符串。
+    /// 语义化版本号。
     #[serde(default = "default_version")]
     pub version: String,
-    /// 可选描述。
+    /// 可选功能简介。
     #[serde(default)]
     pub description: String,
-    /// 入口 wasm/wat 文件（相对清单目录）。
-    pub entry: String,
-    /// 声明导出的 hook 列表。
+    /// 可选作者信息。
     #[serde(default)]
-    pub hooks: Vec<String>,
+    pub author: String,
+    /// JS 入口文件名（相对插件目录，默认 `index.js`，严禁路径穿越）。
+    #[serde(default = "default_entry")]
+    pub entry: String,
+    /// 声明提供的扩展点能力列表。
+    #[serde(default)]
+    pub capabilities: Vec<PluginCapability>,
     /// 权限声明。
     #[serde(default)]
     pub permissions: PluginPermissions,
 }
 
-/// 默认版本号。
+/// 默认插件版本号。
 ///
 /// # 参数
 /// - 无
 ///
 /// # 返回值
-/// - `String`：默认 `0.1.0`
+/// - `String`：默认 `"0.1.0"`
 fn default_version() -> String {
     "0.1.0".to_string()
 }
 
+/// 默认入口脚本文件名。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `String`：默认 `"index.js"`
+fn default_entry() -> String {
+    "index.js".to_string()
+}
+
 impl PluginManifest {
-    /// 从 `plugin.toml` 路径加载清单。
+    /// 从 `manifest.json` 文件加载并校验插件清单。
     ///
     /// # 参数
-    /// - `path`：清单文件路径
+    /// - `path`：`manifest.json` 文件路径
     ///
     /// # 返回值
-    /// - `PluginResult<Self>`：解析后的清单
+    /// - `PluginResult<Self>`：校验通过的清单结构
     pub fn load_from_path(path: impl AsRef<Path>) -> PluginResult<Self> {
         let text = std::fs::read_to_string(path.as_ref())?;
         Self::parse(&text)
     }
 
-    /// 解析清单文本。
+    /// 解析并校验 JSON 清单文本。
     ///
     /// # 参数
-    /// - `text`：TOML 文本
+    /// - `text`：`manifest.json` 原文
     ///
     /// # 返回值
-    /// - `PluginResult<Self>`：解析后的清单
+    /// - `PluginResult<Self>`：校验通过的清单结构
     pub fn parse(text: &str) -> PluginResult<Self> {
-        let manifest: Self = toml::from_str(text)?;
-        if manifest.name.trim().is_empty() {
-            return Err(PluginError::Manifest("name is required".into()));
-        }
-        if manifest.entry.trim().is_empty() {
-            return Err(PluginError::Manifest("entry is required".into()));
-        }
+        let manifest: Self =
+            serde_json::from_str(text).map_err(|err| PluginError::Manifest(err.to_string()))?;
+        manifest.validate()?;
         Ok(manifest)
     }
 
-    /// 校验权限是否可被当前宿主接受。
+    /// 校验插件 ID、入口路径安全边界与域名白名单格式。
     ///
     /// # 参数
     /// - 无
     ///
     /// # 返回值
-    /// - `PluginResult<()>`：通过或拒绝原因
-    pub fn validate_permissions(&self) -> PluginResult<()> {
-        // 一期：不提供任何 WASI/网络能力；声明 network=true 直接拒绝。
-        if self.permissions.network {
-            return Err(PluginError::Permission(
-                "network is not supported by the current Wasm host".into(),
-            ));
+    /// - `PluginResult<()>`：校验结果
+    pub fn validate(&self) -> PluginResult<()> {
+        validate_plugin_id(&self.id)?;
+        if self.name.trim().is_empty() {
+            return Err(PluginError::Manifest("name is required".to_string()));
+        }
+        validate_entry_path(&self.entry)?;
+        for domain in &self.permissions.domains {
+            validate_domain_pattern(domain)?;
         }
         Ok(())
     }
 
-    /// 解析声明的 hook 枚举列表（忽略未知名称）。
+    /// 判断清单是否声明了指定扩展点能力。
     ///
     /// # 参数
-    /// - 无
+    /// - `capability`：目标能力
     ///
     /// # 返回值
-    /// - `Vec<HookKind>`：已识别的 hook
-    pub fn declared_hooks(&self) -> Vec<HookKind> {
-        self.hooks
-            .iter()
-            .filter_map(|name| HookKind::parse(name))
-            .collect()
+    /// - `bool`：声明返回 `true`
+    pub fn has_capability(&self, capability: PluginCapability) -> bool {
+        self.capabilities.contains(&capability)
     }
 
-    /// 解析入口文件绝对路径。
+    /// 解析入口脚本在插件目录内的路径（已排除路径穿越）。
     ///
     /// # 参数
-    /// - `manifest_dir`：清单所在目录
+    /// - `plugin_dir`：插件根目录
     ///
     /// # 返回值
-    /// - `PathBuf`：入口路径
-    pub fn entry_path(&self, manifest_dir: &Path) -> PathBuf {
-        manifest_dir.join(&self.entry)
+    /// - `PluginResult<PathBuf>`：入口脚本完整路径
+    pub fn entry_path(&self, plugin_dir: &Path) -> PluginResult<PathBuf> {
+        validate_entry_path(&self.entry)?;
+        Ok(plugin_dir.join(&self.entry))
+    }
+
+    /// 判断给定主机名是否命中 `permissions.domains` 白名单。
+    ///
+    /// # 参数
+    /// - `host`：待校验的目标主机名（不含端口）
+    ///
+    /// # 返回值
+    /// - `bool`：命中白名单返回 `true`
+    pub fn is_domain_allowed(&self, host: &str) -> bool {
+        let normalized_host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+        if normalized_host.is_empty() {
+            return false;
+        }
+        self.permissions
+            .domains
+            .iter()
+            .any(|pattern| domain_pattern_matches(pattern, &normalized_host))
+    }
+}
+
+/// 校验插件 ID 格式合法性。
+///
+/// # 参数
+/// - `id`：插件 ID 字符串
+///
+/// # 返回值
+/// - `PluginResult<()>`：合法返回 `Ok(())`
+fn validate_plugin_id(id: &str) -> PluginResult<()> {
+    let bytes = id.as_bytes();
+    if bytes.is_empty() || bytes.len() > 64 {
+        return Err(PluginError::Manifest(
+            "id must be 1..=64 ASCII characters".to_string(),
+        ));
+    }
+    if !bytes[0].is_ascii_lowercase() && !bytes[0].is_ascii_digit() {
+        return Err(PluginError::Manifest(
+            "id must start with lowercase letter or digit".to_string(),
+        ));
+    }
+    if !bytes
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-' || *b == b'_')
+    {
+        return Err(PluginError::Manifest(
+            "id may only contain [a-z0-9_-]".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// 校验入口脚本相对路径不包含绝对路径或父目录穿越。
+///
+/// # 参数
+/// - `entry`：清单声明的相对入口路径
+///
+/// # 返回值
+/// - `PluginResult<()>`：安全路径返回 `Ok(())`
+fn validate_entry_path(entry: &str) -> PluginResult<()> {
+    let trimmed = entry.trim();
+    if trimmed.is_empty() {
+        return Err(PluginError::Manifest("entry is required".to_string()));
+    }
+    let path = Path::new(trimmed);
+    if path.is_absolute() {
+        return Err(PluginError::Manifest(
+            "entry must be a relative path inside plugin directory".to_string(),
+        ));
+    }
+    for comp in path.components() {
+        match comp {
+            Component::Normal(_) | Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(PluginError::Manifest(
+                    "entry cannot traverse outside plugin directory".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 校验单条域名白名单规则（禁止全网通配 `*` 或非法字符）。
+///
+/// # 参数
+/// - `pattern`：域名或 `*.domain.tld` 模式
+///
+/// # 返回值
+/// - `PluginResult<()>`：合法返回 `Ok(())`
+pub fn validate_domain_pattern(pattern: &str) -> PluginResult<()> {
+    let normalized = pattern.trim().to_ascii_lowercase();
+    if normalized.is_empty() {
+        return Err(PluginError::Permission(
+            "domain allowlist entry cannot be empty".to_string(),
+        ));
+    }
+    if normalized == "*" || normalized == "*.*" {
+        return Err(PluginError::Permission(
+            "wildcard-all domain pattern is forbidden".to_string(),
+        ));
+    }
+    if normalized.contains("://") || normalized.contains('/') || normalized.contains(':') {
+        return Err(PluginError::Permission(format!(
+            "domain pattern must be a bare host without scheme/port/path: {pattern}"
+        )));
+    }
+    let host_part = if let Some(rest) = normalized.strip_prefix("*.") {
+        if rest.is_empty() || rest.contains('*') || !rest.contains('.') {
+            return Err(PluginError::Permission(format!(
+                "wildcard domain must specify at least a registrable suffix (e.g. *.example.com): {pattern}"
+            )));
+        }
+        rest
+    } else {
+        if normalized.contains('*') {
+            return Err(PluginError::Permission(format!(
+                "wildcard is only allowed as leading `*.` prefix: {pattern}"
+            )));
+        }
+        normalized.as_str()
+    };
+
+    let valid_chars = host_part
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.');
+    if !valid_chars || host_part.starts_with('.') || host_part.ends_with('.') {
+        return Err(PluginError::Permission(format!(
+            "invalid domain pattern: {pattern}"
+        )));
+    }
+    Ok(())
+}
+
+/// 检查归一化主机名是否匹配单条白名单规则。
+///
+/// # 参数
+/// - `pattern`：白名单规则（精确域名或 `*.example.com`）
+/// - `host`：已归一化的目标主机名
+///
+/// # 返回值
+/// - `bool`：匹配返回 `true`
+pub fn domain_pattern_matches(pattern: &str, host: &str) -> bool {
+    let pat = pattern.trim().trim_end_matches('.').to_ascii_lowercase();
+    if let Some(suffix) = pat.strip_prefix("*.") {
+        // `*.example.com` 仅匹配子域（如 `api.example.com`），不匹配裸根域 `example.com`
+        host.len() > suffix.len() + 1
+            && host.ends_with(suffix)
+            && host.as_bytes()[host.len() - suffix.len() - 1] == b'.'
+    } else {
+        host == pat
     }
 }

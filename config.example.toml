@@ -97,7 +97,12 @@ mouse_enabled = true
 lyrics_resume_delay_ms = 3000
 
 [plugins]
-# 是否启用插件加载（v2.1 升级为 rquickjs 沙盒插件平台）。
+# 是否启用 rquickjs 沙盒插件加载（单目录 plugins/<id>/manifest.json + index.js）。
 enabled = false
 dirs = ["plugins"]
 max_memory_bytes = 16777216
+max_stack_bytes = 524288
+timeout_ms = 10000
+stream_cache_dir = "cache/streams"
+# 一键收入本地曲库的默认目标目录（留空则使用配置目录下的 downloads）。
+# import_target_dir = "/mnt/data/MusicLibrary/Downloads"

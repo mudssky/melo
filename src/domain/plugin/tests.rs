@@ -1,196 +1,581 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use super::*;
-use crate::domain::plugin::hooks::{HookKind, OrganizeMatchInput};
-use crate::domain::plugin::host::compile_bytes_for_test;
-/// 构造会陷入死循环的 organize_match 插件（用于 fuel 隔离测试）。
-///
-/// # 参数
-/// - 无
-///
-/// # 返回值
-/// - `&'static str`：WAT 源
-fn infinite_loop_wat() -> &'static str {
-    r#"
-    (module
-      (memory (export "memory") 1)
-      (func (export "melo_alloc") (param $n i32) (result i32)
-        (i32.const 64)
-      )
-      (func (export "melo_dealloc") (param $p i32) (param $n i32))
-      (func (export "organize_match") (param $in_ptr i32) (param $in_len i32) (result i64)
-        (loop $spin (br $spin))
-        (i64.const 0)
-      )
+use axum::Router;
+use axum::http::header;
+use axum::routing::get;
+use tempfile::TempDir;
+
+use super::contracts::{
+    LyricsSearchRequest, MetadataScrapeRequest, PlaylistImportRequest, PluginTrack,
+    ScrobbleEventKind, ScrobbleRequest, StreamResolveRequest, TrackSearchRequest,
+};
+use super::error::PluginError;
+use super::http_bridge::{HttpBridgePolicy, PluginHttpBridge};
+use super::importer::{ImportPluginTrackRequest, PluginMediaManager};
+use super::manifest::{PluginCapability, PluginManifest};
+use super::registry::PluginRegistry;
+use super::runtime::{LoadedPlugin, SandboxBudget};
+use crate::core::config::settings::Settings;
+use crate::domain::library::lofty_reader::LoftyMetadataReader;
+use crate::domain::library::metadata::MetadataReader;
+use crate::domain::library::service::LibraryService;
+
+/// 写入单个测试插件目录（`manifest.json` + `index.js`）。
+fn write_plugin_dir(root: &Path, folder: &str, manifest_json: &str, js: &str) -> PathBuf {
+    let dir = root.join(folder);
+    std::fs::create_dir_all(&dir).expect("create plugin dir");
+    std::fs::write(dir.join("manifest.json"), manifest_json).expect("write manifest");
+    std::fs::write(dir.join("index.js"), js).expect("write entry js");
+    dir
+}
+
+/// 生成一个 1x1 像素的最小合法 PNG 字节（供封面下载与 `lofty` 内嵌校验）。
+fn tiny_png_bytes() -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([24, 160, 251, 255]));
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut cursor, image::ImageFormat::Png)
+        .expect("encode png");
+    cursor.into_inner()
+}
+
+#[test]
+fn manifest_rejects_traversal_and_wildcard_all_domains() {
+    let traversal = r#"{
+        "id": "bad-entry",
+        "name": "Bad Entry",
+        "entry": "../secret.js",
+        "capabilities": ["source"]
+    }"#;
+    assert!(matches!(
+        PluginManifest::parse(traversal),
+        Err(PluginError::Manifest(_))
+    ));
+
+    let wildcard_all = r#"{
+        "id": "bad-domain",
+        "name": "Bad Domain",
+        "capabilities": ["source"],
+        "permissions": { "domains": ["*"] }
+    }"#;
+    assert!(matches!(
+        PluginManifest::parse(wildcard_all),
+        Err(PluginError::Permission(_))
+    ));
+
+    let valid = PluginManifest::parse(
+        r#"{
+            "id": "good-plugin",
+            "name": "Good Plugin",
+            "capabilities": ["source", "lyrics"],
+            "permissions": { "domains": ["api.example.com", "*.cdn.example.org"] }
+        }"#,
     )
-    "#
+    .expect("valid manifest");
+    assert!(valid.is_domain_allowed("api.example.com"));
+    assert!(valid.is_domain_allowed("audio.cdn.example.org"));
+    assert!(!valid.is_domain_allowed("cdn.example.org"));
+    assert!(!valid.is_domain_allowed("evil.com"));
 }
 
-/// 构造正常返回固定路径的插件。
-///
-/// # 参数
-/// - 无
-///
-/// # 返回值
-/// - `&'static str`：WAT 源
-fn ok_organize_wat() -> &'static str {
-    r#"
-    (module
-      (memory (export "memory") 1)
-      (global $bump (mut i32) (i32.const 64))
-      (data (i32.const 0) "{\"target_path\":\"from-plugin/demo.mp3\"}")
-      (func (export "melo_alloc") (param $n i32) (result i32)
-        (local $p i32)
-        (local.set $p (global.get $bump))
-        (global.set $bump (i32.add (global.get $bump) (local.get $n)))
-        (local.get $p)
-      )
-      (func (export "melo_dealloc") (param $p i32) (param $n i32))
-      (func (export "organize_match") (param $in_ptr i32) (param $in_len i32) (result i64)
-        (i64.or
-          (i64.shl (i64.extend_i32_u (i32.const 0)) (i64.const 32))
-          (i64.extend_i32_u (i32.const 38))
-        )
-      )
+#[test]
+fn http_bridge_blocks_unlisted_domains_non_http_and_private_ips() {
+    let manifest = PluginManifest::parse(
+        r#"{
+            "id": "net-test",
+            "name": "Net Test",
+            "capabilities": ["source"],
+            "permissions": { "domains": ["api.example.com", "127.0.0.1", "localhost"] }
+        }"#,
     )
-    "#
-}
+    .expect("manifest");
+    let bridge = PluginHttpBridge::new(manifest, HttpBridgePolicy::default()).expect("bridge");
 
-#[test]
-fn parse_manifest_requires_name_and_entry() {
-    let err = PluginManifest::parse("hooks = []").unwrap_err();
-    assert!(matches!(err, PluginError::Manifest(_)));
-}
-
-#[test]
-fn reject_network_permission() {
-    let text = r#"
-name = "evil"
-entry = "x.wasm"
-[permissions]
-network = true
-"#;
-    let manifest = PluginManifest::parse(text).unwrap();
-    let err = manifest.validate_permissions().unwrap_err();
-    assert!(matches!(err, PluginError::Permission(_)));
-}
-
-#[test]
-fn load_example_timestamp_plugin_and_call_organize_match() {
-    let plugin_dir =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("plugins/melo-plugin-timestamp-template");
     assert!(
-        plugin_dir.join("plugin.toml").is_file(),
-        "example plugin.toml missing"
+        bridge
+            .validate_url("https://api.example.com/v1/tracks")
+            .is_ok()
+    );
+    assert!(matches!(
+        bridge.validate_url("https://other.example.com/v1"),
+        Err(PluginError::Permission(_))
+    ));
+    assert!(matches!(
+        bridge.validate_url("file:///etc/passwd"),
+        Err(PluginError::Permission(_))
+    ));
+    // 即使在白名单内，默认生产策略也会拦截回环/私网 SSRF
+    assert!(matches!(
+        bridge.validate_url("http://127.0.0.1:8080/internal"),
+        Err(PluginError::Permission(_))
+    ));
+    assert!(matches!(
+        bridge.validate_url("http://localhost:8080/internal"),
+        Err(PluginError::Permission(_))
+    ));
+}
+
+#[tokio::test]
+async fn example_demo_provider_runs_all_five_extension_points() {
+    let examples_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/plugins");
+    let registry = PluginRegistry::load_from_dirs(
+        &[examples_dir],
+        SandboxBudget::default(),
+        HttpBridgePolicy::default(),
+    );
+    assert_eq!(registry.load_report().loaded, vec!["demo-provider"]);
+    assert!(registry.load_report().failed.is_empty());
+
+    let summary = registry.list_plugins();
+    assert_eq!(summary.len(), 1);
+    assert_eq!(summary[0].capabilities.len(), 5);
+
+    let search = registry
+        .search_tracks(
+            Some("demo-provider"),
+            &TrackSearchRequest {
+                query: "Nocturne".to_string(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("search_tracks");
+    assert_eq!(search.tracks.len(), 1);
+    assert_eq!(search.tracks[0].plugin_id.as_deref(), Some("demo-provider"));
+
+    let stream = registry
+        .resolve_stream(
+            "demo-provider",
+            &StreamResolveRequest {
+                track_id: "demo-track-1".to_string(),
+                preferred_quality: Some("lossless".to_string()),
+            },
+        )
+        .await
+        .expect("resolve_stream");
+    assert_eq!(stream.format, "flac");
+    assert!(stream.url.starts_with("https://demo.melo.invalid/"));
+
+    let lyrics = registry
+        .search_lyrics(
+            None,
+            &LyricsSearchRequest {
+                title: "Nocturne".to_string(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("search_lyrics");
+    assert!(
+        lyrics.candidates[0]
+            .synced_lyrics
+            .as_deref()
+            .unwrap_or_default()
+            .contains("[00:00.00]")
+    );
+
+    let meta = registry
+        .scrape_metadata(
+            None,
+            &MetadataScrapeRequest {
+                title: "Nocturne".to_string(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("scrape_metadata");
+    assert_eq!(meta.candidates[0].year, Some(2026));
+
+    let scrobbles = registry
+        .scrobble(
+            None,
+            &ScrobbleRequest {
+                event: ScrobbleEventKind::Scrobble,
+                title: "Nocturne".to_string(),
+                artist: "Melo Demo Ensemble".to_string(),
+                album: Some("Demo Sessions".to_string()),
+                duration_seconds: Some(185.0),
+                played_at_unix: 1_760_000_000,
+            },
+        )
+        .await
+        .expect("scrobble");
+    assert_eq!(scrobbles.len(), 1);
+    assert!(scrobbles[0].accepted);
+
+    let imported = registry
+        .import_playlist(
+            "demo-provider",
+            &PlaylistImportRequest {
+                url_or_id: "pl-001".to_string(),
+            },
+        )
+        .await
+        .expect("import_playlist");
+    assert_eq!(imported.tracks.len(), 1);
+}
+
+#[tokio::test]
+async fn sandbox_enforces_timeout_memory_limit_and_no_fs_access() {
+    let manifest = PluginManifest {
+        id: "hostile-test".to_string(),
+        name: "Hostile Test".to_string(),
+        version: "0.1.0".to_string(),
+        description: String::new(),
+        author: String::new(),
+        entry: "index.js".to_string(),
+        capabilities: vec![PluginCapability::Source],
+        permissions: Default::default(),
+    };
+
+    // 1. 死循环超时中断
+    let loop_plugin = LoadedPlugin::new(
+        manifest.clone(),
+        "globalThis.meloPlugin = { searchTracks() { while (true) {} } };".to_string(),
+        HttpBridgePolicy::default(),
+    )
+    .expect("loop plugin");
+    let err = loop_plugin
+        .invoke::<_, serde_json::Value>(
+            "searchTracks",
+            &TrackSearchRequest {
+                query: "x".to_string(),
+                ..Default::default()
+            },
+            SandboxBudget {
+                max_memory_bytes: 8 * 1024 * 1024,
+                max_stack_bytes: 256 * 1024,
+                timeout_ms: 80,
+            },
+        )
+        .await
+        .expect_err("infinite loop must time out");
+    assert!(matches!(err, PluginError::Timeout(_)), "got: {err:?}");
+
+    // 2. 内存超限保护
+    let oom_plugin = LoadedPlugin::new(
+        manifest.clone(),
+        "globalThis.meloPlugin = { searchTracks() { const a = []; while (true) { a.push(new Array(100000).fill('x')); } } };"
+            .to_string(),
+        HttpBridgePolicy::default(),
+    )
+    .expect("oom plugin");
+    let oom_err = oom_plugin
+        .invoke::<_, serde_json::Value>(
+            "searchTracks",
+            &TrackSearchRequest {
+                query: "x".to_string(),
+                ..Default::default()
+            },
+            SandboxBudget {
+                max_memory_bytes: 2 * 1024 * 1024,
+                max_stack_bytes: 256 * 1024,
+                timeout_ms: 2_000,
+            },
+        )
+        .await
+        .expect_err("oom must be caught cleanly");
+    assert!(
+        matches!(oom_err, PluginError::Execution(_) | PluginError::Timeout(_)),
+        "got: {oom_err:?}"
+    );
+
+    // 3. 沙盒中无文件系统 / Node 进程 API
+    let probe_plugin = LoadedPlugin::new(
+        manifest,
+        r#"module.exports = {
+            async searchTracks() {
+                return {
+                    hasRequire: typeof require !== 'undefined',
+                    hasProcess: typeof process !== 'undefined',
+                    hasFs: typeof Deno !== 'undefined' || typeof Bun !== 'undefined'
+                };
+            }
+        };"#
+        .to_string(),
+        HttpBridgePolicy::default(),
+    )
+    .expect("probe plugin");
+    let probe: serde_json::Value = probe_plugin
+        .invoke(
+            "searchTracks",
+            &TrackSearchRequest::default(),
+            SandboxBudget::default(),
+        )
+        .await
+        .expect("probe ok");
+    assert_eq!(probe["hasRequire"], serde_json::json!(false));
+    assert_eq!(probe["hasProcess"], serde_json::json!(false));
+    assert_eq!(probe["hasFs"], serde_json::json!(false));
+}
+
+#[tokio::test]
+async fn http_bridge_stream_cache_and_one_click_import_with_embedded_tags_work_end_to_end() {
+    let fixture_mp3 = std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/full_test.mp3"),
+    )
+    .expect("read mp3 fixture");
+    let cover_png = tiny_png_bytes();
+
+    let mp3_for_route = fixture_mp3.clone();
+    let png_for_route = cover_png.clone();
+    let app = Router::new()
+        .route(
+            "/api/search",
+            get(|| async {
+                axum::Json(serde_json::json!({
+                    "items": [{
+                        "id": "track-42",
+                        "title": "Starlight Echo",
+                        "artist": "Melo Studio",
+                        "album": "v2 Anthology"
+                    }]
+                }))
+            }),
+        )
+        .route(
+            "/media/track-42.mp3",
+            get(move || {
+                let bytes = mp3_for_route.clone();
+                async move { ([(header::CONTENT_TYPE, "audio/mpeg")], bytes) }
+            }),
+        )
+        .route(
+            "/media/cover.png",
+            get(move || {
+                let bytes = png_for_route.clone();
+                async move { ([(header::CONTENT_TYPE, "image/png")], bytes) }
+            }),
+        );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock server");
+    let addr = listener.local_addr().expect("local addr");
+    let base_url = format!("http://{addr}");
+    let server_handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let tmp = TempDir::new().expect("tempdir");
+    let plugins_root = tmp.path().join("plugins");
+    let manifest_json = r#"{
+        "id": "local-mock",
+        "name": "Local Mock Source",
+        "capabilities": ["source", "lyrics", "metadata"],
+        "permissions": { "domains": ["127.0.0.1"] }
+    }"#;
+    let plugin_js = format!(
+        r#"
+        const BASE = "{base_url}";
+        globalThis.meloPlugin = {{
+            async searchTracks(req) {{
+                const resp = await melo.http.fetch(BASE + "/api/search");
+                const data = JSON.parse(resp.body);
+                return {{
+                    tracks: data.items.map(item => ({{
+                        id: item.id,
+                        title: item.title,
+                        artist: item.artist,
+                        album: item.album,
+                        cover_url: BASE + "/media/cover.png"
+                    }}))
+                }};
+            }},
+            async resolveStream(req) {{
+                return {{
+                    url: BASE + "/media/" + req.track_id + ".mp3",
+                    format: "mp3",
+                    bitrate_kbps: 320,
+                    quality: "320k"
+                }};
+            }},
+            async searchLyrics(req) {{
+                return {{
+                    candidates: [{{
+                        synced_lyrics: "[00:00.00]" + req.title + "\n[00:03.50]Embedded via rquickjs + lofty"
+                    }}]
+                }};
+            }},
+            async scrapeMetadata(req) {{
+                return {{
+                    candidates: [{{
+                        title: req.title,
+                        artist: "Melo Studio",
+                        album: "v2 Anthology",
+                        genre: "Electronic",
+                        track_number: 3,
+                        cover_url: BASE + "/media/cover.png"
+                    }}]
+                }};
+            }}
+        }};
+        "#
+    );
+    write_plugin_dir(&plugins_root, "local-mock", manifest_json, &plugin_js);
+
+    // 顺手测试未授权域名会被 melo.http.fetch 直接拒绝
+    write_plugin_dir(
+        &plugins_root,
+        "evil-net",
+        r#"{
+            "id": "evil-net",
+            "name": "Evil Net",
+            "capabilities": ["source"],
+            "permissions": { "domains": ["allowed.example.com"] }
+        }"#,
+        &format!(
+            r#"globalThis.meloPlugin = {{
+                async searchTracks() {{
+                    await melo.http.fetch("{base_url}/api/search");
+                    return {{ tracks: [] }};
+                }}
+            }};"#
+        ),
     );
 
     let registry = PluginRegistry::load_from_dirs(
-        &[plugin_dir],
-        ResourceBudget {
-            fuel: 1_000_000,
-            max_memory_bytes: 2 * 1024 * 1024,
-        },
+        &[plugins_root],
+        SandboxBudget::default(),
+        HttpBridgePolicy::allow_loopback_for_tests(),
     );
-    assert_eq!(registry.len(), 1);
-    assert!(
-        registry
-            .plugins_with_hook(HookKind::OrganizeMatch)
-            .contains(&"melo-plugin-timestamp-template")
-    );
+    assert_eq!(registry.load_report().loaded.len(), 2);
 
-    let input = OrganizeMatchInput {
-        song_id: 1,
-        source_path: "/music/a.mp3".into(),
-        title: "Blue Bird".into(),
-        artist: Some("Ikimono Gakari".into()),
-        static_playlists: vec![],
-    };
-    let (name, output) = registry
-        .call_organize_match(&input)
-        .expect("organize_match should succeed");
-    assert_eq!(name, "melo-plugin-timestamp-template");
-    assert_eq!(output.target_path, "timestamp-template/organized.mp3");
-}
-
-#[test]
-fn fuel_exhaustion_is_isolated_and_does_not_panic_host() {
-    let engine = host::build_engine().expect("engine");
-    let evil = compile_bytes_for_test(
-        &engine,
-        "evil-loop",
-        infinite_loop_wat().as_bytes(),
-        true,
-        vec![HookKind::OrganizeMatch],
-        ResourceBudget {
-            fuel: 5_000,
-            max_memory_bytes: 1024 * 1024,
-        },
-    )
-    .expect("compile evil");
-
-    let good = compile_bytes_for_test(
-        &engine,
-        "good",
-        ok_organize_wat().as_bytes(),
-        true,
-        vec![HookKind::OrganizeMatch],
-        ResourceBudget::default(),
-    )
-    .expect("compile good");
-
-    // 先 evil 后 good：evil trap 后仍可命中 good。
-    let registry = PluginRegistry::empty().with_plugin(evil).with_plugin(good);
-
-    let input = OrganizeMatchInput {
-        song_id: 7,
-        source_path: "/x.mp3".into(),
-        title: "t".into(),
-        artist: None,
-        static_playlists: vec![],
-    };
-    let (name, output) = registry
-        .call_organize_match(&input)
-        .expect("good plugin should still run after evil trap");
-    assert_eq!(name, "good");
-    assert_eq!(output.target_path, "from-plugin/demo.mp3");
-}
-
-#[test]
-fn missing_wasi_imports_mean_default_no_network() {
-    // 声明需要 wasi 的模块在无 import 链接时实例化失败 → 视为隔离失败，不拖垮进程。
-    let wasi_wat = r#"
-    (module
-      (import "wasi_snapshot_preview1" "fd_write"
-        (func $fd_write (param i32 i32 i32 i32) (result i32)))
-      (memory (export "memory") 1)
-      (func (export "melo_alloc") (param i32) (result i32) (i32.const 0))
-      (func (export "melo_dealloc") (param i32 i32))
-      (func (export "organize_match") (param i32 i32) (result i64)
-        (call $fd_write (i32.const 0) (i32.const 0) (i32.const 0) (i32.const 0))
-        drop
-        (i64.const 0)
-      )
-    )
-    "#;
-    let engine = host::build_engine().expect("engine");
-    let plugin = compile_bytes_for_test(
-        &engine,
-        "needs-wasi",
-        wasi_wat.as_bytes(),
-        true,
-        vec![HookKind::OrganizeMatch],
-        ResourceBudget::default(),
-    )
-    .expect("module compiles even with imports");
-
-    let err = plugin
-        .call_json_hook(
-            HookKind::OrganizeMatch,
-            r#"{"song_id":1,"source_path":"a","title":"t"}"#,
+    // 越权域名被拦截
+    let denied = registry
+        .search_tracks(
+            Some("evil-net"),
+            &TrackSearchRequest {
+                query: "any".to_string(),
+                ..Default::default()
+            },
         )
-        .expect_err("instantiate must fail without WASI linkage");
+        .await
+        .expect_err("unlisted domain must be blocked");
     assert!(
-        matches!(err, PluginError::Trap(_)),
-        "expected trap/instantiate error, got {err:?}"
+        matches!(denied, PluginError::Permission(_)),
+        "got: {denied:?}"
     );
+
+    // 合法白名单请求通过
+    let searched = registry
+        .search_tracks(
+            Some("local-mock"),
+            &TrackSearchRequest {
+                query: "Starlight".to_string(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("allowed search");
+    assert_eq!(searched.tracks.len(), 1);
+    let track: PluginTrack = searched.tracks[0].clone();
+
+    let mut settings = Settings::for_test(tmp.path().join("melo.db"));
+    crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
+        .init()
+        .await
+        .expect("init test database");
+    settings.plugins.stream_cache_dir = tmp
+        .path()
+        .join("stream-cache")
+        .to_string_lossy()
+        .into_owned();
+    settings.plugins.import_target_dir = Some(
+        tmp.path()
+            .join("music-library")
+            .to_string_lossy()
+            .into_owned(),
+    );
+
+    let manager = PluginMediaManager::new(registry.clone(), settings.clone());
+
+    // 1. 边播边缓存：首次下载 + 二次命中缓存
+    let first_cache = manager
+        .cache_stream(
+            "local-mock",
+            &StreamResolveRequest {
+                track_id: track.id.clone(),
+                preferred_quality: Some("320k".to_string()),
+            },
+        )
+        .await
+        .expect("first cache download");
+    assert!(!first_cache.cache_hit);
+    assert!(Path::new(&first_cache.cached_path).is_file());
+
+    let second_cache = manager
+        .cache_stream(
+            "local-mock",
+            &StreamResolveRequest {
+                track_id: track.id.clone(),
+                preferred_quality: Some("320k".to_string()),
+            },
+        )
+        .await
+        .expect("second cache hit");
+    assert!(second_cache.cache_hit);
+    assert_eq!(first_cache.cached_path, second_cache.cached_path);
+
+    // 2. 全局 read_only 开启时拒绝一键入库写文件
+    let mut ro_settings = settings.clone();
+    ro_settings.library.read_only = true;
+    let ro_manager = PluginMediaManager::new(registry.clone(), ro_settings.clone());
+    let library = LibraryService::with_lofty(settings.clone());
+    let ro_err = ro_manager
+        .import_to_library(
+            &ImportPluginTrackRequest {
+                plugin_id: "local-mock".to_string(),
+                track: track.clone(),
+                preferred_quality: Some("highest".to_string()),
+                metadata_plugin_id: Some("local-mock".to_string()),
+                lyrics_plugin_id: Some("local-mock".to_string()),
+                target_dir: None,
+            },
+            &library,
+        )
+        .await
+        .expect_err("read_only must block import");
+    assert!(matches!(ro_err, PluginError::Permission(_)));
+
+    // 3. 正式一键收入本地曲库：下载 + lofty 原子内嵌标签/封面/LRC + 扫描入库
+    let imported = manager
+        .import_to_library(
+            &ImportPluginTrackRequest {
+                plugin_id: "local-mock".to_string(),
+                track,
+                preferred_quality: Some("highest".to_string()),
+                metadata_plugin_id: Some("local-mock".to_string()),
+                lyrics_plugin_id: Some("local-mock".to_string()),
+                target_dir: None,
+            },
+            &library,
+        )
+        .await
+        .expect("one-click import to library");
+
+    assert!(imported.embedded_lyrics);
+    assert!(imported.embedded_cover);
+    assert_eq!(imported.song.title, "Starlight Echo");
+    assert_eq!(imported.song.artist.as_deref(), Some("Melo Studio"));
+
+    // 使用 LoftyMetadataReader 直接回读落盘音频文件本体，验证"音频文件即真源"
+    let reread = LoftyMetadataReader
+        .read(Path::new(&imported.file_path))
+        .expect("reread embedded metadata");
+    assert_eq!(reread.title, "Starlight Echo");
+    assert_eq!(reread.artist.as_deref(), Some("Melo Studio"));
+    assert_eq!(reread.album.as_deref(), Some("v2 Anthology"));
+    assert_eq!(reread.genre.as_deref(), Some("Electronic"));
+    assert_eq!(reread.track_no, Some(3));
+    assert!(reread.embedded_artwork.is_some());
+    assert!(
+        reread
+            .lyrics
+            .as_deref()
+            .unwrap_or_default()
+            .contains("[00:03.50]Embedded via rquickjs + lofty")
+    );
+
+    server_handle.abort();
 }

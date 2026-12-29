@@ -1,79 +1,61 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
-use wasmtime::Engine;
+use utoipa::ToSchema;
 
+use super::contracts::{
+    LyricsSearchRequest, LyricsSearchResponse, MetadataScrapeRequest, MetadataScrapeResponse,
+    PlaylistImportRequest, PlaylistImportResponse, ScrobbleRequest, ScrobbleResponse,
+    StreamResolveRequest, StreamResolveResponse, TrackSearchRequest, TrackSearchResponse,
+};
 use super::error::{PluginError, PluginResult};
-use super::hooks::{HookKind, OrganizeMatchInput, OrganizeMatchOutput};
-use super::host::{CompiledPlugin, build_engine};
+use super::http_bridge::{HttpBridgePolicy, PluginHttpBridge};
+use super::manifest::{PluginCapability, PluginManifest};
+use super::runtime::{LoadedPlugin, SandboxBudget};
 use crate::core::config::settings::{PluginSettings, Settings};
 
-/// 插件执行资源预算。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ResourceBudget {
-    /// 每次 hook 调用可用的 fuel（近似指令配额）。
-    pub fuel: u64,
-    /// 线性内存上限（字节）。
-    pub max_memory_bytes: usize,
-}
-
-impl Default for ResourceBudget {
-    /// 默认预算：100 万 fuel + 16MiB 内存。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `Self`：默认预算
-    fn default() -> Self {
-        Self {
-            fuel: 1_000_000,
-            max_memory_bytes: 16 * 1024 * 1024,
-        }
-    }
-}
-
-impl ResourceBudget {
-    /// 从配置构造预算。
-    ///
-    /// # 参数
-    /// - `settings`：插件配置
-    ///
-    /// # 返回值
-    /// - `Self`：预算
-    pub fn from_settings(settings: &PluginSettings) -> Self {
-        Self {
-            fuel: settings.fuel,
-            max_memory_bytes: settings.max_memory_bytes,
-        }
-    }
-}
-
-/// 单目录/单插件加载报告。
-#[derive(Debug, Clone, Default)]
+/// 单目录/批量插件加载报告。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct PluginLoadReport {
-    /// 成功加载的插件名。
+    /// 成功加载的插件 ID 列表。
     pub loaded: Vec<String>,
-    /// 失败条目：`(路径或名称, 错误信息)`。
+    /// 加载失败的插件条目：`(插件目录或名称, 错误说明)`。
     pub failed: Vec<(String, String)>,
 }
 
-/// 插件注册表：daemon 启动时加载，运行时按 hook 调度。
+/// 面向 API/TUI/MCP 展示的插件摘要信息。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PluginSummary {
+    /// 插件唯一 ID。
+    pub id: String,
+    /// 插件名称。
+    pub name: String,
+    /// 版本号。
+    pub version: String,
+    /// 描述。
+    pub description: String,
+    /// 作者。
+    pub author: String,
+    /// 已声明的能力列表。
+    pub capabilities: Vec<PluginCapability>,
+    /// 允许访问的域名白名单。
+    pub allowed_domains: Vec<String>,
+}
+
+/// `rquickjs` 插件注册表：负责单目录发现加载、权限校验与 5 类扩展点异步调度。
 #[derive(Clone)]
 pub struct PluginRegistry {
-    /// 共享引擎。
-    engine: Arc<Engine>,
-    /// 已加载插件。
-    plugins: Arc<Vec<CompiledPlugin>>,
-    /// 资源预算。
-    budget: ResourceBudget,
-    /// 最近一次加载报告。
+    plugins: Arc<HashMap<String, Arc<LoadedPlugin>>>,
+    ordered_ids: Arc<Vec<String>>,
+    budget: SandboxBudget,
     report: Arc<PluginLoadReport>,
 }
 
 impl Default for PluginRegistry {
-    /// 空注册表。
+    /// 构造空插件注册表。
     ///
     /// # 参数
     /// - 无
@@ -86,7 +68,7 @@ impl Default for PluginRegistry {
 }
 
 impl PluginRegistry {
-    /// 构造空注册表（插件功能关闭时使用）。
+    /// 构造空注册表（插件未启用或无插件目录时使用）。
     ///
     /// # 参数
     /// - 无
@@ -94,343 +76,416 @@ impl PluginRegistry {
     /// # 返回值
     /// - `Self`：空注册表
     pub fn empty() -> Self {
-        // 引擎构造失败时退化为“无引擎”不可用；empty 场景不会调用 hook。
-        let engine = build_engine().unwrap_or_else(|_| {
-            // 理论上 Config 默认值不会失败；保底再尝试一次默认 Engine。
-            Engine::default()
-        });
         Self {
-            engine: Arc::new(engine),
-            plugins: Arc::new(Vec::new()),
-            budget: ResourceBudget::default(),
+            plugins: Arc::new(HashMap::new()),
+            ordered_ids: Arc::new(Vec::new()),
+            budget: SandboxBudget::default(),
             report: Arc::new(PluginLoadReport::default()),
         }
     }
 
-    /// 按全局配置加载插件目录。
+    /// 按全局配置发现并加载全部单目录插件（`plugins/<id>/manifest.json + index.js`）。
     ///
-    /// 单个插件失败只记入报告，不阻断其他插件与 daemon 启动。
+    /// 单个插件解析或校验失败仅记入 `report.failed`，绝不阻断 daemon 启动与其他插件。
     ///
     /// # 参数
     /// - `settings`：全局配置
     ///
     /// # 返回值
-    /// - `Self`：注册表
+    /// - `Self`：已加载的插件注册表
     pub fn load_from_settings(settings: &Settings) -> Self {
         if !settings.plugins.enabled {
-            info!("plugin system disabled by config");
             return Self::empty();
         }
-
-        let budget = ResourceBudget::from_settings(&settings.plugins);
-        let engine = match build_engine() {
-            Ok(engine) => Arc::new(engine),
-            Err(err) => {
-                warn!(error = %err, "failed to create wasm engine; plugins disabled");
-                return Self::empty();
-            }
-        };
-
-        let mut plugins = Vec::new();
-        let mut report = PluginLoadReport::default();
-
-        for dir in &settings.plugins.dirs {
-            let dir_path = PathBuf::from(dir);
-            if !dir_path.exists() {
-                report.failed.push((
-                    dir.clone(),
-                    format!("plugin dir not found: {}", dir_path.display()),
-                ));
-                continue;
-            }
-            Self::load_directory_into(&engine, &dir_path, budget, &mut plugins, &mut report);
-        }
-
-        for name in &report.loaded {
-            info!(plugin = %name, "loaded wasm plugin");
-        }
-        for (path, err) in &report.failed {
-            warn!(path = %path, error = %err, "skipped wasm plugin");
-        }
-
-        Self {
-            engine,
-            plugins: Arc::new(plugins),
-            budget,
-            report: Arc::new(report),
-        }
-    }
-
-    /// 从显式目录列表加载（测试/自定义路径）。
-    ///
-    /// # 参数
-    /// - `dirs`：插件目录列表（每个子目录含 `plugin.toml`，或目录本身即插件根）
-    /// - `budget`：资源预算
-    ///
-    /// # 返回值
-    /// - `Self`：注册表
-    pub fn load_from_dirs(dirs: &[impl AsRef<Path>], budget: ResourceBudget) -> Self {
-        let engine = match build_engine() {
-            Ok(engine) => Arc::new(engine),
-            Err(_) => return Self::empty(),
-        };
-        let mut plugins = Vec::new();
-        let mut report = PluginLoadReport::default();
-        for dir in dirs {
-            Self::load_directory_into(&engine, dir.as_ref(), budget, &mut plugins, &mut report);
-        }
-        Self {
-            engine,
-            plugins: Arc::new(plugins),
-            budget,
-            report: Arc::new(report),
-        }
-    }
-
-    /// 扫描目录：支持 `dir/plugin.toml` 或 `dir/*/plugin.toml`。
-    ///
-    /// # 参数
-    /// - `engine`：共享引擎
-    /// - `dir`：目录
-    /// - `budget`：预算
-    /// - `plugins`：输出插件列表
-    /// - `report`：加载报告
-    ///
-    /// # 返回值
-    /// - 无
-    fn load_directory_into(
-        engine: &Engine,
-        dir: &Path,
-        budget: ResourceBudget,
-        plugins: &mut Vec<CompiledPlugin>,
-        report: &mut PluginLoadReport,
-    ) {
-        let direct = dir.join("plugin.toml");
-        if direct.is_file() {
-            Self::try_load_one(engine, &direct, budget, plugins, report);
-            return;
-        }
-
-        let read_dir = match std::fs::read_dir(dir) {
-            Ok(rd) => rd,
-            Err(err) => {
-                report
-                    .failed
-                    .push((dir.display().to_string(), err.to_string()));
-                return;
-            }
-        };
-
-        for entry in read_dir.filter_map(Result::ok) {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let manifest = path.join("plugin.toml");
-            if manifest.is_file() {
-                Self::try_load_one(engine, &manifest, budget, plugins, report);
-            }
-        }
-    }
-
-    /// 尝试加载单个插件；失败写入报告。
-    ///
-    /// # 参数
-    /// - `engine`：引擎
-    /// - `manifest_path`：清单路径
-    /// - `budget`：预算
-    /// - `plugins`：输出
-    /// - `report`：报告
-    ///
-    /// # 返回值
-    /// - 无
-    fn try_load_one(
-        engine: &Engine,
-        manifest_path: &Path,
-        budget: ResourceBudget,
-        plugins: &mut Vec<CompiledPlugin>,
-        report: &mut PluginLoadReport,
-    ) {
-        match CompiledPlugin::load(engine, manifest_path, budget) {
-            Ok(plugin) => {
-                report.loaded.push(plugin.manifest.name.clone());
-                plugins.push(plugin);
-            }
-            Err(err) => {
-                report
-                    .failed
-                    .push((manifest_path.display().to_string(), err.to_string()));
-            }
-        }
-    }
-
-    /// 返回已加载插件数量。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `usize`：数量
-    pub fn len(&self) -> usize {
-        self.plugins.len()
-    }
-
-    /// 是否未加载任何插件。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `bool`：是否为空
-    pub fn is_empty(&self) -> bool {
-        self.plugins.is_empty()
-    }
-
-    /// 返回加载报告。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `&PluginLoadReport`：报告
-    pub fn report(&self) -> &PluginLoadReport {
-        &self.report
-    }
-
-    /// 返回资源预算。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - `ResourceBudget`：预算
-    pub fn budget(&self) -> ResourceBudget {
-        self.budget
-    }
-
-    /// 列出提供指定 hook 的插件名。
-    ///
-    /// # 参数
-    /// - `hook`：hook 种类
-    ///
-    /// # 返回值
-    /// - `Vec<&str>`：插件名
-    pub fn plugins_with_hook(&self, hook: HookKind) -> Vec<&str> {
-        self.plugins
+        let budget = budget_from_settings(&settings.plugins);
+        let base_dir = settings.config_base_dir();
+        let dirs: Vec<PathBuf> = settings
+            .plugins
+            .dirs
             .iter()
-            .filter(|p| p.has_hook(hook))
-            .map(|p| p.manifest.name.as_str())
-            .collect()
+            .map(|dir| {
+                let path = PathBuf::from(dir);
+                if path.is_absolute() {
+                    path
+                } else {
+                    base_dir.join(path)
+                }
+            })
+            .collect();
+        Self::load_from_dirs(&dirs, budget, HttpBridgePolicy::default())
     }
 
-    /// 调用 `organize_match`：按加载顺序取第一个成功返回非空 `target_path` 的插件。
-    ///
-    /// 插件 trap/错误会被吞掉并尝试下一个，保证不拖垮宿主。
+    /// 从一组目录加载插件（支持传入自定义预算与 HTTP 策略，方便安全测试）。
     ///
     /// # 参数
-    /// - `input`：organize 输入
+    /// - `dirs`：插件父目录列表（每个子目录对应一个插件包）
+    /// - `budget`：沙盒资源预算
+    /// - `http_policy`：受控 HTTP 桥接安全策略
     ///
     /// # 返回值
-    /// - `Option<(String, OrganizeMatchOutput)>`：`(插件名, 输出)`
-    pub fn call_organize_match(
-        &self,
-        input: &OrganizeMatchInput,
-    ) -> Option<(String, OrganizeMatchOutput)> {
-        let input_json = match serde_json::to_string(input) {
-            Ok(json) => json,
-            Err(err) => {
-                warn!(error = %err, "serialize organize_match input failed");
-                return None;
-            }
-        };
+    /// - `Self`：加载后的注册表
+    pub fn load_from_dirs(
+        dirs: &[PathBuf],
+        budget: SandboxBudget,
+        http_policy: HttpBridgePolicy,
+    ) -> Self {
+        let mut plugins = HashMap::new();
+        let mut ordered_ids = Vec::new();
+        let mut report = PluginLoadReport::default();
 
-        for plugin in self.plugins.iter() {
-            if !plugin.has_hook(HookKind::OrganizeMatch) {
+        for dir in dirs {
+            if !dir.is_dir() {
                 continue;
             }
-            match plugin.call_json_hook(HookKind::OrganizeMatch, &input_json) {
-                Ok(raw) => match serde_json::from_str::<OrganizeMatchOutput>(&raw) {
-                    Ok(output) if !output.target_path.trim().is_empty() => {
-                        return Some((plugin.manifest.name.clone(), output));
-                    }
-                    Ok(_) => {
-                        warn!(
-                            plugin = %plugin.manifest.name,
-                            "organize_match returned empty target_path"
+            let entries = match std::fs::read_dir(dir) {
+                Ok(it) => it,
+                Err(err) => {
+                    report
+                        .failed
+                        .push((dir.display().to_string(), format!("read_dir_failed: {err}")));
+                    continue;
+                }
+            };
+            let mut subdirs: Vec<PathBuf> = entries
+                .filter_map(|entry| entry.ok().map(|e| e.path()))
+                .filter(|path| path.is_dir())
+                .collect();
+            subdirs.sort();
+
+            for plugin_dir in subdirs {
+                let manifest_path = plugin_dir.join("manifest.json");
+                if !manifest_path.is_file() {
+                    continue;
+                }
+                match load_single_plugin_dir(&plugin_dir, http_policy.clone()) {
+                    Ok(loaded) => {
+                        let id = loaded.manifest.id.clone();
+                        if plugins.contains_key(&id) {
+                            report.failed.push((
+                                plugin_dir.display().to_string(),
+                                format!("duplicate plugin id `{id}`"),
+                            ));
+                            continue;
+                        }
+                        info!(
+                            plugin_id = %id,
+                            version = %loaded.manifest.version,
+                            capabilities = ?loaded.manifest.capabilities,
+                            "loaded rquickjs plugin"
                         );
+                        report.loaded.push(id.clone());
+                        ordered_ids.push(id.clone());
+                        plugins.insert(id, Arc::new(loaded));
                     }
                     Err(err) => {
                         warn!(
-                            plugin = %plugin.manifest.name,
+                            plugin_dir = %plugin_dir.display(),
                             error = %err,
-                            "organize_match returned invalid json"
+                            "failed to load plugin"
                         );
+                        report
+                            .failed
+                            .push((plugin_dir.display().to_string(), err.to_string()));
                     }
-                },
-                Err(err) => {
-                    // 崩溃隔离：记录后继续，不传播 panic/trap。
-                    warn!(
-                        plugin = %plugin.manifest.name,
-                        error = %err,
-                        "organize_match failed; isolated"
-                    );
                 }
             }
         }
-        None
-    }
 
-    /// 直接调用命名插件的 JSON hook（测试与诊断）。
-    ///
-    /// # 参数
-    /// - `plugin_name`：插件名
-    /// - `hook`：hook
-    /// - `input_json`：输入
-    ///
-    /// # 返回值
-    /// - `PluginResult<String>`：输出 JSON
-    pub fn call_raw(
-        &self,
-        plugin_name: &str,
-        hook: HookKind,
-        input_json: &str,
-    ) -> PluginResult<String> {
-        let plugin = self
-            .plugins
-            .iter()
-            .find(|p| p.manifest.name == plugin_name)
-            .ok_or_else(|| PluginError::MissingHook(format!("plugin not loaded: {plugin_name}")))?;
-        plugin.call_json_hook(hook, input_json)
-    }
-
-    /// 向注册表追加一个已编译插件（测试辅助）。
-    ///
-    /// # 参数
-    /// - `plugin`：编译后的插件
-    ///
-    /// # 返回值
-    /// - `Self`：新注册表
-    pub fn with_plugin(self, plugin: CompiledPlugin) -> Self {
-        let mut plugins = Arc::try_unwrap(self.plugins).unwrap_or_else(|arc| (*arc).clone());
-        let mut report = Arc::try_unwrap(self.report).unwrap_or_else(|arc| (*arc).clone());
-        report.loaded.push(plugin.manifest.name.clone());
-        plugins.push(plugin);
         Self {
-            engine: self.engine,
             plugins: Arc::new(plugins),
-            budget: self.budget,
+            ordered_ids: Arc::new(ordered_ids),
+            budget,
             report: Arc::new(report),
         }
     }
 
-    /// 返回共享引擎（测试辅助）。
+    /// 返回最近一次插件加载报告。
     ///
     /// # 参数
     /// - 无
     ///
     /// # 返回值
-    /// - `&Engine`：引擎
-    pub fn engine(&self) -> &Engine {
-        &self.engine
+    /// - `&PluginLoadReport`：加载成功与失败明细
+    pub fn load_report(&self) -> &PluginLoadReport {
+        &self.report
     }
+
+    /// 列出所有已加载插件的公开摘要。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Vec<PluginSummary>`：按加载顺序排列的插件摘要
+    pub fn list_plugins(&self) -> Vec<PluginSummary> {
+        self.ordered_ids
+            .iter()
+            .filter_map(|id| self.plugins.get(id))
+            .map(|p| PluginSummary {
+                id: p.manifest.id.clone(),
+                name: p.manifest.name.clone(),
+                version: p.manifest.version.clone(),
+                description: p.manifest.description.clone(),
+                author: p.manifest.author.clone(),
+                capabilities: p.manifest.capabilities.clone(),
+                allowed_domains: p.manifest.permissions.domains.clone(),
+            })
+            .collect()
+    }
+
+    /// 获取指定插件绑定的受控 HTTP 桥接器（用于流缓存下载与封面下载）。
+    ///
+    /// # 参数
+    /// - `plugin_id`：插件 ID
+    ///
+    /// # 返回值
+    /// - `PluginResult<Arc<PluginHttpBridge>>`：该插件的受控 HTTP 桥接器
+    pub fn http_bridge_for(&self, plugin_id: &str) -> PluginResult<Arc<PluginHttpBridge>> {
+        let plugin = self
+            .plugins
+            .get(plugin_id)
+            .ok_or_else(|| PluginError::NotFound(plugin_id.to_string()))?;
+        Ok(plugin.http_bridge())
+    }
+
+    /// 扩展点 1A：音源搜索（可指定单插件或聚合所有 `source` 插件）。
+    ///
+    /// # 参数
+    /// - `plugin_id`：可选指定插件 ID（`None` 时遍历所有声明 `Source` 的插件聚合）
+    /// - `req`：曲目搜索请求
+    ///
+    /// # 返回值
+    /// - `PluginResult<TrackSearchResponse>`：聚合后的搜索曲目列表
+    pub async fn search_tracks(
+        &self,
+        plugin_id: Option<&str>,
+        req: &TrackSearchRequest,
+    ) -> PluginResult<TrackSearchResponse> {
+        let targets = self.resolve_targets(plugin_id, PluginCapability::Source)?;
+        let mut tracks = Vec::new();
+        for plugin in targets {
+            let resp: TrackSearchResponse = plugin.invoke("searchTracks", req, self.budget).await?;
+            for mut track in resp.tracks {
+                track.plugin_id = Some(plugin.manifest.id.clone());
+                tracks.push(track);
+            }
+        }
+        Ok(TrackSearchResponse { tracks })
+    }
+
+    /// 扩展点 1B：解析指定插件某首曲目的可播放/可下载音频流地址。
+    ///
+    /// # 参数
+    /// - `plugin_id`：音源插件 ID
+    /// - `req`：流解析请求
+    ///
+    /// # 返回值
+    /// - `PluginResult<StreamResolveResponse>`：音频流 URL、格式与头信息
+    pub async fn resolve_stream(
+        &self,
+        plugin_id: &str,
+        req: &StreamResolveRequest,
+    ) -> PluginResult<StreamResolveResponse> {
+        let plugin = self.get_with_capability(plugin_id, PluginCapability::Source)?;
+        let resp: StreamResolveResponse = plugin.invoke("resolveStream", req, self.budget).await?;
+        // 提前校验返回的音频流 URL 也必须落在插件白名单内，防止借宿主机下载绕过限制
+        plugin.http_bridge().validate_url(&resp.url)?;
+        Ok(resp)
+    }
+
+    /// 扩展点 2：搜索歌词（支持指定单插件或聚合所有 `lyrics` 插件）。
+    ///
+    /// # 参数
+    /// - `plugin_id`：可选指定歌词插件 ID
+    /// - `req`：歌词搜索请求
+    ///
+    /// # 返回值
+    /// - `PluginResult<LyricsSearchResponse>`：候选歌词列表
+    pub async fn search_lyrics(
+        &self,
+        plugin_id: Option<&str>,
+        req: &LyricsSearchRequest,
+    ) -> PluginResult<LyricsSearchResponse> {
+        let targets = self.resolve_targets(plugin_id, PluginCapability::Lyrics)?;
+        let mut candidates = Vec::new();
+        for plugin in targets {
+            let resp: LyricsSearchResponse =
+                plugin.invoke("searchLyrics", req, self.budget).await?;
+            for mut candidate in resp.candidates {
+                candidate.plugin_id = Some(plugin.manifest.id.clone());
+                candidates.push(candidate);
+            }
+        }
+        Ok(LyricsSearchResponse { candidates })
+    }
+
+    /// 扩展点 3：刮削元数据与专辑封面。
+    ///
+    /// # 参数
+    /// - `plugin_id`：可选指定元数据刮削插件 ID
+    /// - `req`：元数据刮削请求
+    ///
+    /// # 返回值
+    /// - `PluginResult<MetadataScrapeResponse>`：元数据候选列表
+    pub async fn scrape_metadata(
+        &self,
+        plugin_id: Option<&str>,
+        req: &MetadataScrapeRequest,
+    ) -> PluginResult<MetadataScrapeResponse> {
+        let targets = self.resolve_targets(plugin_id, PluginCapability::Metadata)?;
+        let mut candidates = Vec::new();
+        for plugin in targets {
+            let resp: MetadataScrapeResponse =
+                plugin.invoke("scrapeMetadata", req, self.budget).await?;
+            for mut candidate in resp.candidates {
+                candidate.plugin_id = Some(plugin.manifest.id.clone());
+                candidates.push(candidate);
+            }
+        }
+        Ok(MetadataScrapeResponse { candidates })
+    }
+
+    /// 扩展点 4：向所有或指定 `scrobbler` 插件上报播放状态/听歌记录。
+    ///
+    /// # 参数
+    /// - `plugin_id`：可选指定 Scrobbler 插件 ID
+    /// - `req`：播放上报载荷
+    ///
+    /// # 返回值
+    /// - `PluginResult<Vec<ScrobbleResponse>>`：各 Scrobbler 插件响应
+    pub async fn scrobble(
+        &self,
+        plugin_id: Option<&str>,
+        req: &ScrobbleRequest,
+    ) -> PluginResult<Vec<ScrobbleResponse>> {
+        let targets = self.resolve_targets(plugin_id, PluginCapability::Scrobbler)?;
+        let mut responses = Vec::new();
+        for plugin in targets {
+            let mut resp: ScrobbleResponse = plugin.invoke("scrobble", req, self.budget).await?;
+            resp.plugin_id = Some(plugin.manifest.id.clone());
+            responses.push(resp);
+        }
+        Ok(responses)
+    }
+
+    /// 扩展点 5：从外部歌单链接/ID 导入歌单曲目。
+    ///
+    /// # 参数
+    /// - `plugin_id`：歌单导入插件 ID
+    /// - `req`：导入请求
+    ///
+    /// # 返回值
+    /// - `PluginResult<PlaylistImportResponse>`：导入的歌单与曲目列表
+    pub async fn import_playlist(
+        &self,
+        plugin_id: &str,
+        req: &PlaylistImportRequest,
+    ) -> PluginResult<PlaylistImportResponse> {
+        let plugin = self.get_with_capability(plugin_id, PluginCapability::PlaylistImport)?;
+        let mut resp: PlaylistImportResponse =
+            plugin.invoke("importPlaylist", req, self.budget).await?;
+        resp.plugin_id = Some(plugin.manifest.id.clone());
+        for track in &mut resp.tracks {
+            if track.plugin_id.is_none() {
+                track.plugin_id = Some(plugin.manifest.id.clone());
+            }
+        }
+        Ok(resp)
+    }
+
+    /// 查找指定插件并校验其是否声明了所需能力。
+    ///
+    /// # 参数
+    /// - `plugin_id`：插件 ID
+    /// - `capability`：所需扩展点能力
+    ///
+    /// # 返回值
+    /// - `PluginResult<Arc<LoadedPlugin>>`：匹配插件句柄
+    fn get_with_capability(
+        &self,
+        plugin_id: &str,
+        capability: PluginCapability,
+    ) -> PluginResult<Arc<LoadedPlugin>> {
+        let plugin = self
+            .plugins
+            .get(plugin_id)
+            .ok_or_else(|| PluginError::NotFound(plugin_id.to_string()))?;
+        if !plugin.manifest.has_capability(capability) {
+            return Err(PluginError::MissingCapability(format!(
+                "plugin `{plugin_id}` does not declare capability `{}`",
+                capability.as_str()
+            )));
+        }
+        Ok(Arc::clone(plugin))
+    }
+
+    /// 解析目标插件列表（显式指定时仅返回该插件，否则返回所有具备该能力的插件）。
+    ///
+    /// # 参数
+    /// - `plugin_id`：可选指定插件 ID
+    /// - `capability`：所需能力
+    ///
+    /// # 返回值
+    /// - `PluginResult<Vec<Arc<LoadedPlugin>>>`：待调用插件列表
+    fn resolve_targets(
+        &self,
+        plugin_id: Option<&str>,
+        capability: PluginCapability,
+    ) -> PluginResult<Vec<Arc<LoadedPlugin>>> {
+        if let Some(id) = plugin_id {
+            return Ok(vec![self.get_with_capability(id, capability)?]);
+        }
+        let targets: Vec<Arc<LoadedPlugin>> = self
+            .ordered_ids
+            .iter()
+            .filter_map(|id| self.plugins.get(id))
+            .filter(|plugin| plugin.manifest.has_capability(capability))
+            .cloned()
+            .collect();
+        if targets.is_empty() {
+            return Err(PluginError::MissingCapability(format!(
+                "no loaded plugin provides capability `{}`",
+                capability.as_str()
+            )));
+        }
+        Ok(targets)
+    }
+}
+
+/// 从配置构造沙盒预算。
+///
+/// # 参数
+/// - `settings`：插件配置项
+///
+/// # 返回值
+/// - `SandboxBudget`：内存/栈/超时预算
+fn budget_from_settings(settings: &PluginSettings) -> SandboxBudget {
+    SandboxBudget {
+        max_memory_bytes: settings.max_memory_bytes.max(1024 * 1024),
+        max_stack_bytes: settings.max_stack_bytes.max(64 * 1024),
+        timeout_ms: settings.timeout_ms.max(100),
+    }
+}
+
+/// 从单个插件目录读取 `manifest.json` 与入口 JS 文件。
+///
+/// # 参数
+/// - `plugin_dir`：单插件目录路径
+/// - `http_policy`：受控 HTTP 桥接安全策略
+///
+/// # 返回值
+/// - `PluginResult<LoadedPlugin>`：校验通过的插件实例
+fn load_single_plugin_dir(
+    plugin_dir: &Path,
+    http_policy: HttpBridgePolicy,
+) -> PluginResult<LoadedPlugin> {
+    let manifest = PluginManifest::load_from_path(plugin_dir.join("manifest.json"))?;
+    let entry_path = manifest.entry_path(plugin_dir)?;
+    let script_source = std::fs::read_to_string(&entry_path).map_err(|err| {
+        PluginError::Io(format!(
+            "read plugin entry `{}` failed: {err}",
+            entry_path.display()
+        ))
+    })?;
+    LoadedPlugin::new(manifest, script_source, http_policy)
 }

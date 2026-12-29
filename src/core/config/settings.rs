@@ -471,20 +471,24 @@ pub struct LibrarySettings {
     pub covers: CoverSettings,
 }
 
-/// 插件系统配置。
+/// 插件系统配置（基于嵌入式 `rquickjs` 沙盒）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PluginSettings {
     /// 是否启用插件加载。
     pub enabled: bool,
-    /// 插件目录列表。
+    /// 插件目录列表（每个子目录为独立插件：`manifest.json + index.js`）。
     pub dirs: Vec<String>,
-    /// 单次调用指令配额（v2.1 将收敛为超时毫秒与内存上限）。
-    pub fuel: u64,
-    /// 插件内存上限（字节）。
+    /// 插件 JS 堆内存上限（字节，默认 16 MiB）。
     pub max_memory_bytes: usize,
-    /// 单次插件调用超时（毫秒）。
+    /// 插件 JS 调用栈上限（字节，默认 512 KiB）。
+    pub max_stack_bytes: usize,
+    /// 单次插件调用超时（毫秒，默认 10s）。
     pub timeout_ms: u64,
+    /// 在线音源边播边缓存目录（相对路径基于配置目录解析）。
+    pub stream_cache_dir: String,
+    /// 一键收入本地曲库的默认目标目录（留空则使用配置目录下的 `downloads`）。
+    pub import_target_dir: Option<String>,
 }
 
 impl Default for PluginSettings {
@@ -492,9 +496,11 @@ impl Default for PluginSettings {
         Self {
             enabled: false,
             dirs: vec!["plugins".to_string()],
-            fuel: 1_000_000,
             max_memory_bytes: 16 * 1024 * 1024,
+            max_stack_bytes: 512 * 1024,
             timeout_ms: 10_000,
+            stream_cache_dir: "cache/streams".to_string(),
+            import_target_dir: None,
         }
     }
 }
@@ -627,6 +633,25 @@ impl Settings {
         }
 
         Ok(settings)
+    }
+
+    /// 返回用于解析相对路径（如插件目录、流缓存、下载目录）的基准目录。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `std::path::PathBuf`：数据库文件所在父目录（若无父目录则回退当前工作目录）
+    pub fn config_base_dir(&self) -> std::path::PathBuf {
+        self.database
+            .path
+            .as_std_path()
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| {
+                std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
+            })
     }
 
     /// 为测试构造一个只指定数据库路径的配置。

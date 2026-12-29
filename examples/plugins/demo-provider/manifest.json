@@ -1,0 +1,18 @@
+{
+  "id": "demo-provider",
+  "name": "Melo Demo Provider",
+  "version": "2.1.0",
+  "description": "合规示例插件：演示 5 类扩展点契约（不包含任何商业平台逆向逻辑）",
+  "author": "Melo",
+  "entry": "index.js",
+  "capabilities": [
+    "source",
+    "lyrics",
+    "metadata",
+    "scrobbler",
+    "playlist_import"
+  ],
+  "permissions": {
+    "domains": ["demo.melo.invalid"]
+  }
+}

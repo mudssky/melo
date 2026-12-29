@@ -1,58 +1,67 @@
 use thiserror::Error;
 
-/// 插件子系统错误。
+/// `rquickjs` 沙盒插件子系统错误类型。
 ///
-/// 所有错误都应当在宿主侧捕获，不得向上 panic。
+/// 所有插件执行错误均在宿主机侧捕获，不得向 daemon 主循环 panic。
 #[derive(Debug, Error)]
 pub enum PluginError {
-    /// 清单或配置解析失败。
+    /// 清单解析或字段校验失败。
     #[error("plugin manifest error: {0}")]
     Manifest(String),
-    /// 读取插件文件失败。
+    /// 插件文件或缓存读写失败。
     #[error("plugin io error: {0}")]
     Io(String),
-    /// Wasm 编译/实例化失败。
-    #[error("plugin compile error: {0}")]
-    Compile(String),
-    /// Hook 调用 trap 或业务失败（含 fuel/内存耗尽）。
-    #[error("plugin trap: {0}")]
-    Trap(String),
-    /// 插件声明了当前宿主不支持的权限。
+    /// JS 脚本加载或语法/初始化失败。
+    #[error("plugin script error: {0}")]
+    Script(String),
+    /// 插件调用触发异常、内存超限或栈溢出。
+    #[error("plugin execution error: {0}")]
+    Execution(String),
+    /// 插件调用超过配置的超时时间被强制中断。
+    #[error("plugin timeout after {0}ms")]
+    Timeout(u64),
+    /// 插件请求了未声明或被宿主机策略禁止的权限/域名。
     #[error("plugin permission denied: {0}")]
     Permission(String),
-    /// 插件未导出期望的 hook。
-    #[error("plugin missing hook: {0}")]
-    MissingHook(String),
-    /// ABI/JSON 协议不兼容。
-    #[error("plugin abi error: {0}")]
-    Abi(String),
+    /// 插件未导出目标扩展点方法，或清单未声明对应能力。
+    #[error("plugin missing capability or hook: {0}")]
+    MissingCapability(String),
+    /// 插件返回值不符合约定的 JSON 契约。
+    #[error("plugin contract error: {0}")]
+    Contract(String),
+    /// 宿主机受控 HTTP 桥接请求失败。
+    #[error("plugin http error: {0}")]
+    Http(String),
+    /// 指定的插件 ID 未加载。
+    #[error("plugin not found: {0}")]
+    NotFound(String),
 }
 
-/// 插件子系统 Result 别名。
+/// 插件子系统统一结果别名。
 pub type PluginResult<T> = Result<T, PluginError>;
 
 impl From<std::io::Error> for PluginError {
-    /// 将 IO 错误映射为插件 IO 错误。
+    /// 将标准 IO 错误映射为插件 IO 错误。
     ///
     /// # 参数
     /// - `err`：底层 IO 错误
     ///
     /// # 返回值
-    /// - `PluginError`：插件层错误
+    /// - `PluginError`：包装后的插件 IO 错误
     fn from(err: std::io::Error) -> Self {
         Self::Io(err.to_string())
     }
 }
 
-impl From<toml::de::Error> for PluginError {
-    /// 将 TOML 解析错误映射为清单错误。
+impl From<serde_json::Error> for PluginError {
+    /// 将 JSON 序列化/反序列化错误映射为契约错误。
     ///
     /// # 参数
-    /// - `err`：TOML 反序列化错误
+    /// - `err`：JSON 解析错误
     ///
     /// # 返回值
-    /// - `PluginError`：插件层错误
-    fn from(err: toml::de::Error) -> Self {
-        Self::Manifest(err.to_string())
+    /// - `PluginError`：包装后的契约错误
+    fn from(err: serde_json::Error) -> Self {
+        Self::Contract(err.to_string())
     }
 }
