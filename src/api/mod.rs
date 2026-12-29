@@ -16,6 +16,7 @@ pub mod queue;
 pub mod response;
 pub mod source;
 pub mod stats;
+pub mod storage;
 pub mod system;
 pub mod tasks;
 pub mod track;

@@ -1,6 +1,9 @@
 use axum::{
     Json,
+    body::Body,
     extract::{Path, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -98,6 +101,9 @@ pub struct PlaylistSummaryResponse {
     /// 当 `kind == "folder"` 时附带目录规则。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_spec: Option<FolderPlaylistSpec>,
+    /// 自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_blob_sha256: Option<String>,
 }
 
 /// 歌单详情响应。
@@ -114,8 +120,32 @@ pub struct PlaylistDetailResponse {
     /// 当 `kind == "folder"` 时附带目录规则。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_spec: Option<FolderPlaylistSpec>,
+    /// 自定义封面 Blob SHA-256。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_blob_sha256: Option<String>,
     /// 歌曲预览列表。
     pub songs: Vec<PlaylistPreviewSong>,
+}
+
+/// 上传歌单自定义封面请求。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct UploadPlaylistCoverRequest {
+    /// 封面图片（支持纯 Base64 或 `data:image/...;base64,...` Data URL，上限 10 MiB）。
+    pub cover_base64: String,
+    /// 可选 MIME 提示。
+    #[serde(default)]
+    pub cover_mime: Option<String>,
+}
+
+/// 歌单自定义封面变更响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct PlaylistCoverMutationResponse {
+    /// 歌单名。
+    pub name: String,
+    /// 新的封面 Blob SHA-256（移除后为 `None`）。
+    pub cover_blob_sha256: Option<String>,
+    /// 封面 MIME 类型（移除后为 `None`）。
+    pub mime: Option<String>,
 }
 
 /// 创建歌单请求。
@@ -287,6 +317,7 @@ pub async fn list(
             count: playlist.count,
             description: playlist.description,
             folder_spec: playlist.folder_spec,
+            cover_blob_sha256: playlist.cover_blob_sha256,
         })
         .collect::<Vec<_>>();
     Ok(Json(ApiResponse::ok(items)))
@@ -327,6 +358,7 @@ pub async fn show(
         .await
         .map_err(map_playlist_error)?;
     let description = stored.as_ref().and_then(|s| s.description.clone());
+    let cover_blob_sha256 = stored.as_ref().and_then(|s| s.cover_blob_sha256.clone());
     let folder_spec = stored
         .as_ref()
         .filter(|s| s.kind == "folder")
@@ -359,6 +391,7 @@ pub async fn show(
         count: songs.len(),
         description,
         folder_spec,
+        cover_blob_sha256,
         songs,
     })))
 }
@@ -765,4 +798,197 @@ pub async fn play_command(
         .map(ApiResponse::ok)
         .map(Json)
         .map_err(ApiError::from)
+}
+
+/// 读取指定歌单的自定义封面图片字节（支持强 `ETag` 与 `304 Not Modified`）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `name`：歌单名
+/// - `headers`：请求头
+///
+/// # 返回值
+/// - `Result<Response, ApiError>`：图片字节响应或 404
+#[utoipa::path(
+    get,
+    path = "/api/playlists/{name}/cover",
+    operation_id = "playlist_get_cover",
+    security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
+    params(("name" = String, Path, description = "歌单名")),
+    responses(
+        (status = 200, description = "歌单自定义封面图片字节"),
+        (status = 304, description = "封面未变更（命中 ETag）"),
+        (status = 404, description = "歌单不存在或未设置自定义封面")
+    )
+)]
+pub async fn get_cover(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let stored = state
+        .playlists
+        .stored_meta(&name)
+        .await
+        .map_err(map_playlist_error)?
+        .ok_or_else(|| ApiError::not_found("playlist_not_found"))?;
+    let Some(sha) = stored.cover_blob_sha256.filter(|s| !s.is_empty()) else {
+        return Err(ApiError::not_found("playlist_cover_not_found"));
+    };
+
+    let etag = format!("\"{sha}\"");
+    let cache_control = "private, max-age=86400, must-revalidate";
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|inm| {
+            inm.split(',')
+                .any(|candidate| candidate.trim() == etag || candidate.trim() == "*")
+        })
+    {
+        return Ok((
+            StatusCode::NOT_MODIFIED,
+            [
+                (
+                    header::ETAG,
+                    HeaderValue::from_str(&etag).unwrap_or_else(|_| HeaderValue::from_static("")),
+                ),
+                (
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static(cache_control),
+                ),
+            ],
+        )
+            .into_response());
+    }
+
+    let Some((record, bytes)) = state.blobs.read_blob(&sha).await? else {
+        return Err(ApiError::not_found("playlist_cover_blob_missing"));
+    };
+    let content_type = HeaderValue::from_str(&record.mime)
+        .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+    let total = bytes.len().to_string();
+
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
+            (
+                header::ETAG,
+                HeaderValue::from_str(&etag).unwrap_or_else(|_| HeaderValue::from_static("")),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(cache_control),
+            ),
+            (
+                header::CONTENT_LENGTH,
+                HeaderValue::from_str(&total).unwrap_or_else(|_| HeaderValue::from_static("0")),
+            ),
+        ],
+        Body::from(bytes),
+    )
+        .into_response())
+}
+
+/// 上传或更换指定歌单的自定义封面（内容寻址存入 `BlobStore`）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `name`：歌单名
+/// - `req`：封面图片 Base64 载荷
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<PlaylistCoverMutationResponse>>, ApiError>`：更新后的封面引用
+#[utoipa::path(
+    put,
+    path = "/api/playlists/{name}/cover",
+    operation_id = "playlist_put_cover",
+    params(("name" = String, Path, description = "歌单名")),
+    request_body = UploadPlaylistCoverRequest,
+    responses(
+        (status = 200, description = "歌单封面已更新", body = crate::api::response::ApiResponse<PlaylistCoverMutationResponse>),
+        (status = 404, description = "歌单不存在")
+    ),
+    security(("bearerAuth" = []))
+)]
+pub async fn put_cover(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+    Json(req): Json<UploadPlaylistCoverRequest>,
+) -> Result<Json<ApiResponse<PlaylistCoverMutationResponse>>, ApiError> {
+    if state
+        .playlists
+        .stored_meta(&name)
+        .await
+        .map_err(map_playlist_error)?
+        .is_none()
+    {
+        return Err(ApiError::not_found("playlist_not_found"));
+    }
+
+    let (bytes, mime, _ext) = crate::domain::library::sidecar::decode_cover_base64(
+        &req.cover_base64,
+        req.cover_mime.as_deref(),
+    )
+    .map_err(|err| ApiError::invalid_request(err.to_string()))?;
+
+    let blob = state
+        .blobs
+        .put_blob(
+            crate::domain::storage::BlobKind::PlaylistCover,
+            &mime,
+            &bytes,
+        )
+        .await?;
+    state
+        .playlists
+        .set_cover_blob(&name, Some(&blob.sha256))
+        .await
+        .map_err(map_playlist_error)?;
+
+    Ok(Json(ApiResponse::ok(PlaylistCoverMutationResponse {
+        name,
+        cover_blob_sha256: Some(blob.sha256),
+        mime: Some(blob.mime),
+    })))
+}
+
+/// 移除指定歌单的自定义封面（原 Blob 将变为孤儿，可由孤儿 GC 安全回收）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `name`：歌单名
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<PlaylistCoverMutationResponse>>, ApiError>`：移除结果
+#[utoipa::path(
+    delete,
+    path = "/api/playlists/{name}/cover",
+    operation_id = "playlist_delete_cover",
+    params(("name" = String, Path, description = "歌单名")),
+    responses(
+        (status = 200, description = "歌单封面已移除", body = crate::api::response::ApiResponse<PlaylistCoverMutationResponse>),
+        (status = 404, description = "歌单不存在")
+    ),
+    security(("bearerAuth" = []))
+)]
+pub async fn delete_cover(
+    State(state): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<Json<ApiResponse<PlaylistCoverMutationResponse>>, ApiError> {
+    state
+        .playlists
+        .set_cover_blob(&name, None)
+        .await
+        .map_err(map_playlist_error)?;
+    Ok(Json(ApiResponse::ok(PlaylistCoverMutationResponse {
+        name,
+        cover_blob_sha256: None,
+        mime: None,
+    })))
 }

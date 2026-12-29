@@ -489,6 +489,16 @@ pub struct StreamTranscoder {
 }
 
 impl StreamTranscoder {
+    /// 返回转码缓存根目录路径（供设置页「存储与缓存」统计使用）。
+    pub fn cache_dir(&self) -> &Path {
+        &self.inner.cache_dir
+    }
+
+    /// 返回转码缓存 LRU 容量上限（字节）。
+    pub fn max_cache_bytes(&self) -> u64 {
+        self.inner.max_bytes
+    }
+
     /// 根据全局配置构造转码器，并在启用时探测本机 `ffmpeg` 及可用编码器。
     ///
     /// # 参数

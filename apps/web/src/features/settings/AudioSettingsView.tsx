@@ -23,6 +23,7 @@ import { LibraryRootsPanel } from '../library/LibraryRootsPanel'
 import { SidecarPackPanel } from '../library/SidecarPackPanel'
 import { usePlayerStore } from '../player/playerStore'
 import { DeviceManagementPanel } from '../stats/DeviceManagementPanel'
+import { StorageCachePanel } from './StorageCachePanel'
 
 interface AudioSettingsViewProps {
   onNotify: (msg: string) => void
@@ -133,6 +134,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
       <div className="mx-auto w-full max-w-[1040px] space-y-4">
         <LibraryRootsPanel onNotify={onNotify} />
         <SidecarPackPanel onNotify={onNotify} />
+        <StorageCachePanel onNotify={onNotify} />
 
         {/* Stream Quality & On-Demand Transcode Strategy */}
         <div

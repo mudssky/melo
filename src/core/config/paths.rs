@@ -71,6 +71,20 @@ pub fn default_covers_dir(database_path: &Path) -> PathBuf {
         .join("covers")
 }
 
+/// 根据数据库路径推导统一非音轨真源 Blob 存储目录：`<data>/blobs`。
+///
+/// # 参数
+/// - `database_path`：SQLite 数据库文件路径
+///
+/// # 返回值
+/// - `PathBuf`：Blob 存储根目录
+pub fn default_blobs_dir(database_path: &Path) -> PathBuf {
+    database_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("blobs")
+}
+
 /// 基于配置文件目录解析相对路径。
 ///
 /// # 参数

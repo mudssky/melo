@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
+  buildPlaylistCoverUrl,
   createApiClient,
   downloadPlaylistExport,
   type ExportPathMode,
@@ -514,10 +515,20 @@ export function PlaylistsView({
                     className="flex min-w-0 items-center gap-3 text-left"
                   >
                     <div
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg text-white"
                       style={{ background: coverFallbackGradient(card.name) }}
                     >
-                      {card.kind === 'folder' ? (
+                      {stored?.cover_blob_sha256 ? (
+                        <img
+                          src={buildPlaylistCoverUrl(
+                            stored.name,
+                            stored.cover_blob_sha256,
+                          )}
+                          alt={card.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : card.kind === 'folder' ? (
                         <Folder className="h-5 w-5 opacity-90" />
                       ) : card.kind === 'smart' ? (
                         <Sparkles className="h-5 w-5 opacity-90" />

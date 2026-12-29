@@ -22,6 +22,8 @@ path = "src/bin/melo_mcp.rs"
 default = []
 # 预留 PostgreSQL 扩展位（v2.0 默认仅启用 SQLite）
 postgres = ["sqlx/postgres"]
+# 预留远端 S3/OSS Blob 存储扩展位（默认仅启用本地 services-fs，零云端依赖）
+storage-s3 = ["opendal/services-s3", "opendal/http-transport-reqwest-rustls"]
 
 [dependencies]
 async-trait = "0.1.95"
@@ -38,6 +40,7 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 iocraft = "0.9.7"
 lofty = "0.26.0"
 mime_guess = "2.0.5"
+opendal = { version = "0.60.0", default-features = false, features = ["services-fs"] }
 reqwest = { version = "0.13.5", features = ["json", "stream"] }
 ringbuf = "0.6.1"
 rmcp = { version = "3.17.1", features = ["server", "macros", "transport-io"] }

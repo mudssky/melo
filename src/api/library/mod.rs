@@ -9,6 +9,8 @@ pub use sidecar::*;
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -998,16 +1000,54 @@ pub async fn list_recent(
     ),
     responses(
         (status = 404, description = "歌曲不存在"),
+        (status = 304, description = "歌词内容未变化（命中 ETag）"),
         (status = 200, description = "歌曲歌词", body = crate::api::response::ApiResponse<LibraryLyricsResponse>)
     )
 )]
 pub async fn song_lyrics(
     State(state): State<AppState>,
     Path(song_id): Path<i64>,
-) -> Result<Json<ApiResponse<LibraryLyricsResponse>>, ApiError> {
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let view = state.library.song_lyrics(song_id).await?;
+    let etag_material = format!(
+        "{}|{}|{}|{}",
+        view.lyrics_source_kind,
+        view.lyrics_format.as_deref().unwrap_or(""),
+        view.lyrics_source_path.as_deref().unwrap_or(""),
+        view.raw.as_deref().unwrap_or("")
+    );
+    let etag = format!(
+        "\"{}\"",
+        crate::domain::storage::BlobStore::sha256_hex(etag_material.as_bytes())
+    );
+    let cache_control = "private, no-cache, must-revalidate";
 
-    Ok(Json(ApiResponse::ok(LibraryLyricsResponse {
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|inm| {
+            inm.split(',')
+                .any(|candidate| candidate.trim() == etag || candidate.trim() == "*")
+        })
+    {
+        return Ok((
+            StatusCode::NOT_MODIFIED,
+            [
+                (
+                    header::ETAG,
+                    HeaderValue::from_str(&etag).unwrap_or_else(|_| HeaderValue::from_static("")),
+                ),
+                (
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static(cache_control),
+                ),
+            ],
+        )
+            .into_response());
+    }
+
+    let body = Json(ApiResponse::ok(LibraryLyricsResponse {
         song_id: view.song_id,
         raw: view.raw,
         lyrics: view.plain.clone(),
@@ -1023,7 +1063,23 @@ pub async fn song_lyrics(
         lyrics_source_kind: view.lyrics_source_kind,
         lyrics_format: view.lyrics_format,
         lyrics_source_path: view.lyrics_source_path,
-    })))
+    }));
+
+    Ok((
+        StatusCode::OK,
+        [
+            (
+                header::ETAG,
+                HeaderValue::from_str(&etag).unwrap_or_else(|_| HeaderValue::from_static("")),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(cache_control),
+            ),
+        ],
+        body,
+    )
+        .into_response())
 }
 
 /// 原子写回歌曲音频文件本体的内嵌标签与 LRC 歌词，并同步更新曲库索引。

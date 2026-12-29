@@ -6,6 +6,7 @@ import {
   Download,
   Folder,
   FolderOpen,
+  ImagePlus,
   Layers,
   ListMusic,
   Pin,
@@ -13,9 +14,11 @@ import {
   Play,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
+  buildPlaylistCoverUrl,
   createApiClient,
   downloadPlaylistExport,
   type ExportPathMode,
@@ -296,6 +299,72 @@ export function PlaylistDetailView({
     }
   }
 
+  const coverFileInputRef = useRef<HTMLInputElement | null>(null)
+  const uploadCoverMutation = useMutation({
+    mutationFn: async (input: { name: string; coverBase64: string }) => {
+      const api = createApiClient()
+      const resp = await api.PUT('/api/playlists/{name}/cover', {
+        params: { path: { name: input.name } },
+        body: { cover_base64: input.coverBase64 },
+      })
+      return unwrapApiData(resp)
+    },
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['playlist-detail', res.name],
+      })
+      void queryClient.invalidateQueries({ queryKey: ['storage-overview'] })
+      onNotify(`✓ 已更新歌单「${res.name}」自定义封面`)
+    },
+    onError: (err) => {
+      onNotify(
+        `更新封面失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
+
+  const removeCoverMutation = useMutation({
+    mutationFn: async (name: string) => {
+      const api = createApiClient()
+      const resp = await api.DELETE('/api/playlists/{name}/cover', {
+        params: { path: { name } },
+      })
+      return unwrapApiData(resp)
+    },
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['playlist-detail', res.name],
+      })
+      void queryClient.invalidateQueries({ queryKey: ['storage-overview'] })
+      onNotify(`已移除歌单「${res.name}」自定义封面`)
+    },
+    onError: (err) => {
+      onNotify(
+        `移除封面失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
+
+  const handleCoverFileChange = (file: File | undefined) => {
+    if (!file || target.type !== 'stored') return
+    if (file.size > 10 * 1024 * 1024) {
+      onNotify('歌单封面超过 10 MiB 上限，请压缩后再上传')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        uploadCoverMutation.mutate({
+          name: target.name,
+          coverBase64: reader.result,
+        })
+      }
+    }
+    reader.readAsDataURL(file)
+  }
+
   const isLoading = isStored ? storedLoading : folderLoading
   const errorObj = isStored ? storedError : folderError
   const isFolderKind =
@@ -333,22 +402,84 @@ export function PlaylistDetailView({
           </button>
 
           <div className="flex min-w-0 items-center gap-2">
-            {isFolderKind ? (
-              <FolderOpen
-                className="h-4 w-4 shrink-0"
-                style={{ color: 'var(--accent-primary)' }}
-              />
-            ) : storedDetail?.kind === 'smart' ? (
-              <Sparkles
-                className="h-4 w-4 shrink-0"
-                style={{ color: 'var(--accent-primary)' }}
-              />
-            ) : (
-              <ListMusic
-                className="h-4 w-4 shrink-0"
-                style={{ color: 'var(--accent-primary)' }}
-              />
+            {target.type === 'stored' && storedDetail?.kind !== 'smart' && (
+              <>
+                <input
+                  ref={coverFileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleCoverFileChange(e.target.files?.[0])
+                    e.currentTarget.value = ''
+                  }}
+                />
+                <div className="group relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
+                  {storedDetail?.cover_blob_sha256 ? (
+                    <img
+                      src={buildPlaylistCoverUrl(
+                        target.name,
+                        storedDetail.cover_blob_sha256,
+                      )}
+                      alt={displayTitle}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : isFolderKind ? (
+                    <FolderOpen
+                      className="h-4 w-4"
+                      style={{ color: 'var(--accent-primary)' }}
+                    />
+                  ) : (
+                    <ListMusic
+                      className="h-4 w-4"
+                      style={{ color: 'var(--accent-primary)' }}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => coverFileInputRef.current?.click()}
+                    title="上传或更换歌单自定义封面"
+                    aria-label="上传或更换歌单自定义封面"
+                    className="absolute inset-0 flex items-center justify-center bg-black/50 text-white opacity-0 transition group-hover:opacity-100"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {storedDetail?.cover_blob_sha256 && (
+                  <button
+                    type="button"
+                    disabled={removeCoverMutation.isPending}
+                    onClick={() => removeCoverMutation.mutate(target.name)}
+                    title="移除歌单自定义封面"
+                    aria-label="移除歌单自定义封面"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border hover:bg-[var(--bg-hover)] hover:text-red-500"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </>
             )}
+            {(target.type !== 'stored' || storedDetail?.kind === 'smart') &&
+              (isFolderKind ? (
+                <FolderOpen
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: 'var(--accent-primary)' }}
+                />
+              ) : storedDetail?.kind === 'smart' ? (
+                <Sparkles
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: 'var(--accent-primary)' }}
+                />
+              ) : (
+                <ListMusic
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: 'var(--accent-primary)' }}
+                />
+              ))}
             <h2 className="truncate text-sm font-semibold">{displayTitle}</h2>
             <span
               className="rounded px-1.5 py-0.5 text-[10px] font-medium"

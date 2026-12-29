@@ -1731,6 +1731,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/playlists/{name}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取指定歌单的自定义封面图片字节（支持强 `ETag` 与 `304 Not Modified`）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `name`：歌单名
+         *     - `headers`：请求头
+         *
+         *     # 返回值
+         *     - `Result<Response, ApiError>`：图片字节响应或 404
+         */
+        get: operations["playlist_get_cover"];
+        /**
+         * 上传或更换指定歌单的自定义封面（内容寻址存入 `BlobStore`）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `name`：歌单名
+         *     - `req`：封面图片 Base64 载荷
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PlaylistCoverMutationResponse>>, ApiError>`：更新后的封面引用
+         */
+        put: operations["playlist_put_cover"];
+        post?: never;
+        /**
+         * 移除指定歌单的自定义封面（原 Blob 将变为孤儿，可由孤儿 GC 安全回收）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `name`：歌单名
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PlaylistCoverMutationResponse>>, ApiError>`：移除结果
+         */
+        delete: operations["playlist_delete_cover"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playlists/{name}/export": {
         parameters: {
             query?: never;
@@ -2393,6 +2438,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/storage/blobs/gc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 手动触发孤儿 Blob 安全 GC 清理（仅清理无任何业务引用的 Blob，绝不误删仍在使用的资产）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<BlobGcResult>>, ApiError>`：清理统计
+         */
+        post: operations["storage_gc_orphan_blobs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/storage/overlays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出当前所有生效中的只读曲库本地覆盖层（封面与歌词）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<SongOverlayListResponse>>, ApiError>`：覆盖层曲目列表
+         */
+        get: operations["storage_list_overlays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/storage/overlays/writeback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 解除只读后，一键将本地覆盖层中的封面/歌词原子回写进音频本体并释放对应覆盖层。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：目标曲目与孤儿 GC 选项
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<OverlayWritebackResult>>, ApiError>`：批量回写结果
+         */
+        post: operations["storage_writeback_overlays"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/storage/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询「存储与缓存」双分区总览（不可丢 `BlobStore` 真源资产 vs 可重建 LRU 缓存）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<StorageOverview>>, ApiError>`：存储与缓存统计总览
+         */
+        get: operations["storage_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/config": {
         parameters: {
             query?: never;
@@ -3046,6 +3188,47 @@ export interface components {
                 created: string[];
                 /** @description 已固定或被排除而跳过的目录名列表。 */
                 skipped: string[];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_BlobGcResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 孤儿 Blob 清理结果。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 本次清理删除的孤儿 Blob 数量。
+                 */
+                deleted_blobs: number;
+                /**
+                 * Format: int64
+                 * @description 本次释放的磁盘字节数。
+                 */
+                freed_bytes: number;
+                /**
+                 * Format: int64
+                 * @description 清理后剩余有效 Blob 数量。
+                 */
+                remaining_blobs: number;
+                /**
+                 * Format: int64
+                 * @description 清理后剩余有效 Blob 总字节数。
+                 */
+                remaining_bytes: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -4148,6 +4331,45 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_OverlayWritebackResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 批量回写本地覆盖层的汇总响应。 */
+            data?: {
+                /** @description 失败数。 */
+                error_count: number;
+                /**
+                 * Format: int64
+                 * @description 若开启自动清理，返回顺手回收的孤儿 Blob 数量。
+                 */
+                gc_deleted_blobs: number;
+                /**
+                 * Format: int64
+                 * @description 若开启自动清理，返回顺手释放的字节数。
+                 */
+                gc_freed_bytes: number;
+                /** @description 逐曲目明细。 */
+                items: components["schemas"]["OverlayWritebackItemResult"][];
+                /** @description 因只读保护跳过的曲目数。 */
+                skipped_read_only: number;
+                /** @description 成功回写并释放覆盖层的曲目数。 */
+                written_songs: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_PackSidecarsResult: {
             /**
              * Format: int32
@@ -4408,6 +4630,33 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_PlaylistCoverMutationResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 歌单自定义封面变更响应。 */
+            data?: {
+                /** @description 新的封面 Blob SHA-256（移除后为 `None`）。 */
+                cover_blob_sha256?: string | null;
+                /** @description 封面 MIME 类型（移除后为 `None`）。 */
+                mime?: string | null;
+                /** @description 歌单名。 */
+                name: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_PlaylistDetailResponse: {
             /**
              * Format: int32
@@ -4418,6 +4667,8 @@ export interface components {
             data?: {
                 /** @description 歌曲数。 */
                 count: number;
+                /** @description 自定义封面 Blob SHA-256。 */
+                cover_blob_sha256?: string | null;
                 /** @description 可选描述。 */
                 description?: string | null;
                 folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
@@ -4909,6 +5160,33 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_SongOverlayListResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 只读曲库覆盖层列表响应。 */
+            data?: {
+                /** @description 逐曲目覆盖层明细。 */
+                items: components["schemas"]["SongOverlayItem"][];
+                /** @description 其中因只读保护暂时不可回写的曲目数。 */
+                read_only_count: number;
+                /** @description 存在覆盖层的曲目总数。 */
+                total_songs: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_SongPreferenceResponse: {
             /**
              * Format: int32
@@ -5027,6 +5305,65 @@ export interface components {
                  * @description 累计有效播放次数。
                  */
                 total_plays: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_StorageOverview: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /**
+             * @description 设置页「存储与缓存」分区总览响应：
+             *     明确区分不可丢的应用真源资产（`data_dir/blobs`）与可重建缓存（`cache_dir`）。
+             */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 当前生效的只读曲库单曲覆盖层条数（封面 + 歌词）。
+                 */
+                active_overlay_entries: number;
+                /** @description Blob 存储后端类型（当前为 `fs`）。 */
+                blob_backend: string;
+                /** @description Blob 根目录绝对路径。 */
+                blob_dir: string;
+                /** @description 按资产类别拆分的 Blob 占用明细。 */
+                by_kind: components["schemas"]["BlobKindUsage"][];
+                /** @description 封面缩略图与原图可重建缓存统计。 */
+                cover_cache: components["schemas"]["CacheBucketStats"];
+                /**
+                 * Format: int64
+                 * @description 孤儿 Blob 可回收字节数。
+                 */
+                orphan_blob_bytes: number;
+                /**
+                 * Format: int64
+                 * @description 当前无任何业务引用的孤儿 Blob 数量。
+                 */
+                orphan_blobs: number;
+                /**
+                 * Format: int64
+                 * @description 已索引 Blob 总占用字节数。
+                 */
+                total_blob_bytes: number;
+                /**
+                 * Format: int64
+                 * @description 已索引 Blob 总数。
+                 */
+                total_blobs: number;
+                /** @description 服务端按需转码流式缓存统计。 */
+                transcode_cache: components["schemas"]["CacheBucketStats"];
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -5381,6 +5718,8 @@ export interface components {
             data?: {
                 /** @description 歌曲数。 */
                 count: number;
+                /** @description 自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。 */
+                cover_blob_sha256?: string | null;
                 /** @description 可选描述。 */
                 description?: string | null;
                 folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
@@ -5669,6 +6008,94 @@ export interface components {
             created: string[];
             /** @description 已固定或被排除而跳过的目录名列表。 */
             skipped: string[];
+        };
+        /** @description 孤儿 Blob 清理结果。 */
+        BlobGcResult: {
+            /**
+             * Format: int64
+             * @description 本次清理删除的孤儿 Blob 数量。
+             */
+            deleted_blobs: number;
+            /**
+             * Format: int64
+             * @description 本次释放的磁盘字节数。
+             */
+            freed_bytes: number;
+            /**
+             * Format: int64
+             * @description 清理后剩余有效 Blob 数量。
+             */
+            remaining_blobs: number;
+            /**
+             * Format: int64
+             * @description 清理后剩余有效 Blob 总字节数。
+             */
+            remaining_bytes: number;
+        };
+        /**
+         * @description 存入 `BlobStore` 的业务资产类别。
+         * @enum {string}
+         */
+        BlobKind: "artwork_overlay" | "lyrics_overlay" | "playlist_cover" | "custom_font";
+        /** @description 单类别 Blob 占用统计。 */
+        BlobKindUsage: {
+            /**
+             * Format: int64
+             * @description 占用字节数。
+             */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description Blob 数量。
+             */
+            count: number;
+            /** @description 资产类别（`playlist_cover` / `artwork_overlay` / `lyrics_overlay` / `custom_font`）。 */
+            kind: string;
+        };
+        /** @description 已索引的一条 Blob 元数据记录。 */
+        BlobRecord: {
+            /** @description 创建时间（RFC3339）。 */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description 自增 ID。
+             */
+            id: number;
+            /** @description 业务资产类别。 */
+            kind: string;
+            /** @description 内容 MIME 类型。 */
+            mime: string;
+            /** @description 内容 SHA-256 十六进制摘要（同时用作强 `ETag`）。 */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description 字节大小。
+             */
+            size_bytes: number;
+            /** @description 内容寻址存储键（`<sha256前2位>/<sha256>`）。 */
+            storage_key: string;
+            /** @description 更新时间（RFC3339）。 */
+            updated_at: string;
+        };
+        /** @description 单个可重建缓存桶占用统计。 */
+        CacheBucketStats: {
+            /** @description 缓存目录绝对路径。 */
+            dir: string;
+            /**
+             * Format: int64
+             * @description 当前文件数。
+             */
+            file_count: number;
+            /**
+             * Format: int64
+             * @description 配置的 LRU 容量上限字节数。
+             */
+            max_bytes: number;
+            /**
+             * Format: int64
+             * @description 当前占用字节数。
+             */
+            total_bytes: number;
         };
         /** @description 在线音源缓存结果（边下边播/缓存复用后可直接交给 `AudioEngineBackend` 播放）。 */
         CachedPluginStream: {
@@ -6648,6 +7075,52 @@ export interface components {
             /** @description 持有者展示名。 */
             holder_name?: string | null;
         };
+        /** @description 批量将本地覆盖层回写进音频本体的请求入参。 */
+        OverlayWritebackInput: {
+            /** @description 回写并释放覆盖层后，是否顺手清理因此产生的孤儿 Blob（默认 `true`）。 */
+            gc_orphans?: boolean;
+            /** @description 指定回写的歌曲 ID 列表；留空时处理全部可写曲目的覆盖层。 */
+            song_ids?: number[] | null;
+        };
+        /** @description 单首歌曲覆盖层回写结果。 */
+        OverlayWritebackItemResult: {
+            /** @description 附加说明或错误原因。 */
+            message?: string | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 状态：`written_back` / `skipped_read_only` / `error`。 */
+            status: string;
+            /** @description 歌曲标题。 */
+            title: string;
+            /** @description 是否回写了封面。 */
+            wrote_artwork: boolean;
+            /** @description 是否回写了歌词。 */
+            wrote_lyrics: boolean;
+        };
+        /** @description 批量回写本地覆盖层的汇总响应。 */
+        OverlayWritebackResult: {
+            /** @description 失败数。 */
+            error_count: number;
+            /**
+             * Format: int64
+             * @description 若开启自动清理，返回顺手回收的孤儿 Blob 数量。
+             */
+            gc_deleted_blobs: number;
+            /**
+             * Format: int64
+             * @description 若开启自动清理，返回顺手释放的字节数。
+             */
+            gc_freed_bytes: number;
+            /** @description 逐曲目明细。 */
+            items: components["schemas"]["OverlayWritebackItemResult"][];
+            /** @description 因只读保护跳过的曲目数。 */
+            skipped_read_only: number;
+            /** @description 成功回写并释放覆盖层的曲目数。 */
+            written_songs: number;
+        };
         /** @description 单首歌曲的打包执行明细。 */
         PackSidecarItemResult: {
             /** @description 本次是否内嵌了封面。 */
@@ -6909,6 +7382,15 @@ export interface components {
             /** @description 当前可见的歌单列表。 */
             visible_playlists: components["schemas"]["PlaylistListItem"][];
         };
+        /** @description 歌单自定义封面变更响应。 */
+        PlaylistCoverMutationResponse: {
+            /** @description 新的封面 Blob SHA-256（移除后为 `None`）。 */
+            cover_blob_sha256?: string | null;
+            /** @description 封面 MIME 类型（移除后为 `None`）。 */
+            mime?: string | null;
+            /** @description 歌单名。 */
+            name: string;
+        };
         /** @description 创建歌单请求。 */
         PlaylistCreateRequest: {
             /** @description 可选描述。 */
@@ -6920,6 +7402,8 @@ export interface components {
         PlaylistDetailResponse: {
             /** @description 歌曲数。 */
             count: number;
+            /** @description 自定义封面 Blob SHA-256。 */
+            cover_blob_sha256?: string | null;
             /** @description 可选描述。 */
             description?: string | null;
             folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
@@ -7122,6 +7606,8 @@ export interface components {
         PlaylistSummaryResponse: {
             /** @description 歌曲数。 */
             count: number;
+            /** @description 自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。 */
+            cover_blob_sha256?: string | null;
             /** @description 可选描述。 */
             description?: string | null;
             folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
@@ -7765,6 +8251,43 @@ export interface components {
             /** @description 新建静态歌单名。 */
             name: string;
         };
+        /** @description 一首存在本地覆盖层（封面和/或歌词）的曲目摘要。 */
+        SongOverlayItem: {
+            /** @description 艺人名。 */
+            artist?: string | null;
+            /** @description 覆盖层封面 Blob SHA-256。 */
+            artwork_blob_sha256?: string | null;
+            /** @description 音频文件路径。 */
+            audio_path: string;
+            /** @description 是否存在覆盖层封面。 */
+            has_artwork_overlay: boolean;
+            /** @description 是否存在覆盖层歌词。 */
+            has_lyrics_overlay: boolean;
+            /** @description 覆盖层歌词 Blob SHA-256。 */
+            lyrics_blob_sha256?: string | null;
+            /** @description 覆盖层歌词格式（如 `lrc` / `ttml`）。 */
+            lyrics_format?: string | null;
+            /** @description 当前是否处于只读保护（只读时无法回写音频本体，需先关闭只读保护）。 */
+            read_only: boolean;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 歌曲标题。 */
+            title: string;
+            /** @description 最近更新时间。 */
+            updated_at: string;
+        };
+        /** @description 只读曲库覆盖层列表响应。 */
+        SongOverlayListResponse: {
+            /** @description 逐曲目覆盖层明细。 */
+            items: components["schemas"]["SongOverlayItem"][];
+            /** @description 其中因只读保护暂时不可回写的曲目数。 */
+            read_only_count: number;
+            /** @description 存在覆盖层的曲目总数。 */
+            total_songs: number;
+        };
         /** @description 单曲个人偏好响应。 */
         SongPreferenceResponse: {
             /** @description 当前是否红心喜欢。 */
@@ -7928,6 +8451,47 @@ export interface components {
          * @enum {string}
          */
         StatsTimeRange: "7d" | "30d" | "year" | "all";
+        /**
+         * @description 设置页「存储与缓存」分区总览响应：
+         *     明确区分不可丢的应用真源资产（`data_dir/blobs`）与可重建缓存（`cache_dir`）。
+         */
+        StorageOverview: {
+            /**
+             * Format: int64
+             * @description 当前生效的只读曲库单曲覆盖层条数（封面 + 歌词）。
+             */
+            active_overlay_entries: number;
+            /** @description Blob 存储后端类型（当前为 `fs`）。 */
+            blob_backend: string;
+            /** @description Blob 根目录绝对路径。 */
+            blob_dir: string;
+            /** @description 按资产类别拆分的 Blob 占用明细。 */
+            by_kind: components["schemas"]["BlobKindUsage"][];
+            /** @description 封面缩略图与原图可重建缓存统计。 */
+            cover_cache: components["schemas"]["CacheBucketStats"];
+            /**
+             * Format: int64
+             * @description 孤儿 Blob 可回收字节数。
+             */
+            orphan_blob_bytes: number;
+            /**
+             * Format: int64
+             * @description 当前无任何业务引用的孤儿 Blob 数量。
+             */
+            orphan_blobs: number;
+            /**
+             * Format: int64
+             * @description 已索引 Blob 总占用字节数。
+             */
+            total_blob_bytes: number;
+            /**
+             * Format: int64
+             * @description 已索引 Blob 总数。
+             */
+            total_blobs: number;
+            /** @description 服务端按需转码流式缓存统计。 */
+            transcode_cache: components["schemas"]["CacheBucketStats"];
+        };
         /**
          * @description 按需转码输出编码封装格式（对应 `/api/library/songs/{id}/stream?format=`）。
          * @enum {string}
@@ -8103,6 +8667,13 @@ export interface components {
             sort_by: components["schemas"]["TrackSortBy"];
             /** @description 排序方向。 */
             sort_order: components["schemas"]["SortOrder"];
+        };
+        /** @description 上传歌单自定义封面请求。 */
+        UploadPlaylistCoverRequest: {
+            /** @description 封面图片（支持纯 Base64 或 `data:image/...;base64,...` Data URL，上限 10 MiB）。 */
+            cover_base64: string;
+            /** @description 可选 MIME 提示。 */
+            cover_mime?: string | null;
         };
         /** @description 视图级排序偏好持久化记录（保存在 SQLite `view_preferences` 表）。 */
         ViewPreferenceRecord: {
@@ -9024,6 +9595,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_LibraryLyricsResponse"];
                 };
+            };
+            /** @description 歌词内容未变化（命中 ETag） */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 歌曲不存在 */
             404: {
@@ -10377,6 +10955,105 @@ export interface operations {
             };
         };
     };
+    playlist_get_cover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌单名 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 歌单自定义封面图片字节 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 封面未变更（命中 ETag） */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 歌单不存在或未设置自定义封面 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    playlist_put_cover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌单名 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadPlaylistCoverRequest"];
+            };
+        };
+        responses: {
+            /** @description 歌单封面已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PlaylistCoverMutationResponse"];
+                };
+            };
+            /** @description 歌单不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    playlist_delete_cover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌单名 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 歌单封面已移除 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PlaylistCoverMutationResponse"];
+                };
+            };
+            /** @description 歌单不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     export_playlist: {
         parameters: {
             query?: {
@@ -11192,6 +11869,90 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    storage_gc_orphan_blobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 孤儿 Blob 清理结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BlobGcResult"];
+                };
+            };
+        };
+    };
+    storage_list_overlays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 只读覆盖层列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SongOverlayListResponse"];
+                };
+            };
+        };
+    };
+    storage_writeback_overlays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OverlayWritebackInput"];
+            };
+        };
+        responses: {
+            /** @description 批量回写结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OverlayWritebackResult"];
+                };
+            };
+        };
+    };
+    storage_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 存储与缓存双分区统计 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_StorageOverview"];
+                };
             };
         };
     };

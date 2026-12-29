@@ -38,5 +38,6 @@ mod playlist_service;
 mod sidecar_api;
 mod sqlx_repository;
 mod stats_api;
+mod storage_api;
 mod stream_api;
 mod ws_library_playlist;

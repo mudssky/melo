@@ -59,19 +59,19 @@ impl LibraryRepository {
             .join("songs")
     }
 
-    /// 将指定曲目的封面显式写入本地覆盖层并刷新 `artwork_refs`（`source_kind = 'overlay'`）。
+    /// 将指定曲目的封面关联至 `BlobStore` 覆盖层并刷新 `artwork_refs`（`source_kind = 'overlay'`）。
     ///
     /// # 参数
     /// - `song_id`：目标歌曲 ID
-    /// - `overlay_path`：已落盘的本地覆盖层图片路径
+    /// - `blob_sha256`：已存入 `BlobStore` 的内容 SHA-256
     /// - `bytes`：图片原始字节
     ///
     /// # 返回值
     /// - `MeloResult<ArtworkRefRecord>`：更新后的封面引用记录
-    pub async fn set_song_artwork_overlay(
+    pub async fn set_song_artwork_blob_overlay(
         &self,
         song_id: i64,
-        overlay_path: &Path,
+        blob_sha256: &str,
         bytes: Vec<u8>,
     ) -> MeloResult<ArtworkRefRecord> {
         let cache = self.cover_cache().await?;
@@ -88,7 +88,7 @@ impl LibraryRepository {
             .execute(&mut *tx)
             .await
             .map_err(db_error)?;
-        let source_path = overlay_path.to_string_lossy().into_owned();
+        let source_path = format!("blob://{blob_sha256}");
         sqlx::query(
             "INSERT INTO artwork_refs
              (owner_kind, owner_id, source_kind, source_path, embedded_song_id, mime, cache_path, hash, updated_at)
@@ -111,6 +111,19 @@ impl LibraryRepository {
             hash: Some(stored.hash),
             mime: Some(stored.mime),
         })
+    }
+
+    /// 清除指定曲目的 `overlay` 封面引用（供显式改存 sidecar / embedded 或回写时调用）。
+    pub async fn clear_song_artwork_overlay_ref(&self, song_id: i64) -> MeloResult<()> {
+        let pool = connect(&self.settings).await?;
+        sqlx::query(
+            "DELETE FROM artwork_refs WHERE owner_kind = 'song' AND owner_id = ? AND source_kind = 'overlay'",
+        )
+        .bind(song_id)
+        .execute(&pool)
+        .await
+        .map_err(db_error)?;
+        Ok(())
     }
 
     pub(super) async fn replace_artwork_ref(
@@ -234,11 +247,27 @@ impl LibraryRepository {
             return Ok(None);
         };
         let old_hash = record.hash.clone();
+        // 若封面来源于 BlobStore 覆盖层（blob://<sha256>），先在异步上下文通过 OpenDAL 取出原图字节。
+        let overlay_blob_bytes = if record.source_kind == "overlay"
+            && let Some(sha) = record
+                .source_path
+                .as_deref()
+                .and_then(|s| s.strip_prefix("blob://"))
+        {
+            crate::domain::storage::BlobStore::from_settings(&self.settings)
+                .read_blob(sha)
+                .await?
+                .map(|(_, bytes)| bytes)
+        } else {
+            None
+        };
         let overlay_root = self.overlay_root_dir();
         let rebuilt = tokio::task::spawn_blocking(
             move || -> MeloResult<Option<(CoverBytes, StoredCover)>> {
                 let audio = Path::new(&path);
-                let bytes = if record.source_kind == "overlay" {
+                let bytes = if let Some(blob_bytes) = overlay_blob_bytes {
+                    blob_bytes
+                } else if record.source_kind == "overlay" {
                     let Some(source) = record.source_path.as_deref() else {
                         return Ok(None);
                     };

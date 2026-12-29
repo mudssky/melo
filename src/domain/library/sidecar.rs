@@ -18,6 +18,7 @@ use crate::domain::library::lyrics::{parse_lyrics_timeline, timed_lines_to_json}
 use crate::domain::library::metadata::{EmbeddedArtwork, MetadataReader};
 use crate::domain::library::service::LibraryService;
 use crate::domain::library::tag_writer::{EmbeddedTagPatch, write_embedded_tags_atomic};
+use crate::domain::storage::{BlobKind, BlobStore};
 
 /// 允许上传的单张封面最大字节数（10 MiB）。
 const MAX_UPLOAD_COVER_BYTES: usize = 10 * 1024 * 1024;
@@ -366,6 +367,8 @@ pub async fn save_song_assets(
         AssetSaveTarget::Overlay => (AssetSaveTarget::Overlay, false),
     };
 
+    let blob_store = BlobStore::from_settings(library.settings());
+
     match effective_target {
         AssetSaveTarget::Embedded => {
             let patch = EmbeddedTagPatch {
@@ -378,6 +381,30 @@ pub async fn save_song_assets(
                     }),
                 ..Default::default()
             };
+            // 若用户显式写入音频本体，清除对应资产的旧覆盖层标记以便新版本立即生效
+            if normalized_lyrics.is_some() {
+                let pool = connect(library.settings()).await?;
+                sqlx::query(
+                    "UPDATE songs SET lyrics_source_kind = 'embedded', lyrics_source_path = NULL
+                     WHERE id = ? AND lyrics_source_kind = 'overlay'",
+                )
+                .bind(song_id)
+                .execute(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+                blob_store
+                    .clear_song_overlay(song_id, Some("lyrics"))
+                    .await?;
+            }
+            if decoded_cover.is_some() {
+                library
+                    .repository()
+                    .clear_song_artwork_overlay_ref(song_id)
+                    .await?;
+                blob_store
+                    .clear_song_overlay(song_id, Some("artwork"))
+                    .await?;
+            }
             let _verified = library.update_embedded_tags(song_id, &patch).await?;
             let lyrics_format = normalized_lyrics
                 .as_deref()
@@ -416,6 +443,18 @@ pub async fn save_song_assets(
                 tokio::task::spawn_blocking(move || write_file_atomic(&write_target, &bytes))
                     .await
                     .map_err(|err| MeloError::Message(err.to_string()))??;
+                let pool = connect(library.settings()).await?;
+                sqlx::query(
+                    "UPDATE songs SET lyrics_source_kind = 'sidecar'
+                     WHERE id = ? AND lyrics_source_kind = 'overlay'",
+                )
+                .bind(song_id)
+                .execute(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+                blob_store
+                    .clear_song_overlay(song_id, Some("lyrics"))
+                    .await?;
                 lyrics_path_out = Some(target.to_string_lossy().into_owned());
                 lyrics_format_out = Some(fmt);
             }
@@ -432,6 +471,13 @@ pub async fn save_song_assets(
                 tokio::task::spawn_blocking(move || write_file_atomic(&write_target, &payload))
                     .await
                     .map_err(|err| MeloError::Message(err.to_string()))??;
+                library
+                    .repository()
+                    .clear_song_artwork_overlay_ref(song_id)
+                    .await?;
+                blob_store
+                    .clear_song_overlay(song_id, Some("artwork"))
+                    .await?;
                 cover_path_out = Some(target.to_string_lossy().into_owned());
             }
 
@@ -451,21 +497,21 @@ pub async fn save_song_assets(
             })
         }
         AssetSaveTarget::Overlay => {
-            let song_overlay_dir = library
-                .repository()
-                .overlay_root_dir()
-                .join(format!("song-{song_id}"));
-
             let mut lyrics_path_out: Option<String> = None;
             let mut lyrics_format_out: Option<String> = None;
             if let Some(ref text) = normalized_lyrics {
                 let fmt = detect_lyrics_format(text, input.lyrics_format.as_deref());
-                let target = song_overlay_dir.join(format!("lyrics.{fmt}"));
-                let bytes = text.as_bytes().to_vec();
-                let write_target = target.clone();
-                tokio::task::spawn_blocking(move || write_file_atomic(&write_target, &bytes))
-                    .await
-                    .map_err(|err| MeloError::Message(err.to_string()))??;
+                let mime = if fmt == "ttml" {
+                    "application/ttml+xml"
+                } else {
+                    "text/plain; charset=utf-8"
+                };
+                let blob = blob_store
+                    .put_blob(BlobKind::LyricsOverlay, mime, text.as_bytes())
+                    .await?;
+                blob_store
+                    .upsert_song_overlay(song_id, "lyrics", &blob.sha256, Some(&fmt))
+                    .await?;
 
                 let timed = parse_lyrics_timeline(text);
                 let timed_json = if timed.is_empty() {
@@ -473,33 +519,33 @@ pub async fn save_song_assets(
                 } else {
                     timed_lines_to_json(&timed).ok()
                 };
-                let path_str = target.to_string_lossy().into_owned();
+                let blob_uri = format!("blob://{}", blob.sha256);
                 library
                     .repository()
                     .update_song_lyrics(
                         song_id,
                         Some(text.clone()),
                         "overlay",
-                        Some(path_str.clone()),
+                        Some(blob_uri.clone()),
                         Some(fmt.clone()),
                         timed_json,
                     )
                     .await?;
-                lyrics_path_out = Some(path_str);
+                lyrics_path_out = Some(blob_uri);
                 lyrics_format_out = Some(fmt);
             }
 
             let mut cover_path_out: Option<String> = None;
-            if let Some((bytes, _, ext)) = decoded_cover {
-                let target = song_overlay_dir.join(format!("cover.{ext}"));
-                let write_target = target.clone();
-                let write_bytes = bytes.clone();
-                tokio::task::spawn_blocking(move || write_file_atomic(&write_target, &write_bytes))
-                    .await
-                    .map_err(|err| MeloError::Message(err.to_string()))??;
+            if let Some((bytes, mime, _ext)) = decoded_cover {
+                let blob = blob_store
+                    .put_blob(BlobKind::ArtworkOverlay, &mime, &bytes)
+                    .await?;
+                blob_store
+                    .upsert_song_overlay(song_id, "artwork", &blob.sha256, None)
+                    .await?;
                 let art_ref = library
                     .repository()
-                    .set_song_artwork_overlay(song_id, &target, bytes)
+                    .set_song_artwork_blob_overlay(song_id, &blob.sha256, bytes)
                     .await?;
                 cover_path_out = art_ref.source_path;
             }

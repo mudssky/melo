@@ -183,6 +183,8 @@ pub struct AppState {
     pub playlists: PlaylistService,
     /// 听歌统计与多设备管理服务。
     pub stats: crate::domain::stats::ListeningStatsService,
+    /// 基于 OpenDAL 的统一非音轨真源 Blob 存储服务。
+    pub blobs: crate::domain::storage::BlobStore,
     /// 直接打开服务。
     pub open: Arc<crate::domain::open::service::OpenService>,
     /// 库/歌单领域事件总线。
@@ -309,6 +311,7 @@ impl AppState {
         let library = library_factory(settings.clone()).with_events(events.clone());
         let playlists = PlaylistService::new(settings.clone()).with_events(events.clone());
         let stats = crate::domain::stats::ListeningStatsService::new(settings.clone());
+        let blobs = crate::domain::storage::BlobStore::from_settings(&settings);
         let runtime_tasks = Arc::new(crate::daemon::tasks::RuntimeTaskStore::new());
         let playback_context =
             Arc::new(crate::daemon::playback_context::PlayingPlaylistStore::default());
@@ -334,6 +337,7 @@ impl AppState {
             transcoder,
             playlists,
             stats,
+            blobs,
             open,
             events,
             plugins,

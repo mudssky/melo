@@ -378,6 +378,14 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::playlist::show).delete(crate::api::playlist::delete),
         )
         .route(
+            "/api/playlists/{name}/cover",
+            axum::routing::get(crate::api::playlist::get_cover)
+                .head(crate::api::playlist::get_cover)
+                .put(crate::api::playlist::put_cover)
+                .delete(crate::api::playlist::delete_cover)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
             "/api/playlists/{name}/folder",
             axum::routing::patch(crate::api::playlist_io::update_folder),
         )
@@ -504,6 +512,22 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/stats/context",
             axum::routing::post(crate::api::stats::context_stats),
+        )
+        .route(
+            "/api/storage/overview",
+            axum::routing::get(crate::api::storage::overview),
+        )
+        .route(
+            "/api/storage/blobs/gc",
+            axum::routing::post(crate::api::storage::gc_orphan_blobs),
+        )
+        .route(
+            "/api/storage/overlays",
+            axum::routing::get(crate::api::storage::list_overlays),
+        )
+        .route(
+            "/api/storage/overlays/writeback",
+            axum::routing::post(crate::api::storage::writeback_overlays),
         )
         .route(
             "/api/devices",

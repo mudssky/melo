@@ -38,10 +38,10 @@
 
 ---
 
-## Checklist（获批开工后实施）
+## Checklist
 
 - [x] 确认 `opendal`（`services-fs`）选型、内容寻址与孤儿 GC、只读覆写优先级、与桌面离线缓存 `data_dir`/`cache_dir` 分离衔接及范围裁剪
-- [ ] 引入 `opendal`（仅启用 `services-fs`），封装 `BlobStore` 服务、配置项与 `blobs` 表迁移
-- [ ] 接入歌单自定义封面与只读曲库覆写封面/歌词读写接口（统一输出 `ETag`/`sha256`）及解除只读后一键回写流程
-- [ ] 实现孤儿 Blob 统计与安全 GC 清理，在设置页「存储与缓存」分区展示 Blob 资产占用
-- [ ] 补齐单元/集成测试并通过 `pnpm qa`
+- [x] 引入 `opendal`（仅启用 `services-fs`），封装 `BlobStore` 服务、配置项与 `blobs` / `song_asset_overlays` 表迁移
+- [x] 接入歌单自定义封面与只读曲库覆写封面/歌词读写接口（统一输出 `ETag`/`sha256`）及解除只读后一键回写流程
+- [x] 实现孤儿 Blob 统计与安全 GC 清理，在设置页「存储与缓存」分区展示 Blob 资产占用与 LRU 缓存对照
+- [x] 补齐单元/集成测试并通过 `pnpm qa` 与 `ser8` 实机部署验收

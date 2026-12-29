@@ -34,6 +34,8 @@ pub struct PlaylistSummary {
     pub description: Option<String>,
     /// 当 `kind == "folder"` 时附带绑定的目录与递归规则。
     pub folder_spec: Option<FolderPlaylistSpec>,
+    /// 自定义封面 Blob SHA-256（位于 `BlobStore`）。
+    pub cover_blob_sha256: Option<String>,
 }
 
 /// 歌单导入时的重名冲突处理策略。
@@ -409,6 +411,7 @@ impl PlaylistService {
                     count,
                     description: playlist.description,
                     folder_spec,
+                    cover_blob_sha256: playlist.cover_blob_sha256,
                 }
             })
             .collect::<Vec<_>>();
@@ -422,6 +425,7 @@ impl PlaylistService {
                 count: self.library_repository.count_by_query(&query).await?,
                 description: None,
                 folder_spec: None,
+                cover_blob_sha256: None,
             });
         }
 
@@ -454,6 +458,7 @@ impl PlaylistService {
                         count: playlist.count,
                         description: playlist.description,
                         folder_spec,
+                        cover_blob_sha256: playlist.cover_blob_sha256,
                     }
                 })
                 .collect()
@@ -511,9 +516,29 @@ impl PlaylistService {
         self.repository.preview_static(name).await
     }
 
-    /// 按名称查询单个歌单的持久化元信息（描述与 `FolderPlaylistSpec`）。
+    /// 按名称查询单个歌单的持久化元信息（描述、`FolderPlaylistSpec` 与自定义封面 SHA-256）。
     pub async fn stored_meta(&self, name: &str) -> MeloResult<Option<StoredPlaylist>> {
         self.repository.find_by_name(name).await
+    }
+
+    /// 设置或移除指定歌单的自定义封面 Blob 引用，并广播歌单变更事件。
+    pub async fn set_cover_blob(
+        &self,
+        name: &str,
+        cover_blob_sha256: Option<&str>,
+    ) -> MeloResult<Option<String>> {
+        let prev = self
+            .repository
+            .set_cover_blob(name, cover_blob_sha256)
+            .await?;
+        if let Some(events) = &self.events {
+            events.publish_playlist(PlaylistEvent::PlaylistMutated {
+                name: name.to_string(),
+                kind: "static".to_string(),
+                action: PlaylistMutationAction::Synced,
+            });
+        }
+        Ok(prev)
     }
 
     /// 按歌曲 ID 读取一条歌曲记录。

@@ -1339,6 +1339,9 @@
               }
             }
           },
+          "304": {
+            "description": "歌词内容未变化（命中 ETag）"
+          },
           "404": {
             "description": "歌曲不存在"
           }
@@ -2960,6 +2963,137 @@
         }
       }
     },
+    "/api/playlists/{name}/cover": {
+      "get": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "读取指定歌单的自定义封面图片字节（支持强 `ETag` 与 `304 Not Modified`）。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n- `headers`：请求头\n\n# 返回值\n- `Result<Response, ApiError>`：图片字节响应或 404",
+        "operationId": "playlist_get_cover",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "歌单自定义封面图片字节"
+          },
+          "304": {
+            "description": "封面未变更（命中 ETag）"
+          },
+          "404": {
+            "description": "歌单不存在或未设置自定义封面"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          },
+          {
+            "mediaTicket": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "上传或更换指定歌单的自定义封面（内容寻址存入 `BlobStore`）。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n- `req`：封面图片 Base64 载荷\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistCoverMutationResponse>>, ApiError>`：更新后的封面引用",
+        "operationId": "playlist_put_cover",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadPlaylistCoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "歌单封面已更新",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistCoverMutationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "歌单不存在"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "移除指定歌单的自定义封面（原 Blob 将变为孤儿，可由孤儿 GC 安全回收）。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistCoverMutationResponse>>, ApiError>`：移除结果",
+        "operationId": "playlist_delete_cover",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "歌单封面已移除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistCoverMutationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "歌单不存在"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/playlists/{name}/export": {
       "get": {
         "tags": [
@@ -4104,6 +4238,124 @@
         ]
       }
     },
+    "/api/storage/blobs/gc": {
+      "post": {
+        "tags": [
+          "crate::api::storage"
+        ],
+        "summary": "手动触发孤儿 Blob 安全 GC 清理（仅清理无任何业务引用的 Blob，绝不误删仍在使用的资产）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<BlobGcResult>>, ApiError>`：清理统计",
+        "operationId": "storage_gc_orphan_blobs",
+        "responses": {
+          "200": {
+            "description": "孤儿 Blob 清理结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BlobGcResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/storage/overlays": {
+      "get": {
+        "tags": [
+          "crate::api::storage"
+        ],
+        "summary": "列出当前所有生效中的只读曲库本地覆盖层（封面与歌词）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<SongOverlayListResponse>>, ApiError>`：覆盖层曲目列表",
+        "operationId": "storage_list_overlays",
+        "responses": {
+          "200": {
+            "description": "只读覆盖层列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SongOverlayListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/storage/overlays/writeback": {
+      "post": {
+        "tags": [
+          "crate::api::storage"
+        ],
+        "summary": "解除只读后，一键将本地覆盖层中的封面/歌词原子回写进音频本体并释放对应覆盖层。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：目标曲目与孤儿 GC 选项\n\n# 返回值\n- `Result<Json<ApiResponse<OverlayWritebackResult>>, ApiError>`：批量回写结果",
+        "operationId": "storage_writeback_overlays",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverlayWritebackInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "批量回写结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OverlayWritebackResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/storage/overview": {
+      "get": {
+        "tags": [
+          "crate::api::storage"
+        ],
+        "summary": "查询「存储与缓存」双分区总览（不可丢 `BlobStore` 真源资产 vs 可重建 LRU 缓存）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<StorageOverview>>, ApiError>`：存储与缓存统计总览",
+        "operationId": "storage_overview",
+        "responses": {
+          "200": {
+            "description": "存储与缓存双分区统计",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_StorageOverview"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/system/config": {
       "get": {
         "tags": [
@@ -4981,6 +5233,61 @@
                   "type": "string"
                 },
                 "description": "已固定或被排除而跳过的目录名列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_BlobGcResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "孤儿 Blob 清理结果。",
+            "required": [
+              "deleted_blobs",
+              "freed_bytes",
+              "remaining_blobs",
+              "remaining_bytes"
+            ],
+            "properties": {
+              "deleted_blobs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "本次清理删除的孤儿 Blob 数量。",
+                "minimum": 0
+              },
+              "freed_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "本次释放的磁盘字节数。",
+                "minimum": 0
+              },
+              "remaining_blobs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "清理后剩余有效 Blob 数量。",
+                "minimum": 0
+              },
+              "remaining_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "清理后剩余有效 Blob 总字节数。",
+                "minimum": 0
               }
             }
           },
@@ -6786,6 +7093,73 @@
           }
         }
       },
+      "ApiResponse_OverlayWritebackResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "批量回写本地覆盖层的汇总响应。",
+            "required": [
+              "written_songs",
+              "skipped_read_only",
+              "error_count",
+              "gc_deleted_blobs",
+              "gc_freed_bytes",
+              "items"
+            ],
+            "properties": {
+              "error_count": {
+                "type": "integer",
+                "description": "失败数。",
+                "minimum": 0
+              },
+              "gc_deleted_blobs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "若开启自动清理，返回顺手回收的孤儿 Blob 数量。",
+                "minimum": 0
+              },
+              "gc_freed_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "若开启自动清理，返回顺手释放的字节数。",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OverlayWritebackItemResult"
+                },
+                "description": "逐曲目明细。"
+              },
+              "skipped_read_only": {
+                "type": "integer",
+                "description": "因只读保护跳过的曲目数。",
+                "minimum": 0
+              },
+              "written_songs": {
+                "type": "integer",
+                "description": "成功回写并释放覆盖层的曲目数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_PackSidecarsResult": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -7300,6 +7674,52 @@
           }
         }
       },
+      "ApiResponse_PlaylistCoverMutationResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "歌单自定义封面变更响应。",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "cover_blob_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "新的封面 Blob SHA-256（移除后为 `None`）。"
+              },
+              "mime": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "封面 MIME 类型（移除后为 `None`）。"
+              },
+              "name": {
+                "type": "string",
+                "description": "歌单名。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_PlaylistDetailResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -7327,6 +7747,13 @@
                 "type": "integer",
                 "description": "歌曲数。",
                 "minimum": 0
+              },
+              "cover_blob_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "自定义封面 Blob SHA-256。"
               },
               "description": {
                 "type": [
@@ -8239,6 +8666,53 @@
           }
         }
       },
+      "ApiResponse_SongOverlayListResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "只读曲库覆盖层列表响应。",
+            "required": [
+              "total_songs",
+              "read_only_count",
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SongOverlayItem"
+                },
+                "description": "逐曲目覆盖层明细。"
+              },
+              "read_only_count": {
+                "type": "integer",
+                "description": "其中因只读保护暂时不可回写的曲目数。",
+                "minimum": 0
+              },
+              "total_songs": {
+                "type": "integer",
+                "description": "存在覆盖层的曲目总数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_SongPreferenceResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -8448,6 +8922,96 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "累计有效播放次数。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_StorageOverview": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "设置页「存储与缓存」分区总览响应：\n明确区分不可丢的应用真源资产（`data_dir/blobs`）与可重建缓存（`cache_dir`）。",
+            "required": [
+              "blob_backend",
+              "blob_dir",
+              "total_blobs",
+              "total_blob_bytes",
+              "orphan_blobs",
+              "orphan_blob_bytes",
+              "active_overlay_entries",
+              "by_kind",
+              "cover_cache",
+              "transcode_cache"
+            ],
+            "properties": {
+              "active_overlay_entries": {
+                "type": "integer",
+                "format": "int64",
+                "description": "当前生效的只读曲库单曲覆盖层条数（封面 + 歌词）。",
+                "minimum": 0
+              },
+              "blob_backend": {
+                "type": "string",
+                "description": "Blob 存储后端类型（当前为 `fs`）。"
+              },
+              "blob_dir": {
+                "type": "string",
+                "description": "Blob 根目录绝对路径。"
+              },
+              "by_kind": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BlobKindUsage"
+                },
+                "description": "按资产类别拆分的 Blob 占用明细。"
+              },
+              "cover_cache": {
+                "$ref": "#/components/schemas/CacheBucketStats",
+                "description": "封面缩略图与原图可重建缓存统计。"
+              },
+              "orphan_blob_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "孤儿 Blob 可回收字节数。",
+                "minimum": 0
+              },
+              "orphan_blobs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "当前无任何业务引用的孤儿 Blob 数量。",
+                "minimum": 0
+              },
+              "total_blob_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已索引 Blob 总占用字节数。",
+                "minimum": 0
+              },
+              "total_blobs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已索引 Blob 总数。",
+                "minimum": 0
+              },
+              "transcode_cache": {
+                "$ref": "#/components/schemas/CacheBucketStats",
+                "description": "服务端按需转码流式缓存统计。"
               }
             }
           },
@@ -9049,6 +9613,13 @@
                   "type": "integer",
                   "description": "歌曲数。",
                   "minimum": 0
+                },
+                "cover_blob_sha256": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。"
                 },
                 "description": {
                   "type": [
@@ -9691,6 +10262,164 @@
               "type": "string"
             },
             "description": "已固定或被排除而跳过的目录名列表。"
+          }
+        }
+      },
+      "BlobGcResult": {
+        "type": "object",
+        "description": "孤儿 Blob 清理结果。",
+        "required": [
+          "deleted_blobs",
+          "freed_bytes",
+          "remaining_blobs",
+          "remaining_bytes"
+        ],
+        "properties": {
+          "deleted_blobs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本次清理删除的孤儿 Blob 数量。",
+            "minimum": 0
+          },
+          "freed_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本次释放的磁盘字节数。",
+            "minimum": 0
+          },
+          "remaining_blobs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "清理后剩余有效 Blob 数量。",
+            "minimum": 0
+          },
+          "remaining_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "清理后剩余有效 Blob 总字节数。",
+            "minimum": 0
+          }
+        }
+      },
+      "BlobKind": {
+        "type": "string",
+        "description": "存入 `BlobStore` 的业务资产类别。",
+        "enum": [
+          "artwork_overlay",
+          "lyrics_overlay",
+          "playlist_cover",
+          "custom_font"
+        ]
+      },
+      "BlobKindUsage": {
+        "type": "object",
+        "description": "单类别 Blob 占用统计。",
+        "required": [
+          "kind",
+          "count",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "占用字节数。",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Blob 数量。",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "description": "资产类别（`playlist_cover` / `artwork_overlay` / `lyrics_overlay` / `custom_font`）。"
+          }
+        }
+      },
+      "BlobRecord": {
+        "type": "object",
+        "description": "已索引的一条 Blob 元数据记录。",
+        "required": [
+          "id",
+          "sha256",
+          "storage_key",
+          "kind",
+          "mime",
+          "size_bytes",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "description": "创建时间（RFC3339）。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "自增 ID。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "业务资产类别。"
+          },
+          "mime": {
+            "type": "string",
+            "description": "内容 MIME 类型。"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "内容 SHA-256 十六进制摘要（同时用作强 `ETag`）。"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "字节大小。",
+            "minimum": 0
+          },
+          "storage_key": {
+            "type": "string",
+            "description": "内容寻址存储键（`<sha256前2位>/<sha256>`）。"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "更新时间（RFC3339）。"
+          }
+        }
+      },
+      "CacheBucketStats": {
+        "type": "object",
+        "description": "单个可重建缓存桶占用统计。",
+        "required": [
+          "dir",
+          "file_count",
+          "total_bytes",
+          "max_bytes"
+        ],
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "缓存目录绝对路径。"
+          },
+          "file_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前文件数。",
+            "minimum": 0
+          },
+          "max_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "配置的 LRU 容量上限字节数。",
+            "minimum": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前占用字节数。",
+            "minimum": 0
           }
         }
       },
@@ -11906,6 +12635,116 @@
           }
         }
       },
+      "OverlayWritebackInput": {
+        "type": "object",
+        "description": "批量将本地覆盖层回写进音频本体的请求入参。",
+        "properties": {
+          "gc_orphans": {
+            "type": "boolean",
+            "description": "回写并释放覆盖层后，是否顺手清理因此产生的孤儿 Blob（默认 `true`）。"
+          },
+          "song_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "指定回写的歌曲 ID 列表；留空时处理全部可写曲目的覆盖层。"
+          }
+        }
+      },
+      "OverlayWritebackItemResult": {
+        "type": "object",
+        "description": "单首歌曲覆盖层回写结果。",
+        "required": [
+          "song_id",
+          "title",
+          "status",
+          "wrote_lyrics",
+          "wrote_artwork"
+        ],
+        "properties": {
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "附加说明或错误原因。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "status": {
+            "type": "string",
+            "description": "状态：`written_back` / `skipped_read_only` / `error`。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          },
+          "wrote_artwork": {
+            "type": "boolean",
+            "description": "是否回写了封面。"
+          },
+          "wrote_lyrics": {
+            "type": "boolean",
+            "description": "是否回写了歌词。"
+          }
+        }
+      },
+      "OverlayWritebackResult": {
+        "type": "object",
+        "description": "批量回写本地覆盖层的汇总响应。",
+        "required": [
+          "written_songs",
+          "skipped_read_only",
+          "error_count",
+          "gc_deleted_blobs",
+          "gc_freed_bytes",
+          "items"
+        ],
+        "properties": {
+          "error_count": {
+            "type": "integer",
+            "description": "失败数。",
+            "minimum": 0
+          },
+          "gc_deleted_blobs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "若开启自动清理，返回顺手回收的孤儿 Blob 数量。",
+            "minimum": 0
+          },
+          "gc_freed_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "若开启自动清理，返回顺手释放的字节数。",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverlayWritebackItemResult"
+            },
+            "description": "逐曲目明细。"
+          },
+          "skipped_read_only": {
+            "type": "integer",
+            "description": "因只读保护跳过的曲目数。",
+            "minimum": 0
+          },
+          "written_songs": {
+            "type": "integer",
+            "description": "成功回写并释放覆盖层的曲目数。",
+            "minimum": 0
+          }
+        }
+      },
       "PackSidecarItemResult": {
         "type": "object",
         "description": "单首歌曲的打包执行明细。",
@@ -12553,6 +13392,33 @@
           }
         }
       },
+      "PlaylistCoverMutationResponse": {
+        "type": "object",
+        "description": "歌单自定义封面变更响应。",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "cover_blob_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "新的封面 Blob SHA-256（移除后为 `None`）。"
+          },
+          "mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面 MIME 类型（移除后为 `None`）。"
+          },
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
+          }
+        }
+      },
       "PlaylistCreateRequest": {
         "type": "object",
         "description": "创建歌单请求。",
@@ -12587,6 +13453,13 @@
             "type": "integer",
             "description": "歌曲数。",
             "minimum": 0
+          },
+          "cover_blob_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "自定义封面 Blob SHA-256。"
           },
           "description": {
             "type": [
@@ -13128,6 +14001,13 @@
             "type": "integer",
             "description": "歌曲数。",
             "minimum": 0
+          },
+          "cover_blob_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。"
           },
           "description": {
             "type": [
@@ -14809,6 +15689,106 @@
           }
         }
       },
+      "SongOverlayItem": {
+        "type": "object",
+        "description": "一首存在本地覆盖层（封面和/或歌词）的曲目摘要。",
+        "required": [
+          "song_id",
+          "title",
+          "audio_path",
+          "read_only",
+          "has_lyrics_overlay",
+          "has_artwork_overlay",
+          "updated_at"
+        ],
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺人名。"
+          },
+          "artwork_blob_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "覆盖层封面 Blob SHA-256。"
+          },
+          "audio_path": {
+            "type": "string",
+            "description": "音频文件路径。"
+          },
+          "has_artwork_overlay": {
+            "type": "boolean",
+            "description": "是否存在覆盖层封面。"
+          },
+          "has_lyrics_overlay": {
+            "type": "boolean",
+            "description": "是否存在覆盖层歌词。"
+          },
+          "lyrics_blob_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "覆盖层歌词 Blob SHA-256。"
+          },
+          "lyrics_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "覆盖层歌词格式（如 `lrc` / `ttml`）。"
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "当前是否处于只读保护（只读时无法回写音频本体，需先关闭只读保护）。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "最近更新时间。"
+          }
+        }
+      },
+      "SongOverlayListResponse": {
+        "type": "object",
+        "description": "只读曲库覆盖层列表响应。",
+        "required": [
+          "total_songs",
+          "read_only_count",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SongOverlayItem"
+            },
+            "description": "逐曲目覆盖层明细。"
+          },
+          "read_only_count": {
+            "type": "integer",
+            "description": "其中因只读保护暂时不可回写的曲目数。",
+            "minimum": 0
+          },
+          "total_songs": {
+            "type": "integer",
+            "description": "存在覆盖层的曲目总数。",
+            "minimum": 0
+          }
+        }
+      },
       "SongPreferenceResponse": {
         "type": "object",
         "description": "单曲个人偏好响应。",
@@ -15124,6 +16104,77 @@
           "year",
           "all"
         ]
+      },
+      "StorageOverview": {
+        "type": "object",
+        "description": "设置页「存储与缓存」分区总览响应：\n明确区分不可丢的应用真源资产（`data_dir/blobs`）与可重建缓存（`cache_dir`）。",
+        "required": [
+          "blob_backend",
+          "blob_dir",
+          "total_blobs",
+          "total_blob_bytes",
+          "orphan_blobs",
+          "orphan_blob_bytes",
+          "active_overlay_entries",
+          "by_kind",
+          "cover_cache",
+          "transcode_cache"
+        ],
+        "properties": {
+          "active_overlay_entries": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前生效的只读曲库单曲覆盖层条数（封面 + 歌词）。",
+            "minimum": 0
+          },
+          "blob_backend": {
+            "type": "string",
+            "description": "Blob 存储后端类型（当前为 `fs`）。"
+          },
+          "blob_dir": {
+            "type": "string",
+            "description": "Blob 根目录绝对路径。"
+          },
+          "by_kind": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlobKindUsage"
+            },
+            "description": "按资产类别拆分的 Blob 占用明细。"
+          },
+          "cover_cache": {
+            "$ref": "#/components/schemas/CacheBucketStats",
+            "description": "封面缩略图与原图可重建缓存统计。"
+          },
+          "orphan_blob_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "孤儿 Blob 可回收字节数。",
+            "minimum": 0
+          },
+          "orphan_blobs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "当前无任何业务引用的孤儿 Blob 数量。",
+            "minimum": 0
+          },
+          "total_blob_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已索引 Blob 总占用字节数。",
+            "minimum": 0
+          },
+          "total_blobs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已索引 Blob 总数。",
+            "minimum": 0
+          },
+          "transcode_cache": {
+            "$ref": "#/components/schemas/CacheBucketStats",
+            "description": "服务端按需转码流式缓存统计。"
+          }
+        }
       },
       "StreamFormat": {
         "type": "string",
@@ -15565,6 +16616,26 @@
           "sort_order": {
             "$ref": "#/components/schemas/SortOrder",
             "description": "排序方向。"
+          }
+        }
+      },
+      "UploadPlaylistCoverRequest": {
+        "type": "object",
+        "description": "上传歌单自定义封面请求。",
+        "required": [
+          "cover_base64"
+        ],
+        "properties": {
+          "cover_base64": {
+            "type": "string",
+            "description": "封面图片（支持纯 Base64 或 `data:image/...;base64,...` Data URL，上限 10 MiB）。"
+          },
+          "cover_mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选 MIME 提示。"
           }
         }
       },

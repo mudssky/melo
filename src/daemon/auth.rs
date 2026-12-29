@@ -419,14 +419,23 @@ fn authorize(
         || ticket.is_some_and(|id| sessions.media.valid(id))
 }
 
-/// 媒体票据仅允许 GET/HEAD 两条二进制资源路由，不可用于普通 API 或写操作。
+/// 媒体票据仅允许 GET/HEAD 的只读二进制资源路由（音轨流、歌曲封面、歌单自定义封面），不可用于普通 API 或写操作。
 fn media_query(request: &Request) -> Option<String> {
     if !matches!(*request.method(), Method::GET | Method::HEAD) {
         return None;
     }
-    let path = request.uri().path().strip_prefix("/api/library/songs/")?;
-    let (id, kind) = path.split_once('/')?;
-    if !matches!(kind, "stream" | "artwork") || id.parse::<i64>().is_err() {
+    let path = request.uri().path();
+    let allowed = if let Some(rest) = path.strip_prefix("/api/library/songs/") {
+        rest.split_once('/').is_some_and(|(id, kind)| {
+            matches!(kind, "stream" | "artwork") && id.parse::<i64>().is_ok()
+        })
+    } else if let Some(rest) = path.strip_prefix("/api/playlists/") {
+        rest.strip_suffix("/cover")
+            .is_some_and(|name| !name.is_empty() && !name.contains('/'))
+    } else {
+        false
+    };
+    if !allowed {
         return None;
     }
     extract_query_token(request.uri())

@@ -639,6 +639,33 @@ export function buildSongStreamUrl(
 }
 
 /**
+ * 构造歌单自定义封面图片 URL（附带内容 SHA-256 版本参数以自动穿透缓存，并兼容媒体票据鉴权）。
+ *
+ * # 参数
+ * - `playlistName`：歌单名称
+ * - `sha256`：封面 Blob SHA-256（可选，用于缓存版本戳）
+ *
+ * # 返回值
+ * - `string`：可直接用于 `<img src>` 的完整地址
+ */
+export function buildPlaylistCoverUrl(
+  playlistName: string,
+  sha256?: string | null,
+): string {
+  const base = getApiBaseUrl()
+  const token = currentTicket()
+  const params = new URLSearchParams()
+  if (sha256) {
+    params.set('v', sha256.slice(0, 12))
+  }
+  if (token) {
+    params.set('token', token)
+  }
+  const qs = params.toString()
+  return `${base}/api/playlists/${encodeURIComponent(playlistName)}/cover${qs ? `?${qs}` : ''}`
+}
+
+/**
  * 静默触发服务端低优先级后台预热指定曲目的转码缓存（切下一首时直接命中缓存毫秒起播）。
  *
  * # 参数

@@ -443,6 +443,25 @@ impl Default for CoverSettings {
     }
 }
 
+/// 统一非音轨真源资产 Blob 存储配置（基于 Apache OpenDAL，默认本地 `services-fs`，永不 LRU 淘汰）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BlobStorageSettings {
+    /// 存储后端类型（默认 `fs`；未来按需通过 Cargo feature 扩展 `s3` 等远端后端）。
+    pub backend: String,
+    /// 可选自定义 Blob 根目录；留空时默认位于数据库同级 `blobs/` 目录。
+    pub path: Option<Utf8PathBuf>,
+}
+
+impl Default for BlobStorageSettings {
+    fn default() -> Self {
+        Self {
+            backend: "fs".to_string(),
+            path: None,
+        }
+    }
+}
+
 /// 配置文件中可选声明的初始曲库根目录（daemon 启动时幂等同步进 SQLite `library_roots` 表）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -488,6 +507,8 @@ pub struct LibrarySettings {
     pub lyrics: LibraryLyricsSettings,
     /// 封面 BLOB 缓存配置。
     pub covers: CoverSettings,
+    /// 非音轨真源资产（歌单封面、只读覆盖层封面/歌词、自定义字体）Blob 存储配置。
+    pub blobs: BlobStorageSettings,
 }
 
 impl Default for LibrarySettings {
@@ -502,6 +523,7 @@ impl Default for LibrarySettings {
             browse_allowed_roots: Vec::new(),
             lyrics: LibraryLyricsSettings::default(),
             covers: CoverSettings::default(),
+            blobs: BlobStorageSettings::default(),
         }
     }
 }

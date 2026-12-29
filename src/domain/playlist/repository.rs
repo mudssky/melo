@@ -33,6 +33,8 @@ pub struct StoredPlaylistSummary {
     pub description: Option<String>,
     /// 来源键（`folder` 歌单存 `FolderPlaylistSpec` JSON）。
     pub source_key: Option<String>,
+    /// 自定义封面 Blob SHA-256（位于 `BlobStore`）。
+    pub cover_blob_sha256: Option<String>,
 }
 
 /// 已持久化歌单记录。
@@ -50,6 +52,8 @@ pub struct StoredPlaylist {
     pub description: Option<String>,
     /// 来源键（`folder` 歌单存 `FolderPlaylistSpec` JSON）。
     pub source_key: Option<String>,
+    /// 自定义封面 Blob SHA-256（位于 `BlobStore`）。
+    pub cover_blob_sha256: Option<String>,
 }
 
 /// smart 歌单物化 diff 结果。
@@ -279,7 +283,7 @@ impl PlaylistRepository {
     pub async fn find_by_name(&self, name: &str) -> MeloResult<Option<StoredPlaylist>> {
         let pool = connect(&self.settings).await?;
         let row = sqlx::query(
-            "SELECT id, name, kind, visible, description, source_key FROM playlists WHERE name = ? LIMIT 1",
+            "SELECT id, name, kind, visible, description, source_key, cover_blob_sha256 FROM playlists WHERE name = ? LIMIT 1",
         )
         .bind(name)
         .fetch_optional(&pool)
@@ -294,10 +298,42 @@ impl PlaylistRepository {
                 visible: row.try_get("visible")?,
                 description: row.try_get("description")?,
                 source_key: row.try_get("source_key")?,
+                cover_blob_sha256: row.try_get("cover_blob_sha256")?,
             })
         })
         .transpose()
         .map_err(|err: sqlx::Error| MeloError::Message(err.to_string()))
+    }
+
+    /// 设置或清空指定歌单的自定义封面 Blob 引用（返回更新前的旧 SHA-256）。
+    pub async fn set_cover_blob(
+        &self,
+        name: &str,
+        cover_blob_sha256: Option<&str>,
+    ) -> MeloResult<Option<String>> {
+        let pool = connect(&self.settings).await?;
+        let existing =
+            sqlx::query("SELECT id, cover_blob_sha256 FROM playlists WHERE name = ? LIMIT 1")
+                .bind(name)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?
+                .ok_or_else(|| MeloError::Message("playlist_not_found".to_string()))?;
+        let playlist_id: i64 = existing
+            .try_get("id")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let prev_sha: Option<String> = existing
+            .try_get("cover_blob_sha256")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        sqlx::query("UPDATE playlists SET cover_blob_sha256 = ?, updated_at = ? WHERE id = ?")
+            .bind(cover_blob_sha256)
+            .bind(crate::core::db::now_text())
+            .bind(playlist_id)
+            .execute(&pool)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(prev_sha)
     }
 
     /// 列出静态歌单摘要。
@@ -332,6 +368,7 @@ impl PlaylistRepository {
         let rows = sqlx::query(
             "SELECT playlists.name AS name, playlists.kind AS kind,
                     playlists.description AS description, playlists.source_key AS source_key,
+                    playlists.cover_blob_sha256 AS cover_blob_sha256,
                     COUNT(playlist_entries.id) AS count
              FROM playlists
              LEFT JOIN playlist_entries ON playlist_entries.playlist_id = playlists.id
@@ -351,6 +388,7 @@ impl PlaylistRepository {
                     count: row.try_get::<i64, _>("count")? as usize,
                     description: row.try_get("description")?,
                     source_key: row.try_get("source_key")?,
+                    cover_blob_sha256: row.try_get("cover_blob_sha256")?,
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -524,6 +562,7 @@ impl PlaylistRepository {
             visible,
             description: None,
             source_key: Some(source_key.to_string()),
+            cover_blob_sha256: None,
         })
     }
 
