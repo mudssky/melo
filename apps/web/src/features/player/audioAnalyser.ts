@@ -13,15 +13,48 @@ interface AnalyserBinding {
 }
 
 let currentAudioElement: HTMLAudioElement | null = null
+let currentStreamOffsetGetter: (() => number) | null = null
 let binding: AnalyserBinding | null = null
 
 /**
- * 注册当前全局 `<audio>` 宿主元素（由 `AudioPlaybackBridge` 调用）。
+ * 注册当前全局 `<audio>` 宿主元素及服务端偏移读取器（由 `AudioPlaybackBridge` 调用）。
+ *
+ * # 参数
+ * - `el`：隐藏的 `<audio>` 元素
+ * - `offsetGetter`：可选服务端起播偏移读取器（秒）
+ *
+ * # 返回值
+ * - `void`
  */
 export function registerAudioElementForSpectrum(
   el: HTMLAudioElement | null,
+  offsetGetter?: (() => number) | null,
 ): void {
   currentAudioElement = el
+  currentStreamOffsetGetter = offsetGetter ?? null
+}
+
+/**
+ * 读取当前 60fps 毫秒级精确播放秒数（供逐字卡拉 OK 歌词动画使用，避免 `<audio>` `timeupdate` 每 250ms 一跳的卡顿）。
+ *
+ * # 参数
+ * - `fallbackSeconds`：未加载本地 `<audio>` 或 Daemon 模式时的回退秒数
+ *
+ * # 返回值
+ * - `number`：当前实时播放秒数
+ */
+export function getLivePlaybackSeconds(fallbackSeconds: number): number {
+  const el = currentAudioElement
+  if (
+    el &&
+    !el.paused &&
+    el.readyState >= 1 &&
+    Number.isFinite(el.currentTime)
+  ) {
+    const offset = currentStreamOffsetGetter?.() ?? 0
+    return Math.max(0, offset + el.currentTime)
+  }
+  return Math.max(0, fallbackSeconds)
 }
 
 /**

@@ -32,7 +32,7 @@ import {
   useAnimatedPresence,
 } from '../../components/MotionPrimitives'
 import { formatDuration } from '../../lib/format'
-import { findActiveLyricIndex, parseRawLrc } from '../../lib/lyrics'
+import { findActiveLyricIndex, parseRichLyrics } from '../../lib/lyrics'
 import {
   FavoriteButton,
   HalfStarRating,
@@ -40,6 +40,7 @@ import {
 } from '../library/PreferenceControls'
 import type { TagEditTarget } from '../library/TagEditorDrawer'
 import { SKIN_PRESETS, useSkinStore } from '../theme/skinStore'
+import { AnimatedLyricLine, useLivePlaybackTime } from './AnimatedLyricLine'
 import { AudioSpectrumCanvas } from './AudioSpectrumCanvas'
 import {
   type CoverPalette,
@@ -167,18 +168,29 @@ export function ImmersivePlayer({
 
   const timedLines = useMemo(() => {
     if (!lyricsData) return []
-    if (lyricsData.timed && lyricsData.timed.length > 0) {
-      return lyricsData.timed.map((line) => ({
-        timestampSeconds: line.timestamp_seconds,
-        text: line.text,
-      }))
-    }
-    return parseRawLrc(lyricsData.plain ?? lyricsData.lyrics)
-  }, [lyricsData])
+    const fallbackTimed =
+      lyricsData.timed && lyricsData.timed.length > 0
+        ? lyricsData.timed.map((line) => ({
+            timestampSeconds: line.timestamp_seconds,
+            text: line.text,
+          }))
+        : null
+    return parseRichLyrics(
+      lyricsData.lyrics ?? lyricsData.plain,
+      fallbackTimed,
+      durationSeconds || current?.durationSeconds,
+    )
+  }, [lyricsData, durationSeconds, current?.durationSeconds])
+
+  const liveTimeSeconds = useLivePlaybackTime(
+    open && timedLines.length > 0,
+    isPlaying,
+    positionSeconds,
+  )
 
   const activeLyricIdx = useMemo(
-    () => findActiveLyricIndex(timedLines, positionSeconds),
-    [timedLines, positionSeconds],
+    () => findActiveLyricIndex(timedLines, liveTimeSeconds),
+    [timedLines, liveTimeSeconds],
   )
 
   useEffect(() => {
@@ -452,16 +464,16 @@ export function ImmersivePlayer({
                     backdropFilter: 'blur(20px)',
                   }}
                 >
-                  {/* 内凹唱片槽（盘心略偏左 45.83%，为右侧唱臂与摆动轨道留出舒展空间） */}
+                  {/* 浅斜坡温润唱片盘托（柔和浅碟弧面，避免生硬深坑感） */}
                   <div
                     className="absolute top-1/2 left-[45.83%] flex h-[84.9%] w-[84.9%] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
                     style={{
                       background: isLightSurface
-                        ? 'rgba(241, 244, 249, 0.88)'
-                        : 'rgba(12, 15, 20, 0.7)',
+                        ? 'radial-gradient(circle at 46% 44%, rgba(255, 255, 255, 0.96) 0%, rgba(244, 247, 252, 0.88) 72%, rgba(232, 237, 246, 0.72) 92%, rgba(255, 255, 255, 0.94) 100%)'
+                        : 'radial-gradient(circle at 46% 44%, rgba(30, 35, 44, 0.78) 0%, rgba(19, 23, 30, 0.84) 80%, rgba(255, 255, 255, 0.05) 100%)',
                       boxShadow: isLightSurface
-                        ? 'inset 0 2px 8px rgba(15, 23, 42, 0.08)'
-                        : 'inset 0 2px 10px rgba(0, 0, 0, 0.5)',
+                        ? 'inset 0 1px 3px rgba(15, 23, 42, 0.045), inset 0 -1px 2px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(15, 23, 42, 0.03)'
+                        : 'inset 0 1px 4px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.06)',
                     }}
                   >
                     {/* 宽环无黑孔旋转彩胶/黑胶圆盘（中央封面占 57%，外环留出宽阔饱满的彩胶音轨） */}
@@ -763,32 +775,35 @@ export function ImmersivePlayer({
                       ref={active ? activeLineRef : null}
                       type="button"
                       onClick={() => seekTo(line.timestampSeconds)}
-                      className={`group flex w-full min-w-0 items-center gap-3 pr-1 transition-all duration-300 ${
+                      className={`group flex w-full min-w-0 items-center gap-3 pr-1 transition-[font-size,filter,opacity] duration-300 ${
                         effectiveLyricsAlign === 'center'
                           ? 'justify-center text-center'
                           : 'justify-between text-left'
                       }`}
                       style={{
                         fontSize: active
-                          ? effectiveLyricsMotion === 'glow'
-                            ? '22px'
-                            : '20px'
+                          ? effectiveLyricsMotion === 'simple'
+                            ? '20px'
+                            : '22px'
                           : '16px',
                         fontWeight: active ? 600 : 400,
-                        color: active ? accentColor : fgMuted,
                         filter:
                           blurPx > 0
                             ? `blur(${blurPx.toFixed(1)}px)`
                             : undefined,
-                        textShadow:
-                          active && effectiveLyricsMotion === 'glow'
-                            ? `0 0 18px ${accentColor}44`
-                            : undefined,
                       }}
                     >
-                      <span className="min-w-0 break-words leading-snug">
-                        {line.text}
-                      </span>
+                      <AnimatedLyricLine
+                        line={line}
+                        active={active}
+                        liveTimeSeconds={liveTimeSeconds}
+                        motion={effectiveLyricsMotion}
+                        accentColor={accentColor}
+                        unplayedColor={fgPrimary}
+                        inactiveColor={fgMuted}
+                        translationColor={fgSecondary}
+                        align={effectiveLyricsAlign}
+                      />
                       {effectiveLyricsAlign === 'left' && (
                         <span
                           className="font-mono-num shrink-0 whitespace-nowrap text-[11px] opacity-0 transition group-hover:opacity-100"

@@ -49,6 +49,7 @@ import { useSkinStore } from './features/theme/skinStore'
 
 const SIDEBAR_COLLAPSED_KEY = 'melo.v2.sidebarCollapsed'
 const SIDEBAR_PLAYLISTS_OPEN_KEY = 'melo.v2.sidebarPlaylistsOpen'
+const ACTIVE_SECTION_KEY = 'melo.v2.activeSection'
 
 const VIEW_TITLES: Record<NavSection, string> = {
   library: '全部歌曲',
@@ -57,6 +58,22 @@ const VIEW_TITLES: Record<NavSection, string> = {
   playlists: '我的歌单',
   plugins: '插件',
   audio: '设置',
+}
+
+function readInitialSection(): NavSection {
+  if (typeof window === 'undefined') return 'library'
+  const saved = window.localStorage.getItem(ACTIVE_SECTION_KEY)
+  if (
+    saved === 'library' ||
+    saved === 'favorites' ||
+    saved === 'albums' ||
+    saved === 'playlists' ||
+    saved === 'plugins' ||
+    saved === 'audio'
+  ) {
+    return saved
+  }
+  return 'library'
 }
 
 function readInitialSidebarCollapsed(): boolean {
@@ -103,7 +120,7 @@ export function App() {
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
 
-  const [section, setSection] = useState<NavSection>('library')
+  const [section, setSection] = useState<NavSection>(readInitialSection)
   const [activePlaylist, setActivePlaylist] = useState<PlaylistTarget | null>(
     null,
   )
@@ -149,6 +166,9 @@ export function App() {
 
   const navigateSection = useCallback((next: NavSection) => {
     setSection(next)
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(ACTIVE_SECTION_KEY, next)
+    }
     if (next === 'playlists') {
       setActivePlaylist(null)
     }
@@ -159,6 +179,9 @@ export function App() {
 
   const openPlaylistDirect = useCallback((target: PlaylistTarget) => {
     setSection('playlists')
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(ACTIVE_SECTION_KEY, 'playlists')
+    }
     setActivePlaylist(target)
   }, [])
 

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { findActiveLyricIndex, parseRawLrc } from './lyrics'
+import {
+  computeWordProgress,
+  findActiveLyricIndex,
+  parseRawLrc,
+  parseRichLyrics,
+} from './lyrics'
 
-describe('lyrics 时间轴解析与同步定位', () => {
+describe('lyrics 时间轴解析与逐字进度计算', () => {
   it('按时间升序解析标准 LRC 文本并忽略空行', () => {
     const parsed = parseRawLrc(
       '[01:02.40]第二句\n[00:14.20]第一句\n[00:20.00]   \n普通文本',
@@ -20,5 +25,43 @@ describe('lyrics 时间轴解析与同步定位', () => {
     expect(findActiveLyricIndex(lines, 5)).toBe(0)
     expect(findActiveLyricIndex(lines, 34)).toBe(2)
     expect(findActiveLyricIndex([], 10)).toBe(-1)
+  })
+
+  it('通过 AMLL 解析增强型逐字 LRC 并保留真实逐字时间轴', () => {
+    const elrc =
+      '[00:10.00]<00:10.00>是<00:10.40>不<00:10.80>是<00:11.20>我<00:11.60>正<00:12.00>好<00:12.60>'
+    const lines = parseRichLyrics(elrc)
+    expect(lines).toHaveLength(1)
+    const first = lines[0]
+    expect(first?.isWordSynced).toBe(true)
+    expect(first?.text).toBe('是不是我正好')
+    expect(first?.words.length).toBeGreaterThanOrEqual(6)
+    expect(first?.words[0]?.startTime).toBeCloseTo(10.0, 2)
+    expect(first?.words[1]?.startTime).toBeCloseTo(10.4, 2)
+  })
+
+  it('普通行级 LRC 自动估算平滑逐字区间并合并同时间戳翻译行', () => {
+    const lrc = [
+      '[00:10.00]Hello world',
+      '[00:10.00]你好世界',
+      '[00:30.00]下一句歌词',
+    ].join('\n')
+    const lines = parseRichLyrics(lrc)
+    expect(lines).toHaveLength(2)
+    expect(lines[0]?.text).toBe('Hello world')
+    expect(lines[0]?.translatedText).toBe('你好世界')
+    expect(lines[0]?.isWordSynced).toBe(false)
+    expect(lines[0]?.words.length).toBeGreaterThanOrEqual(2)
+    // 即使与下一句间隔 20 秒（大间奏），估算扫字也不会被拉长到 20 秒
+    expect((lines[0]?.endTime ?? 99) - (lines[0]?.startTime ?? 0)).toBeLessThan(
+      6,
+    )
+  })
+
+  it('准确计算逐字覆盖进度（0..1）', () => {
+    const word = { word: '光', startTime: 10, endTime: 12 }
+    expect(computeWordProgress(word, 9.5)).toBe(0)
+    expect(computeWordProgress(word, 11)).toBeCloseTo(0.5, 4)
+    expect(computeWordProgress(word, 12.2)).toBe(1)
   })
 })

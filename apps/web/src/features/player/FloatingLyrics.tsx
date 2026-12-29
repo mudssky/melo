@@ -3,7 +3,8 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createApiClient, unwrapApiData } from '../../api/client'
-import { parseRawLrc } from '../../lib/lyrics'
+import { findActiveLyricIndex, parseRichLyrics } from '../../lib/lyrics'
+import { useLivePlaybackTime } from './AnimatedLyricLine'
 import {
   clampFloatingPosition,
   clampFloatingSize,
@@ -220,25 +221,42 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
   })
 
   const timedLines = useMemo(() => {
-    if (lyricsData?.timed && lyricsData.timed.length > 0) {
-      return lyricsData.timed.map((line) => ({
-        timestampSeconds: line.timestamp_seconds,
-        text: line.text,
-      }))
-    }
-    return parseRawLrc(lyricsData?.plain ?? lyricsData?.lyrics)
-  }, [lyricsData])
+    const fallbackTimed =
+      lyricsData?.timed && lyricsData.timed.length > 0
+        ? lyricsData.timed.map((line) => ({
+            timestampSeconds: line.timestamp_seconds,
+            text: line.text,
+          }))
+        : null
+    return parseRichLyrics(
+      lyricsData?.lyrics ?? lyricsData?.plain,
+      fallbackTimed,
+      current?.durationSeconds,
+    )
+  }, [lyricsData, current?.durationSeconds])
+
+  const liveTimeSeconds = useLivePlaybackTime(
+    open && (!immersiveOpen || pipWindow != null) && timedLines.length > 0,
+    isPlaying,
+    positionSeconds,
+  )
+
+  const activeRichLine = useMemo(() => {
+    if (timedLines.length === 0) return null
+    const idx = findActiveLyricIndex(timedLines, liveTimeSeconds)
+    return idx >= 0 ? (timedLines[idx] ?? null) : null
+  }, [timedLines, liveTimeSeconds])
 
   const resolvedLyrics = useMemo(
     () =>
       resolveFloatingLyricPair(
         timedLines,
         lyricsData?.plain ?? lyricsData?.lyrics,
-        positionSeconds,
+        liveTimeSeconds,
         current?.title,
         current?.artist,
       ),
-    [timedLines, lyricsData, positionSeconds, current?.title, current?.artist],
+    [timedLines, lyricsData, liveTimeSeconds, current?.title, current?.artist],
   )
 
   const updatePrefs = useCallback((patch: Partial<FloatingPrefs>) => {
@@ -421,6 +439,8 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     artist: current?.artist,
     isPlaying,
     lyrics: resolvedLyrics,
+    activeRichLine,
+    liveTimeSeconds,
     fontSize: prefs.fontSize,
     twoLine: prefs.twoLine,
     locked: prefs.locked,

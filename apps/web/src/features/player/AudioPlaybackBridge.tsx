@@ -468,10 +468,13 @@ export function AudioPlaybackBridge() {
     }
   }, [currentTrack, isPlaying, positionSeconds, durationSeconds])
 
-  // 注册全局 <audio> 宿主给实时音频频谱分析器（惰性绑定，未开频谱零开销）
+  // 注册全局 <audio> 宿主与流偏移给频谱分析器及 60fps 逐字歌词时钟（惰性绑定，零额外开销）
   useEffect(() => {
-    registerAudioElementForSpectrum(audioRef.current)
-    return () => registerAudioElementForSpectrum(null)
+    registerAudioElementForSpectrum(
+      audioRef.current,
+      () => streamOffsetRef.current,
+    )
+    return () => registerAudioElementForSpectrum(null, null)
   }, [])
 
   return (

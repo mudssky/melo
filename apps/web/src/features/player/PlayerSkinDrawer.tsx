@@ -423,8 +423,10 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
               <div className="grid grid-cols-2 gap-2.5">
                 {(
                   [
-                    ['glow', '轻盈渐变', '高亮柔光与平滑聚焦'],
-                    ['simple', '简约', '利落变色无额外特效'],
+                    ['glow', '轻盈渐变', '逐字柔滑羽化扫色与轻浮光'],
+                    ['bounce', '逐字微弹', '唱到即轻弹上浮，律动感十足'],
+                    ['fade', '柔光渐显', '整行柔和跨色渐变与柔光呼吸'],
+                    ['simple', '简约', '利落纯色切换，无额外特效'],
                   ] as const
                 ).map(([motion, label, hint]) => {
                   const selected = lyricsMotion === motion

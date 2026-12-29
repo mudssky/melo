@@ -94,6 +94,7 @@ describe('playerStore 播放列表与双出声通道模型', () => {
     store.setVolume(64)
     store.cycleRepeatMode()
     store.seekTo(73.4)
+    store.setImmersiveOpen(true)
 
     const restored = loadPersistedPlayerSession()
     expect(restored.playlistLabel).toBe('歌单 · 通勤')
@@ -102,6 +103,7 @@ describe('playerStore 播放列表与双出声通道模型', () => {
     expect(restored.positionSeconds).toBeCloseTo(73.4, 1)
     expect(restored.volume).toBe(64)
     expect(restored.repeatMode).toBe('one')
+    expect(restored.immersiveOpen).toBe(true)
   })
 
   it('非法或越界的本地存储快照会安全夹紧而不崩溃', () => {
@@ -114,6 +116,7 @@ describe('playerStore 播放列表与双出声通道模型', () => {
       volume: 150,
       muted: true,
       repeatMode: 'shuffle',
+      immersiveOpen: true,
     })
     const restored = loadPersistedPlayerSession()
     expect(restored.currentIndex).toBe(0)

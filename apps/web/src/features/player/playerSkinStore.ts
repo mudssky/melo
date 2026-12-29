@@ -10,8 +10,8 @@ export type PlayerBgTone = 'light' | 'dark'
 /** 封面与歌词版式对齐。 */
 export type PlayerLyricsAlign = 'left' | 'center'
 
-/** 歌词高亮动效风格。 */
-export type PlayerLyricsMotion = 'glow' | 'simple'
+/** 歌词高亮动效风格（逐字轻盈渐变 / 逐字微弹 / 柔光渐显 / 简约）。 */
+export type PlayerLyricsMotion = 'glow' | 'bounce' | 'fade' | 'simple'
 
 /** 实时音频频谱样式（对齐参考图 5 档）。 */
 export type SpectrumStyle = 'none' | 'bars' | 'wave' | 'fine-bars' | 'hills'
@@ -152,7 +152,10 @@ function loadPersisted(): PersistedPlayerSkin {
           ? parsed.lyricsAlign
           : DEFAULT_CONFIG.lyricsAlign,
       lyricsMotion:
-        parsed.lyricsMotion === 'glow' || parsed.lyricsMotion === 'simple'
+        parsed.lyricsMotion === 'glow' ||
+        parsed.lyricsMotion === 'bounce' ||
+        parsed.lyricsMotion === 'fade' ||
+        parsed.lyricsMotion === 'simple'
           ? parsed.lyricsMotion
           : DEFAULT_CONFIG.lyricsMotion,
       lyricsBlur:

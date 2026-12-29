@@ -85,7 +85,7 @@ const PLAYER_SESSION_STORAGE_KEY = 'melo.v2.playerSession'
 const CLOCK_PERSIST_INTERVAL_MS = 1500
 const FALLBACK_WINDOW_RADIUS = 200
 
-/** 持久化到 localStorage 的播放现场快照（刷新后不丢当前歌单、曲目、进度、音量与循环模式）。 */
+/** 持久化到 localStorage 的播放现场快照（刷新后不丢当前歌单、曲目、进度、音量、循环模式与沉浸播放页开关）。 */
 export interface PersistedPlayerSession {
   playlistLabel: string
   tracks: PlayableTrack[]
@@ -95,6 +95,7 @@ export interface PersistedPlayerSession {
   volume: number
   muted: boolean
   repeatMode: RepeatMode
+  immersiveOpen: boolean
 }
 
 const DEFAULT_SESSION: PersistedPlayerSession = {
@@ -106,6 +107,7 @@ const DEFAULT_SESSION: PersistedPlayerSession = {
   volume: 82,
   muted: false,
   repeatMode: 'list',
+  immersiveOpen: false,
 }
 
 function sanitizeTrack(raw: unknown): PlayableTrack | null {
@@ -202,6 +204,10 @@ export function loadPersistedPlayerSession(): PersistedPlayerSession {
       volume,
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : false,
       repeatMode,
+      immersiveOpen:
+        currentIndex >= 0 && typeof parsed.immersiveOpen === 'boolean'
+          ? parsed.immersiveOpen
+          : false,
     }
   } catch {
     return DEFAULT_SESSION
@@ -230,6 +236,7 @@ export function savePersistedPlayerSession(
     volume: session.volume,
     muted: session.muted,
     repeatMode: session.repeatMode,
+    immersiveOpen: session.currentIndex >= 0 ? session.immersiveOpen : false,
   }
   try {
     window.localStorage.setItem(
@@ -322,6 +329,7 @@ function snapshotFromState(state: PlayerStoreState): PersistedPlayerSession {
     volume: state.volume,
     muted: state.muted,
     repeatMode: state.repeatMode,
+    immersiveOpen: state.immersiveOpen,
   }
 }
 
@@ -346,7 +354,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     muted: initialSession.muted,
     repeatMode: initialSession.repeatMode,
     seekRequest: null,
-    immersiveOpen: false,
+    immersiveOpen: initialSession.immersiveOpen,
     playlistDrawerOpen: false,
     floatingLyricsOpen: resolveInitialFloatingLyricsOpen(),
 
@@ -572,7 +580,10 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       persistNow()
     },
 
-    setImmersiveOpen: (immersiveOpen) => set({ immersiveOpen }),
+    setImmersiveOpen: (immersiveOpen) => {
+      set({ immersiveOpen })
+      persistNow()
+    },
     setPlaylistDrawerOpen: (playlistDrawerOpen) => set({ playlistDrawerOpen }),
     setFloatingLyricsOpen: (floatingLyricsOpen) => {
       set({ floatingLyricsOpen })

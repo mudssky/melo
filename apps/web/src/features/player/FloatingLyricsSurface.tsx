@@ -13,7 +13,12 @@ import {
   X,
 } from 'lucide-react'
 import type React from 'react'
-import { findActiveLyricIndex, type TimedLyricLine } from '../../lib/lyrics'
+import {
+  findActiveLyricIndex,
+  type RichLyricLine,
+  type TimedLyricLine,
+} from '../../lib/lyrics'
+import { AnimatedLyricLine } from './AnimatedLyricLine'
 
 /** 悬浮歌词字号档位。 */
 export type FloatingLyricsFontSize = 'sm' | 'md' | 'lg'
@@ -163,6 +168,10 @@ export interface FloatingLyricsSurfaceProps {
   isPlaying: boolean
   /** 解析好的主/副歌词行。 */
   lyrics: ResolvedFloatingLyrics
+  /** 可选当前富歌词行（传入时在悬浮条上同步开启 60fps 逐字柔滑扫色）。 */
+  activeRichLine?: RichLyricLine | null
+  /** 当前 60fps 实时播放秒数（配合 `activeRichLine` 使用）。 */
+  liveTimeSeconds?: number
   /** 字号档位。 */
   fontSize: FloatingLyricsFontSize
   /** 是否双行展示（关闭则为极简单行）。 */
@@ -201,6 +210,8 @@ export function FloatingLyricsSurface({
   artist,
   isPlaying,
   lyrics,
+  activeRichLine,
+  liveTimeSeconds = 0,
   fontSize,
   twoLine,
   locked,
@@ -410,7 +421,20 @@ export function FloatingLyricsSurface({
             textShadow: '0 2px 10px rgba(0, 0, 0, 0.55)',
           }}
         >
-          {lyrics.primary}
+          {activeRichLine && lyrics.synced ? (
+            <AnimatedLyricLine
+              line={{ ...activeRichLine, translatedText: undefined }}
+              active
+              liveTimeSeconds={liveTimeSeconds}
+              motion="glow"
+              accentColor="#ffd87a"
+              unplayedColor="rgba(255, 255, 255, 0.56)"
+              inactiveColor="rgba(255, 255, 255, 0.5)"
+              align="center"
+            />
+          ) : (
+            lyrics.primary
+          )}
         </div>
         {twoLine && lyrics.secondary && (
           <div
