@@ -23,6 +23,8 @@ cors_origins = []
 # 是否启用 HTTP/WS 单 Bearer Token 鉴权（本机开发默认 false；非 loopback 监听强制要求 true）。
 enabled = false
 # 静态 Bearer Token；也可通过环境变量 MELO_API_TOKEN 注入（非空时自动启用鉴权）。
+# 静态 token 不再接受 URL 传递；同源浏览器使用服务端会话，重启后需重新登录。
+# 远端媒体和 WS 可通过 Bearer GET /api/auth/status 获取 30 分钟有效的 x-melo-media-ticket。
 token = ""
 
 [logging]
@@ -46,7 +48,7 @@ allow_runtime_level_override = true
 backend = "auto"
 # 默认音量（0-100）。
 volume = 100
-# 是否开启独占 / Bit-Perfect 输出模式（绕过系统软件混音与软件音量衰减）。
+# 申请独占输出；当前 CPAL 不保证独占，实际状态以 exclusive_active 为准，静音始终有效。
 exclusive_mode = false
 # 可选输出设备名称/ID；留空使用系统默认设备。
 # output_device = ""
@@ -82,7 +84,7 @@ browse_allowed_roots = []
 # read_only = true
 
 [library.covers]
-# 封面缓存体积上限（默认 512 MiB）。
+# 封面缓存体积上限（默认 512 MiB）。自定义 path 下仅管理 melo-covers-v1 子目录。
 max_bytes = 536870912
 
 [library.lyrics]
@@ -119,6 +121,7 @@ dirs = ["plugins"]
 max_memory_bytes = 16777216
 max_stack_bytes = 524288
 timeout_ms = 10000
+# 仅管理 .melo-streams-v1 子目录，最多 2 GiB，缓存保留 7 天。
 stream_cache_dir = "cache/streams"
-# 一键收入本地曲库的默认目标目录（留空则使用配置目录下的 downloads）。
+# 一键收入可信根目录（留空使用数据库目录下的 downloads），API 只能指定其下的子目录。
 # import_target_dir = "/mnt/data/MusicLibrary/Downloads"

@@ -58,13 +58,9 @@ fn http_to_ws_conversion() {
 }
 
 #[test]
-fn build_ws_url_includes_path_and_token() {
-    let url = build_ws_url(
-        "http://127.0.0.1:9",
-        WatchEventKind::Library,
-        Some("secret"),
-    );
-    assert_eq!(url, "ws://127.0.0.1:9/api/ws/library?token=secret");
+fn build_ws_url_excludes_credentials() {
+    let url = build_ws_url("http://127.0.0.1:9", WatchEventKind::Library);
+    assert_eq!(url, "ws://127.0.0.1:9/api/ws/library");
 }
 
 #[test]

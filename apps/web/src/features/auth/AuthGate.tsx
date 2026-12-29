@@ -1,7 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRound, Lock, ShieldCheck } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
-import { createApiClient, setApiToken, unwrapApiData } from '../../api/client'
+import {
+  createApiClient,
+  getApiBaseUrl,
+  getApiToken,
+  setLoginToken,
+  unwrapApiData,
+} from '../../api/client'
 
 interface AuthGateProps {
   children: ReactNode
@@ -35,6 +41,7 @@ export function AuthGate({ children, onAuthenticated }: AuthGateProps) {
       return unwrapApiData(resp)
     },
     retry: false,
+    refetchInterval: () => (getApiToken() ? 20 * 60_000 : false),
   })
 
   const loginMutation = useMutation({
@@ -45,9 +52,12 @@ export function AuthGate({ children, onAuthenticated }: AuthGateProps) {
       })
       return unwrapApiData(resp)
     },
-    onSuccess: () => {
-      // 清除可能残留的旧 localStorage 明文 token，统一改走 HttpOnly Cookie
-      setApiToken('')
+    onSuccess: (_, rawToken) => {
+      // 仅同源登录依赖 HttpOnly Cookie；跨站连接仍需显式 Bearer。
+      const remote =
+        new URL(getApiBaseUrl() || '/', window.location.href).origin !==
+        window.location.origin
+      setLoginToken(remote ? rawToken : '')
       setToken('')
       setErrorMsg(null)
       void queryClient.invalidateQueries()

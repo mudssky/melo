@@ -114,23 +114,9 @@ pub fn http_base_to_ws_base(base_url: &str) -> String {
     }
 }
 
-/// 组装完整 WS URL（可选 `?token=`）。
-///
-/// # 参数
-/// - `base_url`：HTTP base
-/// - `kind`：事件种类
-/// - `token`：可选鉴权 token
-///
-/// # 返回值
-/// - `String`：可连接的 WS URL
-pub fn build_ws_url(base_url: &str, kind: WatchEventKind, token: Option<&str>) -> String {
-    let mut url = format!("{}{}", http_base_to_ws_base(base_url), kind.ws_path());
-    if let Some(token) = token.map(str::trim).filter(|t| !t.is_empty()) {
-        // 简单 query；token 一般无空格
-        url.push_str("?token=");
-        url.push_str(token);
-    }
-    url
+/// 构造无凭证的订阅 URL。敏感令牌只随握手请求头发送。
+pub fn build_ws_url(base_url: &str, kind: WatchEventKind) -> String {
+    format!("{}{}", http_base_to_ws_base(base_url), kind.ws_path())
 }
 
 /// 包装一行 NDJSON 事件（stream 模式：不走 emit_success 数组 envelope）。
@@ -189,9 +175,10 @@ pub async fn run_watch_with_base(
 
     for kind in kinds.iter().copied() {
         let tx = tx.clone();
-        let url = build_ws_url(base_url, kind, token);
+        let url = build_ws_url(base_url, kind);
+        let token = token.map(str::to_owned);
         tokio::spawn(async move {
-            if let Err(err) = pump_stream(url, kind, tx.clone()).await {
+            if let Err(err) = pump_stream(url, token, kind, tx.clone()).await {
                 let _ = tx.send(Err(err)).await;
             }
         });
@@ -244,10 +231,21 @@ pub async fn run_watch_with_base(
 /// - `MeloResult<()>`：连接/读循环结果
 async fn pump_stream(
     url: String,
+    token: Option<String>,
     kind: WatchEventKind,
     tx: mpsc::Sender<MeloResult<(WatchEventKind, Value)>>,
 ) -> MeloResult<()> {
-    let (stream, _response) = connect_async(&url)
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = url
+        .into_client_request()
+        .map_err(|e| MeloError::Message(e.to_string()))?;
+    if let Some(token) = token.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        let mut value = axum::http::HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| MeloError::Message("invalid_authorization_header".into()))?;
+        value.set_sensitive(true);
+        request.headers_mut().insert("authorization", value);
+    }
+    let (stream, _response) = connect_async(request)
         .await
         .map_err(|err| MeloError::Message(format!("watch_connect_failed:{err}")))?;
     let mut stream = stream;

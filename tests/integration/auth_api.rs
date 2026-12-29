@@ -169,10 +169,23 @@ async fn ws_rejects_missing_credentials_without_first_frame() {
 }
 
 #[tokio::test]
-async fn ws_accepts_query_token() {
+async fn ws_accepts_media_ticket_but_not_static_query_token() {
     let app = test_router_with_settings(settings_with_auth("ws-secret")).await;
     let base_url = spawn_test_server(app).await;
-    let ws_url = base_url.replace("http://", "ws://") + "/api/ws/library?token=ws-secret";
+    let status = reqwest::Client::new()
+        .get(format!("{base_url}/api/auth/status"))
+        .bearer_auth("ws-secret")
+        .send()
+        .await
+        .unwrap();
+    let ticket = status.headers()["x-melo-media-ticket"].to_str().unwrap();
+    let endpoint = base_url.replace("http://", "ws://") + "/api/ws/library";
+    assert!(
+        connect_async(format!("{endpoint}?token=ws-secret"))
+            .await
+            .is_err()
+    );
+    let ws_url = format!("{endpoint}?token={ticket}");
 
     let (stream, response) = connect_async(&ws_url)
         .await

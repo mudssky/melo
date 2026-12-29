@@ -9,11 +9,9 @@ use crate::api::error::ApiError;
 use crate::api::response::ApiResponse;
 use crate::daemon::app::AppState;
 use crate::daemon::auth::{
-    SESSION_COOKIE_NAME, derive_session_cookie_value, is_authorized, token_matches,
+    MEDIA_TICKET_HEADER, SESSION_COOKIE_NAME, SESSION_MAX_AGE_SECS, extract_bearer_token,
+    is_authorized, token_matches,
 };
-
-/// 浏览器会话有效期（30 天）。
-const SESSION_MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
 
 /// 鉴权状态查询响应（匿名可访问，用于前端判断是否展示解锁页）。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -32,7 +30,7 @@ pub struct CreateAuthSessionRequest {
 }
 
 /// 判断当前请求是否经由 HTTPS 反代（以决定是否追加 `Secure` Cookie 属性）。
-fn is_https_request(headers: &HeaderMap) -> bool {
+pub(crate) fn is_https_request(headers: &HeaderMap) -> bool {
     headers
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())
@@ -51,7 +49,7 @@ fn is_https_request(headers: &HeaderMap) -> bool {
 /// - `headers`：HTTP 请求头
 ///
 /// # 返回值
-/// - `Json<ApiResponse<AuthStatusResponse>>`：当前认证状态
+/// - `Response`：当前认证状态；有效 Bearer 另获 30 分钟媒体及 WS 专用票据（x-melo-media-ticket）。
 #[utoipa::path(
     get,
     path = "/api/auth/status",
@@ -61,16 +59,25 @@ fn is_https_request(headers: &HeaderMap) -> bool {
         (status = 200, description = "认证状态", body = crate::api::response::ApiResponse<AuthStatusResponse>)
     )
 )]
-pub async fn status(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Json<ApiResponse<AuthStatusResponse>> {
+pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let auth_enabled = state.settings.auth.enabled;
-    let authenticated = is_authorized(&state.settings.auth, &headers);
-    Json(ApiResponse::ok(AuthStatusResponse {
+    let authenticated = is_authorized(&state, &headers);
+    let mut response = Json(ApiResponse::ok(AuthStatusResponse {
         auth_enabled,
         authenticated,
     }))
+    .into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // Cookie 模式无需 URL 票据；避免把可读凭证重新暴露给同源 JS。
+    if auth_enabled && authenticated && extract_bearer_token(&headers).is_some() {
+        let ticket = state.auth_sessions.issue_media_ticket();
+        if let Ok(value) = HeaderValue::from_str(&ticket) {
+            response.headers_mut().insert(MEDIA_TICKET_HEADER, value);
+        }
+    }
+    response
 }
 
 /// 校验个人访问令牌并下发 `HttpOnly; SameSite=Lax` 会话 Cookie。
@@ -112,7 +119,8 @@ pub async fn create_session(
         return Err(ApiError::unauthorized());
     }
 
-    let cookie_val = derive_session_cookie_value(&state.settings.auth.token);
+    state.auth_sessions.revoke_cookie(&headers);
+    let cookie_val = state.auth_sessions.issue_cookie();
     let secure_attr = if is_https_request(&headers) {
         "; Secure"
     } else {
@@ -153,6 +161,7 @@ pub async fn create_session(
     )
 )]
 pub async fn delete_session(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    state.auth_sessions.revoke_cookie(&headers);
     let secure_attr = if is_https_request(&headers) {
         "; Secure"
     } else {

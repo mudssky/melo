@@ -3,6 +3,8 @@ import {
   buildSongArtworkUrl,
   buildSongStreamUrl,
   createApiClient,
+  ensureMediaTicket,
+  getApiToken,
   unwrapApiData,
 } from '../../api/client'
 import { usePlayerStore } from './playerStore'
@@ -61,18 +63,38 @@ export function AudioPlaybackBridge() {
       return
     }
 
-    if (loadedSongIdRef.current !== currentTrack.id) {
-      el.src = buildSongStreamUrl(currentTrack.id)
-      el.load()
-      loadedSongIdRef.current = currentTrack.id
+    let cancelled = false
+    let retried = false
+    const syncAudio = async (refresh = false) => {
+      if (refresh || loadedSongIdRef.current !== currentTrack.id) {
+        const position = refresh ? el.currentTime : 0
+        if (getApiToken()) await ensureMediaTicket(refresh)
+        if (cancelled) return
+        el.src = buildSongStreamUrl(currentTrack.id)
+        el.load()
+        if (position > 0) el.currentTime = position
+        loadedSongIdRef.current = currentTrack.id
+      }
+      if (isPlaying) await el.play()
+      else el.pause()
     }
-
-    if (isPlaying) {
-      void el.play().catch(() => {
+    const failed = () => {
+      if (cancelled) return
+      // 长音轨或暂停后继续播放可能触发旧 URL 的 Range 请求；只重试一次。
+      if (el.error && getApiToken() && !retried) {
+        retried = true
+        void syncAudio(true).catch(() => {
+          if (!cancelled) setPlaying(false)
+        })
+      } else if (!retried) {
         setPlaying(false)
-      })
-    } else {
-      el.pause()
+      }
+    }
+    el.addEventListener('error', failed)
+    void syncAudio().catch(failed)
+    return () => {
+      cancelled = true
+      el.removeEventListener('error', failed)
     }
   }, [outputTarget, currentTrack, isPlaying, setPlaying])
 

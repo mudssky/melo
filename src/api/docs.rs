@@ -1,4 +1,4 @@
-use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 /// 注入 HttpBearer 安全方案。
@@ -7,6 +7,14 @@ struct BearerSecurityAddon;
 impl Modify for BearerSecurityAddon {
     fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
         if let Some(components) = openapi.components.as_mut() {
+            components.add_security_scheme(
+                "sessionCookie",
+                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("melo_session"))),
+            );
+            components.add_security_scheme(
+                "mediaTicket",
+                SecurityScheme::ApiKey(ApiKey::Query(ApiKeyValue::new("token"))),
+            );
             components.add_security_scheme(
                 "bearerAuth",
                 SecurityScheme::Http(
@@ -291,7 +299,7 @@ impl Modify for BearerSecurityAddon {
     ),
     modifiers(&BearerSecurityAddon),
     security(
-        ("bearerAuth" = [])
+        ("bearerAuth" = []),("sessionCookie" = [])
     )
 )]
 pub struct MeloOpenApi;

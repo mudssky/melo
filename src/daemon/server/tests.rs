@@ -82,3 +82,85 @@ fn cors_mode_labels_are_stable_for_logs() {
     assert_eq!(CorsMode::DevPredicate.as_str(), "dev_predicate");
     assert_eq!(CorsMode::DenyCrossOrigin.as_str(), "deny_cross_origin");
 }
+
+#[test]
+fn dev_rejects_similar_domains_untrusted_ports_and_opaque_origins() {
+    for origin in [
+        "http://localhost.example.org",
+        "http://127.0.0.1.example.org:5173",
+        "http://localhost:8888",
+        "tauri://other",
+        "null",
+        "*",
+    ] {
+        assert!(!is_dev_cors_origin(origin), "accepted {origin}");
+    }
+}
+
+#[tokio::test]
+async fn cross_origin_guard_runs_before_shutdown_and_ws_upgrade() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+    let app = crate::daemon::app::test_router().await;
+    for (uri, method) in [("/api/ws/player", "GET"), ("/api/system/shutdown", "POST")] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .method(method)
+                    .header("Origin", "https://localhost.example.org")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+}
+
+#[tokio::test]
+async fn allowlisted_origin_can_use_credentialed_playback_preflight() {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use tower::ServiceExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings =
+        crate::core::config::settings::Settings::for_test(dir.path().join("cors.db"));
+    settings.daemon.cors_origins = vec!["https://music.example.org".into()];
+    let app = crate::daemon::app::test_router_with_settings(settings).await;
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/player/play")
+                .method("OPTIONS")
+                .header(header::ORIGIN, "https://music.example.org")
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                .header(
+                    header::ACCESS_CONTROL_REQUEST_HEADERS,
+                    "x-melo-playback-target, x-melo-client-id",
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::ACCESS_CONTROL_ALLOW_CREDENTIALS],
+        "true"
+    );
+    assert_eq!(
+        response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+        "https://music.example.org"
+    );
+    assert!(
+        response.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS]
+            .to_str()
+            .unwrap()
+            .contains("x-melo-playback-target")
+    );
+}

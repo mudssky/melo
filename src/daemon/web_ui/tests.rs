@@ -195,3 +195,54 @@ async fn cookie_auth_session_fs_browse_and_health_work_for_selfhost() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn logout_revokes_server_session_even_if_cookie_is_replayed() {
+    let dir = tempdir().unwrap();
+    let mut settings = Settings::for_test(dir.path().join("logout.db"));
+    settings.auth.enabled = true;
+    settings.auth.token = "correct".into();
+    let app = test_router_with_settings(settings).await;
+    let login = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/auth/session")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"token":"correct"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let cookie = login.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let logout = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri("/api/auth/session")
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    let replay = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/player/status")
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
+}

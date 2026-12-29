@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   buildSongArtworkUrl,
   buildSongStreamUrl,
   buildWsUrl,
+  ensureMediaTicket,
+  getApiToken,
   setApiBaseUrl,
   setApiToken,
+  setLoginToken,
   unwrapApiData,
 } from './client'
 
@@ -20,15 +23,53 @@ describe('api/client URL 与单 Bearer Token 组装', () => {
     )
   })
 
-  it('配置远端地址与单 Bearer Token 时自动附加鉴权参数与 WS 协议转换', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('媒体和 WS URL 只携带短期票据，过期与切换服务后不复用', async () => {
+    vi.useFakeTimers()
     setApiBaseUrl('https://music.example.com/')
     setApiToken('my-secret-token')
+    expect(buildSongStreamUrl(7)).not.toContain('token=')
+    const fetch = vi.fn(async (request: Request) => {
+      expect(request.headers.get('authorization')).toBe(
+        'Bearer my-secret-token',
+      )
+      expect(request.credentials).toBe('omit')
+      return Response.json(
+        {
+          code: 0,
+          msg: 'ok',
+          data: { auth_enabled: true, authenticated: true },
+        },
+        { headers: { 'x-melo-media-ticket': 'read-only' } },
+      )
+    })
+    vi.stubGlobal('fetch', fetch)
+    await ensureMediaTicket()
     expect(buildSongStreamUrl(7)).toBe(
-      'https://music.example.com/api/library/songs/7/stream?token=my-secret-token',
+      'https://music.example.com/api/library/songs/7/stream?token=read-only',
     )
+    expect(buildSongArtworkUrl(7)).toContain('token=read-only')
     expect(buildWsUrl('/api/ws/audio/meter')).toBe(
-      'wss://music.example.com/api/ws/audio/meter?token=my-secret-token',
+      'wss://music.example.com/api/ws/audio/meter?token=read-only',
     )
+    vi.advanceTimersByTime(30 * 60_000)
+    await ensureMediaTicket()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    setApiBaseUrl('https://other.example.com')
+    expect(buildSongStreamUrl(7)).not.toContain('token=')
+  })
+
+  it('解锁远端时不隐式持久化访问令牌', () => {
+    setApiBaseUrl('https://music.example.com')
+    setLoginToken('in-memory')
+    expect(getApiToken()).toBe('in-memory')
+    expect(window.localStorage.getItem('melo.v2.apiToken')).toBeNull()
+    setApiBaseUrl('https://other.example.com')
+    expect(getApiToken()).toBe('')
   })
 
   it('unwrapApiData 正确解包成功载荷并在业务码非 0 时抛错', () => {

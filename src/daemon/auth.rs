@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use axum::extract::Request;
 use axum::extract::State;
@@ -9,7 +11,7 @@ use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use futures_util::SinkExt;
-use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use crate::api::error::ApiError;
 use crate::core::config::settings::AuthSettings;
@@ -19,28 +21,65 @@ use crate::daemon::app::AppState;
 /// 浏览器同源会话 Cookie 名称（HttpOnly; SameSite=Lax，避免在 `<audio>`/`<img>`/WS URL 中暴露明文 token）。
 pub const SESSION_COOKIE_NAME: &str = "melo_session";
 
-/// 将个人静态 token 派生为不可逆的会话 Cookie 摘要值。
-///
-/// 使用固定域分离前缀计算 SHA-256 十六进制摘要：
-/// - Cookie 中不存明文 `MELO_API_TOKEN`；
-/// - 一旦服务端轮换 `MELO_API_TOKEN`，历史浏览器会话立即失效。
-///
-/// # 参数
-/// - `token`：个人静态 Bearer Token
-///
-/// # 返回值
-/// - `String`：64 位十六进制会话摘要
-pub fn derive_session_cookie_value(token: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"melo-session-v1:");
-    hasher.update(token.trim().as_bytes());
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write;
-        let _ = write!(&mut hex, "{byte:02x}");
+pub(crate) const SESSION_MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
+pub(crate) const MEDIA_TICKET_HEADER: &str = "x-melo-media-ticket";
+const MEDIA_TTL_SECS: u64 = 60 * 30;
+
+/// 按 daemon 实例隔离，重启或令牌轮换时作废；票据和浏览器会话分库存储，不能换用。
+#[derive(Default)]
+pub(crate) struct AuthSessions {
+    cookies: Grants,
+    media: Grants,
+}
+
+#[derive(Default)]
+struct Grants(Mutex<HashMap<String, Instant>>);
+
+impl Grants {
+    fn issue(&self, ttl_secs: u64) -> String {
+        let mut grants = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        let now = Instant::now();
+        grants.retain(|_, expiry| *expiry > now);
+        if grants.len() >= 1024
+            && let Some(oldest) = grants
+                .iter()
+                .min_by_key(|(_, expiry)| **expiry)
+                .map(|(id, _)| id.clone())
+        {
+            grants.remove(&oldest);
+        }
+        let id = Uuid::new_v4().simple().to_string();
+        grants.insert(id.clone(), now + Duration::from_secs(ttl_secs));
+        id
     }
-    hex
+
+    fn valid(&self, id: &str) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(id)
+            .is_some_and(|expiry| *expiry > Instant::now())
+    }
+}
+
+impl AuthSessions {
+    pub(crate) fn issue_cookie(&self) -> String {
+        self.cookies.issue(SESSION_MAX_AGE_SECS)
+    }
+
+    pub(crate) fn issue_media_ticket(&self) -> String {
+        self.media.issue(MEDIA_TTL_SECS)
+    }
+
+    pub(crate) fn revoke_cookie(&self, headers: &HeaderMap) {
+        if let Some(id) = extract_session_cookie(headers) {
+            self.cookies
+                .0
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .remove(id);
+        }
+    }
 }
 
 /// 从 `Cookie` 请求头提取 `melo_session` 的值。
@@ -68,25 +107,6 @@ pub fn extract_session_cookie(headers: &HeaderMap) -> Option<&str> {
         }
     }
     None
-}
-
-/// 校验请求头中的 `melo_session` Cookie 是否有效。
-///
-/// # 参数
-/// - `auth`：鉴权配置
-/// - `headers`：请求头
-///
-/// # 返回值
-/// - `bool`：Cookie 摘要匹配时返回 `true`
-pub fn session_cookie_matches(auth: &AuthSettings, headers: &HeaderMap) -> bool {
-    if auth.token.trim().is_empty() {
-        return false;
-    }
-    let Some(presented) = extract_session_cookie(headers) else {
-        return false;
-    };
-    let expected = derive_session_cookie_value(&auth.token);
-    constant_time_eq(presented, &expected)
 }
 
 /// 插入 request extensions 的个人鉴权主体。
@@ -165,51 +185,42 @@ pub fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
 pub fn token_matches(auth: &AuthSettings, presented: &str) -> bool {
     let presented = presented.trim();
     !presented.is_empty()
-        && !auth.token.is_empty()
-        && constant_time_eq(presented, auth.token.as_str())
+        && !auth.token.trim().is_empty()
+        && constant_time_eq(presented, auth.token.trim())
 }
 
-/// 判断请求是否携带正确 Bearer token。
-///
-/// # 参数
-/// - `auth`：鉴权配置
-/// - `headers`：请求头
-///
-/// # 返回值
-/// - `bool`：鉴权关闭或 token 匹配时为 true
-pub fn is_authorized(auth: &AuthSettings, headers: &HeaderMap) -> bool {
-    is_authorized_with_query(auth, headers, None)
+/// HTTP 和文档入口共用的认证；显式 Authorization 无效时不隐式降级。
+pub(crate) fn is_authorized(state: &AppState, headers: &HeaderMap) -> bool {
+    authorize(&state.settings.auth, &state.auth_sessions, headers, None)
 }
 
-/// 判断请求是否携带正确凭证（Bearer 或 query `token`）。
-///
-/// HTMLAudio / 部分代理无法自定义 Authorization 时，允许 `?token=` 与 Bearer 同等效力。
-///
-/// # 参数
-/// - `auth`：鉴权配置
-/// - `headers`：请求头
-/// - `query_token`：URL query 中的 token（已解码）
-///
-/// # 返回值
-/// - `bool`：鉴权关闭或 token 匹配时为 true
-pub fn is_authorized_with_query(
+fn authorize(
     auth: &AuthSettings,
+    sessions: &AuthSessions,
     headers: &HeaderMap,
-    query_token: Option<&str>,
+    ticket: Option<&str>,
 ) -> bool {
     if !auth.enabled {
         return true;
     }
-    if let Some(token) = extract_bearer_token(headers) {
-        return token_matches(auth, token);
+    if headers.contains_key(header::AUTHORIZATION) {
+        return extract_bearer_token(headers).is_some_and(|token| token_matches(auth, token));
     }
-    if session_cookie_matches(auth, headers) {
-        return true;
+    extract_session_cookie(headers).is_some_and(|id| sessions.cookies.valid(id))
+        || ticket.is_some_and(|id| sessions.media.valid(id))
+}
+
+/// 媒体票据仅允许 GET/HEAD 两条二进制资源路由，不可用于普通 API 或写操作。
+fn media_query(request: &Request) -> Option<String> {
+    if !matches!(*request.method(), Method::GET | Method::HEAD) {
+        return None;
     }
-    if let Some(token) = query_token.map(str::trim).filter(|t| !t.is_empty()) {
-        return token_matches(auth, token);
+    let path = request.uri().path().strip_prefix("/api/library/songs/")?;
+    let (id, kind) = path.split_once('/')?;
+    if !matches!(kind, "stream" | "artwork") || id.parse::<i64>().is_err() {
+        return None;
     }
-    false
+    extract_query_token(request.uri())
 }
 
 /// 从 URI query 中提取 `token` 参数（支持基础 percent-decode）。
@@ -300,9 +311,10 @@ pub async fn auth_middleware(
         return next.run(request).await;
     }
 
-    let query_token = extract_query_token(request.uri());
-    if !is_authorized_with_query(
+    let query_token = media_query(&request);
+    if !authorize(
         &state.settings.auth,
+        &state.auth_sessions,
         request.headers(),
         query_token.as_deref(),
     ) {
@@ -318,7 +330,7 @@ pub async fn auth_middleware(
 /// WebSocket 升级前的鉴权结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WsAuthDecision {
-    /// 已通过（鉴权关闭或头/query token 正确）。
+    /// 已通过（鉴权关闭或头/媒体票据 正确）。
     Allow,
     /// 无凭证，等待首帧 `{"type":"auth","token":"..."}`。
     PendingFirstFrame,
@@ -326,37 +338,15 @@ enum WsAuthDecision {
     Deny,
 }
 
-/// 按优先级解析 WS 凭证：Authorization Bearer → `melo_session` Cookie → query `token` → 首帧 auth。
-fn decide_ws_auth(
-    auth: &AuthSettings,
-    headers: &HeaderMap,
-    query_token: Option<&str>,
-) -> WsAuthDecision {
-    if !auth.enabled {
-        return WsAuthDecision::Allow;
+/// 按优先级解析 WS 凭证：Authorization Bearer → `melo_session` Cookie → query 媒体票据 → 首帧 auth。
+fn decide_ws_auth(state: &AppState, headers: &HeaderMap, ticket: Option<&str>) -> WsAuthDecision {
+    if authorize(&state.settings.auth, &state.auth_sessions, headers, ticket) {
+        WsAuthDecision::Allow
+    } else if headers.contains_key(header::AUTHORIZATION) || ticket.is_some() {
+        WsAuthDecision::Deny
+    } else {
+        WsAuthDecision::PendingFirstFrame
     }
-    if let Some(token) = extract_bearer_token(headers) {
-        return if token_matches(auth, token) {
-            WsAuthDecision::Allow
-        } else {
-            WsAuthDecision::Deny
-        };
-    }
-    if extract_session_cookie(headers).is_some() {
-        return if session_cookie_matches(auth, headers) {
-            WsAuthDecision::Allow
-        } else {
-            WsAuthDecision::Deny
-        };
-    }
-    if let Some(token) = query_token.map(str::trim).filter(|t| !t.is_empty()) {
-        return if token_matches(auth, token) {
-            WsAuthDecision::Allow
-        } else {
-            WsAuthDecision::Deny
-        };
-    }
-    WsAuthDecision::PendingFirstFrame
 }
 
 /// 向 WebSocket 客户端发送 unauthorized 错误帧（不回显 token）。
@@ -369,13 +359,13 @@ async fn send_ws_unauthorized(socket: &mut WebSocket) -> Result<(), axum::Error>
     socket.send(Message::Text(payload.to_string().into())).await
 }
 
-/// 按统一语义升级 WebSocket：Bearer → query token → 首帧 auth。
+/// 按统一语义升级 WebSocket：Bearer → 媒体票据 → 首帧 auth。
 ///
 /// # 参数
 /// - `socket`：升级请求
 /// - `state`：应用状态
 /// - `headers`：升级请求头
-/// - `query_token`：query `token`
+/// - `query_token`：query 媒体票据
 /// - `handler`：鉴权通过后的业务流
 ///
 /// # 返回值
@@ -391,7 +381,8 @@ where
     F: FnOnce(WebSocket, AppState) -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    match decide_ws_auth(&state.settings.auth, headers, query_token) {
+    let socket = socket.max_message_size(8192).max_frame_size(8192);
+    match decide_ws_auth(&state, headers, query_token) {
         WsAuthDecision::Allow => socket.on_upgrade(move |websocket| handler(websocket, state)),
         WsAuthDecision::Deny => ApiError::unauthorized().into_response(),
         WsAuthDecision::PendingFirstFrame => socket.on_upgrade(move |mut websocket| async move {

@@ -540,7 +540,10 @@ async fn run_clap(
                                     .and_then(|stem| stem.to_str())
                             })
                             .unwrap_or(name);
-                        if !live.contains(stem) {
+                        if stem.len() == 40
+                            && stem.bytes().all(|b| b.is_ascii_hexdigit())
+                            && !live.contains(stem)
+                        {
                             orphan_count += 1;
                         }
                     }
@@ -572,12 +575,10 @@ async fn run_clap(
             crate::core::db::maintenance::vacuum(settings.database.path.as_std_path()).await?;
             // 可选：清理无 DB 引用的封面缓存文件
             let cache = crate::domain::library::cover_cache::CoverCache::from_settings(&settings);
-            if let Ok(hashes) =
-                crate::domain::library::repository::LibraryRepository::new(settings.clone())
-                    .list_artwork_hashes()
-                    .await
-            {
-                let _ = cache.cleanup_orphans(&hashes);
+            let repo = crate::domain::library::repository::LibraryRepository::new(settings.clone());
+            if !repo.is_path_under_read_only_root(cache.root()).await? {
+                let hashes = repo.list_artwork_hashes().await?;
+                cache.cleanup_orphans(&hashes)?;
             }
         }
         Some(Command::Db {
@@ -817,7 +818,7 @@ fn report_daemon_override_notice(
 /// # 返回值
 /// - `MeloResult<()>`：运行结果
 async fn run_daemon_server() -> MeloResult<()> {
-    let settings = crate::core::config::settings::Settings::load()?;
+    let mut settings = crate::core::config::settings::Settings::load()?;
     let bind_addr = if let Ok(base_url) = std::env::var("MELO_BASE_URL") {
         crate::daemon::process::daemon_bind_addr(&base_url)?
     } else {
@@ -836,6 +837,8 @@ async fn run_daemon_server() -> MeloResult<()> {
     let listener_addr = listener
         .local_addr()
         .map_err(|err| crate::core::error::MeloError::Message(err.to_string()))?;
+    // MELO_BASE_URL 可以覆盖配置监听地址，CORS 必须与实际监听范围一致。
+    settings.daemon.host = listener_addr.ip().to_string();
     let cors_mode = crate::daemon::server::resolve_cors_mode(&settings.daemon);
     tracing::info!(
         target: "melo::daemon",
@@ -844,38 +847,34 @@ async fn run_daemon_server() -> MeloResult<()> {
         cors_mode = cors_mode.as_str(),
         "daemon_listening"
     );
-    let state = crate::daemon::app::AppState::new().await?;
-    spawn_library_auto_scan_tasks(state.clone());
+    let state = crate::daemon::app::AppState::from_settings(settings).await?;
+    let auto_scan = spawn_library_auto_scan_tasks(state.clone());
     let shutdown_state = state.clone();
     crate::daemon::registry::store_registration(&state.daemon_registration(listener_addr)).await?;
     let serve_result = axum::serve(
         listener,
-        crate::daemon::server::router(state)
+        crate::daemon::server::router(state.clone())
             .into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
         await_daemon_shutdown_signal(&shutdown_state).await;
         shutdown_state.request_shutdown();
-        // 优雅停机：先取消活跃后台扫描任务并等待落盘，再刷新播放会话并做 WAL checkpoint。
-        shutdown_state
-            .scan_manager
-            .cancel_and_wait(std::time::Duration::from_secs(5))
-            .await;
-        shutdown_state.flush_persisted_session().await;
-        if let Err(err) = crate::core::db::maintenance::checkpoint_wal(
-            shutdown_state.settings.database.path.as_std_path(),
-        )
-        .await
-        {
-            tracing::warn!(
-                target: "melo::daemon",
-                error = %err,
-                "failed to checkpoint SQLite WAL on shutdown"
-            );
-        }
     })
     .await
     .map_err(|err| crate::core::error::MeloError::Message(err.to_string()));
+    state.request_shutdown();
+    if let Some(task) = auto_scan {
+        let _ = task.await;
+    }
+    state.drain_background_tasks().await;
+    if state.scan_manager.is_running() {
+        tracing::warn!("scan drain timed out; skipping WAL checkpoint");
+    } else if let Err(err) =
+        crate::core::db::maintenance::checkpoint_wal(state.settings.database.path.as_std_path())
+            .await
+    {
+        tracing::warn!(target:"melo::daemon",error=%err,"failed to checkpoint SQLite WAL on shutdown");
+    }
     let clear_result = crate::daemon::registry::clear_registration().await;
     serve_result?;
     clear_result?;
@@ -889,14 +888,16 @@ async fn run_daemon_server() -> MeloResult<()> {
 ///
 /// # 返回值
 /// - 无
-fn spawn_library_auto_scan_tasks(state: crate::daemon::app::AppState) {
+fn spawn_library_auto_scan_tasks(
+    state: crate::daemon::app::AppState,
+) -> Option<tokio::task::JoinHandle<()>> {
     let scan_on_startup = state.settings.library.scan_on_startup;
     let interval_minutes = state.settings.library.scan_interval_minutes;
     if !scan_on_startup && interval_minutes == 0 {
-        return;
+        return None;
     }
 
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         if scan_on_startup {
             trigger_enabled_roots_incremental_scan(&state, "startup").await;
         }
@@ -915,7 +916,7 @@ fn spawn_library_auto_scan_tasks(state: crate::daemon::app::AppState) {
                 }
             }
         }
-    });
+    }))
 }
 
 /// 对全部已启用曲库根目录发起一次非阻塞增量扫描（若当前已有扫描或无目录则静默跳过）。
@@ -934,7 +935,7 @@ async fn trigger_enabled_roots_incremental_scan(
         .filter(|r| r.enabled)
         .map(|r| std::path::PathBuf::from(r.path))
         .collect();
-    if enabled_paths.is_empty() {
+    if enabled_paths.is_empty() || state.shutdown_requested() {
         return;
     }
     let options = crate::domain::library::scanner::ScanOptions {

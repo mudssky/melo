@@ -80,10 +80,17 @@ pub async fn checkpoint_wal(path: &Path) -> MeloResult<()> {
         return Ok(());
     }
     let pool = connect_path(path).await?;
-    let res = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-        .execute(&pool)
+    let res = sqlx::query_as::<_, (i64, i64, i64)>("PRAGMA wal_checkpoint(TRUNCATE)")
+        .fetch_one(&pool)
         .await;
     pool.close().await;
-    res.map(|_| ())
-        .map_err(|err| MeloError::Message(format!("db_wal_checkpoint_failed: {err}")))
+    match res {
+        Ok((0, _, _)) => Ok(()),
+        Ok((_, frames, done)) => Err(MeloError::Message(format!(
+            "db_wal_checkpoint_busy: {done}/{frames}"
+        ))),
+        Err(err) => Err(MeloError::Message(format!(
+            "db_wal_checkpoint_failed: {err}"
+        ))),
+    }
 }

@@ -27,6 +27,31 @@ export type FsBrowseEntry = components['schemas']['FsBrowseEntry']
 
 const BASE_URL_KEY = 'melo.v2.baseUrl'
 const TOKEN_KEY = 'melo.v2.apiToken'
+let transientSession: { base: string; token: string } | undefined
+
+// 仅在内存中保存短期只读票据，切换连接或令牌时立即失效。
+let media:
+  | { base: string; bearer: string; ticket: string; refreshAt: number }
+  | undefined
+
+function currentTicket(): string {
+  return media &&
+    media.base === getApiBaseUrl() &&
+    media.bearer === getApiToken() &&
+    Date.now() < media.refreshAt
+    ? media.ticket
+    : ''
+}
+
+/** 首次播放、后台休眠唤醒或 Range 读取失败时刷新媒体凭证。 */
+export async function ensureMediaTicket(force = false): Promise<void> {
+  if (!getApiToken() || (!force && currentTicket())) return
+  const result = await createApiClient().GET('/api/auth/status')
+  const status = unwrapApiData(result)
+  if (status.auth_enabled && (!status.authenticated || !currentTicket())) {
+    throw new Error('无法获取媒体票据，请检查远端服务版本和访问令牌')
+  }
+}
 
 /**
  * 判断当前是否运行在 Tauri v2 桌面容器内。
@@ -70,6 +95,8 @@ export function getApiBaseUrl(): string {
  */
 export function setApiBaseUrl(url: string): void {
   if (typeof window === 'undefined') return
+  transientSession = undefined
+  media = undefined
   const cleaned = url.trim().replace(/\/+$/, '')
   if (cleaned) {
     window.localStorage.setItem(BASE_URL_KEY, cleaned)
@@ -89,6 +116,7 @@ export function setApiBaseUrl(url: string): void {
  */
 export function getApiToken(): string {
   if (typeof window === 'undefined') return ''
+  if (transientSession?.base === getApiBaseUrl()) return transientSession.token
   return (window.localStorage.getItem(TOKEN_KEY) ?? '').trim()
 }
 
@@ -103,12 +131,22 @@ export function getApiToken(): string {
  */
 export function setApiToken(token: string): void {
   if (typeof window === 'undefined') return
+  transientSession = undefined
+  media = undefined
   const cleaned = token.trim()
   if (cleaned) {
     window.localStorage.setItem(TOKEN_KEY, cleaned)
   } else {
     window.localStorage.removeItem(TOKEN_KEY)
   }
+}
+
+/**
+ * 解锁远端页面时的临时 Bearer 仅驻留内存；不借登录动作隐式持久化用户凭证。
+ */
+export function setLoginToken(token: string): void {
+  setApiToken('')
+  if (token) transientSession = { base: getApiBaseUrl(), token: token.trim() }
 }
 
 /**
@@ -121,17 +159,41 @@ export function setApiToken(token: string): void {
  * - 绑定 `paths` OpenAPI 契约的强类型客户端
  */
 export function createApiClient() {
+  const base = getApiBaseUrl()
+  const token = getApiToken()
   const client = createClient<paths>({
-    baseUrl: getApiBaseUrl(),
-    credentials: 'include',
+    baseUrl: base,
+    credentials: token ? 'omit' : 'include',
   })
   client.use({
-    onRequest({ request }) {
-      const token = getApiToken()
+    onRequest({ request, schemaPath }) {
+      if (schemaPath === '/api/auth/session') {
+        return new Request(request, { credentials: 'include' })
+      }
       if (token) {
         request.headers.set('Authorization', `Bearer ${token}`)
       }
       return request
+    },
+    onResponse({ schemaPath, response }) {
+      if (
+        schemaPath === '/api/auth/status' &&
+        token &&
+        base === getApiBaseUrl() &&
+        token === getApiToken()
+      ) {
+        const ticket = response.headers.get('x-melo-media-ticket')
+        media =
+          response.ok && ticket
+            ? {
+                base,
+                bearer: token,
+                ticket,
+                refreshAt: Date.now() + 25 * 60_000,
+              }
+            : undefined
+      }
+      return response
     },
   })
   return client
@@ -164,7 +226,7 @@ export function unwrapApiData<T>(response: {
 }
 
 /**
- * 构造音频流 URL（供浏览器原生 `<audio>` 拉流播放，支持 HTTP Range 拖动与可选 token）。
+ * 构造音频流 URL（供浏览器原生 `<audio>` 拉流播放，支持 HTTP Range 拖动与可选短期票据）。
  *
  * # 参数
  * - `songId`：歌曲 ID
@@ -174,7 +236,7 @@ export function unwrapApiData<T>(response: {
  */
 export function buildSongStreamUrl(songId: number): string {
   const base = getApiBaseUrl()
-  const token = getApiToken()
+  const token = currentTicket()
   const query = token ? `?token=${encodeURIComponent(token)}` : ''
   return `${base}/api/library/songs/${songId}/stream${query}`
 }
@@ -194,7 +256,7 @@ export function buildSongArtworkUrl(
   size: 'thumb' | 'full' = 'thumb',
 ): string {
   const base = getApiBaseUrl()
-  const token = getApiToken()
+  const token = currentTicket()
   const params = new URLSearchParams({ size })
   if (token) {
     params.set('token', token)
@@ -203,7 +265,7 @@ export function buildSongArtworkUrl(
 }
 
 /**
- * 构造 daemon WebSocket 订阅地址（自动将 http/https 转为 ws/wss 并携带可选 token）。
+ * 构造 daemon WebSocket 订阅地址（自动将 http/https 转为 ws/wss 并携带可选短期票据）。
  *
  * # 参数
  * - `wsPath`：以 `/api/ws/` 开头的路径
@@ -218,7 +280,7 @@ export function buildWsUrl(wsPath: string): string {
       ? window.location.origin
       : 'http://127.0.0.1:38123')
   const wsBase = base.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:')
-  const token = getApiToken()
+  const token = currentTicket()
   const sep = wsPath.includes('?') ? '&' : '?'
   return token
     ? `${wsBase}${wsPath}${sep}token=${encodeURIComponent(token)}`

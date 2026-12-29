@@ -13,7 +13,7 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::api::error::ApiError;
 use crate::core::config::settings::DaemonSettings;
 use crate::daemon::app::AppState;
-use crate::daemon::auth::{auth_middleware, is_authorized};
+use crate::daemon::auth::{MEDIA_TICKET_HEADER, auth_middleware, is_authorized};
 
 /// CORS 解析模式（启动日志与 allowlist 状态机共用）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +88,9 @@ pub fn is_loopback_host(host: &str) -> bool {
 /// # 返回值
 /// - `bool`：允许时为 true
 pub fn is_cors_origin_allowed(mode: CorsMode, allowlist: &[String], origin: &str) -> bool {
+    if matches!(origin, "null" | "*" | "") {
+        return false;
+    }
     match mode {
         CorsMode::Allowlist => allowlist.iter().any(|item| item == origin),
         CorsMode::DevPredicate => is_dev_cors_origin(origin),
@@ -95,7 +98,7 @@ pub fn is_cors_origin_allowed(mode: CorsMode, allowlist: &[String], origin: &str
     }
 }
 
-/// 本地开发 Origin 谓词（Vite / Tauri / 空 origin 壳）。
+/// 本地开发 Origin 谓词（仅项目的 Vite / Tauri 来源）。
 ///
 /// # 参数
 /// - `origin`：请求 Origin
@@ -103,15 +106,66 @@ pub fn is_cors_origin_allowed(mode: CorsMode, allowlist: &[String], origin: &str
 /// # 返回值
 /// - `bool`：匹配开发白名单时为 true
 pub fn is_dev_cors_origin(origin: &str) -> bool {
-    origin.starts_with("http://localhost")
-        || origin.starts_with("https://localhost")
-        || origin.starts_with("http://127.0.0.1")
-        || origin.starts_with("https://127.0.0.1")
-        || origin.starts_with("http://tauri.localhost")
-        || origin.starts_with("https://tauri.localhost")
-        || origin.starts_with("tauri://")
-        || origin.starts_with("asset://")
-        || origin == "null"
+    if matches!(
+        origin,
+        "tauri://localhost"
+            | "asset://localhost"
+            | "http://tauri.localhost"
+            | "https://tauri.localhost"
+    ) {
+        return true;
+    }
+    let Ok(url) = reqwest::Url::parse(origin) else {
+        return false;
+    };
+    matches!(url.scheme(), "http" | "https")
+        && url.origin().ascii_serialization() == origin
+        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        && matches!(url.port(), Some(5173 | 4173))
+}
+
+/// CORS 只控制浏览器是否可以读取响应，不能阻止跨站写入或 WS 升级。
+/// daemon 只直接提供 HTTP；HTTPS 反向代理需透传 Host 与 X-Forwarded-Proto。
+async fn origin_guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let daemon = &state.settings.daemon;
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .or_else(|| request.uri().authority().map(|value| value.as_str()));
+    // 在免登录模式下，不把浏览器可任意选择的 DNS 名当成本机同源。
+    if !state.settings.auth.enabled
+        && let Some(host) = host
+        && !host
+            .parse::<axum::http::uri::Authority>()
+            .is_ok_and(|v| is_loopback_host(v.host().trim_matches(['[', ']'])))
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if let Some(origin) = headers.get(header::ORIGIN) {
+        let Ok(origin) = origin.to_str() else {
+            return StatusCode::FORBIDDEN.into_response();
+        };
+        let scheme = if crate::api::auth::is_https_request(headers) {
+            "https"
+        } else {
+            "http"
+        };
+        let same_origin = host.is_some_and(|host| origin == format!("{scheme}://{host}"));
+        if headers.get_all(header::ORIGIN).iter().count() != 1
+            || (!same_origin
+                && !is_cors_origin_allowed(resolve_cors_mode(daemon), &daemon.cors_origins, origin))
+        {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    } else if headers
+        .get("sec-fetch-site")
+        .is_some_and(|v| v == "cross-site")
+        && !matches!(*request.method(), Method::GET | Method::HEAD)
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(request).await
 }
 
 /// 构建 daemon 路由。
@@ -481,9 +535,13 @@ pub fn router(state: AppState) -> Router {
     let mut router = public
         .merge(protected)
         .merge(websocket)
+        .layer(middleware::map_response(normalize_rejection))
         .fallback(crate::daemon::web_ui::serve_web_ui)
         .layer(build_cors_layer(&state.settings.daemon))
-        .layer(TraceLayer::new_for_http())
+        // 不记录带媒体票据的 query，也不采集 Authorization/Cookie。
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+            tracing::debug_span!("http_request", method = %request.method(), path = %request.uri().path())
+        }))
         .with_state(state.clone());
 
     if state.docs_mode() != crate::core::config::settings::DaemonDocsMode::Disabled {
@@ -496,7 +554,31 @@ pub fn router(state: AppState) -> Router {
         router = router.merge(docs_router);
     }
 
-    router
+    router.layer(middleware::from_fn_with_state(state, origin_guard))
+}
+
+/// Axum 的 Query/Path/Json 提取失败默认是纯文本；保留状态并转为 API 壳，不回显请求体。
+async fn normalize_rejection(response: Response) -> Response {
+    let status = response.status();
+    if matches!(
+        status,
+        StatusCode::BAD_REQUEST
+            | StatusCode::UNPROCESSABLE_ENTITY
+            | StatusCode::UNSUPPORTED_MEDIA_TYPE
+            | StatusCode::PAYLOAD_TOO_LARGE
+    ) && response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/plain"))
+    {
+        return ApiError {
+            status,
+            ..ApiError::invalid_request("invalid_request_parameters")
+        }
+        .into_response();
+    }
+    response
 }
 
 /// 构建 CORS 层（allowlist / 开发谓词 / 拒绝跨域）。
@@ -509,25 +591,24 @@ pub fn router(state: AppState) -> Router {
 fn build_cors_layer(daemon: &DaemonSettings) -> CorsLayer {
     let mode = resolve_cors_mode(daemon);
     let allowlist = daemon.cors_origins.clone();
-    let allow_origin = match mode {
-        CorsMode::Allowlist => {
-            let values: Vec<HeaderValue> = allowlist
-                .iter()
-                .filter_map(|origin| HeaderValue::from_str(origin).ok())
-                .collect();
-            AllowOrigin::list(values)
-        }
-        CorsMode::DevPredicate => AllowOrigin::predicate(|origin: &HeaderValue, _| {
-            origin.to_str().map(is_dev_cors_origin).unwrap_or(false)
-        }),
-        // 空列表：不反射任何 Origin，迫使运维填写 cors_origins。
-        CorsMode::DenyCrossOrigin => AllowOrigin::list(Vec::<HeaderValue>::new()),
-    };
-
+    let allow_origin = AllowOrigin::predicate(move |origin: &HeaderValue, _| {
+        origin
+            .to_str()
+            .is_ok_and(|origin| is_cors_origin_allowed(mode, &allowlist, origin))
+    });
     CorsLayer::new()
         .allow_origin(allow_origin)
+        .allow_credentials(true)
+        .expose_headers([
+            HeaderName::from_static(MEDIA_TICKET_HEADER),
+            header::ACCEPT_RANGES,
+            header::CONTENT_RANGE,
+            header::CONTENT_LENGTH,
+            header::ETAG,
+        ])
         .allow_methods([
             Method::GET,
+            Method::HEAD,
             Method::POST,
             Method::PUT,
             Method::PATCH,
@@ -539,6 +620,8 @@ fn build_cors_layer(daemon: &DaemonSettings) -> CorsLayer {
             header::CONTENT_TYPE,
             header::ACCEPT,
             HeaderName::from_static("x-melo-client-id"),
+            HeaderName::from_static("x-melo-playback-target"),
+            header::RANGE,
         ])
 }
 
@@ -572,9 +655,7 @@ async fn docs_guard(State(state): State<AppState>, request: Request, next: Next)
         }
         crate::core::config::settings::DaemonDocsMode::Network => {
             // network 模式：鉴权开启时要求 Bearer，避免 schema 暴露管理面。
-            if state.settings.auth.enabled
-                && !is_authorized(&state.settings.auth, request.headers())
-            {
+            if state.settings.auth.enabled && !is_authorized(&state, request.headers()) {
                 return ApiError::unauthorized().into_response();
             }
             next.run(request).await

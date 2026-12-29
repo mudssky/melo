@@ -27,6 +27,7 @@ pub struct WsAuthQuery {
 #[utoipa::path(
     get,
     path = "/api/ws/player",
+    security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
     responses(
         (status = 101, description = "升级为播放器快照 WebSocket 流")
     )
@@ -57,6 +58,7 @@ pub async fn player_updates(
 #[utoipa::path(
     get,
     path = "/api/ws/tui",
+    security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
     responses(
         (status = 101, description = "升级为 TUI 聚合状态 WebSocket 流")
     )
@@ -97,6 +99,7 @@ pub async fn tui_updates(
 #[utoipa::path(
     get,
     path = "/api/ws/playback/runtime",
+    security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
     responses(
         (status = 101, description = "升级为播放运行时快照 WebSocket 流")
     )
@@ -129,6 +132,7 @@ pub async fn playback_runtime_updates(
 #[utoipa::path(
     get,
     path = "/api/ws/audio/meter",
+    security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
     responses(
         (status = 101, description = "升级为实时音频电平/频谱 WebSocket 流")
     )
@@ -159,6 +163,7 @@ pub async fn audio_meter_updates(
 #[utoipa::path(
     get,
     path = "/api/ws/library",
+    security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
     responses(
         (status = 101, description = "升级为媒体库变更事件 WebSocket 流")
     )
@@ -189,6 +194,7 @@ pub async fn library_updates(
 #[utoipa::path(
     get,
     path = "/api/ws/playlists",
+    security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
     responses(
         (status = 101, description = "升级为歌单变更事件 WebSocket 流")
     )
@@ -208,6 +214,25 @@ pub async fn playlist_updates(
     )
 }
 
+/// 推送流空闲时也要消费关闭帧，并在停机时释放 socket 和 AppState。
+async fn until_closed<T>(
+    socket: &mut WebSocket,
+    state: &AppState,
+    event: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::pin!(event);
+    loop {
+        tokio::select! {
+            _=state.wait_for_shutdown()=>return None,
+            msg=socket.recv()=>match msg {
+                Some(Ok(Message::Close(_)))|Some(Err(_))|None=>return None,
+                _=>continue,
+            },
+            result=&mut event=>return Some(result),
+        }
+    }
+}
+
 /// 持续向客户端发送播放器快照。
 ///
 /// # 参数
@@ -223,7 +248,7 @@ async fn stream_player_snapshots(mut socket: WebSocket, state: AppState) {
         return;
     }
 
-    while receiver.changed().await.is_ok() {
+    while let Some(Ok(())) = until_closed(&mut socket, &state, receiver.changed()).await {
         let snapshot = receiver.borrow().clone();
         if send_payload(&mut socket, &snapshot).await.is_err() {
             break;
@@ -243,31 +268,36 @@ async fn stream_tui_snapshots(mut socket: WebSocket, state: AppState) {
     let mut player_rx = state.player.subscribe();
     let mut task_rx = state.runtime_tasks().subscribe();
 
-    let Ok(initial_snapshot) = state.tui_snapshot().await else {
+    let mut library = state.events.subscribe_library();
+    let mut playlists = state.events.subscribe_playlist();
+    let Ok(mut snapshot) = state.tui_snapshot().await else {
         return;
     };
-    if send_payload(&mut socket, &initial_snapshot).await.is_err() {
-        return;
-    }
-
     loop {
-        tokio::select! {
-            changed = player_rx.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-            }
-            changed = task_rx.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-            }
+        if send_payload(&mut socket, &snapshot).await.is_err() {
+            break;
         }
-
-        let Ok(snapshot) = state.tui_snapshot().await else {
+        // 进度 tick 不应反复查询歌曲、歌词和所有智能歌单。内容变化才重建聚合。
+        let event = async {
+            tokio::select! {
+                changed=player_rx.changed()=>changed.ok().map(|_|false),
+                changed=task_rx.changed()=>changed.ok().map(|_|true),
+                _=library.recv()=>Some(true),
+                _=playlists.recv()=>Some(true),
+            }
+        };
+        let Some(Some(rebuild)) = until_closed(&mut socket, &state, event).await else {
             break;
         };
-        if send_payload(&mut socket, &snapshot).await.is_err() {
+        let player = player_rx.borrow_and_update().clone();
+        if !rebuild
+            && player.current_song == snapshot.player.current_song
+            && player.queue_preview == snapshot.player.queue_preview
+        {
+            snapshot.player = player;
+        } else if let Ok(next) = state.tui_snapshot().await {
+            snapshot = next;
+        } else {
             break;
         }
     }
@@ -288,7 +318,7 @@ async fn stream_playback_runtime(mut socket: WebSocket, state: AppState) {
         return;
     }
 
-    while receiver.changed().await.is_ok() {
+    while let Some(Ok(())) = until_closed(&mut socket, &state, receiver.changed()).await {
         let snapshot = state.playback_runtime_snapshot().await;
         if send_payload(&mut socket, &snapshot).await.is_err() {
             break;
@@ -307,7 +337,12 @@ async fn stream_playback_runtime(mut socket: WebSocket, state: AppState) {
 async fn stream_audio_meter(mut socket: WebSocket, state: AppState) {
     let mut ticker = tokio::time::interval(std::time::Duration::from_millis(50));
     loop {
-        ticker.tick().await;
+        if until_closed(&mut socket, &state, ticker.tick())
+            .await
+            .is_none()
+        {
+            break;
+        }
         let snapshot = state
             .audio_engine
             .as_ref()
@@ -330,7 +365,10 @@ async fn stream_audio_meter(mut socket: WebSocket, state: AppState) {
 async fn stream_library_events(mut socket: WebSocket, state: AppState) {
     let mut receiver = state.events.subscribe_library();
     loop {
-        match receiver.recv().await {
+        let Some(result) = until_closed(&mut socket, &state, receiver.recv()).await else {
+            break;
+        };
+        match result {
             Ok(event) => {
                 if send_library_event(&mut socket, &event).await.is_err() {
                     break;
@@ -353,7 +391,10 @@ async fn stream_library_events(mut socket: WebSocket, state: AppState) {
 async fn stream_playlist_events(mut socket: WebSocket, state: AppState) {
     let mut receiver = state.events.subscribe_playlist();
     loop {
-        match receiver.recv().await {
+        let Some(result) = until_closed(&mut socket, &state, receiver.recv()).await else {
+            break;
+        };
+        match result {
             Ok(event) => {
                 if send_playlist_event(&mut socket, &event).await.is_err() {
                     break;
@@ -408,5 +449,10 @@ where
     T: Serialize,
 {
     let payload = serde_json::to_string(payload).unwrap_or_else(|_| "{}".to_string());
-    socket.send(Message::Text(payload.into())).await
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        socket.send(Message::Text(payload.into())),
+    )
+    .await
+    .map_err(axum::Error::new)?
 }

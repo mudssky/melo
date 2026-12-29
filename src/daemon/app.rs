@@ -1,9 +1,8 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use sysinfo::{Pid, System};
-use tokio::sync::Notify;
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::core::config::settings::Settings;
@@ -163,6 +162,7 @@ impl crate::domain::library::metadata::MetadataReader for FixtureMetadataReader 
 /// daemon 共享应用状态。
 #[derive(Clone)]
 pub struct AppState {
+    pub(crate) auth_sessions: Arc<crate::daemon::auth::AuthSessions>,
     /// 播放服务。
     pub player: Arc<PlayerService>,
     /// 可选纯 Rust 原生音频引擎引用（用于设备切换、独占模式与电平/频谱抽头）。
@@ -194,9 +194,8 @@ pub struct AppState {
     /// 可选的播放会话持久化仓储。
     session_store: Option<Arc<PlayerSessionStore>>,
     /// daemon 关闭通知器。
-    shutdown_notify: Arc<Notify>,
-    /// daemon 是否已收到关闭请求。
-    shutdown_requested: Arc<AtomicBool>,
+    shutdown_tx: watch::Sender<bool>,
+    session_task: Arc<tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
     /// 进程单调启动时刻（用于 `/api/health` 运行时长计算）。
     started_instant: Arc<std::time::Instant>,
 }
@@ -210,7 +209,11 @@ impl AppState {
     /// # 返回值
     /// - `MeloResult<Self>`：生产用应用状态
     pub async fn new() -> MeloResult<Self> {
-        let settings = Settings::load()?;
+        Self::from_settings(Settings::load()?).await
+    }
+
+    /// 使用与监听地址鉴权检查相同的设置快照启动服务。
+    pub async fn from_settings(settings: Settings) -> MeloResult<Self> {
         crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
             .prepare_runtime_database()
             .await?;
@@ -311,6 +314,7 @@ impl AppState {
         ));
         Self {
             player,
+            auth_sessions: Arc::default(),
             audio_engine: None,
             client_sessions: Arc::new(
                 crate::domain::player::client_session::ClientSessionRegistry::new(),
@@ -327,8 +331,8 @@ impl AppState {
             playback_context,
             runtime: Arc::new(runtime),
             session_store: None,
-            shutdown_notify: Arc::new(Notify::new()),
-            shutdown_requested: Arc::new(AtomicBool::new(false)),
+            shutdown_tx: watch::channel(false).0,
+            session_task: Arc::default(),
             started_instant: Arc::new(std::time::Instant::now()),
         }
     }
@@ -378,7 +382,7 @@ impl AppState {
             let _ = self.player.restore_persisted_session(persisted).await?;
         }
         self.session_store = Some(Arc::clone(&session_store));
-        self.spawn_session_save_loop(session_store);
+        *self.session_task.lock().await = Some(self.spawn_session_save_loop(session_store));
         Ok(())
     }
 
@@ -456,38 +460,49 @@ impl AppState {
     /// - `session_store`：播放器会话仓储
     ///
     /// # 返回值
-    /// - 无
-    fn spawn_session_save_loop(&self, session_store: Arc<PlayerSessionStore>) {
+    /// - 关闭时需要等待的保存任务。
+    fn spawn_session_save_loop(
+        &self,
+        session_store: Arc<PlayerSessionStore>,
+    ) -> tokio::task::JoinHandle<()> {
         let player = Arc::clone(&self.player);
-        let shutdown_notify = Arc::clone(&self.shutdown_notify);
-        let shutdown_requested = Arc::clone(&self.shutdown_requested);
+        let mut shutdown = self.shutdown_tx.subscribe();
+        let mut receiver = player.subscribe();
         tokio::spawn(async move {
-            let mut receiver = player.subscribe();
             let mut last_saved = None;
             loop {
-                if shutdown_requested.load(Ordering::SeqCst) {
-                    let current = player.export_persisted_session().await;
-                    let _ = session_store.save(&current).await;
-                    break;
-                }
-
                 tokio::select! {
-                    changed = receiver.changed() => {
-                        if changed.is_err() {
-                            break;
-                        }
-
-                        let current = player.export_persisted_session().await;
-                        if session_store.should_persist(last_saved.as_ref(), &current)
-                            && session_store.save(&current).await.is_ok()
-                        {
-                            last_saved = Some(current);
+                    biased;
+                    _=shutdown.changed()=>break,
+                    changed=receiver.changed()=>{
+                        if changed.is_err(){break;}
+                        let current=player.export_persisted_session().await;
+                        if session_store.should_persist(last_saved.as_ref(), &current) {
+                            match session_store.save(&current).await {
+                                Ok(())=>last_saved=Some(current),
+                                Err(err)=>tracing::warn!(error=%err,"player_session_save_failed"),
+                            }
                         }
                     }
-                    _ = shutdown_notify.notified() => {}
                 }
             }
-        });
+        })
+    }
+
+    /// 接入停止且 HTTP 请求排空后，收拢写入者，再进行唯一一次终态保存。
+    pub async fn drain_background_tasks(&self) {
+        self.request_shutdown();
+        self.open.shutdown().await;
+        self.scan_manager
+            .cancel_and_wait(std::time::Duration::from_secs(5))
+            .await;
+        self.player.shutdown().await;
+        if let Some(task) = self.session_task.lock().await.take()
+            && let Err(err) = task.await
+        {
+            tracing::warn!(error=%err,"player_session_task_failed");
+        }
+        self.flush_persisted_session().await;
     }
 
     /// 在关闭路径强制刷新一次会话快照。
@@ -788,8 +803,8 @@ impl AppState {
     /// # 返回值
     /// - 无
     pub fn request_shutdown(&self) {
-        self.shutdown_requested.store(true, Ordering::SeqCst);
-        self.shutdown_notify.notify_waiters();
+        self.shutdown_tx.send_replace(true);
+        self.scan_manager.cancel();
     }
 
     /// 等待 daemon 收到关闭信号。
@@ -800,10 +815,8 @@ impl AppState {
     /// # 返回值
     /// - 无
     pub async fn wait_for_shutdown(&self) {
-        if self.shutdown_requested() {
-            return;
-        }
-        self.shutdown_notify.notified().await;
+        let mut rx = self.shutdown_tx.subscribe();
+        let _ = rx.wait_for(|value| *value).await;
     }
 
     /// 判断当前是否已收到关闭请求。
@@ -814,7 +827,7 @@ impl AppState {
     /// # 返回值
     /// - `bool`：是否已请求关闭
     pub fn shutdown_requested(&self) -> bool {
-        self.shutdown_requested.load(Ordering::SeqCst)
+        *self.shutdown_tx.borrow()
     }
 
     /// 返回 daemon 自启动以来已运行的秒数。

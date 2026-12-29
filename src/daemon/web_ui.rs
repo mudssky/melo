@@ -120,8 +120,13 @@ fn serve_from_disk(root: &Path, rel_path: &str, is_head: bool) -> Response {
         clean_rel
     };
 
+    let Ok(root) = root.canonicalize() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     let candidate = root.join(&target_rel);
-    if candidate.is_file()
+    if let Ok(candidate) = candidate.canonicalize()
+        && candidate.starts_with(&root)
+        && candidate.is_file()
         && let Ok(bytes) = std::fs::read(&candidate)
     {
         return build_asset_response(&target_rel.to_string_lossy(), bytes, is_head);
@@ -130,7 +135,9 @@ fn serve_from_disk(root: &Path, rel_path: &str, is_head: bool) -> Response {
     // 仅对无扩展名的前端路由做 SPA index.html 回退；缺失的静态资产直接 404。
     if target_rel.extension().is_none() {
         let index = root.join("index.html");
-        if index.is_file()
+        if let Ok(index) = index.canonicalize()
+            && index.starts_with(&root)
+            && index.is_file()
             && let Ok(bytes) = std::fs::read(&index)
         {
             return build_asset_response("index.html", bytes, is_head);
