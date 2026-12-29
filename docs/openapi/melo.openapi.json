@@ -672,6 +672,32 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "description": "可选叠加红心喜欢筛选。",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "description": "可选叠加最低半星评分筛选（`0..=10`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
           }
         ],
         "responses": {
@@ -715,6 +741,32 @@
             "name": "offset",
             "in": "query",
             "description": "跳过条数。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "description": "可选仅筛选红心喜欢的歌曲（`true` / `false`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "description": "可选最低半星评分筛选（`0..=10`，如 `8` 表示 `>= 4.0★`、`9` 表示 `>= 4.5★`）。",
             "required": false,
             "schema": {
               "type": [
@@ -863,6 +915,56 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "歌曲不存在"
+          }
+        }
+      }
+    },
+    "/api/library/songs/{id}/preference": {
+      "patch": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "更新单曲红心喜欢或半星评分（纯 SQLite 持久化，不修改音频原文件，只读曲库亦可使用）。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n- `request`：偏好更新载荷（`is_favorite` 与 `rating` 各自独立可选）\n\n# 返回值\n- `Result<Json<ApiResponse<SongPreferenceResponse>>, ApiError>`：更新后的偏好状态",
+        "operationId": "update_song_preference",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSongPreferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的单曲喜欢与半星评分状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SongPreferenceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "评分超出 0..=10 范围或未提供任何更新字段"
           },
           "404": {
             "description": "歌曲不存在"
@@ -4609,6 +4711,10 @@
                 "format": "int64",
                 "description": "歌曲 ID。"
               },
+              "is_favorite": {
+                "type": "boolean",
+                "description": "是否加入「我喜欢的音乐」。"
+              },
               "lyrics": {
                 "type": [
                   "string",
@@ -4623,6 +4729,19 @@
               "path": {
                 "type": "string",
                 "description": "文件路径。"
+              },
+              "rated_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "最近评分更新时间（RFC3339）。"
+              },
+              "rating": {
+                "type": "integer",
+                "format": "int32",
+                "description": "半星评分（`0..=10`，`0` 表示未评分）。",
+                "minimum": 0
               },
               "sample_rate": {
                 "type": [
@@ -4732,6 +4851,12 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "艺术家数。",
+                "minimum": 0
+              },
+              "favorites": {
+                "type": "integer",
+                "format": "int64",
+                "description": "红心喜欢歌曲数。",
                 "minimum": 0
               },
               "songs": {
@@ -5785,6 +5910,58 @@
                   "type": "string"
                 },
                 "description": "非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_SongPreferenceResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "单曲个人偏好响应。",
+            "required": [
+              "song_id",
+              "is_favorite",
+              "rating"
+            ],
+            "properties": {
+              "is_favorite": {
+                "type": "boolean",
+                "description": "当前是否红心喜欢。"
+              },
+              "rated_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "最近评分更新时间（RFC3339）。"
+              },
+              "rating": {
+                "type": "integer",
+                "format": "int32",
+                "description": "当前半星评分（`0..=10`）。",
+                "minimum": 0
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲 ID。"
               }
             }
           },
@@ -7184,6 +7361,13 @@
         "type": "object",
         "description": "分页查询参数。",
         "properties": {
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "可选仅筛选红心喜欢的歌曲（`true` / `false`）。"
+          },
           "limit": {
             "type": [
               "integer",
@@ -7191,6 +7375,15 @@
             ],
             "format": "int32",
             "description": "返回条数上限。",
+            "minimum": 0
+          },
+          "min_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选最低半星评分筛选（`0..=10`，如 `8` 表示 `>= 4.0★`、`9` 表示 `>= 4.5★`）。",
             "minimum": 0
           },
           "offset": {
@@ -7487,6 +7680,13 @@
           "query"
         ],
         "properties": {
+          "favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "可选叠加红心喜欢筛选。"
+          },
           "limit": {
             "type": [
               "integer",
@@ -7494,6 +7694,15 @@
             ],
             "format": "int32",
             "description": "返回条数上限。",
+            "minimum": 0
+          },
+          "min_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选叠加最低半星评分筛选（`0..=10`）。",
             "minimum": 0
           },
           "offset": {
@@ -7550,6 +7759,10 @@
             "format": "int64",
             "description": "歌曲 ID。"
           },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "是否加入「我喜欢的音乐」。"
+          },
           "lyrics": {
             "type": [
               "string",
@@ -7564,6 +7777,19 @@
           "path": {
             "type": "string",
             "description": "文件路径。"
+          },
+          "rated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近评分更新时间（RFC3339）。"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "半星评分（`0..=10`，`0` 表示未评分）。",
+            "minimum": 0
           },
           "sample_rate": {
             "type": [
@@ -7645,9 +7871,19 @@
             "format": "int64",
             "description": "歌曲 ID。"
           },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "是否加入「我喜欢的音乐」。"
+          },
           "lyrics_source_kind": {
             "type": "string",
             "description": "歌词来源类型。"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。",
+            "minimum": 0
           },
           "title": {
             "type": "string",
@@ -7674,6 +7910,12 @@
             "type": "integer",
             "format": "int64",
             "description": "艺术家数。",
+            "minimum": 0
+          },
+          "favorites": {
+            "type": "integer",
+            "format": "int64",
+            "description": "红心喜欢歌曲数。",
             "minimum": 0
           },
           "songs": {
@@ -9576,6 +9818,39 @@
           }
         }
       },
+      "SongPreferenceResponse": {
+        "type": "object",
+        "description": "单曲个人偏好响应。",
+        "required": [
+          "song_id",
+          "is_favorite",
+          "rating"
+        ],
+        "properties": {
+          "is_favorite": {
+            "type": "boolean",
+            "description": "当前是否红心喜欢。"
+          },
+          "rated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近评分更新时间（RFC3339）。"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前半星评分（`0..=10`）。",
+            "minimum": 0
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          }
+        }
+      },
       "SongRecord": {
         "type": "object",
         "description": "扫描后返回给调用方的歌曲摘要。",
@@ -9605,6 +9880,10 @@
             "format": "int64",
             "description": "歌曲 ID。"
           },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "是否加入「我喜欢的音乐」（纯 SQLite 持久化，与评分完全独立）。"
+          },
           "lyrics": {
             "type": [
               "string",
@@ -9615,6 +9894,12 @@
           "lyrics_source_kind": {
             "type": "string",
             "description": "歌词来源类型。"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。",
+            "minimum": 0
           },
           "title": {
             "type": "string",
@@ -9873,6 +10158,28 @@
               "null"
             ],
             "description": "可选更新只读保护开关。"
+          }
+        }
+      },
+      "UpdateSongPreferenceRequest": {
+        "type": "object",
+        "description": "更新单曲个人偏好请求（红心喜欢与半星评分完全独立，仅写入 SQLite）。",
+        "properties": {
+          "is_favorite": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "可选设置红心喜欢开关。"
+          },
+          "rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选设置半星评分（`0..=10`，`0` 表示清除评分，`1..=10` 对应 `0.5..=5.0` 星）。",
+            "minimum": 0
           }
         }
       },

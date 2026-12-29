@@ -31,6 +31,18 @@ pub fn build_song_search_sql(query: &SmartQuery) -> (String, Vec<String>) {
         clauses.push("albums.year <= ?".to_string());
         params.push(end.to_string());
     }
+    if let Some(fav) = query.favorite {
+        clauses.push("songs.is_favorite = ?".to_string());
+        params.push(if fav { "1" } else { "0" }.to_string());
+    }
+    if let Some(min_rating) = query.min_rating {
+        clauses.push("songs.rating >= ?".to_string());
+        params.push(min_rating.to_string());
+    }
+    if let Some(max_rating) = query.max_rating {
+        clauses.push("songs.rating <= ?".to_string());
+        params.push(max_rating.to_string());
+    }
     for term in &query.free_text {
         // FTS5 trigram 为至少三个字符的子串提供 LIKE 候选；短词仍直接扫描，
         // 避免两个虚表全扫描。艺人和专辑从各自的维表检索，不复制进歌曲。

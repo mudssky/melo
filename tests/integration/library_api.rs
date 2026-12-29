@@ -193,3 +193,151 @@ async fn library_scan_list_show_search_stats_lyrics_and_artwork() {
     assert_eq!(artwork_data["owner_kind"], "song");
     assert_eq!(artwork_data["source_kind"], "sidecar");
 }
+
+#[tokio::test]
+async fn library_api_supports_independent_favorites_half_star_rating_and_filtering() {
+    let mut harness = melo::test_support::TestHarness::new().await;
+    // 开启全局只读曲库保护，验证纯 SQLite 喜欢与半星评分不受只读文件保护拦截
+    harness.settings.library.read_only = true;
+    let music_dir = harness.root.path().join("music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+    std::fs::write(music_dir.join("alpha.mp3"), b"audio-alpha-111").unwrap();
+    std::fs::write(music_dir.join("beta.mp3"), b"audio-beta-222").unwrap();
+
+    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+    let scan_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(format!(
+                    r#"{{"path":{}}}"#,
+                    serde_json::to_string(&music_dir).unwrap()
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(scan_resp.status(), StatusCode::OK);
+
+    let list_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/songs?limit=10&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let items =
+        data_from_body(&to_bytes(list_resp.into_body(), usize::MAX).await.unwrap())["items"]
+            .as_array()
+            .unwrap()
+            .clone();
+    assert_eq!(items.len(), 2);
+    let song_a = items[0]["id"].as_i64().unwrap();
+    let song_b = items[1]["id"].as_i64().unwrap();
+
+    // 1. song_a 仅点红心，不改评分（完全独立）
+    let fav_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/library/songs/{song_a}/preference"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"is_favorite":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fav_resp.status(), StatusCode::OK);
+    let fav_data = data_from_body(&to_bytes(fav_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(fav_data["is_favorite"], true);
+    assert_eq!(fav_data["rating"], 0);
+
+    // 2. song_b 仅打 4.5 星（rating=9），不点红心（完全独立）
+    let rate_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/library/songs/{song_b}/preference"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"rating":9}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rate_resp.status(), StatusCode::OK);
+    let rate_data = data_from_body(&to_bytes(rate_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(rate_data["is_favorite"], false);
+    assert_eq!(rate_data["rating"], 9);
+    assert!(rate_data["rated_at"].is_string());
+
+    // 3. 校验非法评分 > 10 返回 400
+    let bad_rate = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PATCH")
+                .uri(format!("/api/library/songs/{song_b}/preference"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"rating":11}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_rate.status(), StatusCode::BAD_REQUEST);
+
+    // 4. 按 favorite=true 过滤只命中 song_a；按 SmartQuery rating>=4.5 只命中 song_b
+    let fav_list = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/songs?favorite=true&limit=10&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let fav_page = data_from_body(&to_bytes(fav_list.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(fav_page["total"], 1);
+    assert_eq!(fav_page["items"][0]["id"], song_a);
+    assert_eq!(fav_page["items"][0]["is_favorite"], true);
+
+    let rated_search = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/search?query=rating%3E%3D4.5&limit=10&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let rated_page = data_from_body(
+        &to_bytes(rated_search.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(rated_page["total"], 1);
+    assert_eq!(rated_page["items"][0]["id"], song_b);
+    assert_eq!(rated_page["items"][0]["rating"], 9);
+
+    // 5. /api/library/stats 返回精确 favorites 计数
+    let stats_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/stats")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let stats_data = data_from_body(&to_bytes(stats_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(stats_data["favorites"], 1);
+}

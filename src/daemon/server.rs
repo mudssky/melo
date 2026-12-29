@@ -425,6 +425,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::patch(crate::api::library::update_song_tags),
         )
         .route(
+            "/api/library/songs/{id}/preference",
+            axum::routing::patch(crate::api::library::update_song_preference),
+        )
+        .route(
             "/api/audio/devices",
             axum::routing::get(crate::api::audio::list_devices),
         )

@@ -11,6 +11,10 @@ export interface PlayableTrack {
   album?: string | null
   durationSeconds?: number | null
   lyricsSourceKind?: string
+  /** 是否红心喜欢（纯 SQLite 持久化）。 */
+  isFavorite?: boolean
+  /** 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。 */
+  rating?: number
 }
 
 interface PlayerStoreState {
@@ -65,6 +69,10 @@ interface PlayerStoreState {
   cycleRepeatMode: () => void
   setImmersiveOpen: (open: boolean) => void
   setPlaylistDrawerOpen: (open: boolean) => void
+  patchTrackPreference: (
+    songId: number,
+    patch: { isFavorite?: boolean; rating?: number },
+  ) => void
 }
 
 const OUTPUT_STORAGE_KEY = 'melo.v2.outputTarget'
@@ -323,4 +331,18 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   setImmersiveOpen: (immersiveOpen) => set({ immersiveOpen }),
   setPlaylistDrawerOpen: (playlistDrawerOpen) => set({ playlistDrawerOpen }),
+  patchTrackPreference: (songId, patch) =>
+    set((prev) => ({
+      tracks: prev.tracks.map((track) =>
+        track.id === songId
+          ? {
+              ...track,
+              ...(patch.isFavorite !== undefined
+                ? { isFavorite: patch.isFavorite }
+                : {}),
+              ...(patch.rating !== undefined ? { rating: patch.rating } : {}),
+            }
+          : track,
+      ),
+    })),
 }))

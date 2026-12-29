@@ -41,6 +41,25 @@ pub struct SongRecord {
     pub lyrics: Option<String>,
     /// 歌词来源类型。
     pub lyrics_source_kind: String,
+    /// 是否加入「我喜欢的音乐」（纯 SQLite 持久化，与评分完全独立）。
+    #[serde(default)]
+    pub is_favorite: bool,
+    /// 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。
+    #[serde(default)]
+    pub rating: u8,
+}
+
+/// 单首歌曲的个人偏好状态（红心喜欢 + 半星评分，纯 SQLite 持久化）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+pub struct SongPreferenceRecord {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 是否红心喜欢。
+    pub is_favorite: bool,
+    /// 半星评分（`0..=10`，`0` 表示未评分）。
+    pub rating: u8,
+    /// 最近评分更新时间（RFC3339）。
+    pub rated_at: Option<String>,
 }
 
 /// 艺术家摘要记录。
@@ -72,6 +91,8 @@ pub struct LibraryStatsRecord {
     pub artists: u64,
     /// 专辑总数。
     pub albums: u64,
+    /// 红心喜欢歌曲数。
+    pub favorites: u64,
 }
 
 /// 构造曲目内容快照时所需的歌曲详情记录。
@@ -105,6 +126,12 @@ pub struct TrackContentRecord {
     pub sample_rate: Option<u32>,
     /// 文件修改时间戳。
     pub file_mtime: i64,
+    /// 是否红心喜欢。
+    pub is_favorite: bool,
+    /// 半星评分（`0..=10`）。
+    pub rating: u8,
+    /// 最近评分时间。
+    pub rated_at: Option<String>,
     /// 数据库更新时间文本。
     pub updated_at: String,
 }
@@ -677,7 +704,8 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         let rows = sqlx::query(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
-                    songs.duration_seconds, artists.name AS artist
+                    songs.duration_seconds, artists.name AS artist,
+                    songs.is_favorite, songs.rating
              FROM songs
              LEFT JOIN artists ON artists.id = songs.artist_id
              ORDER BY songs.id ASC",
@@ -695,6 +723,8 @@ impl LibraryRepository {
                     duration_seconds: row.try_get("duration_seconds")?,
                     lyrics: row.try_get("lyrics")?,
                     lyrics_source_kind: row.try_get("lyrics_source_kind")?,
+                    is_favorite: row.try_get::<i64, _>("is_favorite")? != 0,
+                    rating: u8::try_from(row.try_get::<i64, _>("rating")?).unwrap_or(0),
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -755,11 +785,17 @@ impl LibraryRepository {
             .fetch_one(&pool)
             .await
             .map_err(|err| MeloError::Message(err.to_string()))? as u64;
+        let favorites =
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM songs WHERE is_favorite != 0")
+                .fetch_one(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))? as u64;
 
         Ok(LibraryStatsRecord {
             songs,
             artists,
             albums,
+            favorites,
         })
     }
 
@@ -835,7 +871,8 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         sqlx::query_as(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
-            songs.duration_seconds, artists.name AS artist
+            songs.duration_seconds, artists.name AS artist,
+            songs.is_favorite, songs.rating
             FROM songs LEFT JOIN artists ON artists.id = songs.artist_id WHERE songs.id = ?",
         )
         .bind(song_id)
@@ -851,7 +888,7 @@ impl LibraryRepository {
             "SELECT s.id, s.path, s.title, a.name AS artist, al.title AS album,
                     s.duration_seconds, s.lyrics, s.lyrics_source_kind, s.lyrics_format,
                     s.timed_lines_json, s.format, s.bitrate, s.sample_rate,
-                    s.file_mtime, s.updated_at
+                    s.file_mtime, s.is_favorite, s.rating, s.rated_at, s.updated_at
              FROM songs s
              LEFT JOIN artists a ON a.id = s.artist_id
              LEFT JOIN albums al ON al.id = s.album_id
@@ -883,11 +920,81 @@ impl LibraryRepository {
                     .try_get::<Option<i64>, _>("sample_rate")?
                     .and_then(|v| u32::try_from(v).ok()),
                 file_mtime: row.try_get("file_mtime")?,
+                is_favorite: row.try_get::<i64, _>("is_favorite")? != 0,
+                rating: u8::try_from(row.try_get::<i64, _>("rating")?).unwrap_or(0),
+                rated_at: row.try_get("rated_at")?,
                 updated_at: row.try_get("updated_at")?,
             })
         })
         .transpose()
         .map_err(|err: sqlx::Error| MeloError::Message(err.to_string()))
+    }
+
+    /// 更新单首歌曲的个人偏好（红心喜欢与半星评分完全独立，仅持久化至 SQLite，不受只读曲库保护拦截）。
+    ///
+    /// # 参数
+    /// - `song_id`：歌曲 ID
+    /// - `is_favorite`：可选更新红心状态
+    /// - `rating`：可选更新半星评分（`0..=10`，`0` 清除评分）
+    ///
+    /// # 返回值
+    /// - `MeloResult<SongPreferenceRecord>`：更新后的偏好快照
+    pub async fn update_song_preference(
+        &self,
+        song_id: i64,
+        is_favorite: Option<bool>,
+        rating: Option<u8>,
+    ) -> MeloResult<SongPreferenceRecord> {
+        if let Some(r) = rating
+            && r > 10
+        {
+            return Err(MeloError::Message("invalid_song_rating".to_string()));
+        }
+        let pool = connect(&self.settings).await?;
+        let now = crate::core::db::now_text();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_error)?;
+        let rating_changed = rating.is_some();
+        let next_rated_at = match rating {
+            Some(0) => None,
+            Some(_) => Some(now.clone()),
+            None => None,
+        };
+        let res = sqlx::query(
+            "UPDATE songs
+             SET is_favorite = COALESCE(?, is_favorite),
+                 rating = COALESCE(?, rating),
+                 rated_at = CASE WHEN ? THEN ? ELSE rated_at END,
+                 updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(is_favorite.map(i64::from))
+        .bind(rating.map(i64::from))
+        .bind(rating_changed)
+        .bind(next_rated_at)
+        .bind(&now)
+        .bind(song_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+
+        if res.rows_affected() == 0 {
+            return Err(MeloError::Message(format!("song_not_found:{song_id}")));
+        }
+
+        let row =
+            sqlx::query("SELECT id, is_favorite, rating, rated_at FROM songs WHERE id = ? LIMIT 1")
+                .bind(song_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+
+        Ok(SongPreferenceRecord {
+            song_id: row.try_get("id").map_err(db_error)?,
+            is_favorite: row.try_get::<i64, _>("is_favorite").map_err(db_error)? != 0,
+            rating: u8::try_from(row.try_get::<i64, _>("rating").map_err(db_error)?).unwrap_or(0),
+            rated_at: row.try_get("rated_at").map_err(db_error)?,
+        })
     }
 
     /// 更新歌曲歌词与时间轴缓存。
@@ -976,7 +1083,7 @@ impl LibraryRepository {
         let total = Self::query_count(&mut tx, query).await?;
         let (source, params) = Self::query_source(query);
         let sql = format!("SELECT songs.id, songs.title, NULL AS lyrics, songs.lyrics_source_kind,
-              songs.duration_seconds, artists.name AS artist{source} ORDER BY songs.id LIMIT ? OFFSET ?");
+              songs.duration_seconds, artists.name AS artist, songs.is_favorite, songs.rating{source} ORDER BY songs.id LIMIT ? OFFSET ?");
         let mut q = sqlx::query_as(sqlx::AssertSqlSafe(sql));
         for param in params {
             q = q.bind(param);
@@ -997,7 +1104,7 @@ impl LibraryRepository {
         let (source, params) = Self::query_source(query);
         let sql = format!(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
-              songs.duration_seconds, artists.name AS artist{source} ORDER BY songs.id"
+              songs.duration_seconds, artists.name AS artist, songs.is_favorite, songs.rating{source} ORDER BY songs.id"
         );
         let mut q = sqlx::query_as(sqlx::AssertSqlSafe(sql));
         for param in params {
@@ -1048,7 +1155,7 @@ impl LibraryRepository {
         if term.chars().count() < 3 {
             let pattern = format!("%{term}%");
             return sqlx::query_as("SELECT s.id, s.title, s.lyrics, s.lyrics_source_kind,
-                s.duration_seconds, a.name AS artist FROM songs s LEFT JOIN artists a ON s.artist_id=a.id
+                s.duration_seconds, a.name AS artist, s.is_favorite, s.rating FROM songs s LEFT JOIN artists a ON s.artist_id=a.id
                 WHERE s.title LIKE ? OR s.lyrics LIKE ? OR s.genre LIKE ? ORDER BY s.id LIMIT ?")
                 .bind(&pattern).bind(&pattern).bind(&pattern).bind(limit.clamp(1,500) as i64)
                 .fetch_all(&pool).await.map_err(db_error);
@@ -1057,7 +1164,7 @@ impl LibraryRepository {
         let escaped = format!("\"{}\"", term.replace('"', "\"\""));
         let rows = sqlx::query(
             "SELECT s.id, s.title, s.lyrics, s.lyrics_source_kind,
-                    s.duration_seconds, a.name AS artist
+                    s.duration_seconds, a.name AS artist, s.is_favorite, s.rating
              FROM songs_fts f
              JOIN songs s ON s.id = f.rowid
              LEFT JOIN artists a ON a.id = s.artist_id
@@ -1080,6 +1187,8 @@ impl LibraryRepository {
                     duration_seconds: row.try_get("duration_seconds")?,
                     lyrics: row.try_get("lyrics")?,
                     lyrics_source_kind: row.try_get("lyrics_source_kind")?,
+                    is_favorite: row.try_get::<i64, _>("is_favorite")? != 0,
+                    rating: u8::try_from(row.try_get::<i64, _>("rating")?).unwrap_or(0),
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()

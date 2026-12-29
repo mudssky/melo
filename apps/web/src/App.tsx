@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Disc,
+  Heart,
   ListMusic,
   Music2,
   Palette,
@@ -43,6 +44,7 @@ const SIDEBAR_COLLAPSED_KEY = 'melo.v2.sidebarCollapsed'
 
 const VIEW_TITLES: Record<NavSection, string> = {
   library: '全部歌曲',
+  favorites: '我喜欢的音乐',
   albums: '专辑墙',
   playlists: '我的歌单',
   plugins: '插件',
@@ -264,6 +266,23 @@ export function App() {
                     onClick={() => setSection('library')}
                   />
                   <NavButton
+                    active={section === 'favorites'}
+                    collapsed={sidebarCollapsed}
+                    icon={
+                      <Heart
+                        className="h-4 w-4 shrink-0"
+                        style={{
+                          color:
+                            section === 'favorites' ? '#e5486d' : undefined,
+                        }}
+                        fill={section === 'favorites' ? 'currentColor' : 'none'}
+                      />
+                    }
+                    label="我喜欢的音乐"
+                    badge={stats ? String(stats.favorites ?? 0) : undefined}
+                    onClick={() => setSection('favorites')}
+                  />
+                  <NavButton
                     active={section === 'albums'}
                     collapsed={sidebarCollapsed}
                     icon={<Disc className="h-4 w-4 shrink-0" />}
@@ -443,6 +462,17 @@ export function App() {
             >
               {section === 'library' && (
                 <LibraryView
+                  preset="all"
+                  onEditTags={(target) => {
+                    setPlaylistDrawerOpen(false)
+                    setEditingSong(target)
+                  }}
+                  onNotify={notify}
+                />
+              )}
+              {section === 'favorites' && (
+                <LibraryView
+                  preset="favorites"
                   onEditTags={(target) => {
                     setPlaylistDrawerOpen(false)
                     setEditingSong(target)

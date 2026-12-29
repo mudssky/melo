@@ -24,6 +24,11 @@ import {
 } from '../../api/client'
 import { RangeSlider } from '../../components/MotionPrimitives'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
+import {
+  FavoriteButton,
+  HalfStarRating,
+  useSongPreferenceMutation,
+} from '../library/PreferenceControls'
 import { usePlayerStore } from './playerStore'
 
 /**
@@ -61,6 +66,7 @@ export function PlayerBar() {
   const [imgFailedId, setImgFailedId] = useState<number | null>(null)
   const [seekPreview, setSeekPreview] = useState<number | null>(null)
   const [volumeDragging, setVolumeDragging] = useState(false)
+  const preferenceMutation = useSongPreferenceMutation()
   const { data: streamCaps } = useQuery({
     queryKey: ['system-stream-capabilities'],
     queryFn: fetchSystemStreamCapabilities,
@@ -117,19 +123,49 @@ export function PlayerBar() {
           </span>
         </button>
 
-        <div className="min-w-0">
-          <div className="truncate font-medium">
-            {current?.title ?? '未在播放 — 点击曲目开始聆听'}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate font-medium">
+              {current?.title ?? '未在播放 — 点击曲目开始聆听'}
+            </span>
+            {current && (
+              <FavoriteButton
+                isFavorite={Boolean(current.isFavorite)}
+                label={current.title}
+                onToggle={() =>
+                  preferenceMutation.mutate({
+                    songId: current.id,
+                    isFavorite: !current.isFavorite,
+                  })
+                }
+              />
+            )}
           </div>
-          <div
-            className="truncate text-[11.5px]"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            {current
-              ? `${current.artist || '未知艺人'}${current.album ? ` · ${current.album}` : ''}`
-              : outputTarget === 'browser'
-                ? '当前出声：本机浏览器音频'
-                : '当前出声：Daemon 纯 Rust 引擎'}
+          <div className="flex items-center gap-2">
+            <span
+              className="truncate text-[11.5px]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {current
+                ? `${current.artist || '未知艺人'}${current.album ? ` · ${current.album}` : ''}`
+                : outputTarget === 'browser'
+                  ? '当前出声：本机浏览器音频'
+                  : '当前出声：Daemon 纯 Rust 引擎'}
+            </span>
+            {current && (
+              <span className="hidden shrink-0 xl:inline-flex">
+                <HalfStarRating
+                  value={current.rating ?? 0}
+                  ariaLabel={`${current.title} 评分`}
+                  onChange={(nextRating) =>
+                    preferenceMutation.mutate({
+                      songId: current.id,
+                      rating: nextRating,
+                    })
+                  }
+                />
+              </span>
+            )}
           </div>
         </div>
       </div>

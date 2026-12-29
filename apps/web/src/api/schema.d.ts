@@ -581,6 +581,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/songs/{id}/preference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 更新单曲红心喜欢或半星评分（纯 SQLite 持久化，不修改音频原文件，只读曲库亦可使用）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `song_id`：歌曲 ID
+         *     - `request`：偏好更新载荷（`is_favorite` 与 `rating` 各自独立可选）
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<SongPreferenceResponse>>, ApiError>`：更新后的偏好状态
+         */
+        patch: operations["update_song_preference"];
+        trace?: never;
+    };
     "/api/library/songs/{id}/stream": {
         parameters: {
             query?: never;
@@ -2938,12 +2964,21 @@ export interface components {
                  * @description 歌曲 ID。
                  */
                 id: number;
+                /** @description 是否加入「我喜欢的音乐」。 */
+                is_favorite?: boolean;
                 /** @description 歌词原文。 */
                 lyrics?: string | null;
                 /** @description 歌词来源类型。 */
                 lyrics_source_kind: string;
                 /** @description 文件路径。 */
                 path: string;
+                /** @description 最近评分更新时间（RFC3339）。 */
+                rated_at?: string | null;
+                /**
+                 * Format: int32
+                 * @description 半星评分（`0..=10`，`0` 表示未评分）。
+                 */
+                rating?: number;
                 /**
                  * Format: int32
                  * @description 源音频采样率（Hz）。
@@ -3017,6 +3052,11 @@ export interface components {
                  * @description 艺术家数。
                  */
                 artists: number;
+                /**
+                 * Format: int64
+                 * @description 红心喜欢歌曲数。
+                 */
+                favorites?: number;
                 /**
                  * Format: int64
                  * @description 歌曲数。
@@ -3607,6 +3647,41 @@ export interface components {
                 updated_count: number;
                 /** @description 非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。 */
                 warnings: string[];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_SongPreferenceResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 单曲个人偏好响应。 */
+            data?: {
+                /** @description 当前是否红心喜欢。 */
+                is_favorite: boolean;
+                /** @description 最近评分更新时间（RFC3339）。 */
+                rated_at?: string | null;
+                /**
+                 * Format: int32
+                 * @description 当前半星评分（`0..=10`）。
+                 */
+                rating: number;
+                /**
+                 * Format: int64
+                 * @description 歌曲 ID。
+                 */
+                song_id: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -4291,11 +4366,18 @@ export interface components {
         };
         /** @description 分页查询参数。 */
         LibraryPageQuery: {
+            /** @description 可选仅筛选红心喜欢的歌曲（`true` / `false`）。 */
+            favorite?: boolean | null;
             /**
              * Format: int32
              * @description 返回条数上限。
              */
             limit?: number | null;
+            /**
+             * Format: int32
+             * @description 可选最低半星评分筛选（`0..=10`，如 `8` 表示 `>= 4.0★`、`9` 表示 `>= 4.5★`）。
+             */
+            min_rating?: number | null;
             /**
              * Format: int32
              * @description 跳过条数。
@@ -4426,11 +4508,18 @@ export interface components {
         };
         /** @description 搜索查询参数。 */
         LibrarySearchQuery: {
+            /** @description 可选叠加红心喜欢筛选。 */
+            favorite?: boolean | null;
             /**
              * Format: int32
              * @description 返回条数上限。
              */
             limit?: number | null;
+            /**
+             * Format: int32
+             * @description 可选叠加最低半星评分筛选（`0..=10`）。
+             */
+            min_rating?: number | null;
             /**
              * Format: int32
              * @description 跳过条数。
@@ -4458,12 +4547,21 @@ export interface components {
              * @description 歌曲 ID。
              */
             id: number;
+            /** @description 是否加入「我喜欢的音乐」。 */
+            is_favorite?: boolean;
             /** @description 歌词原文。 */
             lyrics?: string | null;
             /** @description 歌词来源类型。 */
             lyrics_source_kind: string;
             /** @description 文件路径。 */
             path: string;
+            /** @description 最近评分更新时间（RFC3339）。 */
+            rated_at?: string | null;
+            /**
+             * Format: int32
+             * @description 半星评分（`0..=10`，`0` 表示未评分）。
+             */
+            rating?: number;
             /**
              * Format: int32
              * @description 源音频采样率（Hz）。
@@ -4503,8 +4601,15 @@ export interface components {
              * @description 歌曲 ID。
              */
             id: number;
+            /** @description 是否加入「我喜欢的音乐」。 */
+            is_favorite?: boolean;
             /** @description 歌词来源类型。 */
             lyrics_source_kind: string;
+            /**
+             * Format: int32
+             * @description 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。
+             */
+            rating?: number;
             /** @description 标题。 */
             title: string;
         };
@@ -4520,6 +4625,11 @@ export interface components {
              * @description 艺术家数。
              */
             artists: number;
+            /**
+             * Format: int64
+             * @description 红心喜欢歌曲数。
+             */
+            favorites?: number;
             /**
              * Format: int64
              * @description 歌曲数。
@@ -5243,6 +5353,23 @@ export interface components {
             /** @description 目标位置：纯数字表示绝对秒，`+N`/`-N` 表示相对偏移，支持 `s`/`m` 后缀。 */
             target: string;
         };
+        /** @description 单曲个人偏好响应。 */
+        SongPreferenceResponse: {
+            /** @description 当前是否红心喜欢。 */
+            is_favorite: boolean;
+            /** @description 最近评分更新时间（RFC3339）。 */
+            rated_at?: string | null;
+            /**
+             * Format: int32
+             * @description 当前半星评分（`0..=10`）。
+             */
+            rating: number;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+        };
         /** @description 扫描后返回给调用方的歌曲摘要。 */
         SongRecord: {
             /** @description 艺术家名（可能为空）。 */
@@ -5257,10 +5384,17 @@ export interface components {
              * @description 歌曲 ID。
              */
             id: number;
+            /** @description 是否加入「我喜欢的音乐」（纯 SQLite 持久化，与评分完全独立）。 */
+            is_favorite?: boolean;
             /** @description 歌词文本。 */
             lyrics?: string | null;
             /** @description 歌词来源类型。 */
             lyrics_source_kind: string;
+            /**
+             * Format: int32
+             * @description 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。
+             */
+            rating?: number;
             /** @description 标题。 */
             title: string;
         };
@@ -5367,6 +5501,16 @@ export interface components {
             path?: string | null;
             /** @description 可选更新只读保护开关。 */
             read_only?: boolean | null;
+        };
+        /** @description 更新单曲个人偏好请求（红心喜欢与半星评分完全独立，仅写入 SQLite）。 */
+        UpdateSongPreferenceRequest: {
+            /** @description 可选设置红心喜欢开关。 */
+            is_favorite?: boolean | null;
+            /**
+             * Format: int32
+             * @description 可选设置半星评分（`0..=10`，`0` 表示清除评分，`1..=10` 对应 `0.5..=5.0` 星）。
+             */
+            rating?: number | null;
         };
         /** @description 内嵌标签编辑请求（仅提供需要更新的字段；遵循 `library.read_only` 保护）。 */
         UpdateSongTagsRequest: {
@@ -5954,6 +6098,10 @@ export interface operations {
                 limit?: number | null;
                 /** @description 跳过条数。 */
                 offset?: number | null;
+                /** @description 可选叠加红心喜欢筛选。 */
+                favorite?: boolean | null;
+                /** @description 可选叠加最低半星评分筛选（`0..=10`）。 */
+                min_rating?: number | null;
             };
             header?: never;
             path?: never;
@@ -5979,6 +6127,10 @@ export interface operations {
                 limit?: number | null;
                 /** @description 跳过条数。 */
                 offset?: number | null;
+                /** @description 可选仅筛选红心喜欢的歌曲（`true` / `false`）。 */
+                favorite?: boolean | null;
+                /** @description 可选最低半星评分筛选（`0..=10`，如 `8` 表示 `>= 4.0★`、`9` 表示 `>= 4.5★`）。 */
+                min_rating?: number | null;
             };
             header?: never;
             path?: never;
@@ -6085,6 +6237,47 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_LibraryLyricsResponse"];
                 };
+            };
+            /** @description 歌曲不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_song_preference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSongPreferenceRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的单曲喜欢与半星评分状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SongPreferenceResponse"];
+                };
+            };
+            /** @description 评分超出 0..=10 范围或未提供任何更新字段 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 歌曲不存在 */
             404: {

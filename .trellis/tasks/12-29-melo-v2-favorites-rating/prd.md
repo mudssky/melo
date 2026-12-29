@@ -29,7 +29,7 @@
 ## Checklist
 
 - [x] 与用户确认评分粒度（支持半星 `0.5–5.0`）、喜欢与评分完全独立、新增默认「我喜欢的音乐」快捷视图
-- [ ] 数据库 migration（SQLite 新增喜欢与评分字段及索引）
-- [ ] 后端 Repository / Service / HTTP API + SmartQuery 过滤 + OpenAPI 刷新
-- [ ] Web 端曲库列表、播放栏、沉浸页交互与筛选
-- [ ] 单元测试、集成测试与 `pnpm qa` 全绿
+- [x] 数据库 migration（SQLite 新增喜欢与评分字段及索引）
+- [x] 后端 Repository / Service / HTTP API + SmartQuery 过滤 + OpenAPI 刷新
+- [x] Web 端曲库列表、播放栏、沉浸页交互与筛选
+- [x] 单元测试、集成测试与 `pnpm qa` 全绿

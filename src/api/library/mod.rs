@@ -44,6 +44,12 @@ pub struct LibraryPageQuery {
     pub limit: Option<u32>,
     /// 跳过条数。
     pub offset: Option<u32>,
+    /// 可选仅筛选红心喜欢的歌曲（`true` / `false`）。
+    #[serde(default)]
+    pub favorite: Option<bool>,
+    /// 可选最低半星评分筛选（`0..=10`，如 `8` 表示 `>= 4.0★`、`9` 表示 `>= 4.5★`）。
+    #[serde(default)]
+    pub min_rating: Option<u8>,
 }
 
 /// 搜索查询参数。
@@ -55,6 +61,12 @@ pub struct LibrarySearchQuery {
     pub limit: Option<u32>,
     /// 跳过条数。
     pub offset: Option<u32>,
+    /// 可选叠加红心喜欢筛选。
+    #[serde(default)]
+    pub favorite: Option<bool>,
+    /// 可选叠加最低半星评分筛选（`0..=10`）。
+    #[serde(default)]
+    pub min_rating: Option<u8>,
 }
 
 /// 最近播放查询参数。
@@ -105,6 +117,12 @@ pub struct LibrarySongSummary {
     pub duration_seconds: Option<f64>,
     /// 歌词来源类型。
     pub lyrics_source_kind: String,
+    /// 是否加入「我喜欢的音乐」。
+    #[serde(default)]
+    pub is_favorite: bool,
+    /// 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。
+    #[serde(default)]
+    pub rating: u8,
 }
 
 /// 歌曲详情。
@@ -131,6 +149,39 @@ pub struct LibrarySongDetail {
     /// 源音频采样率（Hz）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<u32>,
+    /// 是否加入「我喜欢的音乐」。
+    #[serde(default)]
+    pub is_favorite: bool,
+    /// 半星评分（`0..=10`，`0` 表示未评分）。
+    #[serde(default)]
+    pub rating: u8,
+    /// 最近评分更新时间（RFC3339）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rated_at: Option<String>,
+}
+
+/// 更新单曲个人偏好请求（红心喜欢与半星评分完全独立，仅写入 SQLite）。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct UpdateSongPreferenceRequest {
+    /// 可选设置红心喜欢开关。
+    #[serde(default)]
+    pub is_favorite: Option<bool>,
+    /// 可选设置半星评分（`0..=10`，`0` 表示清除评分，`1..=10` 对应 `0.5..=5.0` 星）。
+    #[serde(default)]
+    pub rating: Option<u8>,
+}
+
+/// 单曲个人偏好响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct SongPreferenceResponse {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 当前是否红心喜欢。
+    pub is_favorite: bool,
+    /// 当前半星评分（`0..=10`）。
+    pub rating: u8,
+    /// 最近评分更新时间（RFC3339）。
+    pub rated_at: Option<String>,
 }
 
 /// 分页歌曲列表。
@@ -175,6 +226,9 @@ pub struct LibraryStatsResponse {
     pub artists: u64,
     /// 专辑数。
     pub albums: u64,
+    /// 红心喜欢歌曲数。
+    #[serde(default)]
+    pub favorites: u64,
 }
 
 /// 时间轴歌词行。
@@ -284,6 +338,8 @@ async fn song_page(
             artist: song.artist,
             duration_seconds: song.duration_seconds,
             lyrics_source_kind: song.lyrics_source_kind,
+            is_favorite: song.is_favorite,
+            rating: song.rating,
         })
         .collect();
     Ok(Json(ApiResponse::ok(LibrarySongPage {
@@ -366,8 +422,73 @@ pub async fn list_songs(
     State(state): State<AppState>,
     Query(query): Query<LibraryPageQuery>,
 ) -> Result<Json<ApiResponse<LibrarySongPage>>, ApiError> {
+    if query.min_rating.is_some_and(|r| r > 10) {
+        return Err(ApiError::invalid_request("invalid_min_rating"));
+    }
     let (limit, offset) = normalize_page(query.limit, query.offset);
+    if query.favorite.is_some() || query.min_rating.is_some() {
+        let smart = SmartQuery {
+            favorite: query.favorite,
+            min_rating: query.min_rating,
+            ..Default::default()
+        };
+        return song_page(&state, Some(&smart), limit, offset).await;
+    }
     song_page(&state, None, limit, offset).await
+}
+
+/// 更新单曲红心喜欢或半星评分（纯 SQLite 持久化，不修改音频原文件，只读曲库亦可使用）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `song_id`：歌曲 ID
+/// - `request`：偏好更新载荷（`is_favorite` 与 `rating` 各自独立可选）
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<SongPreferenceResponse>>, ApiError>`：更新后的偏好状态
+#[utoipa::path(
+    patch,
+    path = "/api/library/songs/{id}/preference",
+    params(
+        ("id" = i64, Path, description = "歌曲 ID")
+    ),
+    request_body = UpdateSongPreferenceRequest,
+    responses(
+        (status = 200, description = "更新后的单曲喜欢与半星评分状态", body = crate::api::response::ApiResponse<SongPreferenceResponse>),
+        (status = 400, description = "评分超出 0..=10 范围或未提供任何更新字段"),
+        (status = 404, description = "歌曲不存在")
+    )
+)]
+pub async fn update_song_preference(
+    State(state): State<AppState>,
+    Path(song_id): Path<i64>,
+    Json(request): Json<UpdateSongPreferenceRequest>,
+) -> Result<Json<ApiResponse<SongPreferenceResponse>>, ApiError> {
+    if request.is_favorite.is_none() && request.rating.is_none() {
+        return Err(ApiError::invalid_request("preference_patch_empty"));
+    }
+    if request.rating.is_some_and(|r| r > 10) {
+        return Err(ApiError::invalid_request("invalid_song_rating"));
+    }
+    let updated = state
+        .library
+        .repository()
+        .update_song_preference(song_id, request.is_favorite, request.rating)
+        .await
+        .map_err(|err| {
+            let msg = err.to_string();
+            if msg.starts_with("song_not_found:") {
+                ApiError::not_found(msg)
+            } else {
+                ApiError::from(err)
+            }
+        })?;
+    Ok(Json(ApiResponse::ok(SongPreferenceResponse {
+        song_id: updated.song_id,
+        is_favorite: updated.is_favorite,
+        rating: updated.rating,
+        rated_at: updated.rated_at,
+    })))
 }
 
 /// 查询单曲详情。
@@ -409,6 +530,9 @@ pub async fn show_song(
         format: record.format,
         bitrate: record.bitrate,
         sample_rate: record.sample_rate,
+        is_favorite: record.is_favorite,
+        rating: record.rating,
+        rated_at: record.rated_at,
     })))
 }
 
@@ -495,9 +619,22 @@ pub async fn search(
     State(state): State<AppState>,
     Query(query): Query<LibrarySearchQuery>,
 ) -> Result<Json<ApiResponse<LibrarySongPage>>, ApiError> {
+    if query.min_rating.is_some_and(|r| r > 10) {
+        return Err(ApiError::invalid_request("invalid_min_rating"));
+    }
     let (limit, offset) = normalize_page(query.limit, query.offset);
-    let smart = SmartQuery::parse(&query.query)
+    let mut smart = SmartQuery::parse(&query.query)
         .map_err(|_| ApiError::invalid_request("invalid_search_query"))?;
+    if let Some(fav) = query.favorite {
+        smart.favorite = Some(fav);
+    }
+    if let Some(min_r) = query.min_rating {
+        smart.min_rating = Some(
+            smart
+                .min_rating
+                .map_or(min_r, |existing| existing.max(min_r)),
+        );
+    }
     song_page(&state, Some(&smart), limit, offset).await
 }
 
@@ -525,6 +662,7 @@ pub async fn stats(
         songs: stats.songs,
         artists: stats.artists,
         albums: stats.albums,
+        favorites: stats.favorites,
     })))
 }
 

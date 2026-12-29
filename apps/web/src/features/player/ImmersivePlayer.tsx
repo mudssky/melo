@@ -32,6 +32,11 @@ import {
 } from '../../components/MotionPrimitives'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import { findActiveLyricIndex, parseRawLrc } from '../../lib/lyrics'
+import {
+  FavoriteButton,
+  HalfStarRating,
+  useSongPreferenceMutation,
+} from '../library/PreferenceControls'
 import type { TagEditTarget } from '../library/TagEditorDrawer'
 import { useSkinStore } from '../theme/skinStore'
 import { usePlayerStore } from './playerStore'
@@ -91,6 +96,7 @@ export function ImmersivePlayer({
   const [seekPreview, setSeekPreview] = useState<number | null>(null)
   const activeLineRef = useRef<HTMLButtonElement | null>(null)
   const { mounted, visible } = useAnimatedPresence(open, 260)
+  const preferenceMutation = useSongPreferenceMutation()
 
   const current =
     currentIndex >= 0 && currentIndex < tracks.length
@@ -211,9 +217,40 @@ export function ImmersivePlayer({
           {/* Right: Track Title + Clean Scrolling Synced Lyrics */}
           <div className="flex h-[420px] max-h-[60vh] min-w-0 flex-col">
             <div className="shrink-0 pb-4">
-              <h2 className="truncate text-2xl font-semibold text-white">
-                {current?.title ?? '未选择曲目'}
-              </h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="truncate text-2xl font-semibold text-white">
+                  {current?.title ?? '未选择曲目'}
+                </h2>
+                {current && (
+                  <div className="flex shrink-0 items-center gap-2 rounded-full border border-white/12 bg-white/6 px-2.5 py-1">
+                    <FavoriteButton
+                      isFavorite={Boolean(current.isFavorite)}
+                      tone="dark"
+                      size="md"
+                      label={current.title}
+                      onToggle={() =>
+                        preferenceMutation.mutate({
+                          songId: current.id,
+                          isFavorite: !current.isFavorite,
+                        })
+                      }
+                    />
+                    <HalfStarRating
+                      value={current.rating ?? 0}
+                      tone="dark"
+                      size="md"
+                      showValue
+                      ariaLabel={`${current.title} 半星评分`}
+                      onChange={(nextRating) =>
+                        preferenceMutation.mutate({
+                          songId: current.id,
+                          rating: nextRating,
+                        })
+                      }
+                    />
+                  </div>
+                )}
+              </div>
               <p className="mt-1 truncate text-sm text-white/60">
                 {current
                   ? `${current.artist || '未知艺人'}${current.album ? ` · ${current.album}` : ''}`
