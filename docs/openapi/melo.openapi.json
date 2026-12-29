@@ -875,8 +875,8 @@
         "tags": [
           "crate::api::library_stream"
         ],
-        "summary": "流式返回歌曲音频，支持按需转码（`?quality=`）、`ETag`/`304` 与 HTTP `Range`。",
-        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n- `query`：音质档位参数\n- `method`：HTTP 方法（支持 `GET` / `HEAD`）\n- `headers`：请求头（读取 `Range` / `If-None-Match`）\n\n# 返回值\n- `Ok(Response)`：200/206/304 音频流\n- `Err(ApiError)`：不存在、路径非法、参数无效或 Range 非法",
+        "summary": "流式返回歌曲音频，支持按需流式转码（`?quality=&format=&offset=`）、`ETag`/`304` 与 HTTP `Range`。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：歌曲 ID\n- `query`：音质档位、编码格式与可选偏移秒数参数\n- `method`：HTTP 方法（支持 `GET` / `HEAD`）\n- `headers`：请求头（读取 `Range` / `If-None-Match`）\n\n# 返回值\n- `Ok(Response)`：200/206/304 音频流\n- `Err(ApiError)`：不存在、路径非法、参数无效或 Range 非法",
         "operationId": "stream_song",
         "parameters": [
           {
@@ -892,7 +892,7 @@
           {
             "name": "quality",
             "in": "query",
-            "description": "可选音质档位：`original`（原文件直出，默认）、`high`（320k AAC）、`balanced`（192k AAC）、`saver`（128k AAC）。",
+            "description": "可选音质档位：`original`（原文件直出，默认）、`high`、`balanced`、`saver`。",
             "required": false,
             "schema": {
               "type": [
@@ -900,11 +900,36 @@
                 "null"
               ]
             }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "可选流式编码格式：`opus`（默认优先，极速流式）、`mp3`（全平台流式回退）、`m4a`（传统兼容）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "可选起播时间偏移（秒，非负有限浮点数）；用于实时流尚未落盘前的快速 Seek。",
+            "required": false,
+            "schema": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "完整音频流"
+            "description": "完整音频流或实时流式转码响应"
           },
           "206": {
             "description": "Range 局部音频流"
@@ -913,7 +938,7 @@
             "description": "音频流未变更（ETag 命中）"
           },
           "400": {
-            "description": "音质档位参数无效"
+            "description": "音质档位、格式或偏移参数无效"
           },
           "403": {
             "description": "路径穿越被拒绝"
@@ -934,6 +959,88 @@
           },
           {
             "mediaTicket": []
+          }
+        ]
+      }
+    },
+    "/api/library/songs/{id}/stream/prewarm": {
+      "post": {
+        "tags": [
+          "crate::api::library_stream"
+        ],
+        "summary": "后台低优先级预热指定歌曲的按需转码缓存（供前端预热下一首实现切歌秒开）。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：待预热的歌曲 ID\n- `query`：目标音质与偏好格式\n\n# 返回值\n- `Ok((StatusCode, Json<ApiResponse<PrewarmStreamResponse>>))`：200（已就绪/直通/跳过）或 202（已排入/进行中）\n- `Err(ApiError)`：参数非法、路径非法或歌曲不存在",
+        "operationId": "prewarm_song_stream",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "description": "目标音质档位（默认 `balanced`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "偏好流式编码格式（`opus` / `mp3` / `m4a`，缺省由服务端择优）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "缓存已就绪、直通无需预热或繁忙跳过",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PrewarmStreamResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "已排入后台低优先级转码预热",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PrewarmStreamResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "音质档位或格式参数无效"
+          },
+          "404": {
+            "description": "歌曲或文件不存在"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
           }
         ]
       }
@@ -4473,6 +4580,15 @@
               "lyrics_source_kind"
             ],
             "properties": {
+              "bitrate": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "源音频码率（kbps）。",
+                "minimum": 0
+              },
               "duration_seconds": {
                 "type": [
                   "number",
@@ -4480,6 +4596,13 @@
                 ],
                 "format": "double",
                 "description": "时长（秒）。"
+              },
+              "format": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "源音频容器/编码格式（如 `flac` / `mp3` / `m4a`）。"
               },
               "id": {
                 "type": "integer",
@@ -4500,6 +4623,15 @@
               "path": {
                 "type": "string",
                 "description": "文件路径。"
+              },
+              "sample_rate": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "源音频采样率（Hz）。",
+                "minimum": 0
               },
               "title": {
                 "type": "string",
@@ -5460,6 +5592,60 @@
               "report": {
                 "$ref": "#/components/schemas/PluginLoadReport",
                 "description": "启动期加载成功与失败明细。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PrewarmStreamResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "后台预热响应载荷。",
+            "required": [
+              "song_id",
+              "status",
+              "quality"
+            ],
+            "properties": {
+              "format": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StreamFormat",
+                    "description": "生效转码格式（直通/跳过时为 `null`）。"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "quality": {
+                "$ref": "#/components/schemas/StreamQuality",
+                "description": "生效音质档位。"
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲 ID。"
+              },
+              "status": {
+                "$ref": "#/components/schemas/PrewarmStatus",
+                "description": "预热调度状态。"
               }
             }
           },
@@ -7330,6 +7516,15 @@
           "lyrics_source_kind"
         ],
         "properties": {
+          "bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "源音频码率（kbps）。",
+            "minimum": 0
+          },
           "duration_seconds": {
             "type": [
               "number",
@@ -7337,6 +7532,13 @@
             ],
             "format": "double",
             "description": "时长（秒）。"
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "源音频容器/编码格式（如 `flac` / `mp3` / `m4a`）。"
           },
           "id": {
             "type": "integer",
@@ -7357,6 +7559,15 @@
           "path": {
             "type": "string",
             "description": "文件路径。"
+          },
+          "sample_rate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "源音频采样率（Hz）。",
+            "minimum": 0
           },
           "title": {
             "type": "string",
@@ -8908,6 +9119,52 @@
           }
         }
       },
+      "PrewarmStatus": {
+        "type": "string",
+        "description": "后台预热接口状态枚举。",
+        "enum": [
+          "ready",
+          "passthrough",
+          "queued",
+          "in_flight",
+          "skipped"
+        ]
+      },
+      "PrewarmStreamResponse": {
+        "type": "object",
+        "description": "后台预热响应载荷。",
+        "required": [
+          "song_id",
+          "status",
+          "quality"
+        ],
+        "properties": {
+          "format": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StreamFormat",
+                "description": "生效转码格式（直通/跳过时为 `null`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quality": {
+            "$ref": "#/components/schemas/StreamQuality",
+            "description": "生效音质档位。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PrewarmStatus",
+            "description": "预热调度状态。"
+          }
+        }
+      },
       "QueueAddRequest": {
         "oneOf": [
           {
@@ -9400,6 +9657,25 @@
             "description": "可选指定单个根目录 ID；与 `path` 均留空时扫描全部已启用的根目录。"
           }
         }
+      },
+      "StreamFormat": {
+        "type": "string",
+        "description": "按需转码输出编码封装格式（对应 `/api/library/songs/{id}/stream?format=`）。",
+        "enum": [
+          "opus",
+          "mp3",
+          "m4a"
+        ]
+      },
+      "StreamQuality": {
+        "type": "string",
+        "description": "流媒体音质档位（对应 `/api/library/songs/{id}/stream?quality=`）。",
+        "enum": [
+          "original",
+          "high",
+          "balanced",
+          "saver"
+        ]
       },
       "TasksCurrentResponse": {
         "type": "object",

@@ -1,3 +1,7 @@
+use std::io::{BufReader, Seek, SeekFrom};
+
+use lofty::config::{ParseOptions, ParsingMode};
+use lofty::file::FileType;
 use lofty::prelude::*;
 use lofty::probe::Probe;
 use lofty::tag::Tag;
@@ -7,10 +11,64 @@ use crate::domain::library::metadata::{
     EmbeddedArtwork, LyricsSourceKind, MetadataReader, SongMetadata,
 };
 
+#[cfg(test)]
+mod tests;
+
 /// 基于 `Lofty` 的真实元数据读取器。
 pub struct LoftyMetadataReader;
 
 impl LoftyMetadataReader {
+    /// 打开并容错解析音频文件：
+    /// 1. 优先通过文件头魔数探测真实格式（兼容扩展名误标的文件）；
+    /// 2. 魔数无法识别时（例如 ID3v2 标签后存在大段 junk 填充导致无法直窥 MPEG 同步帧），回退使用扩展名提示；
+    /// 3. 默认解析模式失败时，回退 `ParsingMode::Relaxed` 重试一次以兼容非严格第三方标签。
+    ///
+    /// # 参数
+    /// - `path`：音频文件路径
+    ///
+    /// # 返回值
+    /// - `MeloResult<lofty::file::TaggedFile>`：解析完成的带标签音频对象
+    fn open_tagged_file(path: &std::path::Path) -> MeloResult<lofty::file::TaggedFile> {
+        let ext_hint = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .and_then(FileType::from_ext);
+
+        let file = crate::domain::library::assets::safe_file(path)?;
+        let mut reader = BufReader::new(file);
+        let mut probe = Probe::new(&mut reader)
+            .guess_file_type()
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let guessed = probe.file_type();
+        if guessed.is_none()
+            && let Some(ft) = ext_hint
+        {
+            probe = probe.set_file_type(ft);
+        }
+
+        let resolved_type = probe.file_type().or(ext_hint);
+        match probe.read() {
+            Ok(tagged) => Ok(tagged),
+            Err(first_err) => {
+                // 宽容模式二次尝试（支持畸形 ID3 字段与长 junk 间隔）
+                if reader.seek(SeekFrom::Start(0)).is_ok() {
+                    let retry = Probe::new(&mut reader)
+                        .options(ParseOptions::new().parsing_mode(ParsingMode::Relaxed));
+                    let retry_opt = match resolved_type {
+                        Some(ft) => Some(retry.set_file_type(ft)),
+                        None => retry.guess_file_type().ok(),
+                    };
+                    if let Some(p) = retry_opt
+                        && let Ok(tagged) = p.read()
+                    {
+                        return Ok(tagged);
+                    }
+                }
+                Err(MeloError::Message(first_err.to_string()))
+            }
+        }
+    }
     /// 从标签中提取第一张内嵌封面。
     ///
     /// # 参数
@@ -51,12 +109,7 @@ impl MetadataReader for LoftyMetadataReader {
     /// # 返回值
     /// - `MeloResult<SongMetadata>`：解析后的歌曲元数据
     fn read(&self, path: &std::path::Path) -> MeloResult<SongMetadata> {
-        let file = crate::domain::library::assets::safe_file(path)?;
-        let tagged_file = Probe::new(std::io::BufReader::new(file))
-            .guess_file_type()
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .read()
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let tagged_file = Self::open_tagged_file(path)?;
 
         let tag = tagged_file
             .primary_tag()

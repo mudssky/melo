@@ -28,6 +28,9 @@ export type FsBrowseEntry = components['schemas']['FsBrowseEntry']
 /** 远程音频流音质档位（与后端 `?quality=` 契约对齐）。 */
 export type StreamQuality = 'original' | 'high' | 'balanced' | 'saver'
 
+/** 按需流式转码输出编码封装（与后端 `?format=` 契约对齐）。 */
+export type StreamFormat = 'opus' | 'mp3' | 'm4a'
+
 export interface StreamQualityOption {
   value: StreamQuality
   label: string
@@ -36,28 +39,80 @@ export interface StreamQualityOption {
   description: string
 }
 
+/** 结合当前浏览器实际流式编码计算出来的精确音质文案。 */
+export interface ResolvedStreamQualityLabel {
+  /** 短档位名（如「均衡」）。 */
+  short: string
+  /** 当前浏览器实际编码+码率（如 `Opus 160k` / `MP3 192k` / `无损直出`）。 */
+  codecBitrate: string
+  /** 下拉框与胶囊直接展示的组合文案（如 `均衡 · Opus 160k`）。 */
+  compact: string
+}
+
+/**
+ * 按当前浏览器实际协商的流式编码格式（Opus 或 MP3）格式化各档位的精确码率文案。
+ *
+ * # 参数
+ * - `quality`：音质档位
+ * - `format`：可选显式流式编码（缺省自动探测当前浏览器偏好）
+ *
+ * # 返回值
+ * - `ResolvedStreamQualityLabel`：短名、编码码率与组合标签
+ */
+export function formatStreamQualityLabel(
+  quality: StreamQuality,
+  format?: StreamFormat,
+): ResolvedStreamQualityLabel {
+  if (quality === 'original') {
+    return {
+      short: '原音质',
+      codecBitrate: '无损直出',
+      compact: '原音质 · 无损直出',
+    }
+  }
+  const activeFormat = format ?? detectPreferredStreamFormat()
+  const codecName =
+    activeFormat === 'opus' ? 'Opus' : activeFormat === 'mp3' ? 'MP3' : 'AAC'
+  const kbpsMap: Record<
+    Exclude<StreamQuality, 'original'>,
+    { short: string; opus: number; legacy: number }
+  > = {
+    saver: { short: '省流', opus: 96, legacy: 128 },
+    balanced: { short: '均衡', opus: 160, legacy: 192 },
+    high: { short: '高音质', opus: 256, legacy: 320 },
+  }
+  const entry = kbpsMap[quality]
+  const kbps = activeFormat === 'opus' ? entry.opus : entry.legacy
+  const codecBitrate = `${codecName} ${kbps}k`
+  return {
+    short: entry.short,
+    codecBitrate,
+    compact: `${entry.short} · ${codecBitrate}`,
+  }
+}
+
 /** 四档音质配置元数据（底栏快捷切换器与设置页共用）。 */
 export const STREAM_QUALITY_OPTIONS: StreamQualityOption[] = [
   {
     value: 'saver',
     label: '省流模式',
-    shortLabel: '省流 128k',
-    bitrate: '128 kbps AAC',
-    description: '约 3.5 MB/首，弱网移动流量极限省流',
+    shortLabel: '省流',
+    bitrate: 'Opus 96k / MP3 128k',
+    description: '约 2.9 MB/首，弱网移动流量极限省流秒开',
   },
   {
     value: 'balanced',
     label: '均衡模式（Web 默认）',
-    shortLabel: '均衡 192k',
-    bitrate: '192 kbps AAC',
-    description: '约 5.5 MB/首，音质与起播速度兼顾',
+    shortLabel: '均衡',
+    bitrate: 'Opus 160k / MP3 192k',
+    description: '约 4.8 MB/首，流式秒开与盲听透明音质兼顾',
   },
   {
     value: 'high',
     label: '高音质模式',
-    shortLabel: '高音质 320k',
-    bitrate: '320 kbps AAC',
-    description: '约 9 MB/首，高码率有损流式播放',
+    shortLabel: '高音质',
+    bitrate: 'Opus 256k / MP3 320k',
+    description: '约 7.6 MB/首，高码率有损流式播放',
   },
   {
     value: 'original',
@@ -68,6 +123,49 @@ export const STREAM_QUALITY_OPTIONS: StreamQualityOption[] = [
   },
 ]
 
+/** 单曲实际交付信号链路探测结果（来自 `HEAD /api/library/songs/{id}/stream`）。 */
+export interface SongStreamSignalProbe {
+  mode: string | null
+  format: string | null
+  quality: string | null
+  contentType: string | null
+}
+
+/**
+ * 轻量探测指定歌曲在当前音质/编码下的真实服务端交付方式（仅发 `HEAD`，不触发转码）。
+ *
+ * # 参数
+ * - `songId`：歌曲 ID
+ * - `quality`：目标音质档位
+ * - `format`：偏好流式格式
+ *
+ * # 返回值
+ * - `Promise<SongStreamSignalProbe | null>`：真实交付模式与编码摘要
+ */
+export async function probeSongStreamSignal(
+  songId: number,
+  quality: StreamQuality,
+  format?: StreamFormat,
+): Promise<SongStreamSignalProbe | null> {
+  const token = getApiToken()
+  if (token) await ensureMediaTicket()
+  const url = buildSongStreamUrl(songId, quality, {
+    format: quality !== 'original' ? format : undefined,
+  })
+  const resp = await fetch(url, {
+    method: 'HEAD',
+    credentials: token ? 'omit' : 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  })
+  if (!resp.ok) return null
+  return {
+    mode: resp.headers.get('x-melo-stream-mode'),
+    format: resp.headers.get('x-melo-stream-format'),
+    quality: resp.headers.get('x-melo-stream-quality'),
+    contentType: resp.headers.get('content-type'),
+  }
+}
+
 /** `/api/system/config` 中 `stream` 段的运行态能力摘要。 */
 export interface SystemStreamCapabilities {
   transcode_enabled: boolean
@@ -76,6 +174,44 @@ export interface SystemStreamCapabilities {
   transcode_cache_max_bytes: number
   transcode_max_concurrency: number
   supported_qualities: StreamQuality[]
+  supported_formats: StreamFormat[]
+  default_format: StreamFormat | null
+}
+
+let cachedPreferredFormat: StreamFormat | null = null
+
+/**
+ * 探测当前浏览器最适合的低延迟流式音频格式：
+ * 现代浏览器优先 `Ogg/Opus`（编码快 2–3 倍、体积更小、同码率音质更佳），不支持时自动回退 `MP3`。
+ *
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `StreamFormat`：`'opus'` 或 `'mp3'`
+ */
+export function detectPreferredStreamFormat(): StreamFormat {
+  if (cachedPreferredFormat) return cachedPreferredFormat
+  if (typeof document === 'undefined') return 'opus'
+  try {
+    const audio = document.createElement('audio')
+    if (
+      typeof audio.canPlayType === 'function' &&
+      audio.canPlayType('audio/ogg; codecs="opus"') !== ''
+    ) {
+      cachedPreferredFormat = 'opus'
+      return cachedPreferredFormat
+    }
+  } catch {
+    // 极端受限环境下退回全平台兼容的 MP3 流
+  }
+  cachedPreferredFormat = 'mp3'
+  return cachedPreferredFormat
+}
+
+/** 仅用于单测重置格式探测缓存。 */
+export function resetPreferredStreamFormatCache(): void {
+  cachedPreferredFormat = null
 }
 
 /**
@@ -107,6 +243,15 @@ export async function fetchSystemStreamCapabilities(): Promise<SystemStreamCapab
     supported_qualities: Array.isArray(stream.supported_qualities)
       ? (stream.supported_qualities as StreamQuality[])
       : ['original', 'high', 'balanced', 'saver'],
+    supported_formats: Array.isArray(stream.supported_formats)
+      ? (stream.supported_formats as StreamFormat[])
+      : [],
+    default_format:
+      stream.default_format === 'opus' ||
+      stream.default_format === 'mp3' ||
+      stream.default_format === 'm4a'
+        ? stream.default_format
+        : null,
   }
 }
 
@@ -310,12 +455,20 @@ export function unwrapApiData<T>(response: {
   return response.data.data as T
 }
 
+export interface SongStreamUrlOptions {
+  /** 偏好流式编码格式（仅在非 `original` 档位下附带）。 */
+  format?: StreamFormat
+  /** 可选起播时间偏移（秒，> 0 时用于实时流尚未落盘前的快速 Seek）。 */
+  offsetSeconds?: number
+}
+
 /**
- * 构造音频流 URL（供浏览器原生 `<audio>` 拉流播放，支持按需转码档位、HTTP Range 拖动与可选短期票据）。
+ * 构造音频流 URL（供浏览器原生 `<audio>` 拉流播放，支持按需流式转码、编码协商、实时 Seek 偏移与可选短期票据）。
  *
  * # 参数
  * - `songId`：歌曲 ID
  * - `quality`：可选音质档位（`saver` / `balanced` / `high` / `original`）
+ * - `options`：可选格式与起播偏移参数
  *
  * # 返回值
  * - `string`：可直接赋值给 `audio.src` 的完整流地址
@@ -323,6 +476,7 @@ export function unwrapApiData<T>(response: {
 export function buildSongStreamUrl(
   songId: number,
   quality?: StreamQuality,
+  options?: SongStreamUrlOptions,
 ): string {
   const base = getApiBaseUrl()
   const token = currentTicket()
@@ -330,11 +484,50 @@ export function buildSongStreamUrl(
   if (quality) {
     params.set('quality', quality)
   }
+  if (options?.format && quality && quality !== 'original') {
+    params.set('format', options.format)
+  }
+  if (
+    options?.offsetSeconds != null &&
+    Number.isFinite(options.offsetSeconds) &&
+    options.offsetSeconds > 0
+  ) {
+    params.set('offset', options.offsetSeconds.toFixed(2))
+  }
   if (token) {
     params.set('token', token)
   }
   const qs = params.toString()
   return `${base}/api/library/songs/${songId}/stream${qs ? `?${qs}` : ''}`
+}
+
+/**
+ * 静默触发服务端低优先级后台预热指定曲目的转码缓存（切下一首时直接命中缓存毫秒起播）。
+ *
+ * # 参数
+ * - `songId`：下一首歌曲 ID
+ * - `quality`：目标音质档位
+ * - `format`：偏好流式格式
+ *
+ * # 返回值
+ * - `Promise<void>`：完成或温和忽略
+ */
+export async function prewarmSongStream(
+  songId: number,
+  quality: StreamQuality,
+  format?: StreamFormat,
+): Promise<void> {
+  if (quality === 'original') return
+  const api = createApiClient()
+  await api.POST('/api/library/songs/{id}/stream/prewarm', {
+    params: {
+      path: { id: songId },
+      query: {
+        quality,
+        format,
+      },
+    },
+  })
 }
 
 /**

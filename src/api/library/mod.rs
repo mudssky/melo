@@ -122,6 +122,15 @@ pub struct LibrarySongDetail {
     pub lyrics: Option<String>,
     /// 歌词来源类型。
     pub lyrics_source_kind: String,
+    /// 源音频容器/编码格式（如 `flac` / `mp3` / `m4a`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    /// 源音频码率（kbps）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitrate: Option<u32>,
+    /// 源音频采样率（Hz）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
 }
 
 /// 分页歌曲列表。
@@ -397,6 +406,9 @@ pub async fn show_song(
         duration_seconds: record.duration_seconds,
         lyrics: record.lyrics,
         lyrics_source_kind: record.lyrics_source_kind,
+        format: record.format,
+        bitrate: record.bitrate,
+        sample_rate: record.sample_rate,
     })))
 }
 

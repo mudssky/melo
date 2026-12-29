@@ -589,11 +589,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 流式返回歌曲音频，支持按需转码（`?quality=`）、`ETag`/`304` 与 HTTP `Range`。
+         * 流式返回歌曲音频，支持按需流式转码（`?quality=&format=&offset=`）、`ETag`/`304` 与 HTTP `Range`。
          * @description # 参数
          *     - `state`：应用状态
          *     - `song_id`：歌曲 ID
-         *     - `query`：音质档位参数
+         *     - `query`：音质档位、编码格式与可选偏移秒数参数
          *     - `method`：HTTP 方法（支持 `GET` / `HEAD`）
          *     - `headers`：请求头（读取 `Range` / `If-None-Match`）
          *
@@ -604,6 +604,33 @@ export interface paths {
         get: operations["stream_song"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/songs/{id}/stream/prewarm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 后台低优先级预热指定歌曲的按需转码缓存（供前端预热下一首实现切歌秒开）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `song_id`：待预热的歌曲 ID
+         *     - `query`：目标音质与偏好格式
+         *
+         *     # 返回值
+         *     - `Ok((StatusCode, Json<ApiResponse<PrewarmStreamResponse>>))`：200（已就绪/直通/跳过）或 202（已排入/进行中）
+         *     - `Err(ApiError)`：参数非法、路径非法或歌曲不存在
+         */
+        post: operations["prewarm_song_stream"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2895,10 +2922,17 @@ export interface components {
             /** @description 歌曲详情。 */
             data?: {
                 /**
+                 * Format: int32
+                 * @description 源音频码率（kbps）。
+                 */
+                bitrate?: number | null;
+                /**
                  * Format: double
                  * @description 时长（秒）。
                  */
                 duration_seconds?: number | null;
+                /** @description 源音频容器/编码格式（如 `flac` / `mp3` / `m4a`）。 */
+                format?: string | null;
                 /**
                  * Format: int64
                  * @description 歌曲 ID。
@@ -2910,6 +2944,11 @@ export interface components {
                 lyrics_source_kind: string;
                 /** @description 文件路径。 */
                 path: string;
+                /**
+                 * Format: int32
+                 * @description 源音频采样率（Hz）。
+                 */
+                sample_rate?: number | null;
                 /** @description 标题。 */
                 title: string;
             };
@@ -3477,6 +3516,37 @@ export interface components {
                 plugins: components["schemas"]["PluginSummary"][];
                 /** @description 启动期加载成功与失败明细。 */
                 report: components["schemas"]["PluginLoadReport"];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_PrewarmStreamResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 后台预热响应载荷。 */
+            data?: {
+                format?: components["schemas"]["StreamFormat"] | null;
+                /** @description 生效音质档位。 */
+                quality: components["schemas"]["StreamQuality"];
+                /**
+                 * Format: int64
+                 * @description 歌曲 ID。
+                 */
+                song_id: number;
+                /** @description 预热调度状态。 */
+                status: components["schemas"]["PrewarmStatus"];
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -4370,10 +4440,17 @@ export interface components {
         /** @description 歌曲详情。 */
         LibrarySongDetail: {
             /**
+             * Format: int32
+             * @description 源音频码率（kbps）。
+             */
+            bitrate?: number | null;
+            /**
              * Format: double
              * @description 时长（秒）。
              */
             duration_seconds?: number | null;
+            /** @description 源音频容器/编码格式（如 `flac` / `mp3` / `m4a`）。 */
+            format?: string | null;
             /**
              * Format: int64
              * @description 歌曲 ID。
@@ -4385,6 +4462,11 @@ export interface components {
             lyrics_source_kind: string;
             /** @description 文件路径。 */
             path: string;
+            /**
+             * Format: int32
+             * @description 源音频采样率（Hz）。
+             */
+            sample_rate?: number | null;
             /** @description 标题。 */
             title: string;
         };
@@ -4998,6 +5080,24 @@ export interface components {
              */
             year?: number | null;
         };
+        /**
+         * @description 后台预热接口状态枚举。
+         * @enum {string}
+         */
+        PrewarmStatus: "ready" | "passthrough" | "queued" | "in_flight" | "skipped";
+        /** @description 后台预热响应载荷。 */
+        PrewarmStreamResponse: {
+            format?: components["schemas"]["StreamFormat"] | null;
+            /** @description 生效音质档位。 */
+            quality: components["schemas"]["StreamQuality"];
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 预热调度状态。 */
+            status: components["schemas"]["PrewarmStatus"];
+        };
         /** @description 队列批量追加请求。 */
         QueueAddRequest: {
             items: components["schemas"]["QueueItem"][];
@@ -5181,6 +5281,16 @@ export interface components {
              */
             root_id?: number | null;
         };
+        /**
+         * @description 按需转码输出编码封装格式（对应 `/api/library/songs/{id}/stream?format=`）。
+         * @enum {string}
+         */
+        StreamFormat: "opus" | "mp3" | "m4a";
+        /**
+         * @description 流媒体音质档位（对应 `/api/library/songs/{id}/stream?quality=`）。
+         * @enum {string}
+         */
+        StreamQuality: "original" | "high" | "balanced" | "saver";
         /** @description 当前运行时任务查询响应（单槽 store）。 */
         TasksCurrentResponse: {
             task?: components["schemas"]["RuntimeTaskSnapshot"] | null;
@@ -5982,8 +6092,12 @@ export interface operations {
     stream_song: {
         parameters: {
             query?: {
-                /** @description 可选音质档位：`original`（原文件直出，默认）、`high`（320k AAC）、`balanced`（192k AAC）、`saver`（128k AAC）。 */
+                /** @description 可选音质档位：`original`（原文件直出，默认）、`high`、`balanced`、`saver`。 */
                 quality?: string | null;
+                /** @description 可选流式编码格式：`opus`（默认优先，极速流式）、`mp3`（全平台流式回退）、`m4a`（传统兼容）。 */
+                format?: string | null;
+                /** @description 可选起播时间偏移（秒，非负有限浮点数）；用于实时流尚未落盘前的快速 Seek。 */
+                offset?: number | null;
             };
             header?: never;
             path: {
@@ -5994,7 +6108,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 完整音频流 */
+            /** @description 完整音频流或实时流式转码响应 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6015,7 +6129,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 音质档位参数无效 */
+            /** @description 音质档位、格式或偏移参数无效 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6038,6 +6152,57 @@ export interface operations {
             };
             /** @description Range 无法满足 */
             416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    prewarm_song_stream: {
+        parameters: {
+            query?: {
+                /** @description 目标音质档位（默认 `balanced`）。 */
+                quality?: string | null;
+                /** @description 偏好流式编码格式（`opus` / `mp3` / `m4a`，缺省由服务端择优）。 */
+                format?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 缓存已就绪、直通无需预热或繁忙跳过 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PrewarmStreamResponse"];
+                };
+            };
+            /** @description 已排入后台低优先级转码预热 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PrewarmStreamResponse"];
+                };
+            };
+            /** @description 音质档位或格式参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 歌曲或文件不存在 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

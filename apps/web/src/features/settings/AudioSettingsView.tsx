@@ -162,15 +162,15 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
               }}
             >
               {streamCaps.transcode_available
-                ? `${streamCaps.ffmpeg_version ?? 'ffmpeg'} · AAC-M4A 按需转码就绪`
+                ? `${streamCaps.ffmpeg_version ?? 'ffmpeg'} · ${streamCaps.supported_formats.length > 0 ? streamCaps.supported_formats.map((f) => f.toUpperCase()).join('/') : 'Opus/MP3'} 流式低延迟转码就绪`
                 : '未检测到 ffmpeg · 自动原音质直出'}
             </span>
           )}
         </div>
         <p className="mb-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
-          浏览器听歌默认使用 192 kbps
-          均衡档位兼顾起播速度与流量；源文件若已是兼容低码率有损格式（如 MP3 /
-          AAC）会自动智能直通，绝不二次劣化。
+          浏览器听歌默认使用实时流式边转边推（现代浏览器优先 Opus
+          160k，旧设备自动回退 MP3 192k），
+          兼顾毫秒起播、省流与下一首后台预热；源文件若已是兼容低码率有损格式会自动智能直通，绝不二次劣化。
         </p>
 
         {streamCaps && !streamCaps.transcode_available && (

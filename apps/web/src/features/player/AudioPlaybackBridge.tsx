@@ -3,15 +3,86 @@ import {
   buildSongArtworkUrl,
   buildSongStreamUrl,
   createApiClient,
+  detectPreferredStreamFormat,
   ensureMediaTicket,
   getApiToken,
+  prewarmSongStream,
   unwrapApiData,
 } from '../../api/client'
-import { usePlayerStore } from './playerStore'
+import {
+  type PlayableTrack,
+  type RepeatMode,
+  usePlayerStore,
+} from './playerStore'
+
+/** 播放稳定 5 秒后才静默预热下一首，避免快速切歌浪费转码 CPU。 */
+const PREWARM_DELAY_MS = 5000
+
+/**
+ * 判断当前 `<audio>` 元素是否支持本地/HTTP Range 原生瞬时 Seek 到目标秒数。
+ *
+ * 规则：
+ * - 当前处于 `offset > 0` 的偏移流时，浏览器自身时间轴从 0 起算，需要走服务端重定位；
+ * - 完整缓存文件或原文件具备有限 `duration` 且 `seekable` 覆盖目标秒数时，直接改 `currentTime` 即可；
+ * - 实时流（`duration === Infinity`）若目标仍在已缓冲区间内也允许直接原生回跳，避免多余网络请求。
+ *
+ * # 参数
+ * - `el`：音频元素
+ * - `streamOffset`：当前流的服务端起播偏移（秒）
+ * - `targetSeconds`：目标秒数
+ *
+ * # 返回值
+ * - `boolean`：`true` 表示可直接设置 `el.currentTime`
+ */
+export function canSeekAudioNatively(
+  el: Pick<HTMLAudioElement, 'duration' | 'seekable'>,
+  streamOffset: number,
+  targetSeconds: number,
+): boolean {
+  if (streamOffset > 0) return false
+  if (!Number.isFinite(targetSeconds) || targetSeconds < 0) return false
+  const seekable = el.seekable
+  if (!seekable || seekable.length === 0) return false
+  const end = seekable.end(seekable.length - 1)
+  if (!Number.isFinite(end)) return false
+  if (Number.isFinite(el.duration) && el.duration > 0) {
+    return targetSeconds <= end + 0.25
+  }
+  // 实时 chunked 流未拿到完整时长时，仅允许在已下载缓冲区间内原生回拖
+  return targetSeconds <= end
+}
+
+/**
+ * 计算下一首值得低优先级预热的曲目 ID（仅列表顺序模式下预热，单曲循环/随机跳过）。
+ *
+ * # 参数
+ * - `tracks`：当前播放列表
+ * - `currentIndex`：当前曲目索引
+ * - `repeatMode`：循环模式
+ *
+ * # 返回值
+ * - `number | null`：下一首歌曲 ID；无需预热时返回 `null`
+ */
+export function resolveNextPrewarmTrackId(
+  tracks: PlayableTrack[],
+  currentIndex: number,
+  repeatMode: RepeatMode,
+): number | null {
+  if (repeatMode !== 'list' || tracks.length <= 1 || currentIndex < 0) {
+    return null
+  }
+  const current = tracks[currentIndex]
+  const next = tracks[(currentIndex + 1) % tracks.length]
+  if (!current || !next || next.id === current.id) {
+    return null
+  }
+  return next.id
+}
 
 /**
  * 双通道音频播放桥接器（零 DOM 视觉输出）：
- * - `browser` 模式（Web 浏览器默认）：直接驱动前端 `<audio>` 播放 `/api/library/songs/{id}/stream`（支持 HTTP Range 拖动与前端本机出声）；
+ * - `browser` 模式（Web 浏览器默认）：直接驱动前端 `<audio>` 播放 `/api/library/songs/{id}/stream`
+ *   （自动协商 Opus/MP3 实时低延迟流式起播、支持缓存 HTTP Range 拖动与未缓存偏移 Seek、以及下一首静默预热）；
  * - `daemon` 模式（Tauri 桌面端默认 / Web 远程遥控可选）：通过 v2 HTTP API 驱动本机纯 Rust 音频引擎并同步播放进度。
  *
  * # 参数
@@ -24,10 +95,13 @@ export function AudioPlaybackBridge() {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const loadedSongIdRef = useRef<number | null>(null)
   const loadedQualityRef = useRef<string | null>(null)
+  const streamOffsetRef = useRef<number>(0)
   const lastSeekSeqRef = useRef<number>(0)
+  const lastPrewarmedKeyRef = useRef<string | null>(null)
 
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const streamQuality = usePlayerStore((s) => s.streamQuality)
+  const repeatMode = usePlayerStore((s) => s.repeatMode)
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -56,6 +130,7 @@ export function AudioPlaybackBridge() {
       el.pause()
       loadedSongIdRef.current = null
       loadedQualityRef.current = null
+      streamOffsetRef.current = 0
       return
     }
 
@@ -64,6 +139,7 @@ export function AudioPlaybackBridge() {
       el.removeAttribute('src')
       loadedSongIdRef.current = null
       loadedQualityRef.current = null
+      streamOffsetRef.current = 0
       return
     }
 
@@ -74,13 +150,28 @@ export function AudioPlaybackBridge() {
       const qualityChanged =
         sameTrack && loadedQualityRef.current !== streamQuality
       if (refresh || !sameTrack || qualityChanged) {
-        // 同一首歌中途切音质档位或刷新票据时，保留当前播放进度平滑续播
-        const position = refresh || qualityChanged ? el.currentTime : 0
+        // 同一首歌中途切音质档位或刷新票据时，保留当前真实播放进度平滑续播
+        const position =
+          refresh || qualityChanged
+            ? streamOffsetRef.current + el.currentTime
+            : 0
         if (getApiToken()) await ensureMediaTicket(refresh)
         if (cancelled) return
-        el.src = buildSongStreamUrl(currentTrack.id, streamQuality)
+
+        const preferredFormat =
+          streamQuality !== 'original'
+            ? detectPreferredStreamFormat()
+            : undefined
+        const useServerOffset = position > 0.5 && streamQuality !== 'original'
+        streamOffsetRef.current = useServerOffset ? position : 0
+        el.src = buildSongStreamUrl(currentTrack.id, streamQuality, {
+          format: preferredFormat,
+          offsetSeconds: useServerOffset ? position : undefined,
+        })
         el.load()
-        if (position > 0) el.currentTime = position
+        if (!useServerOffset && position > 0) {
+          el.currentTime = position
+        }
         loadedSongIdRef.current = currentTrack.id
         loadedQualityRef.current = streamQuality
       }
@@ -107,6 +198,46 @@ export function AudioPlaybackBridge() {
     }
   }, [outputTarget, streamQuality, currentTrack, isPlaying, setPlaying])
 
+  // 1.5 下一首低优先级后台预热：当前曲目稳定播放 5 秒后静默预转下一首，切歌命中缓存毫秒出声
+  useEffect(() => {
+    if (
+      outputTarget !== 'browser' ||
+      !isPlaying ||
+      streamQuality === 'original' ||
+      !currentTrack
+    ) {
+      return
+    }
+    const nextTrackId = resolveNextPrewarmTrackId(
+      tracks,
+      currentIndex,
+      repeatMode,
+    )
+    if (nextTrackId == null) return
+
+    const preferredFormat = detectPreferredStreamFormat()
+    const key = `${nextTrackId}:${streamQuality}:${preferredFormat}`
+    if (lastPrewarmedKeyRef.current === key) return
+
+    const timer = window.setTimeout(() => {
+      lastPrewarmedKeyRef.current = key
+      void prewarmSongStream(nextTrackId, streamQuality, preferredFormat).catch(
+        () => {
+          // 预热属于尽最大努力优化，静默忽略网络或服务端繁忙错误
+        },
+      )
+    }, PREWARM_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [
+    outputTarget,
+    isPlaying,
+    streamQuality,
+    currentTrack,
+    tracks,
+    currentIndex,
+    repeatMode,
+  ])
+
   // 2. 音量与静音同步
   useEffect(() => {
     const el = audioRef.current
@@ -127,15 +258,39 @@ export function AudioPlaybackBridge() {
     }
   }, [outputTarget, volume, muted])
 
-  // 3. 显式 Seek 同步
+  // 3. 显式 Seek 同步（缓存/原文件走本地 Range，实时流未落盘时走服务端 ?offset= 毫秒起播）
   useEffect(() => {
     if (!seekRequest || seekRequest.seq === lastSeekSeqRef.current) return
     lastSeekSeqRef.current = seekRequest.seq
 
     if (outputTarget === 'browser') {
       const el = audioRef.current
-      if (el && Number.isFinite(seekRequest.seconds)) {
-        el.currentTime = seekRequest.seconds
+      if (!el || !Number.isFinite(seekRequest.seconds) || !currentTrack) {
+        return
+      }
+      const target = Math.max(0, seekRequest.seconds)
+      if (canSeekAudioNatively(el, streamOffsetRef.current, target)) {
+        el.currentTime = target
+        return
+      }
+      const preferredFormat =
+        streamQuality !== 'original' ? detectPreferredStreamFormat() : undefined
+      // 回到 0 秒时不带 offset，优先直接命中刚落盘完成的磁盘缓存
+      const nextOffset =
+        target > 0.05 && streamQuality !== 'original' ? target : 0
+      streamOffsetRef.current = nextOffset
+      el.src = buildSongStreamUrl(currentTrack.id, streamQuality, {
+        format: preferredFormat,
+        offsetSeconds: nextOffset > 0 ? nextOffset : undefined,
+      })
+      el.load()
+      if (nextOffset === 0 && target > 0) {
+        el.currentTime = target
+      }
+      if (isPlaying) {
+        void el.play().catch(() => {
+          setPlaying(false)
+        })
       }
       return
     }
@@ -144,7 +299,14 @@ export function AudioPlaybackBridge() {
     void api.POST('/api/player/seek', {
       body: { target: String(Math.max(0, Math.floor(seekRequest.seconds))) },
     })
-  }, [outputTarget, seekRequest])
+  }, [
+    outputTarget,
+    seekRequest,
+    currentTrack,
+    streamQuality,
+    isPlaying,
+    setPlaying,
+  ])
 
   // 4. Daemon 遥控模式：将曲目切歌与播停下发给纯 Rust 音频引擎
   useEffect(() => {
@@ -290,11 +452,16 @@ export function AudioPlaybackBridge() {
   return (
     <audio
       ref={audioRef}
-      preload="metadata"
+      preload="auto"
       onTimeUpdate={(e) => {
         if (outputTarget !== 'browser') return
         const el = e.currentTarget
-        syncClock(el.currentTime, el.duration)
+        const actualPosition = streamOffsetRef.current + el.currentTime
+        const reportedDuration =
+          streamOffsetRef.current === 0 && Number.isFinite(el.duration)
+            ? el.duration
+            : undefined
+        syncClock(actualPosition, reportedDuration)
       }}
       onEnded={() => {
         if (outputTarget === 'browser') {

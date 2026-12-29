@@ -417,6 +417,10 @@ pub fn router(state: AppState) -> Router {
                 .head(crate::api::library_stream::stream_song),
         )
         .route(
+            "/api/library/songs/{id}/stream/prewarm",
+            axum::routing::post(crate::api::library_stream::prewarm_song_stream),
+        )
+        .route(
             "/api/library/songs/{id}/tags",
             axum::routing::patch(crate::api::library::update_song_tags),
         )

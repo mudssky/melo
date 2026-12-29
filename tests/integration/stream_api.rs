@@ -419,7 +419,7 @@ async fn stream_transcodes_real_flac_with_cache_range_and_304() {
         .as_i64()
         .unwrap();
 
-    // 1. 首次请求 balanced：触发按需转码为 audio/mp4 (AAC in M4A)
+    // 1. 首次请求 balanced（默认自动择优 opus/mp3/m4a）：验证实时流式或落盘交付 + Server-Timing
     let first = app
         .clone()
         .oneshot(
@@ -433,33 +433,42 @@ async fn stream_transcodes_real_flac_with_cache_range_and_304() {
         .await
         .unwrap();
     assert_eq!(first.status(), StatusCode::OK);
-    assert_eq!(
-        first.headers().get(header::CONTENT_TYPE).unwrap(),
-        "audio/mp4"
+    let content_type = first
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        matches!(
+            content_type.as_str(),
+            "audio/ogg" | "audio/mpeg" | "audio/mp4"
+        ),
+        "unexpected content-type={content_type}"
     );
-    assert_eq!(
-        first.headers().get("x-melo-stream-mode").unwrap(),
-        "transcoded"
+    let mode = first
+        .headers()
+        .get("x-melo-stream-mode")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        matches!(mode.as_str(), "transcoded-live" | "transcoded"),
+        "unexpected mode={mode}"
     );
     assert_eq!(
         first.headers().get("x-melo-stream-quality").unwrap(),
         "balanced"
     );
-    let etag = first
-        .headers()
-        .get(header::ETAG)
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
+    assert!(first.headers().get("server-timing").is_some());
+    assert!(first.headers().get("x-melo-stream-format").is_some());
     let first_bytes = to_bytes(first.into_body(), usize::MAX).await.unwrap();
     assert!(first_bytes.len() > 64);
-    assert!(
-        first_bytes.windows(4).any(|w| w == b"ftyp"),
-        "转码输出应为标准 MP4/M4A 容器"
-    );
 
-    // 2. 二次 Range 请求：命中磁盘缓存并返回 206 Partial Content
+    // 等待后台 Tee 原子落盘完成，随后二次请求应命中磁盘缓存并返回 206 Partial Content 与 ETag
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
     let ranged = app
         .clone()
         .oneshot(
@@ -478,11 +487,19 @@ async fn stream_transcodes_real_flac_with_cache_range_and_304() {
         ranged.headers().get("x-melo-stream-mode").unwrap(),
         "transcoded-cache"
     );
+    let etag = ranged
+        .headers()
+        .get(header::ETAG)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
     let ranged_bytes = to_bytes(ranged.into_body(), usize::MAX).await.unwrap();
     assert_eq!(ranged_bytes.as_ref(), &first_bytes[..32]);
 
     // 3. ETag 条件请求：返回 304 Not Modified
     let cached_304 = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!(
@@ -495,4 +512,99 @@ async fn stream_transcodes_real_flac_with_cache_range_and_304() {
         .await
         .unwrap();
     assert_eq!(cached_304.status(), StatusCode::NOT_MODIFIED);
+
+    // 4. offset Seek 流式管道请求与非法参数校验
+    let seek_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream?quality=balanced&offset=0.2"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(seek_resp.status(), StatusCode::OK);
+    assert_eq!(
+        seek_resp.headers().get("x-melo-stream-mode").unwrap(),
+        "transcoded-seek"
+    );
+    assert!(seek_resp.headers().get("x-melo-stream-offset").is_some());
+    let seek_bytes = to_bytes(seek_resp.into_body(), usize::MAX).await.unwrap();
+    assert!(seek_bytes.len() > 32);
+
+    let bad_offset = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream?quality=balanced&offset=-1"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_offset.status(), StatusCode::BAD_REQUEST);
+
+    let bad_format = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream?quality=balanced&format=wma"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_format.status(), StatusCode::BAD_REQUEST);
+
+    // 5. 后台预热接口：已缓存档位返回 ready (200)，未缓存档位返回 queued/in_flight (202)
+    let prewarm_ready = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream/prewarm?quality=balanced"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(prewarm_ready.status(), StatusCode::OK);
+    let prewarm_ready_data = data_from_body(
+        &to_bytes(prewarm_ready.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(prewarm_ready_data["status"], "ready");
+
+    let prewarm_queued = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream/prewarm?quality=saver"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(prewarm_queued.status(), StatusCode::ACCEPTED);
+    let prewarm_queued_data = data_from_body(
+        &to_bytes(prewarm_queued.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    );
+    assert!(matches!(
+        prewarm_queued_data["status"].as_str(),
+        Some("queued" | "in_flight")
+    ));
 }

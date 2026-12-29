@@ -127,7 +127,8 @@ impl Modify for BearerSecurityAddon {
         crate::api::library::song_lyrics,
         crate::api::library::artwork,
         crate::api::library::song_artwork,
-        crate::api::library_stream::stream_song
+        crate::api::library_stream::stream_song,
+        crate::api::library_stream::prewarm_song_stream
     ),
     components(
         schemas(
@@ -214,6 +215,11 @@ impl Modify for BearerSecurityAddon {
             crate::api::library::TimedLyricLineResponse,
             crate::api::library::LibraryLyricsResponse,
             crate::api::library::LibraryArtworkResponse,
+            crate::api::library_stream::PrewarmStreamResponse,
+            crate::api::response::ApiResponse<crate::api::library_stream::PrewarmStreamResponse>,
+            crate::domain::library::transcode::PrewarmStatus,
+            crate::domain::library::transcode::StreamQuality,
+            crate::domain::library::transcode::StreamFormat,
             crate::api::response::ApiResponse<crate::core::model::playback_runtime::ClientBootstrapSnapshot>,
             crate::api::response::ApiResponse<crate::core::model::playback_runtime::PlaybackRuntimeSnapshot>,
             crate::api::response::ApiResponse<Vec<crate::core::model::tui::PlaylistListItem>>,

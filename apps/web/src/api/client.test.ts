@@ -3,8 +3,11 @@ import {
   buildSongArtworkUrl,
   buildSongStreamUrl,
   buildWsUrl,
+  detectPreferredStreamFormat,
   ensureMediaTicket,
+  formatStreamQualityLabel,
   getApiToken,
+  resetPreferredStreamFormatCache,
   setApiBaseUrl,
   setApiToken,
   setLoginToken,
@@ -14,15 +17,61 @@ import {
 describe('api/client URL 与单 Bearer Token 组装', () => {
   beforeEach(() => {
     window.localStorage.clear()
+    resetPreferredStreamFormatCache()
   })
 
-  it('同源免登模式生成不带 token 参数的流与封面 URL', () => {
+  it('同源免登模式生成不带 token 参数的流与封面 URL（支持格式与偏移）', () => {
     expect(buildSongStreamUrl(42)).toBe('/api/library/songs/42/stream')
     expect(buildSongStreamUrl(42, 'balanced')).toBe(
       '/api/library/songs/42/stream?quality=balanced',
     )
+    expect(
+      buildSongStreamUrl(42, 'balanced', {
+        format: 'opus',
+        offsetSeconds: 36.5,
+      }),
+    ).toBe(
+      '/api/library/songs/42/stream?quality=balanced&format=opus&offset=36.50',
+    )
+    // 原音质直出不附带转码 format 参数
+    expect(
+      buildSongStreamUrl(42, 'original', { format: 'opus', offsetSeconds: 0 }),
+    ).toBe('/api/library/songs/42/stream?quality=original')
     expect(buildSongArtworkUrl(42, 'full')).toBe(
       '/api/library/songs/42/artwork?size=full',
+    )
+  })
+
+  it('detectPreferredStreamFormat 按 canPlayType 优先 opus 否则回退 mp3', () => {
+    const spy = vi
+      .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+      .mockReturnValue('probably')
+    expect(detectPreferredStreamFormat()).toBe('opus')
+    spy.mockRestore()
+
+    resetPreferredStreamFormatCache()
+    const spyFallback = vi
+      .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+      .mockReturnValue('')
+    expect(detectPreferredStreamFormat()).toBe('mp3')
+    spyFallback.mockRestore()
+  })
+
+  it('formatStreamQualityLabel 按实际编码输出精确码率标签', () => {
+    expect(formatStreamQualityLabel('saver', 'opus').compact).toBe(
+      '省流 · Opus 96k',
+    )
+    expect(formatStreamQualityLabel('balanced', 'opus').compact).toBe(
+      '均衡 · Opus 160k',
+    )
+    expect(formatStreamQualityLabel('high', 'opus').compact).toBe(
+      '高音质 · Opus 256k',
+    )
+    expect(formatStreamQualityLabel('balanced', 'mp3').compact).toBe(
+      '均衡 · MP3 192k',
+    )
+    expect(formatStreamQualityLabel('original', 'opus').compact).toBe(
+      '原音质 · 无损直出',
     )
   })
 

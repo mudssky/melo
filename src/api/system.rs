@@ -184,6 +184,14 @@ pub async fn config(State(state): State<AppState>) -> Json<ApiResponse<serde_jso
             "supported_qualities".to_string(),
             serde_json::json!(["original", "high", "balanced", "saver"]),
         );
+        stream.insert(
+            "supported_formats".to_string(),
+            serde_json::json!(state.transcoder.supported_formats()),
+        );
+        stream.insert(
+            "default_format".to_string(),
+            serde_json::Value::String(state.transcoder.select_format(None).as_str().to_string()),
+        );
     }
     Json(ApiResponse::ok(payload))
 }
