@@ -2,9 +2,9 @@ use super::{LibraryRepository, LibraryRootRecord, RootScanStatsUpdate, SongFinge
 use crate::core::config::settings::LibraryRootConfig;
 use crate::core::db::connection::connect;
 use crate::core::error::{MeloError, MeloResult};
-use sqlx::Row;
+use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 impl LibraryRepository {
     /// 规范化曲库根目录路径字符串（去除尾部斜杠，保留 POSIX 根 `/`）。
@@ -25,6 +25,60 @@ impl LibraryRepository {
         } else {
             stripped.to_string()
         }
+    }
+
+    /// 计算歌曲路径相对于曲库根目录的 POSIX `/` 规范化相对路径。
+    ///
+    /// # 参数
+    /// - `root`：曲库根目录路径
+    /// - `song_path`：歌曲绝对路径
+    ///
+    /// # 返回值
+    /// - `Option<String>`：属于该根目录时返回 `/` 分隔的相对路径，否则返回 `None`
+    pub fn compute_relative_path(root: &Path, song_path: &Path) -> Option<String> {
+        let rel = song_path.strip_prefix(root).ok()?;
+        let mut parts = Vec::new();
+        for comp in rel.components() {
+            match comp {
+                Component::Normal(seg) => parts.push(seg.to_str()?.to_string()),
+                Component::CurDir => {}
+                _ => return None,
+            }
+        }
+        if parts.is_empty() {
+            None
+        } else {
+            Some(parts.join("/"))
+        }
+    }
+
+    /// 将 POSIX `/` 相对路径拼接到目标根目录路径下。
+    fn join_relative_path(root: &Path, relative_path: &str) -> PathBuf {
+        let mut out = root.to_path_buf();
+        for seg in relative_path.split('/').filter(|s| !s.is_empty()) {
+            out.push(seg);
+        }
+        out
+    }
+
+    /// 按规范化目录路径查询已注册的曲库根目录 ID。
+    ///
+    /// # 参数
+    /// - `pool`：复用的 SQLite 连接池
+    /// - `normalized_root`：已规范化的根目录路径
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<i64>>`：已注册时返回根目录 ID
+    pub(crate) async fn find_library_root_id_by_path(
+        &self,
+        pool: &SqlitePool,
+        normalized_root: &str,
+    ) -> MeloResult<Option<i64>> {
+        sqlx::query_scalar::<_, i64>("SELECT id FROM library_roots WHERE path = ? LIMIT 1")
+            .bind(normalized_root)
+            .fetch_optional(pool)
+            .await
+            .map_err(db_error)
     }
 
     /// 构造用于精确匹配某根目录及其子路径的 SQL LIKE 模式（转义 `%`、`_`、`\`）。
@@ -243,10 +297,15 @@ impl LibraryRepository {
             .ok_or_else(|| MeloError::Message(format!("library_root_not_found:{id}")))
     }
 
-    /// 更新指定曲库根目录的名称、只读或启用状态。
+    /// 更新指定曲库根目录的路径（整库迁移重绑）、名称、只读或启用状态。
+    ///
+    /// 当提供新的 `new_path` 时，会在同一 `BEGIN IMMEDIATE` 事务中更新 `library_roots.path`，
+    /// 并基于 `relative_path`（或旧前缀剥离）重写该根目录下所有歌曲的 `path`、外置歌词与封面路径，
+    /// 完整保留 `songs.id` 及全部歌单/历史/偏好关联。
     ///
     /// # 参数
     /// - `id`：根目录 ID
+    /// - `new_path`：可选新目录路径（必须存在且为目录）
     /// - `name`：可选更新名称（`Some(None)` 清空名称）
     /// - `read_only`：可选更新只读开关
     /// - `enabled`：可选更新启用开关
@@ -256,30 +315,168 @@ impl LibraryRepository {
     pub async fn update_library_root(
         &self,
         id: i64,
+        new_path: Option<&str>,
         name: Option<Option<&str>>,
         read_only: Option<bool>,
         enabled: Option<bool>,
     ) -> MeloResult<LibraryRootRecord> {
-        // 只更新显式字段，避免并发改名把旧的权限快照写回去。
         let pool = connect(&self.settings).await?;
-        let result = sqlx::query(
+        let now = crate::core::db::now_text();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_error)?;
+
+        let old_path: Option<String> =
+            sqlx::query_scalar("SELECT path FROM library_roots WHERE id = ? LIMIT 1")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?;
+        let Some(old_path) = old_path else {
+            return Err(MeloError::Message(format!("library_root_not_found:{id}")));
+        };
+
+        let mut target_path = old_path.clone();
+        if let Some(raw_new) = new_path {
+            let normalized = Self::normalize_root_path(raw_new);
+            if normalized.is_empty() {
+                return Err(MeloError::Message("library_root_path_empty".to_string()));
+            }
+            if normalized != old_path {
+                let conflict: Option<i64> = sqlx::query_scalar(
+                    "SELECT id FROM library_roots WHERE path = ? AND id != ? LIMIT 1",
+                )
+                .bind(&normalized)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db_error)?;
+                if conflict.is_some() {
+                    return Err(MeloError::Message("library_root_path_conflict".to_string()));
+                }
+
+                let old_root = Path::new(&old_path);
+                let new_root = Path::new(&normalized);
+                let (slash_pat, backslash_pat) = Self::root_like_patterns(&old_path);
+                let song_rows = sqlx::query(
+                    "SELECT id, path, relative_path, lyrics_source_path
+                     FROM songs
+                     WHERE root_id = ?
+                        OR path = ?
+                        OR path LIKE ? ESCAPE '\\'
+                        OR path LIKE ? ESCAPE '\\'",
+                )
+                .bind(id)
+                .bind(&old_path)
+                .bind(slash_pat)
+                .bind(backslash_pat)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(db_error)?;
+
+                let mut relocated_song_ids = Vec::new();
+                for row in song_rows {
+                    let song_id: i64 = row.try_get("id").map_err(db_error)?;
+                    let current_path: String = row.try_get("path").map_err(db_error)?;
+                    let stored_rel: Option<String> =
+                        row.try_get("relative_path").map_err(db_error)?;
+                    let rel = match stored_rel.filter(|s| !s.is_empty()) {
+                        Some(r) => r,
+                        None => {
+                            let Some(derived) =
+                                Self::compute_relative_path(old_root, Path::new(&current_path))
+                            else {
+                                continue;
+                            };
+                            derived
+                        }
+                    };
+                    let rebound_path = Self::join_relative_path(new_root, &rel)
+                        .to_string_lossy()
+                        .into_owned();
+                    let lyrics_path: Option<String> =
+                        row.try_get("lyrics_source_path").map_err(db_error)?;
+                    let rebound_lyrics = lyrics_path.map(|lp| {
+                        Self::compute_relative_path(old_root, Path::new(&lp))
+                            .map(|lrel| {
+                                Self::join_relative_path(new_root, &lrel)
+                                    .to_string_lossy()
+                                    .into_owned()
+                            })
+                            .unwrap_or(lp)
+                    });
+
+                    sqlx::query(
+                        "UPDATE songs
+                         SET path = ?,
+                             root_id = ?,
+                             relative_path = ?,
+                             lyrics_source_path = ?,
+                             updated_at = ?
+                         WHERE id = ?",
+                    )
+                    .bind(&rebound_path)
+                    .bind(id)
+                    .bind(&rel)
+                    .bind(&rebound_lyrics)
+                    .bind(&now)
+                    .bind(song_id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_error)?;
+                    relocated_song_ids.push(song_id);
+                }
+
+                // 同步重绑外置封面 source_path，避免整库迁移后目录封面失效。
+                if !relocated_song_ids.is_empty() {
+                    let art_rows = sqlx::query(
+                        "SELECT id, source_path FROM artwork_refs WHERE source_path IS NOT NULL",
+                    )
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(db_error)?;
+                    for art in art_rows {
+                        let art_id: i64 = art.try_get("id").map_err(db_error)?;
+                        let src: String = art.try_get("source_path").map_err(db_error)?;
+                        if let Some(arel) = Self::compute_relative_path(old_root, Path::new(&src)) {
+                            let rebound_src = Self::join_relative_path(new_root, &arel)
+                                .to_string_lossy()
+                                .into_owned();
+                            sqlx::query(
+                                "UPDATE artwork_refs SET source_path = ?, updated_at = ? WHERE id = ?",
+                            )
+                            .bind(&rebound_src)
+                            .bind(&now)
+                            .bind(art_id)
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(db_error)?;
+                        }
+                    }
+                }
+
+                target_path = normalized;
+            }
+        }
+
+        // 只更新显式字段，避免并发改名把旧的权限快照写回去。
+        sqlx::query(
             "UPDATE library_roots SET
+               path = ?,
                name = CASE WHEN ? THEN ? ELSE name END,
                read_only = COALESCE(?, read_only), enabled = COALESCE(?, enabled),
                updated_at = ? WHERE id = ?",
         )
+        .bind(&target_path)
         .bind(name.is_some())
         .bind(name.flatten().map(str::trim).filter(|s| !s.is_empty()))
         .bind(read_only)
         .bind(enabled)
-        .bind(crate::core::db::now_text())
+        .bind(&now)
         .bind(id)
-        .execute(&pool)
+        .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-        if result.rows_affected() == 0 {
-            return Err(MeloError::Message(format!("library_root_not_found:{id}")));
-        }
+
+        tx.commit().await.map_err(db_error)?;
 
         self.get_library_root(id)
             .await?
@@ -454,7 +651,7 @@ impl LibraryRepository {
         let (slash_pat, backslash_pat) = Self::root_like_patterns(&normalized);
         let pool = connect(&self.settings).await?;
         let rows = sqlx::query(
-            "SELECT id, path, file_size, file_mtime, scan_fingerprint
+            "SELECT id, path, file_size, file_mtime, scan_fingerprint, root_id, relative_path, audio_hash
              FROM songs
              WHERE path = ?
                 OR path LIKE ? ESCAPE '\\'
@@ -483,6 +680,9 @@ impl LibraryRepository {
                 file_mtime: row
                     .try_get("file_mtime")
                     .map_err(|err| MeloError::Message(err.to_string()))?,
+                root_id: row.try_get("root_id").map_err(db_error)?,
+                relative_path: row.try_get("relative_path").map_err(db_error)?,
+                audio_hash: row.try_get("audio_hash").map_err(db_error)?,
             };
             // SQL LIKE 只选出候选集：大小写不同或 Linux 上含反斜杠的目录不得参与误删。
             if Path::new(&path).starts_with(Path::new(&normalized)) {

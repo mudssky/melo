@@ -5739,6 +5739,11 @@
                 "$ref": "#/components/schemas/ScanMode",
                 "description": "扫描模式（增量 / 全量）。"
               },
+              "moved_count": {
+                "type": "integer",
+                "description": "本次通过稳定身份/音频体指纹认亲原地更新路径的移动/重命名歌曲数。",
+                "minimum": 0
+              },
               "processed_count": {
                 "type": "integer",
                 "description": "已处理的音频文件数（新增 + 更新 + 跳过 + 失败）。",
@@ -9509,6 +9514,11 @@
             "$ref": "#/components/schemas/ScanMode",
             "description": "扫描模式（增量 / 全量）。"
           },
+          "moved_count": {
+            "type": "integer",
+            "description": "本次通过稳定身份/音频体指纹认亲原地更新路径的移动/重命名歌曲数。",
+            "minimum": 0
+          },
           "processed_count": {
             "type": "integer",
             "description": "已处理的音频文件数（新增 + 更新 + 跳过 + 失败）。",
@@ -9849,6 +9859,13 @@
               "null"
             ],
             "description": "可选更新展示名称（空字符串清空）。"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选整库迁移重绑的新绝对目录路径（保留原有 `songs.id` 及全部歌单/偏好关联）。"
           },
           "read_only": {
             "type": [

@@ -37,6 +37,9 @@ pub struct CreateLibraryRootRequest {
 /// 更新曲库根目录请求体。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UpdateLibraryRootRequest {
+    /// 可选整库迁移重绑的新绝对目录路径（保留原有 `songs.id` 及全部歌单/偏好关联）。
+    #[serde(default)]
+    pub path: Option<String>,
     /// 可选更新展示名称（空字符串清空）。
     pub name: Option<String>,
     /// 可选更新只读保护开关。
@@ -194,6 +197,20 @@ pub async fn update_root(
     Path(root_id): Path<i64>,
     Json(request): Json<UpdateLibraryRootRequest>,
 ) -> Result<Json<ApiResponse<LibraryRootRecord>>, ApiError> {
+    let path_update = match request.path.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(ApiError::invalid_request("library_root_path_empty"));
+            }
+            let path_obj = std::path::Path::new(trimmed);
+            if !path_obj.exists() || !path_obj.is_dir() {
+                return Err(ApiError::invalid_request("library_root_path_not_directory"));
+            }
+            Some(trimmed)
+        }
+        None => None,
+    };
     let name_update = request.name.as_deref().map(|s| {
         let trimmed = s.trim();
         if trimmed.is_empty() {
@@ -205,7 +222,13 @@ pub async fn update_root(
     let record = state
         .library
         .repository()
-        .update_library_root(root_id, name_update, request.read_only, request.enabled)
+        .update_library_root(
+            root_id,
+            path_update,
+            name_update,
+            request.read_only,
+            request.enabled,
+        )
         .await?;
     Ok(Json(ApiResponse::ok(record)))
 }

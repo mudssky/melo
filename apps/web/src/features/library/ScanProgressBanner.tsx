@@ -72,6 +72,9 @@ export function ScanProgressBanner({
           >
             {job.processed_count}/{job.discovered_count} · +{job.added_count}{' '}
             新增 · ↻{job.updated_count} 更新 · ⏭{job.skipped_count} 跳过
+            {(job.moved_count ?? 0) > 0
+              ? ` · ↪${job.moved_count} 移动认亲`
+              : ''}
             {job.pruned_count > 0 ? ` · 🧹${job.pruned_count} 清理` : ''}
             {job.error_count > 0 ? ` · ⚠${job.error_count} 失败` : ''}
           </span>

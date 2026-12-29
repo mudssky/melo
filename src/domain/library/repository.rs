@@ -163,8 +163,8 @@ pub struct LibraryRootRecord {
     pub updated_at: String,
 }
 
-/// 单首歌曲的文件指纹（用于增量扫描快速跳过未变更文件）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 单首歌曲的文件指纹与稳定身份锚点（用于增量扫描跳过、回填与移动认亲）。
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SongFingerprint {
     /// 歌曲 ID。
     pub song_id: i64,
@@ -174,6 +174,23 @@ pub struct SongFingerprint {
     pub file_mtime: i64,
     /// 音频和附属文件的复合指纹；迁移前的记录尚未计算。
     pub scan_fingerprint: Option<i64>,
+    /// 归属曲库根目录 ID。
+    pub root_id: Option<i64>,
+    /// 相对根目录的 POSIX `/` 规范化路径。
+    pub relative_path: Option<String>,
+    /// 跳过标签头的音频本体快速指纹。
+    pub audio_hash: Option<String>,
+}
+
+/// 写入或重定位歌曲时附带的稳定身份锚点。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SongIdentityAnchor {
+    /// 归属曲库根目录 ID。
+    pub root_id: Option<i64>,
+    /// 相对根目录的 POSIX `/` 规范化路径。
+    pub relative_path: Option<String>,
+    /// 跳过标签头的音频本体快速指纹。
+    pub audio_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,7 +343,11 @@ impl LibraryRepository {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
-            digest.update(candidate.as_os_str().as_encoded_bytes());
+            let name_bytes = candidate
+                .file_name()
+                .unwrap_or_else(|| candidate.as_os_str())
+                .as_encoded_bytes();
+            digest.update(name_bytes);
             digest.update(meta.len().to_le_bytes());
             digest.update(nanos.to_le_bytes());
         }
@@ -387,18 +408,24 @@ impl LibraryRepository {
         cover_path: Option<&Path>,
     ) -> MeloResult<i64> {
         let fingerprint = Self::file_stats(path)?;
-        self.upsert_song_with_fingerprint(
+        let audio_hash = crate::domain::library::audio_hash::compute_audio_hash(path).ok();
+        self.upsert_song_with_identity(
             pool,
             path,
             metadata,
             lyrics_source_path,
             cover_path,
             fingerprint,
+            &SongIdentityAnchor {
+                root_id: None,
+                relative_path: None,
+                audio_hash,
+            },
         )
         .await
     }
 
-    /// 将读取时的指纹与歌曲、封面引用一起原子提交。不得将新文件指纹写入旧元数据。
+    /// 兼容旧签名的单曲写入入口：自动补算音频体指纹并委托给 `upsert_song_with_identity`。
     pub(crate) async fn upsert_song_with_fingerprint(
         &self,
         pool: &SqlitePool,
@@ -407,6 +434,35 @@ impl LibraryRepository {
         lyrics_source_path: Option<&str>,
         cover_path: Option<&Path>,
         fingerprint: FileStats,
+    ) -> MeloResult<i64> {
+        let audio_hash = crate::domain::library::audio_hash::compute_audio_hash(path).ok();
+        self.upsert_song_with_identity(
+            pool,
+            path,
+            metadata,
+            lyrics_source_path,
+            cover_path,
+            fingerprint,
+            &SongIdentityAnchor {
+                root_id: None,
+                relative_path: None,
+                audio_hash,
+            },
+        )
+        .await
+    }
+
+    /// 将读取时的指纹、稳定身份锚点与歌曲/封面引用一起原子提交。不得将新文件指纹写入旧元数据。
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn upsert_song_with_identity(
+        &self,
+        pool: &SqlitePool,
+        path: &Path,
+        metadata: &SongMetadata,
+        lyrics_source_path: Option<&str>,
+        cover_path: Option<&Path>,
+        fingerprint: FileStats,
+        identity: &SongIdentityAnchor,
     ) -> MeloResult<i64> {
         let stored = self.prepare_cover(metadata, cover_path).await?;
 
@@ -440,8 +496,10 @@ impl LibraryRepository {
                     lyrics, lyrics_source_kind, lyrics_source_path,
                     lyrics_format, lyrics_updated_at, timed_lines_json,
                     format, bitrate, sample_rate, bit_depth, channels,
-                    file_size, file_mtime, scan_fingerprint, added_at, scanned_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    file_size, file_mtime, scan_fingerprint,
+                    root_id, relative_path, audio_hash,
+                    added_at, scanned_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(path) DO UPDATE SET
                     title=excluded.title, artist_id=excluded.artist_id, album_id=excluded.album_id,
                     track_no=excluded.track_no, disc_no=excluded.disc_no,
@@ -452,6 +510,9 @@ impl LibraryRepository {
                     format=excluded.format, bitrate=excluded.bitrate, sample_rate=excluded.sample_rate,
                     bit_depth=excluded.bit_depth, channels=excluded.channels, file_size=excluded.file_size,
                     file_mtime=excluded.file_mtime, scan_fingerprint=excluded.scan_fingerprint,
+                    root_id=COALESCE(excluded.root_id, songs.root_id),
+                    relative_path=COALESCE(excluded.relative_path, songs.relative_path),
+                    audio_hash=COALESCE(excluded.audio_hash, songs.audio_hash),
                     scanned_at=excluded.scanned_at, updated_at=excluded.updated_at
                 RETURNING id",
             )
@@ -477,6 +538,9 @@ impl LibraryRepository {
             .bind(fingerprint.size)
             .bind(fingerprint.mtime)
             .bind(fingerprint.fingerprint)
+            .bind(identity.root_id)
+            .bind(&identity.relative_path)
+            .bind(&identity.audio_hash)
             .bind(&now)
             .bind(&now)
             .bind(&now)
@@ -484,6 +548,122 @@ impl LibraryRepository {
         Self::replace_artwork_ref(&mut tx, song_id, cover_path, stored).await?;
         tx.commit().await.map_err(db_error)?;
         Ok(song_id)
+    }
+
+    /// 批量轻量回填存量歌曲的 `root_id` / `relative_path` / `audio_hash`（不重读元数据）。
+    ///
+    /// # 参数
+    /// - `pool`：复用的 SQLite 连接池
+    /// - `updates`：`(song_id, identity)` 批量清单
+    ///
+    /// # 返回值
+    /// - `MeloResult<u64>`：更新行数
+    pub(crate) async fn backfill_song_identities(
+        &self,
+        pool: &SqlitePool,
+        updates: &[(i64, SongIdentityAnchor)],
+    ) -> MeloResult<u64> {
+        if updates.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_error)?;
+        let mut updated = 0u64;
+        for (song_id, identity) in updates {
+            let res = sqlx::query(
+                "UPDATE songs
+                 SET root_id = COALESCE(?, root_id),
+                     relative_path = COALESCE(?, relative_path),
+                     audio_hash = COALESCE(?, audio_hash)
+                 WHERE id = ?",
+            )
+            .bind(identity.root_id)
+            .bind(&identity.relative_path)
+            .bind(&identity.audio_hash)
+            .bind(*song_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            updated = updated.saturating_add(res.rows_affected());
+        }
+        tx.commit().await.map_err(db_error)?;
+        Ok(updated)
+    }
+
+    /// 扫描认亲后原地更新已移动/重命名歌曲的路径与指纹，完整保留原 `songs.id` 及全部外键关联。
+    ///
+    /// # 参数
+    /// - `pool`：复用的 SQLite 连接池
+    /// - `song_id`：被认亲的原歌曲 ID
+    /// - `new_path`：新磁盘路径
+    /// - `identity`：更新后的根目录、相对路径与音频体指纹
+    /// - `stats`：新路径的文件元信息与复合指纹
+    /// - `keep_fingerprint`：若为 `true` 则同步更新 `scan_fingerprint` 跳过重读；若文件本身也发生修改则传 `false` 供后续原地刷新元数据
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：重定位结果
+    pub(crate) async fn relocate_song(
+        &self,
+        pool: &SqlitePool,
+        song_id: i64,
+        new_path: &Path,
+        identity: &SongIdentityAnchor,
+        stats: FileStats,
+        keep_fingerprint: bool,
+    ) -> MeloResult<()> {
+        let new_path_text = new_path.to_string_lossy().into_owned();
+        let now = crate::core::db::now_text();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_error)?;
+        sqlx::query(
+            "UPDATE songs
+             SET path = ?,
+                 root_id = COALESCE(?, root_id),
+                 relative_path = COALESCE(?, relative_path),
+                 audio_hash = COALESCE(?, audio_hash),
+                 file_size = ?,
+                 file_mtime = ?,
+                 scan_fingerprint = CASE WHEN ? THEN ? ELSE NULL END,
+                 scanned_at = ?,
+                 updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(&new_path_text)
+        .bind(identity.root_id)
+        .bind(&identity.relative_path)
+        .bind(&identity.audio_hash)
+        .bind(stats.size)
+        .bind(stats.mtime)
+        .bind(keep_fingerprint)
+        .bind(stats.fingerprint)
+        .bind(&now)
+        .bind(&now)
+        .bind(song_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(())
+    }
+
+    /// 按 `audio_hash` 查找候选歌曲（用于跨根目录移动认亲：仅由调用方校验旧路径确实已从磁盘消失后才重定位）。
+    ///
+    /// # 参数
+    /// - `pool`：复用的 SQLite 连接池
+    /// - `audio_hash`：音频本体指纹
+    ///
+    /// # 返回值
+    /// - `MeloResult<Vec<(i64, String, i64, i64)>>`：`(song_id, path, file_size, file_mtime)` 列表
+    pub(crate) async fn find_songs_by_audio_hash(
+        &self,
+        pool: &SqlitePool,
+        audio_hash: &str,
+    ) -> MeloResult<Vec<(i64, String, i64, i64)>> {
+        sqlx::query_as::<_, (i64, String, i64, i64)>(
+            "SELECT id, path, file_size, file_mtime FROM songs WHERE audio_hash = ? ORDER BY id ASC",
+        )
+        .bind(audio_hash)
+        .fetch_all(pool)
+        .await
+        .map_err(db_error)
     }
 
     /// 列出全部歌曲摘要（单次 JOIN 查询，无 N+1）。

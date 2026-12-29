@@ -3589,6 +3589,8 @@ export interface components {
                 job_id: string;
                 /** @description 扫描模式（增量 / 全量）。 */
                 mode: components["schemas"]["ScanMode"];
+                /** @description 本次通过稳定身份/音频体指纹认亲原地更新路径的移动/重命名歌曲数。 */
+                moved_count?: number;
                 /** @description 已处理的音频文件数（新增 + 更新 + 跳过 + 失败）。 */
                 processed_count: number;
                 /** @description 本次清理的磁盘已缺失歌曲索引数。 */
@@ -5217,6 +5219,8 @@ export interface components {
             job_id: string;
             /** @description 扫描模式（增量 / 全量）。 */
             mode: components["schemas"]["ScanMode"];
+            /** @description 本次通过稳定身份/音频体指纹认亲原地更新路径的移动/重命名歌曲数。 */
+            moved_count?: number;
             /** @description 已处理的音频文件数（新增 + 更新 + 跳过 + 失败）。 */
             processed_count: number;
             /** @description 本次清理的磁盘已缺失歌曲索引数。 */
@@ -5359,6 +5363,8 @@ export interface components {
             enabled?: boolean | null;
             /** @description 可选更新展示名称（空字符串清空）。 */
             name?: string | null;
+            /** @description 可选整库迁移重绑的新绝对目录路径（保留原有 `songs.id` 及全部歌单/偏好关联）。 */
+            path?: string | null;
             /** @description 可选更新只读保护开关。 */
             read_only?: boolean | null;
         };
