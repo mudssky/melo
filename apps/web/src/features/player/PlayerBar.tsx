@@ -53,6 +53,7 @@ export function PlayerBar() {
   const streamQuality = usePlayerStore((s) => s.streamQuality)
   const setStreamQuality = usePlayerStore((s) => s.setStreamQuality)
   const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
+  const floatingLyricsOpen = usePlayerStore((s) => s.floatingLyricsOpen)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const stepNext = usePlayerStore((s) => s.stepNext)
   const stepPrev = usePlayerStore((s) => s.stepPrev)
@@ -62,6 +63,7 @@ export function PlayerBar() {
   const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode)
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
+  const setFloatingLyricsOpen = usePlayerStore((s) => s.setFloatingLyricsOpen)
 
   const [imgFailedId, setImgFailedId] = useState<number | null>(null)
   const [seekPreview, setSeekPreview] = useState<number | null>(null)
@@ -319,6 +321,30 @@ export function PlayerBar() {
             Daemon 引擎
           </span>
         )}
+
+        <button
+          type="button"
+          onClick={() => setFloatingLyricsOpen(!floatingLyricsOpen)}
+          title={
+            floatingLyricsOpen
+              ? '关闭独立悬浮歌词'
+              : '开启独立悬浮歌词（支持拖拽与独立桌面小窗）'
+          }
+          aria-label={floatingLyricsOpen ? '关闭悬浮歌词' : '开启悬浮歌词'}
+          aria-pressed={floatingLyricsOpen}
+          className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-md border text-xs font-semibold hover:bg-[var(--bg-hover)]"
+          style={{
+            background: floatingLyricsOpen ? 'var(--accent-soft)' : undefined,
+            borderColor: floatingLyricsOpen
+              ? 'var(--accent-primary)'
+              : 'var(--border-subtle)',
+            color: floatingLyricsOpen
+              ? 'var(--accent-primary)'
+              : 'var(--text-secondary)',
+          }}
+        >
+          词
+        </button>
 
         <button
           type="button"

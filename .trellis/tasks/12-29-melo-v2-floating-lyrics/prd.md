@@ -1,4 +1,4 @@
-# 独立悬浮歌词组件（Web 拖拽 + 浏览器 PiP + Tauri 桌面歌词共用）
+# 独立悬浮歌词组件（已完成并验收）
 
 ## Goal
 
@@ -12,7 +12,12 @@
 
 ## Checklist
 
-- [ ] 拆出纯渲染组件 `FloatingLyricsSurface`（时间轴高亮、单双行、字号、悬浮控制条）
-- [ ] 实现 Web 壳体 `FloatingLyrics`（自由拖拽 + 边界钳制 + 偏好记忆 + Document PiP 独立置顶窗降级适配）
-- [ ] 接入 `playerStore` 状态开关、`PlayerBar` 快捷按钮与 `CommandPalette`
-- [ ] 补齐歌词渲染与状态单元测试，跑通 `pnpm web:build && pnpm qa` 并热更新验证
+- [x] 拆出纯渲染组件 `FloatingLyricsSurface`（时间轴高亮、单双行、字号、悬浮控制条）
+- [x] 实现 Web 壳体 `FloatingLyrics`（自由拖拽 + 边界钳制 + 偏好记忆 + Document PiP 独立置顶窗降级适配）
+- [x] 接入 `playerStore` 状态开关、`PlayerBar` 快捷按钮与 `CommandPalette`
+- [x] 补齐歌词渲染与状态单元测试，跑通 `pnpm web:build && pnpm qa` 并热更新验证
+
+## Verification Summary (2026-12-29)
+
+- `pnpm web:build && pnpm qa` 全绿（TS 54 passed，Rust 494 passed / 2 skipped，Biome / Clippy 0 warnings，OpenAPI 0 漂移）。
+- 已热更新至 `ser8` 的 `melo.service`。

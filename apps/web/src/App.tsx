@@ -37,6 +37,7 @@ import {
 } from './features/library/TagEditorDrawer'
 import { AudioPlaybackBridge } from './features/player/AudioPlaybackBridge'
 import { AudioStatusPopover } from './features/player/AudioStatusPopover'
+import { FloatingLyrics } from './features/player/FloatingLyrics'
 import { ImmersivePlayer } from './features/player/ImmersivePlayer'
 import { PlayerBar } from './features/player/PlayerBar'
 import { PlaylistDrawer } from './features/player/PlaylistDrawer'
@@ -686,6 +687,9 @@ export function App() {
 
         {/* Bottom Fixed Player Bar */}
         <PlayerBar />
+
+        {/* Independent Floating Lyrics Overlay / Document PiP */}
+        <FloatingLyrics onNotify={notify} />
 
         {/* Overlays & Drawers */}
         <AudioStatusPopover

@@ -46,6 +46,8 @@ interface PlayerStoreState {
   immersiveOpen: boolean
   /** 是否打开右侧「当前播放列表」抽屉。 */
   playlistDrawerOpen: boolean
+  /** 是否开启独立悬浮歌词条 / 独立置顶歌词窗。 */
+  floatingLyricsOpen: boolean
 
   setOutputTarget: (target: OutputTarget) => void
   setStreamQuality: (quality: StreamQuality) => void
@@ -69,6 +71,7 @@ interface PlayerStoreState {
   cycleRepeatMode: () => void
   setImmersiveOpen: (open: boolean) => void
   setPlaylistDrawerOpen: (open: boolean) => void
+  setFloatingLyricsOpen: (open: boolean) => void
   patchTrackPreference: (
     songId: number,
     patch: { isFavorite?: boolean; rating?: number },
@@ -77,6 +80,12 @@ interface PlayerStoreState {
 
 const OUTPUT_STORAGE_KEY = 'melo.v2.outputTarget'
 const QUALITY_STORAGE_KEY = 'melo.v2.streamQuality'
+const FLOATING_LYRICS_STORAGE_KEY = 'melo.v2.floatingLyricsOpen'
+
+function resolveInitialFloatingLyricsOpen(): boolean {
+  if (typeof window === 'undefined') return false
+  return window.localStorage.getItem(FLOATING_LYRICS_STORAGE_KEY) === '1'
+}
 
 /**
  * 读取默认出声目标：Tauri 桌面端默认直连本地纯 Rust `daemon`，浏览器 Web 默认前端 `browser` 播放。
@@ -136,6 +145,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   seekRequest: null,
   immersiveOpen: false,
   playlistDrawerOpen: false,
+  floatingLyricsOpen: resolveInitialFloatingLyricsOpen(),
 
   setOutputTarget: (outputTarget) => {
     set({ outputTarget, isPlaying: false })
@@ -331,6 +341,15 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   setImmersiveOpen: (immersiveOpen) => set({ immersiveOpen }),
   setPlaylistDrawerOpen: (playlistDrawerOpen) => set({ playlistDrawerOpen }),
+  setFloatingLyricsOpen: (floatingLyricsOpen) => {
+    set({ floatingLyricsOpen })
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(
+        FLOATING_LYRICS_STORAGE_KEY,
+        floatingLyricsOpen ? '1' : '0',
+      )
+    }
+  },
   patchTrackPreference: (songId, patch) =>
     set((prev) => ({
       tracks: prev.tracks.map((track) =>
