@@ -18,8 +18,8 @@
 
 ## Checklist
 
-- [ ] 扩展配置 `StreamSettings`（`ffmpeg_path`、`transcode_enabled`、`transcode_cache_dir`、`transcode_cache_max_bytes`、`transcode_max_concurrency`）与探测能力
-- [ ] 实现转码缓存与调度引擎（`src/domain/library/transcode.rs`）：singleflight 去重、并发信号量、`ffmpeg` 子进程超时/清理、原子落盘、LRU 清理与智能直通判断
-- [ ] 扩展 `GET/HEAD /api/library/songs/{id}/stream?quality=original|high|balanced|saver` 与 `/api/system/config`（暴露 `transcode_available` 能力标记）
-- [ ] 刷新 OpenAPI 与 `@melo/web` 类型；Web 端默认 `balanced`，增加音质档位切换器与无 `ffmpeg` 时的原音质降级提示
-- [ ] 单元测试（直通判断、缓存键失效、LRU 淘汰、无 ffmpeg 降级）+ 真实只读 FLAC 样本转码 Range/304 实测 + `pnpm qa` 全绿
+- [x] 扩展配置 `StreamSettings`（`ffmpeg_path`、`transcode_enabled`、`transcode_cache_dir`、`transcode_cache_max_bytes`、`transcode_max_concurrency`）与探测能力
+- [x] 实现转码缓存与调度引擎（`src/domain/library/transcode.rs`）：singleflight 去重、并发信号量、`ffmpeg` 子进程超时/清理、原子落盘、LRU 清理与智能直通判断
+- [x] 扩展 `GET/HEAD /api/library/songs/{id}/stream?quality=original|high|balanced|saver` 与 `/api/system/config`（暴露 `transcode_available` 能力标记）
+- [x] 刷新 OpenAPI 与 `@melo/web` 类型；Web 端默认 `balanced`，增加音质档位切换器与无 `ffmpeg` 时的原音质降级提示
+- [x] 单元测试（直通判断、缓存键失效、LRU 淘汰、无 ffmpeg 降级）+ 真实只读 FLAC 样本转码 Range/304 实测 + `pnpm qa` 全绿
