@@ -22,6 +22,8 @@ export interface CoverPalette {
   spectrumLight: [string, string, string]
   /** 频谱 Canvas 三段柔和渐变色（深色背景用，首色与 accentDark 同源）。 */
   spectrumDark: [string, string, string]
+  /** 深色高质感彩胶盘三阶色（从封面主色压暗计算，保证任何浅色封面下圆盘都偏深沉有光泽、绝不发白）。 */
+  vinylDisc: [string, string, string]
 }
 
 const paletteCache = new Map<string, CoverPalette>()
@@ -123,6 +125,12 @@ export function buildCoverPalette(
   const specD2 = hslToRgb(hue2, Math.max(0.62, sat2), 0.64)
   const specD3 = hslToRgb((h1 + hue2) / 2, Math.max(0.54, sat1), 0.78)
 
+  // 彩胶圆盘固定压暗到深宝石色阶（L = 0.25..0.44），配合外层固定光源各向异性拉丝反光
+  const vinylSat = Math.max(0.24, Math.min(0.46, sat1 * 0.72))
+  const vinylDeep = hslToRgb(h1, vinylSat, 0.24)
+  const vinylMid = hslToRgb(h1, vinylSat * 0.92, 0.36)
+  const vinylRim = hslToRgb(hue2, Math.min(0.42, vinylSat * 0.85), 0.44)
+
   return {
     primary,
     secondary,
@@ -143,6 +151,7 @@ export function buildCoverPalette(
     accentSoftDark: rgba(accentDarkRgb, 0.22),
     spectrumLight: [rgbStr(accentLightRgb), rgbStr(specL2), rgbStr(specL3)],
     spectrumDark: [rgbStr(accentDarkRgb), rgbStr(specD2), rgbStr(specD3)],
+    vinylDisc: [rgbStr(vinylDeep), rgbStr(vinylMid), rgbStr(vinylRim)],
   }
 }
 

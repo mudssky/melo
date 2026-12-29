@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import {
+  BarChart3,
   ChevronDown,
   Disc3,
   ListMusic,
@@ -11,6 +12,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Subtitles,
   Tag,
   Volume1,
   Volume2,
@@ -39,6 +41,7 @@ import {
   useSongPreferenceMutation,
 } from '../library/PreferenceControls'
 import type { TagEditTarget } from '../library/TagEditorDrawer'
+import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import { SKIN_PRESETS, useSkinStore } from '../theme/skinStore'
 import { AnimatedLyricLine, useLivePlaybackTime } from './AnimatedLyricLine'
 import { AudioSpectrumCanvas } from './AudioSpectrumCanvas'
@@ -54,6 +57,7 @@ import { usePlayerStore } from './playerStore'
 interface ImmersivePlayerProps {
   audioStatus?: AudioEngineStatus
   onEditTags: (target: TagEditTarget) => void
+  onInspectSong: (target: SongFootprintTarget) => void
   onToggleExclusive: () => void
 }
 
@@ -73,6 +77,7 @@ interface ImmersivePlayerProps {
 export function ImmersivePlayer({
   audioStatus,
   onEditTags,
+  onInspectSong,
   onToggleExclusive,
 }: ImmersivePlayerProps) {
   const open = usePlayerStore((s) => s.immersiveOpen)
@@ -98,6 +103,8 @@ export function ImmersivePlayer({
   const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode)
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
+  const floatingLyricsOpen = usePlayerStore((s) => s.floatingLyricsOpen)
+  const setFloatingLyricsOpen = usePlayerStore((s) => s.setFloatingLyricsOpen)
 
   const appSkinId = useSkinStore((s) => s.skinId)
   const skinId = usePlayerSkinStore((s) => s.skinId)
@@ -318,25 +325,37 @@ export function ImmersivePlayer({
     background: `radial-gradient(circle at 28% 24%, ${palette.spectrumDark[2]}cc, transparent 58%), linear-gradient(135deg, ${palette.spectrumLight[0]} 0%, ${palette.spectrumLight[1]} 100%)`,
   }
   const [pR, pG, pB] = palette.primary
-  const [sR, sG, sB] = palette.secondary
-  // 浅色柔光下采用封面同色系半透明彩胶 + 斜向拉丝光泽，深色沉浸下保留深邃黑胶质感
+  const [vinylDeep, vinylMid, vinylRim] = palette.vinylDisc
+  // 圆盘固定采用封面色相压暗后的深宝石色阶 + 细腻同心音轨纹路（绝不因浅色封面发白）
   const vinylDiscStyle = isLightSurface
     ? {
         background: [
-          'conic-gradient(from 32deg, rgba(255,255,255,0.48) 0deg, rgba(255,255,255,0.04) 55deg, rgba(255,255,255,0.02) 145deg, rgba(255,255,255,0.44) 195deg, rgba(255,255,255,0.05) 265deg, rgba(255,255,255,0.02) 320deg, rgba(255,255,255,0.48) 360deg)',
-          'repeating-radial-gradient(circle at center, rgba(255,255,255,0.12) 0px, rgba(255,255,255,0.02) 1.5px, rgba(15,23,42,0.07) 2.5px, transparent 4px)',
-          `radial-gradient(circle at center, rgba(${pR}, ${pG}, ${pB}, 0.24) 45%, rgba(${pR}, ${pG}, ${pB}, 0.56) 72%, rgba(${sR}, ${sG}, ${sB}, 0.66) 100%)`,
+          'repeating-radial-gradient(circle at center, rgba(255,255,255,0.08) 0px, rgba(255,255,255,0.015) 1px, rgba(0,0,0,0.16) 2px, transparent 3.4px)',
+          `radial-gradient(circle at center, ${vinylDeep} 0%, ${vinylDeep} 46%, ${vinylMid} 74%, ${vinylRim} 96%, ${vinylDeep} 100%)`,
         ].join(', '),
-        boxShadow: `inset 0 0 0 1px rgba(255, 255, 255, 0.55), 0 12px 28px -8px rgba(${pR}, ${pG}, ${pB}, 0.34)`,
+        boxShadow: `inset 0 0 0 1.5px rgba(255, 255, 255, 0.22), inset 0 0 18px rgba(0, 0, 0, 0.34), 0 14px 30px -10px rgba(${pR}, ${pG}, ${pB}, 0.42)`,
       }
     : {
         background: [
-          'conic-gradient(from 35deg, rgba(255,255,255,0.14) 0deg, transparent 60deg, transparent 170deg, rgba(255,255,255,0.12) 215deg, transparent 285deg, rgba(255,255,255,0.14) 360deg)',
-          'repeating-radial-gradient(circle at center, #1b1e26 0px, #1b1e26 2px, #252a35 3px, #161920 5px)',
+          'repeating-radial-gradient(circle at center, rgba(255,255,255,0.06) 0px, transparent 1.2px, rgba(0,0,0,0.34) 2.2px, transparent 3.8px)',
+          `radial-gradient(circle at center, #14171f 0%, #171b24 52%, ${vinylDeep} 86%, #11141a 100%)`,
         ].join(', '),
         boxShadow:
-          'inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 16px 36px rgba(0, 0, 0, 0.42)',
+          'inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 0 22px rgba(0, 0, 0, 0.55), 0 16px 36px rgba(0, 0, 0, 0.5)',
       }
+
+  // 物理固定光源各向异性拉丝高光（不随唱片旋转，模拟金属/彩胶音轨在顶光下的斜向蝴蝶光泽与高光折射点）
+  const vinylStaticSheenStyle: CSSProperties = {
+    background: [
+      // 主对角宽幅拉丝光泽扇面（左上 ↔ 右下）
+      'conic-gradient(from -38deg, rgba(255,255,255,0.42) 0deg, rgba(255,255,255,0.12) 18deg, transparent 48deg, transparent 132deg, rgba(255,255,255,0.08) 160deg, rgba(255,255,255,0.38) 182deg, rgba(255,255,255,0.12) 202deg, transparent 234deg, transparent 318deg, rgba(255,255,255,0.14) 342deg, rgba(255,255,255,0.42) 360deg)',
+      // 次对角细锐星芒反光带（形成多个细腻光泽反光点）
+      'conic-gradient(from 48deg, transparent 0deg, rgba(255,255,255,0.22) 8deg, transparent 18deg, transparent 172deg, rgba(255,255,255,0.18) 184deg, transparent 196deg, transparent 360deg)',
+      // 外缘柔光倒角高光环
+      'radial-gradient(circle at 30% 24%, rgba(255,255,255,0.26) 0%, transparent 46%)',
+    ].join(', '),
+    mixBlendMode: 'screen',
+  }
 
   const preferenceControlsNode = current ? (
     <div className="flex items-center justify-center gap-3 rounded-full px-3 py-1 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.05]">
@@ -374,6 +393,33 @@ export function ImmersivePlayer({
           })
         }
       />
+      <span
+        aria-hidden="true"
+        className="h-3.5 w-px"
+        style={{
+          background: isLightSurface
+            ? 'rgba(24, 32, 44, 0.14)'
+            : 'rgba(255, 255, 255, 0.16)',
+        }}
+      />
+      <button
+        type="button"
+        onClick={() =>
+          onInspectSong({
+            id: current.id,
+            title: current.title,
+            artist: current.artist,
+            album: current.album,
+          })
+        }
+        title="查看这首歌的听歌足迹与播放记录"
+        aria-label="查看单曲听歌足迹"
+        className="melo-pressable inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+        style={{ color: fgSecondary }}
+      >
+        <BarChart3 className="h-3.5 w-3.5" />
+        <span>足迹</span>
+      </button>
     </div>
   ) : null
 
@@ -424,15 +470,28 @@ export function ImmersivePlayer({
           <span>收起 (Esc)</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setSkinDrawerOpen(true)}
-          className="melo-pressable inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs backdrop-blur-sm transition hover:border-[var(--accent-primary)]"
-          style={skinDrawerOpen ? activeGlassBtnStyle : glassBtnStyle}
-        >
-          <Palette className="h-3.5 w-3.5" style={{ color: accentColor }} />
-          <span>播放页换肤 · {activeSkinMeta.name}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setFloatingLyricsOpen(!floatingLyricsOpen)}
+            title="开启悬浮歌词条或弹出系统级画中画小窗"
+            className="melo-pressable inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs backdrop-blur-sm transition hover:border-[var(--accent-primary)]"
+            style={floatingLyricsOpen ? activeGlassBtnStyle : glassBtnStyle}
+          >
+            <Subtitles className="h-3.5 w-3.5" />
+            <span>悬浮词</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSkinDrawerOpen(true)}
+            className="melo-pressable inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs backdrop-blur-sm transition hover:border-[var(--accent-primary)]"
+            style={skinDrawerOpen ? activeGlassBtnStyle : glassBtnStyle}
+          >
+            <Palette className="h-3.5 w-3.5" style={{ color: accentColor }} />
+            <span>播放页换肤 · {activeSkinMeta.name}</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Stage（随皮肤形态切换双栏/单栏） */}
@@ -476,35 +535,49 @@ export function ImmersivePlayer({
                         : 'inset 0 1px 4px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.06)',
                     }}
                   >
-                    {/* 宽环无黑孔旋转彩胶/黑胶圆盘（中央封面占 57%，外环留出宽阔饱满的彩胶音轨） */}
-                    <div
-                      className={`relative flex h-[92.6%] w-[92.6%] items-center justify-center rounded-full vinyl-spin ${
-                        isPlaying ? '' : 'vinyl-spin-paused'
-                      }`}
-                      style={vinylDiscStyle}
-                    >
+                    {/* 宽环无黑孔旋转深色宝石彩胶圆盘（中央封面占 57%，外环留出宽阔饱满的彩胶音轨） */}
+                    <div className="relative flex h-[92.6%] w-[92.6%] items-center justify-center rounded-full">
                       <div
-                        className="relative flex h-[57%] w-[57%] items-center justify-center overflow-hidden rounded-full"
-                        style={{
-                          ...fallbackCoverStyle,
-                          boxShadow: isLightSurface
-                            ? '0 0 0 6px rgba(255, 255, 255, 0.34), 0 6px 18px rgba(15, 23, 42, 0.18)'
-                            : '0 0 0 5px rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.44)',
-                        }}
+                        className={`relative flex h-full w-full items-center justify-center rounded-full vinyl-spin ${
+                          isPlaying ? '' : 'vinyl-spin-paused'
+                        }`}
+                        style={vinylDiscStyle}
                       >
-                        {hasCoverImg ? (
-                          <img
-                            src={buildSongArtworkUrl(current.id, 'full')}
-                            alt={current.title}
-                            onError={() => setImgFailedId(current.id)}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex flex-col items-center justify-center gap-1 text-white/90">
-                            <Disc3 className="h-11 w-11 opacity-85" />
-                          </div>
-                        )}
+                        <div
+                          className="relative flex h-[57%] w-[57%] items-center justify-center overflow-hidden rounded-full"
+                          style={{
+                            ...fallbackCoverStyle,
+                            boxShadow: isLightSurface
+                              ? '0 0 0 6px rgba(255, 255, 255, 0.24), 0 6px 18px rgba(0, 0, 0, 0.28)'
+                              : '0 0 0 5px rgba(255, 255, 255, 0.12), 0 6px 18px rgba(0, 0, 0, 0.44)',
+                          }}
+                        >
+                          {hasCoverImg ? (
+                            <img
+                              src={buildSongArtworkUrl(current.id, 'full')}
+                              alt={current.title}
+                              onError={() => setImgFailedId(current.id)}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center justify-center gap-1 text-white/90">
+                              <Disc3 className="h-11 w-11 opacity-85" />
+                            </div>
+                          )}
+                        </div>
                       </div>
+                      {/* 固定光源斜向拉丝高光扇面（仅覆盖外圈彩胶，中央封面区通过 mask 镂空保持通透锐利） */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-full"
+                        style={{
+                          ...vinylStaticSheenStyle,
+                          WebkitMaskImage:
+                            'radial-gradient(circle at center, transparent 0%, transparent 56.5%, #000 58%, #000 100%)',
+                          maskImage:
+                            'radial-gradient(circle at center, transparent 0%, transparent 56.5%, #000 58%, #000 100%)',
+                        }}
+                      />
                     </div>
                   </div>
 

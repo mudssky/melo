@@ -3,7 +3,12 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createApiClient, unwrapApiData } from '../../api/client'
-import { findActiveLyricIndex, parseRichLyrics } from '../../lib/lyrics'
+import {
+  computeWordProgress,
+  findActiveLyricIndex,
+  parseRichLyrics,
+  type RichLyricLine,
+} from '../../lib/lyrics'
 import { useLivePlaybackTime } from './AnimatedLyricLine'
 import {
   clampFloatingPosition,
@@ -167,10 +172,121 @@ interface FloatingLyricsProps {
  * # 返回值
  * - `JSX.Element | null`
  */
+function supportsVideoPip(): boolean {
+  if (
+    typeof document === 'undefined' ||
+    typeof HTMLVideoElement === 'undefined'
+  ) {
+    return false
+  }
+  return Boolean(
+    document.pictureInPictureEnabled &&
+      typeof HTMLVideoElement.prototype.requestPictureInPicture === 'function',
+  )
+}
+
+/** 将当前歌词与逐字进度绘制到离屏 Canvas，供普通 HTTP 环境下的系统级 Video 画中画实时播放。 */
+function paintLyricsToPipCanvas(
+  canvas: HTMLCanvasElement,
+  params: {
+    title: string
+    primary: string
+    secondary: string | null
+    twoLine: boolean
+    synced: boolean
+    activeRichLine: RichLyricLine | null
+    liveTimeSeconds: number
+  },
+): void {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const w = canvas.width
+  const h = canvas.height
+
+  // 深色磨砂渐变底
+  const bg = ctx.createLinearGradient(0, 0, w, h)
+  bg.addColorStop(0, '#161922')
+  bg.addColorStop(0.55, '#1d2230')
+  bg.addColorStop(1, '#141720')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, w, h)
+
+  // 顶部柔和极光微光条
+  const glow = ctx.createRadialGradient(w * 0.5, 0, 10, w * 0.5, 0, w * 0.55)
+  glow.addColorStop(0, 'rgba(245, 185, 66, 0.16)')
+  glow.addColorStop(1, 'rgba(245, 185, 66, 0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, w, h)
+
+  // 顶栏曲目标题
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = '500 18px system-ui, -apple-system, "PingFang SC", sans-serif'
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.58)'
+  ctx.fillText(params.title.slice(0, 48), w / 2, 34, w - 48)
+
+  // 主行逐字柔滑扫色歌词
+  const mainY = params.twoLine && params.secondary ? 104 : 118
+  const primaryFont =
+    '600 34px system-ui, -apple-system, "PingFang SC", sans-serif'
+  ctx.font = primaryFont
+
+  const rich = params.activeRichLine
+  if (rich && params.synced && rich.words.length > 0) {
+    const fullText = rich.words.map((item) => item.word).join('')
+    const fullW = ctx.measureText(fullText).width
+    const maxW = w - 56
+    const scale = fullW > maxW && fullW > 0 ? maxW / fullW : 1
+    ctx.save()
+    ctx.translate(w / 2, mainY)
+    ctx.scale(scale, scale)
+    let cursorX = -fullW / 2
+    ctx.textAlign = 'left'
+    for (const word of rich.words) {
+      const wordW = ctx.measureText(word.word).width
+      const p = computeWordProgress(word, params.liveTimeSeconds)
+      if (p >= 1) {
+        ctx.fillStyle = '#ffd87a'
+      } else if (p <= 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.52)'
+      } else {
+        const splitX = cursorX + wordW * p
+        const grad = ctx.createLinearGradient(
+          cursorX,
+          0,
+          cursorX + Math.max(1, wordW),
+          0,
+        )
+        const stopMid = Math.max(0, Math.min(1, p))
+        const stopFade = Math.max(0, Math.min(1, p + 0.14))
+        grad.addColorStop(0, '#ffd87a')
+        grad.addColorStop(stopMid, '#ffd87a')
+        grad.addColorStop(stopFade, 'rgba(255, 255, 255, 0.52)')
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0.52)')
+        ctx.fillStyle = grad
+        void splitX
+      }
+      ctx.fillText(word.word, cursorX, 0)
+      cursorX += wordW
+    }
+    ctx.restore()
+  } else {
+    ctx.fillStyle = params.synced ? '#fff4d6' : '#f1f3f5'
+    ctx.fillText(params.primary, w / 2, mainY, w - 56)
+  }
+
+  // 次行下一句预览
+  if (params.twoLine && params.secondary) {
+    ctx.textAlign = 'center'
+    ctx.font = '400 22px system-ui, -apple-system, "PingFang SC", sans-serif'
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.54)'
+    ctx.fillText(params.secondary, w / 2, 162, w - 64)
+  }
+}
+
 export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
   const open = usePlayerStore((s) => s.floatingLyricsOpen)
   const setOpen = usePlayerStore((s) => s.setFloatingLyricsOpen)
-  const immersiveOpen = usePlayerStore((s) => s.immersiveOpen)
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -187,6 +303,9 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     readInitialPosition(readInitialSize()),
   )
   const [pipWindow, setPipWindow] = useState<Window | null>(null)
+  const [videoPipActive, setVideoPipActive] = useState(false)
+  const pipCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const pipVideoRef = useRef<HTMLVideoElement | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{
     pointerId: number
@@ -236,7 +355,7 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
   }, [lyricsData, current?.durationSeconds])
 
   const liveTimeSeconds = useLivePlaybackTime(
-    open && (!immersiveOpen || pipWindow != null) && timedLines.length > 0,
+    open && timedLines.length > 0,
     isPlaying,
     positionSeconds,
   )
@@ -402,37 +521,139 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     }
   }
 
+  // Video 画中画激活时，同步把实时逐字歌词绘制到离屏 Canvas 供系统级顶层小窗展示
+  useEffect(() => {
+    if (!videoPipActive) return
+    const canvas = pipCanvasRef.current
+    if (!canvas) return
+    const titleText = current
+      ? `${current.title}${current.artist ? ` · ${current.artist}` : ''}`
+      : 'Melo 悬浮歌词'
+    paintLyricsToPipCanvas(canvas, {
+      title: titleText,
+      primary: resolvedLyrics.primary,
+      secondary: resolvedLyrics.secondary,
+      twoLine: prefs.twoLine,
+      synced: resolvedLyrics.synced,
+      activeRichLine,
+      liveTimeSeconds,
+    })
+  }, [
+    videoPipActive,
+    current,
+    resolvedLyrics,
+    prefs.twoLine,
+    activeRichLine,
+    liveTimeSeconds,
+  ])
+
+  const closeVideoPip = useCallback(() => {
+    if (
+      typeof document !== 'undefined' &&
+      document.pictureInPictureElement &&
+      document.pictureInPictureElement === pipVideoRef.current
+    ) {
+      void document.exitPictureInPicture().catch(() => {})
+    }
+    if (pipVideoRef.current) {
+      pipVideoRef.current.pause()
+      pipVideoRef.current.srcObject = null
+    }
+    setVideoPipActive(false)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      closeVideoPip()
+    }
+  }, [closeVideoPip])
+
   const handleTogglePip = async () => {
     if (pipWindow && !pipWindow.closed) {
       pipWindow.close()
       setPipWindow(null)
       return
     }
-    const pipApi = getDocumentPipApi()
-    if (!pipApi) {
-      onNotify('当前浏览器不支持独立桌面小窗，已保持页内悬浮歌词')
+    if (videoPipActive) {
+      closeVideoPip()
       return
     }
-    try {
-      const win = await pipApi.requestWindow({
-        width: Math.max(420, Math.min(720, size.width)),
-        height: Math.max(120, Math.min(220, size.height + 24)),
-      })
-      copyStylesToPipWindow(win)
-      win.addEventListener('pagehide', () => {
-        setPipWindow(null)
-      })
-      setPipWindow(win)
-    } catch (err) {
-      onNotify(
-        `弹出独立小窗失败：${err instanceof Error ? err.message : String(err)}`,
-      )
+
+    const docPipApi = getDocumentPipApi()
+    if (docPipApi) {
+      try {
+        const win = await docPipApi.requestWindow({
+          width: Math.max(420, Math.min(720, size.width)),
+          height: Math.max(120, Math.min(220, size.height + 24)),
+        })
+        copyStylesToPipWindow(win)
+        win.addEventListener('pagehide', () => {
+          setPipWindow(null)
+        })
+        setPipWindow(win)
+        return
+      } catch (err) {
+        onNotify(
+          `弹出独立小窗失败：${err instanceof Error ? err.message : String(err)}`,
+        )
+        return
+      }
     }
+
+    // 普通 HTTP（如 http://melo.internal）浏览器禁用了 Document PiP，自动降级为原生 Video 画中画（同样支持跨分屏/切应用系统级置顶！）
+    if (supportsVideoPip()) {
+      try {
+        let canvas = pipCanvasRef.current
+        if (!canvas) {
+          canvas = document.createElement('canvas')
+          canvas.width = 760
+          canvas.height = 200
+          pipCanvasRef.current = canvas
+        }
+        const titleText = current
+          ? `${current.title}${current.artist ? ` · ${current.artist}` : ''}`
+          : 'Melo 悬浮歌词'
+        paintLyricsToPipCanvas(canvas, {
+          title: titleText,
+          primary: resolvedLyrics.primary,
+          secondary: resolvedLyrics.secondary,
+          twoLine: prefs.twoLine,
+          synced: resolvedLyrics.synced,
+          activeRichLine,
+          liveTimeSeconds,
+        })
+
+        let video = pipVideoRef.current
+        if (!video) {
+          video = document.createElement('video')
+          video.muted = true
+          video.playsInline = true
+          video.addEventListener('leavepictureinpicture', () => {
+            setVideoPipActive(false)
+          })
+          pipVideoRef.current = video
+        }
+        const stream = canvas.captureStream(30)
+        video.srcObject = stream
+        await video.play()
+        await video.requestPictureInPicture()
+        setVideoPipActive(true)
+        onNotify('✓ 已弹出系统级画中画悬浮歌词（切分屏/切应用也会置顶）')
+        return
+      } catch (err) {
+        onNotify(
+          `画中画弹出失败：${err instanceof Error ? err.message : String(err)}`,
+        )
+        return
+      }
+    }
+
+    onNotify('当前浏览器不支持系统级画中画小窗，已保持页内悬浮歌词')
   }
 
   if (!open) return null
 
-  const canPopoutPip = getDocumentPipApi() != null
+  const canPopoutPip = getDocumentPipApi() != null || supportsVideoPip()
 
   const surfaceProps = {
     title: current?.title,
@@ -458,6 +679,9 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
         pipWindow.close()
         setPipWindow(null)
       }
+      if (videoPipActive) {
+        closeVideoPip()
+      }
       setOpen(false)
     },
   }
@@ -470,8 +694,8 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     )
   }
 
-  // 沉浸歌词页展开时自动隐藏页内悬浮条，避免画面出现两份歌词
-  if (immersiveOpen) return null
+  // 已弹出系统级 Video 画中画时，隐藏页内重复悬浮条
+  if (videoPipActive) return null
 
   return (
     <div
@@ -479,7 +703,7 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      className="group/resize fixed z-[55]"
+      className="group/resize fixed z-[58]"
       style={{
         left: `${pos.x}px`,
         top: `${pos.y}px`,
