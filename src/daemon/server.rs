@@ -322,6 +322,54 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::library_stream::stream_song),
         )
         .route(
+            "/api/library/songs/{id}/tags",
+            axum::routing::patch(crate::api::library::update_song_tags),
+        )
+        .route(
+            "/api/audio/devices",
+            axum::routing::get(crate::api::audio::list_devices),
+        )
+        .route(
+            "/api/audio/status",
+            axum::routing::get(crate::api::audio::status),
+        )
+        .route(
+            "/api/audio/config",
+            axum::routing::post(crate::api::audio::update_config),
+        )
+        .route(
+            "/api/audio/meter",
+            axum::routing::get(crate::api::audio::meter),
+        )
+        .route(
+            "/api/plugins",
+            axum::routing::get(crate::api::plugins::list_plugins),
+        )
+        .route(
+            "/api/plugins/search",
+            axum::routing::post(crate::api::plugins::search_tracks),
+        )
+        .route(
+            "/api/plugins/lyrics",
+            axum::routing::post(crate::api::plugins::search_lyrics),
+        )
+        .route(
+            "/api/plugins/metadata",
+            axum::routing::post(crate::api::plugins::scrape_metadata),
+        )
+        .route(
+            "/api/plugins/playlist/import",
+            axum::routing::post(crate::api::plugins::import_playlist),
+        )
+        .route(
+            "/api/plugins/stream/cache",
+            axum::routing::post(crate::api::plugins::cache_stream),
+        )
+        .route(
+            "/api/plugins/import",
+            axum::routing::post(crate::api::plugins::import_track_to_library),
+        )
+        .route(
             "/api/library/artists",
             axum::routing::get(crate::api::library::list_artists),
         )
@@ -383,6 +431,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/ws/playlists",
             axum::routing::get(crate::api::ws::playlist_updates),
+        )
+        .route(
+            "/api/ws/audio/meter",
+            axum::routing::get(crate::api::ws::audio_meter_updates),
         );
 
     let mut router = public

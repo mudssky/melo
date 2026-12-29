@@ -116,6 +116,38 @@ pub async fn playback_runtime_updates(
     )
 }
 
+/// 升级为实时音频电平/频谱 WebSocket 连接（按需订阅，20Hz 轻量节流推送，零侵入播放路径）。
+///
+/// # 参数
+/// - `query`：可选 token 查询参数
+/// - `headers`：升级请求头
+/// - `socket`：WebSocket 升级请求
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Response`：升级响应
+#[utoipa::path(
+    get,
+    path = "/api/ws/audio/meter",
+    responses(
+        (status = 101, description = "升级为实时音频电平/频谱 WebSocket 流")
+    )
+)]
+pub async fn audio_meter_updates(
+    Query(query): Query<WsAuthQuery>,
+    headers: HeaderMap,
+    socket: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> Response {
+    upgrade_websocket(
+        socket,
+        state,
+        &headers,
+        query.token.as_deref(),
+        stream_audio_meter,
+    )
+}
+
 /// 升级为媒体库变更 WebSocket 连接。
 ///
 /// # 参数
@@ -258,6 +290,29 @@ async fn stream_playback_runtime(mut socket: WebSocket, state: AppState) {
 
     while receiver.changed().await.is_ok() {
         let snapshot = state.playback_runtime_snapshot().await;
+        if send_payload(&mut socket, &snapshot).await.is_err() {
+            break;
+        }
+    }
+}
+
+/// 按 20Hz 节流持续向订阅端发送音频电平与 16 频段频谱快照。
+///
+/// # 参数
+/// - `socket`：WebSocket 连接
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - 无
+async fn stream_audio_meter(mut socket: WebSocket, state: AppState) {
+    let mut ticker = tokio::time::interval(std::time::Duration::from_millis(50));
+    loop {
+        ticker.tick().await;
+        let snapshot = state
+            .audio_engine
+            .as_ref()
+            .map(|engine| engine.level_snapshot())
+            .unwrap_or_default();
         if send_payload(&mut socket, &snapshot).await.is_err() {
             break;
         }

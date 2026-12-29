@@ -17,10 +17,13 @@ use utoipa::ToSchema;
 
 use crate::core::config::settings::Settings;
 use crate::core::error::{MeloError, MeloResult};
-use crate::domain::player::audio_engine::decoder::{AudioStreamSpec, SymphoniaTrackDecoder};
-use crate::domain::player::audio_engine::meter::{AudioLevelMeter, AudioLevelSnapshot};
+pub use crate::domain::player::audio_engine::decoder::AudioStreamSpec;
+use crate::domain::player::audio_engine::decoder::SymphoniaTrackDecoder;
+use crate::domain::player::audio_engine::meter::AudioLevelMeter;
+pub use crate::domain::player::audio_engine::meter::AudioLevelSnapshot;
+pub use crate::domain::player::audio_engine::output::AudioOutputDeviceInfo;
 use crate::domain::player::audio_engine::output::{
-    AudioCallbackState, AudioOutputDeviceInfo, list_output_devices, open_cpal_output,
+    AudioCallbackState, list_output_devices, open_cpal_output,
 };
 use crate::domain::player::audio_engine::resampler::PcmResampler;
 use crate::domain::player::backend::{

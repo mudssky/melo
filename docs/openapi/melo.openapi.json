@@ -10,6 +10,104 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/audio/config": {
+      "post": {
+        "tags": [
+          "crate::api::audio"
+        ],
+        "summary": "运行时切换音频输出设备或独占/Bit-Perfect 模式（下一次切歌或重新加载时生效）。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：待更新的独占开关与目标设备\n\n# 返回值\n- `Result<Json<ApiResponse<AudioEngineStatus>>, ApiError>`：更新后的引擎状态快照",
+        "operationId": "update_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的音频引擎状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AudioEngineStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audio/devices": {
+      "get": {
+        "tags": [
+          "crate::api::audio"
+        ],
+        "summary": "枚举本机可用音频输出设备及其支持的采样率。",
+        "description": "# 参数\n- 无\n\n# 返回值\n- `Result<Json<ApiResponse<AudioDevicesResponse>>, ApiError>`：设备列表响应",
+        "operationId": "list_devices",
+        "responses": {
+          "200": {
+            "description": "可用音频输出设备列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AudioDevicesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audio/meter": {
+      "get": {
+        "tags": [
+          "crate::api::audio"
+        ],
+        "summary": "读取当前非阻塞实时电平/频谱快照（供播放页动效按需拉取）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<AudioLevelSnapshot>>, ApiError>`：最新电平与 16 频段能量快照",
+        "operationId": "meter",
+        "responses": {
+          "200": {
+            "description": "当前实时电平与频谱快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AudioLevelSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/audio/status": {
+      "get": {
+        "tags": [
+          "crate::api::audio"
+        ],
+        "summary": "查询当前纯 Rust 音频引擎状态（采样率、位深、独占模式与当前输出设备）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<AudioEngineStatus>>, ApiError>`：音频引擎状态快照",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "description": "当前音频引擎状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AudioEngineStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/bootstrap": {
       "get": {
         "tags": [
@@ -470,6 +568,50 @@
           },
           "416": {
             "description": "Range 无法满足"
+          }
+        }
+      }
+    },
+    "/api/library/songs/{id}/tags": {
+      "patch": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "原子写回歌曲音频文件本体的内嵌标签与 LRC 歌词，并同步更新曲库索引。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：目标歌曲 ID\n- `req`：内嵌标签补丁\n\n# 返回值\n- `Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError>`：回读验证后的最新标签摘要",
+        "operationId": "update_song_tags",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSongTagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "原子写回并回读校验后的最新标签摘要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UpdateSongTagsResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -1743,6 +1885,220 @@
         }
       }
     },
+    "/api/plugins": {
+      "get": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "列出已加载的 `rquickjs` 插件摘要与加载报告。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<PluginListResponse>>, ApiError>`：插件清单响应",
+        "operationId": "list_plugins",
+        "responses": {
+          "200": {
+            "description": "已加载插件摘要与加载报告",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PluginListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/import": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "**一键收入本地曲库**：下载最高可用原音质音频，联动刮削与歌词插件，使用 `lofty`\n原子内嵌元数据、封面与带时间轴 LRC 歌词后落盘并扫描入库。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：一键入库请求体\n\n# 返回值\n- `Result<Json<ApiResponse<ImportPluginTrackResponse>>, ApiError>`：落盘文件路径与入库歌曲记录",
+        "operationId": "import_track_to_library",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportPluginTrackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已内嵌标签并收入本地曲库的歌曲结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ImportPluginTrackResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/lyrics": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "通过 `lyrics` 扩展点插件搜索歌词候选。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：歌词查询参数\n\n# 返回值\n- `Result<Json<ApiResponse<LyricsSearchResponse>>, ApiError>`：歌词候选列表",
+        "operationId": "search_lyrics",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginSearchLyricsApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "插件歌词搜索候选",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LyricsSearchResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/metadata": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "通过 `metadata` 扩展点插件刮削元数据与专辑封面。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：刮削参数\n\n# 返回值\n- `Result<Json<ApiResponse<MetadataScrapeResponse>>, ApiError>`：元数据候选列表",
+        "operationId": "scrape_metadata",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginScrapeMetadataApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "插件元数据刮削候选",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MetadataScrapeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/playlist/import": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "通过 `playlist_import` 扩展点插件导入外部歌单曲目列表。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：外部歌单链接/ID 请求\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistImportResponse>>, ApiError>`：导入的歌单数据",
+        "operationId": "import_playlist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginImportPlaylistApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "导入的外部歌单与曲目列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistImportResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/search": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "通过 `source` 扩展点插件搜索在线曲目。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：搜索参数\n\n# 返回值\n- `Result<Json<ApiResponse<TrackSearchResponse>>, ApiError>`：搜索结果",
+        "operationId": "search_tracks",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginSearchTracksApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "插件音源搜索结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TrackSearchResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/stream/cache": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "解析在线音源并缓存到本地流缓存目录（供边下边播与重复播放复用）。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：流缓存请求\n\n# 返回值\n- `Result<Json<ApiResponse<CachedPluginStream>>, ApiError>`：本地缓存路径与流信息",
+        "operationId": "cache_stream",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginCacheStreamApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已缓存的本地可播放路径",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CachedPluginStream"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/queue/add": {
       "post": {
         "tags": [
@@ -2476,6 +2832,21 @@
         }
       }
     },
+    "/api/ws/audio/meter": {
+      "get": {
+        "tags": [
+          "crate::api::ws"
+        ],
+        "summary": "升级为实时音频电平/频谱 WebSocket 连接（按需订阅，20Hz 轻量节流推送，零侵入播放路径）。",
+        "description": "# 参数\n- `query`：可选 token 查询参数\n- `headers`：升级请求头\n- `socket`：WebSocket 升级请求\n- `state`：应用状态\n\n# 返回值\n- `Response`：升级响应",
+        "operationId": "audio_meter_updates",
+        "responses": {
+          "101": {
+            "description": "升级为实时音频电平/频谱 WebSocket 流"
+          }
+        }
+      }
+    },
     "/api/ws/library": {
       "get": {
         "tags": [
@@ -2554,6 +2925,275 @@
   },
   "components": {
     "schemas": {
+      "ApiResponse_AudioDevicesResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "音频输出设备列表响应。",
+            "required": [
+              "devices"
+            ],
+            "properties": {
+              "devices": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AudioOutputDeviceInfo"
+                },
+                "description": "系统可用音频输出设备清单。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_AudioEngineStatus": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "音频输出引擎实时状态快照（供 API / UI 展示采样率、位深、独占状态与输出设备）。",
+            "required": [
+              "exclusive_mode",
+              "exclusive_active",
+              "resampled"
+            ],
+            "properties": {
+              "active_device": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "实际打开的设备名称。"
+              },
+              "configured_device": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "期望输出设备名称（None 表示系统默认）。"
+              },
+              "exclusive_active": {
+                "type": "boolean",
+                "description": "当前流是否真实处于独占/同频直出状态。"
+              },
+              "exclusive_mode": {
+                "type": "boolean",
+                "description": "是否开启独占 / Bit-Perfect 模式配置。"
+              },
+              "output_channels": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "实际硬件输出声道数。",
+                "minimum": 0
+              },
+              "output_sample_rate": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "实际硬件输出采样率（Hz）。",
+                "minimum": 0
+              },
+              "resampled": {
+                "type": "boolean",
+                "description": "当前是否经过了 `rubato` 重采样。"
+              },
+              "source_spec": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AudioStreamSpec",
+                    "description": "当前源音频流规格。"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_AudioLevelSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "实时音频电平与轻量 16 段频谱能量快照（供桌面端/Web 播放页动效订阅）。",
+            "required": [
+              "peak_left",
+              "peak_right",
+              "rms_left",
+              "rms_right",
+              "bands",
+              "sample_rate",
+              "exclusive"
+            ],
+            "properties": {
+              "bands": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "float"
+                },
+                "description": "16 段轻量能量柱（0.0..=1.0）。"
+              },
+              "exclusive": {
+                "type": "boolean",
+                "description": "当前是否处于独占 Bit-Perfect 模式。"
+              },
+              "peak_left": {
+                "type": "number",
+                "format": "float",
+                "description": "左声道峰值（0.0..=1.0）。"
+              },
+              "peak_right": {
+                "type": "number",
+                "format": "float",
+                "description": "右声道峰值（0.0..=1.0）。"
+              },
+              "rms_left": {
+                "type": "number",
+                "format": "float",
+                "description": "左声道 RMS（0.0..=1.0）。"
+              },
+              "rms_right": {
+                "type": "number",
+                "format": "float",
+                "description": "右声道 RMS（0.0..=1.0）。"
+              },
+              "sample_rate": {
+                "type": "integer",
+                "format": "int32",
+                "description": "当前输出采样率（Hz）。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_CachedPluginStream": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "在线音源缓存结果（边下边播/缓存复用后可直接交给 `AudioEngineBackend` 播放）。",
+            "required": [
+              "plugin_id",
+              "track_id",
+              "cached_path",
+              "format",
+              "cache_hit"
+            ],
+            "properties": {
+              "bitrate_kbps": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "估算码率（kbps）。",
+                "minimum": 0
+              },
+              "cache_hit": {
+                "type": "boolean",
+                "description": "是否命中已有缓存（免重复下载）。"
+              },
+              "cached_path": {
+                "type": "string",
+                "description": "本地缓存文件完整路径。"
+              },
+              "format": {
+                "type": "string",
+                "description": "音频格式扩展名。"
+              },
+              "plugin_id": {
+                "type": "string",
+                "description": "来源插件 ID。"
+              },
+              "quality": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "音质标签。"
+              },
+              "sample_rate": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "采样率（Hz）。",
+                "minimum": 0
+              },
+              "track_id": {
+                "type": "string",
+                "description": "插件曲目 ID。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_ClientBootstrapSnapshot": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -2690,6 +3330,53 @@
               "status": {
                 "type": "string",
                 "description": "服务状态。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ImportPluginTrackResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "「一键收入本地曲库」结果。",
+            "required": [
+              "file_path",
+              "embedded_lyrics",
+              "embedded_cover",
+              "song"
+            ],
+            "properties": {
+              "embedded_cover": {
+                "type": "boolean",
+                "description": "是否成功内嵌了专辑封面图。"
+              },
+              "embedded_lyrics": {
+                "type": "boolean",
+                "description": "是否成功内嵌了带时间轴的 LRC 或纯文本歌词。"
+              },
+              "file_path": {
+                "type": "string",
+                "description": "落盘后的本地音频文件绝对路径。"
+              },
+              "song": {
+                "$ref": "#/components/schemas/SongRecord",
+                "description": "扫描入库后的歌曲记录（含新分配的 `song_id`）。"
               }
             }
           },
@@ -3048,6 +3735,38 @@
           }
         }
       },
+      "ApiResponse_LyricsSearchResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扩展点 2：歌词搜索响应。",
+            "properties": {
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginLyricsCandidate"
+                },
+                "description": "歌词候选列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_MeResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3076,6 +3795,38 @@
               "authenticated": {
                 "type": "boolean",
                 "description": "当前是否已通过鉴权（个人模式恒为 true）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_MetadataScrapeResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扩展点 3：元数据/封面刮削响应。",
+            "properties": {
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginMetadataCandidate"
+                },
+                "description": "刮削候选列表。"
               }
             }
           },
@@ -3485,6 +4236,66 @@
           }
         }
       },
+      "ApiResponse_PlaylistImportResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扩展点 5：外部歌单导入响应。",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "cover_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌单封面 URL。"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌单简介。"
+              },
+              "name": {
+                "type": "string",
+                "description": "歌单名称。"
+              },
+              "plugin_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "来源插件 ID（由宿主机回填）。"
+              },
+              "tracks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginTrack"
+                },
+                "description": "导入的曲目列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_PlaylistLoadResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3737,6 +4548,46 @@
           }
         }
       },
+      "ApiResponse_PluginListResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "已加载插件摘要与加载报告响应。",
+            "required": [
+              "plugins",
+              "report"
+            ],
+            "properties": {
+              "plugins": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginSummary"
+                },
+                "description": "已加载且通过校验的插件摘要列表。"
+              },
+              "report": {
+                "$ref": "#/components/schemas/PluginLoadReport",
+                "description": "启动期加载成功与失败明细。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_TasksCurrentResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3843,6 +4694,38 @@
           }
         }
       },
+      "ApiResponse_TrackSearchResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扩展点 1A：音源搜索响应。",
+            "properties": {
+              "tracks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginTrack"
+                },
+                "description": "命中的曲目列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_TuiSnapshot": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -3887,6 +4770,93 @@
               "playlist_browser": {
                 "$ref": "#/components/schemas/PlaylistBrowserSnapshot",
                 "description": "歌单浏览区域快照。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_UpdateSongTagsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "内嵌标签写回校验结果。",
+            "required": [
+              "song_id",
+              "title",
+              "has_lyrics",
+              "lyrics_source_kind"
+            ],
+            "properties": {
+              "album": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "回读校验后的专辑。"
+              },
+              "artist": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "回读校验后的艺人。"
+              },
+              "disc_no": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "回读校验后的碟片号。",
+                "minimum": 0
+              },
+              "genre": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "回读校验后的流派。"
+              },
+              "has_lyrics": {
+                "type": "boolean",
+                "description": "是否包含内嵌歌词。"
+              },
+              "lyrics_source_kind": {
+                "type": "string",
+                "description": "歌词来源标识。"
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲 ID。"
+              },
+              "title": {
+                "type": "string",
+                "description": "回读校验后的标题。"
+              },
+              "track_no": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "回读校验后的曲目号。",
+                "minimum": 0
               }
             }
           },
@@ -4214,6 +5184,296 @@
           }
         }
       },
+      "AudioConfigUpdateRequest": {
+        "type": "object",
+        "description": "运行时切换音频引擎输出配置请求（独占/Bit-Perfect 与声卡选择）。",
+        "properties": {
+          "exclusive_mode": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "可选：是否启用独占 / Bit-Perfect 输出模式。"
+          },
+          "output_device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选：目标输出设备名称或 ID（空字符串表示恢复系统默认设备）。"
+          }
+        }
+      },
+      "AudioDevicesResponse": {
+        "type": "object",
+        "description": "音频输出设备列表响应。",
+        "required": [
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioOutputDeviceInfo"
+            },
+            "description": "系统可用音频输出设备清单。"
+          }
+        }
+      },
+      "AudioEngineStatus": {
+        "type": "object",
+        "description": "音频输出引擎实时状态快照（供 API / UI 展示采样率、位深、独占状态与输出设备）。",
+        "required": [
+          "exclusive_mode",
+          "exclusive_active",
+          "resampled"
+        ],
+        "properties": {
+          "active_device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "实际打开的设备名称。"
+          },
+          "configured_device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "期望输出设备名称（None 表示系统默认）。"
+          },
+          "exclusive_active": {
+            "type": "boolean",
+            "description": "当前流是否真实处于独占/同频直出状态。"
+          },
+          "exclusive_mode": {
+            "type": "boolean",
+            "description": "是否开启独占 / Bit-Perfect 模式配置。"
+          },
+          "output_channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "实际硬件输出声道数。",
+            "minimum": 0
+          },
+          "output_sample_rate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "实际硬件输出采样率（Hz）。",
+            "minimum": 0
+          },
+          "resampled": {
+            "type": "boolean",
+            "description": "当前是否经过了 `rubato` 重采样。"
+          },
+          "source_spec": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AudioStreamSpec",
+                "description": "当前源音频流规格。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AudioLevelSnapshot": {
+        "type": "object",
+        "description": "实时音频电平与轻量 16 段频谱能量快照（供桌面端/Web 播放页动效订阅）。",
+        "required": [
+          "peak_left",
+          "peak_right",
+          "rms_left",
+          "rms_right",
+          "bands",
+          "sample_rate",
+          "exclusive"
+        ],
+        "properties": {
+          "bands": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "float"
+            },
+            "description": "16 段轻量能量柱（0.0..=1.0）。"
+          },
+          "exclusive": {
+            "type": "boolean",
+            "description": "当前是否处于独占 Bit-Perfect 模式。"
+          },
+          "peak_left": {
+            "type": "number",
+            "format": "float",
+            "description": "左声道峰值（0.0..=1.0）。"
+          },
+          "peak_right": {
+            "type": "number",
+            "format": "float",
+            "description": "右声道峰值（0.0..=1.0）。"
+          },
+          "rms_left": {
+            "type": "number",
+            "format": "float",
+            "description": "左声道 RMS（0.0..=1.0）。"
+          },
+          "rms_right": {
+            "type": "number",
+            "format": "float",
+            "description": "右声道 RMS（0.0..=1.0）。"
+          },
+          "sample_rate": {
+            "type": "integer",
+            "format": "int32",
+            "description": "当前输出采样率（Hz）。",
+            "minimum": 0
+          }
+        }
+      },
+      "AudioOutputDeviceInfo": {
+        "type": "object",
+        "description": "可选输出设备信息（供设置页与 CLI/MCP 枚举声卡）。",
+        "required": [
+          "id",
+          "name",
+          "is_default",
+          "supported_sample_rates"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "稳定设备 ID（优先使用 `cpal 0.18` `DeviceId`）。"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "是否为当前系统默认输出设备。"
+          },
+          "name": {
+            "type": "string",
+            "description": "人类可读设备名称。"
+          },
+          "supported_sample_rates": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "该设备支持的常见采样率列表（Hz）。"
+          }
+        }
+      },
+      "AudioStreamSpec": {
+        "type": "object",
+        "description": "当前解码音频流的技术规格（供 UI 展示 Hi-Res / Exclusive 徽标与声卡配置）。",
+        "required": [
+          "sample_rate",
+          "channels",
+          "codec"
+        ],
+        "properties": {
+          "bit_depth": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "源位深（如 16 / 24 / 32；有损压缩格式可能为 None）。",
+            "minimum": 0
+          },
+          "channels": {
+            "type": "integer",
+            "format": "int32",
+            "description": "声道数（通常为 2）。",
+            "minimum": 0
+          },
+          "codec": {
+            "type": "string",
+            "description": "解码器/格式标识（如 `flac` / `mp3` / `aac` / `alac` / `vorbis`）。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "估算总时长（秒）。"
+          },
+          "sample_rate": {
+            "type": "integer",
+            "format": "int32",
+            "description": "源采样率（Hz，例如 44100 / 48000 / 96000 / 192000）。",
+            "minimum": 0
+          }
+        }
+      },
+      "CachedPluginStream": {
+        "type": "object",
+        "description": "在线音源缓存结果（边下边播/缓存复用后可直接交给 `AudioEngineBackend` 播放）。",
+        "required": [
+          "plugin_id",
+          "track_id",
+          "cached_path",
+          "format",
+          "cache_hit"
+        ],
+        "properties": {
+          "bitrate_kbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "估算码率（kbps）。",
+            "minimum": 0
+          },
+          "cache_hit": {
+            "type": "boolean",
+            "description": "是否命中已有缓存（免重复下载）。"
+          },
+          "cached_path": {
+            "type": "string",
+            "description": "本地缓存文件完整路径。"
+          },
+          "format": {
+            "type": "string",
+            "description": "音频格式扩展名。"
+          },
+          "plugin_id": {
+            "type": "string",
+            "description": "来源插件 ID。"
+          },
+          "quality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "音质标签。"
+          },
+          "sample_rate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "采样率（Hz）。",
+            "minimum": 0
+          },
+          "track_id": {
+            "type": "string",
+            "description": "插件曲目 ID。"
+          }
+        }
+      },
       "ClientBootstrapSnapshot": {
         "type": "object",
         "description": "新客户端初始化所需的低频 bootstrap 快照。",
@@ -4345,6 +5605,80 @@
           "status": {
             "type": "string",
             "description": "服务状态。"
+          }
+        }
+      },
+      "ImportPluginTrackRequest": {
+        "type": "object",
+        "description": "「一键收入本地曲库」请求载荷。",
+        "required": [
+          "plugin_id",
+          "track"
+        ],
+        "properties": {
+          "lyrics_plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选指定歌词插件 ID（留空时自动尝试已加载的 `lyrics` 插件）。"
+          },
+          "metadata_plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选指定刮削插件 ID（留空时自动尝试已加载的 `metadata` 插件）。"
+          },
+          "plugin_id": {
+            "type": "string",
+            "description": "音源插件 ID。"
+          },
+          "preferred_quality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "期望下载音质（默认 `\"highest\"`）。"
+          },
+          "target_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选目标根目录（留空则使用 `settings.plugins.import_target_dir` 或 `<config_dir>/downloads`）。"
+          },
+          "track": {
+            "$ref": "#/components/schemas/PluginTrack",
+            "description": "待收入本地曲库的曲目基础信息（通常来自 `searchTracks` 或 `importPlaylist`）。"
+          }
+        }
+      },
+      "ImportPluginTrackResponse": {
+        "type": "object",
+        "description": "「一键收入本地曲库」结果。",
+        "required": [
+          "file_path",
+          "embedded_lyrics",
+          "embedded_cover",
+          "song"
+        ],
+        "properties": {
+          "embedded_cover": {
+            "type": "boolean",
+            "description": "是否成功内嵌了专辑封面图。"
+          },
+          "embedded_lyrics": {
+            "type": "boolean",
+            "description": "是否成功内嵌了带时间轴的 LRC 或纯文本歌词。"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "落盘后的本地音频文件绝对路径。"
+          },
+          "song": {
+            "$ref": "#/components/schemas/SongRecord",
+            "description": "扫描入库后的歌曲记录（含新分配的 `song_id`）。"
           }
         }
       },
@@ -4809,6 +6143,19 @@
           }
         }
       },
+      "LyricsSearchResponse": {
+        "type": "object",
+        "description": "扩展点 2：歌词搜索响应。",
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginLyricsCandidate"
+            },
+            "description": "歌词候选列表。"
+          }
+        }
+      },
       "MeResponse": {
         "type": "object",
         "description": "当前鉴权主体响应。",
@@ -4824,6 +6171,19 @@
           "authenticated": {
             "type": "boolean",
             "description": "当前是否已通过鉴权（个人模式恒为 true）。"
+          }
+        }
+      },
+      "MetadataScrapeResponse": {
+        "type": "object",
+        "description": "扩展点 3：元数据/封面刮削响应。",
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginMetadataCandidate"
+            },
+            "description": "刮削候选列表。"
           }
         }
       },
@@ -5312,6 +6672,47 @@
           }
         }
       },
+      "PlaylistImportResponse": {
+        "type": "object",
+        "description": "扩展点 5：外部歌单导入响应。",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌单封面 URL。"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌单简介。"
+          },
+          "name": {
+            "type": "string",
+            "description": "歌单名称。"
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "来源插件 ID（由宿主机回填）。"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginTrack"
+            },
+            "description": "导入的曲目列表。"
+          }
+        }
+      },
       "PlaylistListItem": {
         "type": "object",
         "description": "歌单列表项快照。",
@@ -5648,6 +7049,521 @@
           }
         }
       },
+      "PluginCacheStreamApiRequest": {
+        "type": "object",
+        "description": "插件在线音频流缓存 HTTP 请求体。",
+        "required": [
+          "plugin_id",
+          "track_id"
+        ],
+        "properties": {
+          "plugin_id": {
+            "type": "string",
+            "description": "音源插件 ID。"
+          },
+          "preferred_quality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "期望音质。"
+          },
+          "track_id": {
+            "type": "string",
+            "description": "插件曲目 ID。"
+          }
+        }
+      },
+      "PluginCapability": {
+        "type": "string",
+        "description": "插件支持声明的 5 类核心扩展点能力。",
+        "enum": [
+          "source",
+          "lyrics",
+          "metadata",
+          "scrobbler",
+          "playlist_import"
+        ]
+      },
+      "PluginImportPlaylistApiRequest": {
+        "type": "object",
+        "description": "插件歌单导入 HTTP 请求体。",
+        "required": [
+          "plugin_id",
+          "url_or_id"
+        ],
+        "properties": {
+          "plugin_id": {
+            "type": "string",
+            "description": "目标歌单导入插件 ID。"
+          },
+          "url_or_id": {
+            "type": "string",
+            "description": "外部歌单链接或 ID。"
+          }
+        }
+      },
+      "PluginListResponse": {
+        "type": "object",
+        "description": "已加载插件摘要与加载报告响应。",
+        "required": [
+          "plugins",
+          "report"
+        ],
+        "properties": {
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginSummary"
+            },
+            "description": "已加载且通过校验的插件摘要列表。"
+          },
+          "report": {
+            "$ref": "#/components/schemas/PluginLoadReport",
+            "description": "启动期加载成功与失败明细。"
+          }
+        }
+      },
+      "PluginLoadReport": {
+        "type": "object",
+        "description": "单目录/批量插件加载报告。",
+        "required": [
+          "loaded",
+          "failed"
+        ],
+        "properties": {
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": false,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "加载失败的插件条目：`(插件目录或名称, 错误说明)`。"
+          },
+          "loaded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "成功加载的插件 ID 列表。"
+          }
+        }
+      },
+      "PluginLyricsCandidate": {
+        "type": "object",
+        "description": "单条插件歌词候选。",
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "匹配艺人。"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "候选标识。"
+          },
+          "plain_lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "纯文本歌词（无时间轴兜底）。"
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "来源插件 ID（由宿主机回填）。"
+          },
+          "synced_lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "带时间轴的 LRC 歌词文本（优先内嵌到音频文件）。"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "匹配曲目标题。"
+          },
+          "translated_lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选译文 LRC。"
+          }
+        }
+      },
+      "PluginMetadataCandidate": {
+        "type": "object",
+        "description": "单条元数据与封面刮削候选。",
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "标准化专辑。"
+          },
+          "album_artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑艺人。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "标准化艺人。"
+          },
+          "confidence": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "float",
+            "description": "匹配置信度（`0.0..=1.0`）。"
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面图片 URL。"
+          },
+          "disc_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "碟片号。",
+            "minimum": 0
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "流派。"
+          },
+          "lyrics_lrc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "附带时间轴 LRC 歌词。"
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "来源插件 ID（由宿主机回填）。"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "标准化曲目标题。"
+          },
+          "track_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "曲目号。",
+            "minimum": 0
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "发行年份。",
+            "minimum": 0
+          }
+        }
+      },
+      "PluginScrapeMetadataApiRequest": {
+        "type": "object",
+        "description": "插件元数据/封面刮削 HTTP 请求体。",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选专辑名。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选艺人名。"
+          },
+          "file_name_hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选文件名提示。"
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选指定刮削插件 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "曲目标题。"
+          }
+        }
+      },
+      "PluginSearchLyricsApiRequest": {
+        "type": "object",
+        "description": "插件歌词搜索 HTTP 请求体。",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选专辑名。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选艺人名。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "可选曲目时长（秒）。"
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选指定歌词插件 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "曲目标题。"
+          }
+        }
+      },
+      "PluginSearchTracksApiRequest": {
+        "type": "object",
+        "description": "插件音源搜索 HTTP 请求体。",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选专辑过滤。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选艺人过滤。"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "返回条数上限。",
+            "minimum": 0
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选指定插件 ID；留空时聚合所有已加载 `source` 插件。"
+          },
+          "query": {
+            "type": "string",
+            "description": "搜索关键字。"
+          }
+        }
+      },
+      "PluginSummary": {
+        "type": "object",
+        "description": "面向 API/TUI/MCP 展示的插件摘要信息。",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "author",
+          "capabilities",
+          "allowed_domains"
+        ],
+        "properties": {
+          "allowed_domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "允许访问的域名白名单。"
+          },
+          "author": {
+            "type": "string",
+            "description": "作者。"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginCapability"
+            },
+            "description": "已声明的能力列表。"
+          },
+          "description": {
+            "type": "string",
+            "description": "描述。"
+          },
+          "id": {
+            "type": "string",
+            "description": "插件唯一 ID。"
+          },
+          "name": {
+            "type": "string",
+            "description": "插件名称。"
+          },
+          "version": {
+            "type": "string",
+            "description": "版本号。"
+          }
+        }
+      },
+      "PluginTrack": {
+        "type": "object",
+        "description": "插件返回的曲目条目（供音源搜索与歌单导入复用）。",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "album": {
+            "type": "string",
+            "description": "专辑名称。"
+          },
+          "artist": {
+            "type": "string",
+            "description": "艺人名称。"
+          },
+          "available_qualities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "可选可用音质标签列表（如 `[\"flac\", \"320k\", \"128k\"]`）。"
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面图片 URL（须命中同一插件域名白名单才可下载）。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长（秒）。"
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选流派。"
+          },
+          "id": {
+            "type": "string",
+            "description": "插件内部曲目唯一 ID（用于后续 `resolveStream`）。"
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "归属插件 ID（由宿主机聚合时回填）。"
+          },
+          "title": {
+            "type": "string",
+            "description": "曲目标题。"
+          },
+          "track_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选曲目号。",
+            "minimum": 0
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选发行年份。",
+            "minimum": 0
+          }
+        }
+      },
       "QueueAddRequest": {
         "type": "object",
         "description": "队列批量追加请求。",
@@ -5854,6 +7770,52 @@
           }
         }
       },
+      "SongRecord": {
+        "type": "object",
+        "description": "扫描后返回给调用方的歌曲摘要。",
+        "required": [
+          "id",
+          "title",
+          "lyrics_source_kind"
+        ],
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺术家名（可能为空）。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长（秒）。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词文本。"
+          },
+          "lyrics_source_kind": {
+            "type": "string",
+            "description": "歌词来源类型。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          }
+        }
+      },
       "SourceTracksQuery": {
         "type": "object",
         "description": "来源曲目列表查询参数。",
@@ -5968,6 +7930,19 @@
           }
         }
       },
+      "TrackSearchResponse": {
+        "type": "object",
+        "description": "扩展点 1A：音源搜索响应。",
+        "properties": {
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginTrack"
+            },
+            "description": "命中的曲目列表。"
+          }
+        }
+      },
       "TuiSnapshot": {
         "type": "object",
         "description": "提供给 TUI 的聚合快照。",
@@ -6008,6 +7983,133 @@
         "enum": [
           "playlist"
         ]
+      },
+      "UpdateSongTagsRequest": {
+        "type": "object",
+        "description": "内嵌标签编辑请求（仅提供需要更新的字段；遵循 `library.read_only` 保护）。",
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑名。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺人名。"
+          },
+          "disc_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "碟片号。",
+            "minimum": 0
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "流派。"
+          },
+          "lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词文本（支持带 `[mm:ss.xx]` 时间轴的 LRC 或纯文本）。"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌曲标题。"
+          },
+          "track_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "曲目号。",
+            "minimum": 0
+          }
+        }
+      },
+      "UpdateSongTagsResponse": {
+        "type": "object",
+        "description": "内嵌标签写回校验结果。",
+        "required": [
+          "song_id",
+          "title",
+          "has_lyrics",
+          "lyrics_source_kind"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "回读校验后的专辑。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "回读校验后的艺人。"
+          },
+          "disc_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "回读校验后的碟片号。",
+            "minimum": 0
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "回读校验后的流派。"
+          },
+          "has_lyrics": {
+            "type": "boolean",
+            "description": "是否包含内嵌歌词。"
+          },
+          "lyrics_source_kind": {
+            "type": "string",
+            "description": "歌词来源标识。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "回读校验后的标题。"
+          },
+          "track_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "回读校验后的曲目号。",
+            "minimum": 0
+          }
+        }
       }
     },
     "securitySchemes": {

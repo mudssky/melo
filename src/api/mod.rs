@@ -1,3 +1,4 @@
+pub mod audio;
 pub mod bootstrap;
 pub mod docs;
 pub mod error;
@@ -8,6 +9,7 @@ pub mod playback_scope;
 pub mod player;
 pub mod player_output;
 pub mod playlist;
+pub mod plugins;
 pub mod queue;
 pub mod response;
 pub mod source;

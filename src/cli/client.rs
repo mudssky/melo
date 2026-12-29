@@ -225,6 +225,38 @@ impl ApiClient {
         self.send_and_decode(self.client.post(url)).await
     }
 
+    /// PATCH JSON 并解包为任意业务类型。
+    ///
+    /// # 参数
+    /// - `path`：API 路径
+    /// - `body`：JSON 请求体
+    ///
+    /// # 返回值
+    /// - `MeloResult<T>`：业务数据
+    pub async fn patch_json_data<T>(&self, path: &str, body: serde_json::Value) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        let url = format!("{}{}", self.base_url, path);
+        self.send_and_decode(self.client.patch(url).json(&body))
+            .await
+    }
+
+    /// DELETE 请求并解包为任意业务类型。
+    ///
+    /// # 参数
+    /// - `path`：API 路径
+    ///
+    /// # 返回值
+    /// - `MeloResult<T>`：业务数据
+    pub async fn delete_json<T>(&self, path: &str) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        let url = format!("{}{}", self.base_url, path);
+        self.send_and_decode(self.client.delete(url)).await
+    }
+
     /// 获取播放器状态快照。
     ///
     /// # 参数

@@ -1,567 +1,1000 @@
-//! MCP 工具注册与 ApiClient 调用（catalog 同构，无第二业务层）。
+//! 基于官方 `rmcp` SDK 的 10 个高内聚意图工具集（`MeloMcpServer`）。
+//!
+//! 设计原则（遵循 `agent-surface-design`）：
+//! - 不按 REST 路由 1:1 铺平，而是收敛为 10 个高内聚意图工具；
+//! - 所有业务均通过 `ApiClient` 调用运行中的 daemon（自动继承本机免登或 `MELO_API_TOKEN` Bearer 鉴权）；
+//! - 工具描述明确标注是否触发 daemon 侧出声（`starts_server_audio`），避免 Agent 误发声。
 
-use serde::Serialize;
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
+use rmcp::{ErrorData as McpError, ServerHandler, schemars, tool, tool_handler, tool_router};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::cli::client::ApiClient;
-use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon, print_unavailable_and_error};
-use crate::cli::output::classify_error;
-use crate::cli::tasks_wait::{WaitDecision, decide_wait_outcome, is_matching_task};
-use crate::cli::tools_catalog::{ArgSpec, ToolSpec, all_tools, find_tool};
+use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon};
 use crate::core::error::{MeloError, MeloResult};
+use crate::domain::plugin::PluginTrack;
 
-/// 一期 MCP 暴露的 catalog 工具名 allowlist（点分路径，与 tools_catalog 同构）。
-pub const MCP_TOOL_ALLOWLIST: &[&str] = &[
-    "status",
-    "play",
-    "pause",
-    "toggle",
-    "next",
-    "prev",
-    "stop",
-    "bootstrap",
-    "track.content",
-    "queue.show",
-    "queue.add",
-    "queue.select",
-    "player.skip_next",
-    "player.skip_prev",
-    "library.scan",
-    "library.list",
-    "library.search",
-    "library.show",
-    "library.stats",
-    "playlist.list",
-    "playlist.load",
-    "playlist.preview",
-    "tasks.show",
-    "tasks.wait",
+/// v2 MCP 暴露的 10 个高内聚工具名清单（供测试与文档校验）。
+pub const V2_MCP_TOOL_NAMES: &[&str] = &[
+    "melo_status",
+    "melo_library_search",
+    "melo_playback_control",
+    "melo_queue_manage",
+    "melo_playlist_manage",
+    "melo_track_inspect",
+    "melo_track_update_tags",
+    "melo_audio_output",
+    "melo_plugin_discover",
+    "melo_plugin_import_track",
 ];
 
-/// MCP tools/list 条目。
-#[derive(Debug, Clone, Serialize)]
-pub struct McpToolDescriptor {
-    /// 工具名（与 catalog `name` 同构）。
-    pub name: String,
-    /// 含出声语义的说明。
-    pub description: String,
-    /// JSON Schema object。
-    #[serde(rename = "inputSchema")]
-    pub input_schema: Value,
+/// `melo_status` 参数。
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+pub struct StatusToolInput {
+    /// 是否同时返回音频输出引擎详情（采样率/位深/独占状态），默认 true。
+    #[serde(default = "default_true")]
+    pub include_audio: bool,
+    /// 是否同时返回后台任务快照，默认 false。
+    #[serde(default)]
+    pub include_tasks: bool,
 }
 
-/// 返回一期 MCP 工具描述列表。
+/// `melo_library_search` 参数。
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+pub struct LibrarySearchToolInput {
+    /// 操作类型：`search`（关键词检索，默认） / `list`（分页浏览） / `stats`（曲库统计） / `scan`（触发目录扫描）。
+    #[serde(default = "default_search_action")]
+    pub action: String,
+    /// 检索关键字（`action=search` 时生效）。
+    #[serde(default)]
+    pub query: Option<String>,
+    /// 分页页码（默认 1）。
+    #[serde(default)]
+    pub page: Option<u64>,
+    /// 每页条数（默认 20）。
+    #[serde(default)]
+    pub page_size: Option<u64>,
+    /// 待扫描的目录/文件路径列表（`action=scan` 时必填）。
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+/// `melo_playback_control` 参数。
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PlaybackControlToolInput {
+    /// 播控动作：`play` / `pause` / `toggle` / `stop` / `next` / `prev` / `skip_next` / `skip_prev` / `seek` / `volume` / `mute` / `unmute` / `mode`。
+    /// 注意：`skip_next` 与 `skip_prev` 仅切索引不触发服务端出声（`starts_server_audio=false`）。
+    pub action: String,
+    /// 跳转位置（秒，`action=seek` 时必填）。
+    #[serde(default)]
+    pub position_seconds: Option<f64>,
+    /// 音量 0..=100（`action=volume` 时必填）。
+    #[serde(default)]
+    pub volume: Option<u8>,
+    /// 循环模式：`off` / `all` / `one`（`action=mode` 时可选）。
+    #[serde(default)]
+    pub repeat: Option<String>,
+    /// 随机播放开关（`action=mode` 时可选）。
+    #[serde(default)]
+    pub shuffle: Option<bool>,
+}
+
+/// `melo_queue_manage` 参数。
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct QueueManageToolInput {
+    /// 队列动作：`show` / `add` / `insert` / `play_index` / `select_index` / `remove` / `move` / `clear`。
+    /// 注意：`select_index` 仅改当前曲目索引，不启动服务端出声（`starts_server_audio=false`）。
+    pub action: String,
+    /// 待入队的歌曲 ID 列表（`add` / `insert`）。
+    #[serde(default)]
+    pub song_ids: Vec<i64>,
+    /// 目标索引（`play_index` / `select_index` / `remove` / `insert`）。
+    #[serde(default)]
+    pub index: Option<usize>,
+    /// 移动源索引（`move`）。
+    #[serde(default)]
+    pub from: Option<usize>,
+    /// 移动目标索引（`move`）。
+    #[serde(default)]
+    pub to: Option<usize>,
+}
+
+/// `melo_playlist_manage` 参数。
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PlaylistManageToolInput {
+    /// 歌单动作：`list` / `show` / `create` / `rename` / `delete` / `add_songs` / `remove_songs` / `load` / `sync`。
+    pub action: String,
+    /// 歌单名称（除 `list` / `sync` 外必填）。
+    #[serde(default)]
+    pub name: Option<String>,
+    /// 新歌单名称（`rename` 时必填）。
+    #[serde(default)]
+    pub new_name: Option<String>,
+    /// 智能歌单查询表达式（`create` 创建智能歌单时可选）。
+    #[serde(default)]
+    pub query: Option<String>,
+    /// 歌曲 ID 列表（`add_songs` / `remove_songs`）。
+    #[serde(default)]
+    pub song_ids: Vec<i64>,
+    /// 加载歌单后是否立即播放（`load` 时默认 false，即静默载入队列）。
+    #[serde(default)]
+    pub autoplay: bool,
+}
+
+/// `melo_track_inspect` 参数。
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct TrackInspectToolInput {
+    /// 目标歌曲 ID。
+    pub song_id: i64,
+    /// 是否强制刷新内嵌内容/歌词缓存，默认 false。
+    #[serde(default)]
+    pub refresh: bool,
+    /// 是否附带结构化时间轴歌词，默认 true。
+    #[serde(default = "default_true")]
+    pub include_lyrics: bool,
+}
+
+/// `melo_track_update_tags` 参数。
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct TrackUpdateTagsToolInput {
+    /// 目标歌曲 ID。
+    pub song_id: i64,
+    /// 新歌曲标题（可选）。
+    #[serde(default)]
+    pub title: Option<String>,
+    /// 新艺人名（可选）。
+    #[serde(default)]
+    pub artist: Option<String>,
+    /// 新专辑名（可选）。
+    #[serde(default)]
+    pub album: Option<String>,
+    /// 新流派（可选）。
+    #[serde(default)]
+    pub genre: Option<String>,
+    /// 新曲目号（可选）。
+    #[serde(default)]
+    pub track_no: Option<u32>,
+    /// 新碟片号（可选）。
+    #[serde(default)]
+    pub disc_no: Option<u32>,
+    /// 新歌词文本（支持 `[mm:ss.xx]` 时间轴 LRC 或纯文本，可选）。
+    #[serde(default)]
+    pub lyrics: Option<String>,
+}
+
+/// `melo_audio_output` 参数。
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+pub struct AudioOutputToolInput {
+    /// 动作：`status`（默认，查询状态与设备列表） / `configure`（切换独占模式或输出设备）。
+    #[serde(default = "default_status_action")]
+    pub action: String,
+    /// 是否开启独占 / Bit-Perfect 输出模式（`action=configure` 时可选）。
+    #[serde(default)]
+    pub exclusive_mode: Option<bool>,
+    /// 目标输出设备名/ID；空字符串表示恢复系统默认（`action=configure` 时可选）。
+    #[serde(default)]
+    pub output_device: Option<String>,
+}
+
+/// `melo_plugin_discover` 参数。
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+pub struct PluginDiscoverToolInput {
+    /// 动作：`list`（已加载插件摘要，默认） / `search_tracks` / `search_lyrics` / `scrape_metadata` / `import_playlist`。
+    #[serde(default = "default_list_action")]
+    pub action: String,
+    /// 可选指定插件 ID（`import_playlist` 必填）。
+    #[serde(default)]
+    pub plugin_id: Option<String>,
+    /// 搜索关键字 / 曲目标题 / 外部歌单链接或 ID。
+    #[serde(default)]
+    pub query: Option<String>,
+    /// 可选艺人过滤。
+    #[serde(default)]
+    pub artist: Option<String>,
+    /// 可选专辑过滤。
+    #[serde(default)]
+    pub album: Option<String>,
+    /// 返回条数上限。
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// `melo_plugin_import_track` 参数。
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PluginImportTrackToolInput {
+    /// 动作：`import_to_library`（默认，下载原音质 + 内嵌标签/封面/LRC + 入库） / `cache_stream`（仅缓存流供试听）。
+    #[serde(default = "default_import_action")]
+    pub action: String,
+    /// 音源插件 ID。
+    pub plugin_id: String,
+    /// 插件曲目 ID。
+    pub track_id: String,
+    /// 曲目标题（`import_to_library` 时必填）。
+    #[serde(default)]
+    pub title: Option<String>,
+    /// 艺人名。
+    #[serde(default)]
+    pub artist: Option<String>,
+    /// 专辑名。
+    #[serde(default)]
+    pub album: Option<String>,
+    /// 封面 URL。
+    #[serde(default)]
+    pub cover_url: Option<String>,
+    /// 期望音质（如 `"highest"` / `"lossless"` / `"320k"`）。
+    #[serde(default)]
+    pub preferred_quality: Option<String>,
+    /// 可选指定元数据刮削插件 ID。
+    #[serde(default)]
+    pub metadata_plugin_id: Option<String>,
+    /// 可选指定歌词插件 ID。
+    #[serde(default)]
+    pub lyrics_plugin_id: Option<String>,
+}
+
+/// 返回默认布尔值 `true`。
 ///
 /// # 参数
 /// - 无
 ///
 /// # 返回值
-/// - `Vec<McpToolDescriptor>`：≥5 主路径工具
-pub fn list_mcp_tools() -> Vec<McpToolDescriptor> {
-    MCP_TOOL_ALLOWLIST
-        .iter()
-        .filter_map(|name| find_tool(name).map(tool_spec_to_mcp))
-        .collect()
+/// - `bool`：`true`
+const fn default_true() -> bool {
+    true
 }
 
-/// 将 catalog ToolSpec 转为 MCP descriptor。
-///
-/// # 参数
-/// - `spec`：catalog 条目
-///
-/// # 返回值
-/// - `McpToolDescriptor`
-fn tool_spec_to_mcp(spec: ToolSpec) -> McpToolDescriptor {
-    let audio = if spec.starts_server_audio {
-        "starts_server_audio=true (will play audio on daemon)"
-    } else {
-        "starts_server_audio=false (silent; no server audio start)"
-    };
-    let danger = format!("{:?}", spec.danger_level).to_ascii_lowercase();
-    let description = format!(
-        "{}. CLI: `{}`. {}; danger_level={}; needs_daemon={}.",
-        spec.summary, spec.cli, audio, danger, spec.needs_daemon
-    );
-    McpToolDescriptor {
-        name: spec.name,
-        description,
-        input_schema: args_to_json_schema(&spec.args),
-    }
-}
-
-/// ArgSpec 列表 → 最小 JSON Schema object。
-///
-/// # 参数
-/// - `args`：参数描述
-///
-/// # 返回值
-/// - `Value`：inputSchema
-fn args_to_json_schema(args: &[ArgSpec]) -> Value {
-    let mut properties = serde_json::Map::new();
-    let mut required = Vec::new();
-    for arg in args {
-        let json_type = map_arg_type(&arg.type_name);
-        let mut prop = serde_json::Map::new();
-        prop.insert("type".into(), json!(json_type));
-        if let Some(summary) = &arg.summary {
-            prop.insert("description".into(), json!(summary));
-        }
-        properties.insert(arg.name.clone(), Value::Object(prop));
-        if arg.required {
-            required.push(arg.name.clone());
-        }
-    }
-    json!({
-        "type": "object",
-        "properties": properties,
-        "required": required,
-        "additionalProperties": true
-    })
-}
-
-/// 简化类型标签 → JSON Schema type。
-///
-/// # 参数
-/// - `type_name`：catalog 类型
-///
-/// # 返回值
-/// - `&'static str`
-fn map_arg_type(type_name: &str) -> &'static str {
-    match type_name {
-        "i64" | "u64" | "usize" | "u32" | "u8" | "f64" => "number",
-        "bool" => "boolean",
-        "i64[]" | "string[]" => "array",
-        _ => "string",
-    }
-}
-
-/// 调用指定 MCP 工具，返回 MCP `tools/call` result 对象。
-///
-/// # 参数
-/// - `name`：catalog/MCP 工具名
-/// - `arguments`：参数对象
-///
-/// # 返回值
-/// - `Value`：`{ content, isError }`
-pub async fn call_tool(name: &str, arguments: Value) -> Value {
-    if !MCP_TOOL_ALLOWLIST.contains(&name) {
-        return tool_error_envelope(
-            "usage",
-            0,
-            format!("unknown or non-exposed tool: {name}"),
-            "call tools/list and use allowlisted names from tools_catalog",
-        );
-    }
-    // 确保 catalog 有定义（防 allowlist 漂移）
-    if find_tool(name).is_none() {
-        return tool_error_envelope(
-            "internal",
-            0,
-            format!("tool missing from catalog: {name}"),
-            "sync MCP allowlist with tools_catalog",
-        );
-    }
-
-    match dispatch_tool(name, &arguments).await {
-        Ok(value) => tool_success(value),
-        Err(err) => {
-            let (envelope, _exit) = classify_error(&err);
-            tool_error_envelope(
-                &envelope.code,
-                envelope.api_code,
-                envelope.message,
-                envelope.hint,
-            )
-        }
-    }
-}
-
-/// 成功 tool result。
-///
-/// # 参数
-/// - `value`：业务 JSON
-///
-/// # 返回值
-/// - `Value`
-fn tool_success(value: Value) -> Value {
-    let text = serde_json::to_string(&json!({ "ok": true, "data": value }))
-        .unwrap_or_else(|_| "{\"ok\":true}".to_string());
-    json!({
-        "content": [{ "type": "text", "text": text }],
-        "isError": false
-    })
-}
-
-/// 失败 tool result（A0 字段进 text）。
-///
-/// # 参数
-/// - `code`：错误码
-/// - `api_code`：API 码
-/// - `message`：消息
-/// - `hint`：提示
-///
-/// # 返回值
-/// - `Value`
-fn tool_error_envelope(
-    code: &str,
-    api_code: i64,
-    message: impl Into<String>,
-    hint: impl Into<String>,
-) -> Value {
-    let body = json!({
-        "ok": false,
-        "code": code,
-        "api_code": api_code,
-        "message": message.into(),
-        "hint": hint.into(),
-    });
-    let text = serde_json::to_string(&body).unwrap_or_else(|_| {
-        "{\"ok\":false,\"code\":\"internal\",\"message\":\"encode failed\"}".to_string()
-    });
-    json!({
-        "content": [{ "type": "text", "text": text }],
-        "isError": true
-    })
-}
-
-/// 解析到 daemon 客户端（只连已有，不擅自 start）。
+/// 返回默认搜索动作名。
 ///
 /// # 参数
 /// - 无
 ///
 /// # 返回值
-/// - `MeloResult<ApiClient>`
-async fn require_client() -> MeloResult<ApiClient> {
-    match observe_read_only_daemon().await? {
-        ObservedDaemon::Running { client, .. } => Ok(client),
-        ObservedDaemon::Unavailable { reason, hint } => {
-            Err(print_unavailable_and_error(&reason, &hint))
-        }
+/// - `String`：`"search"`
+fn default_search_action() -> String {
+    "search".to_string()
+}
+
+/// 返回默认状态动作名。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `String`：`"status"`
+fn default_status_action() -> String {
+    "status".to_string()
+}
+
+/// 返回默认列表动作名。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `String`：`"list"`
+fn default_list_action() -> String {
+    "list".to_string()
+}
+
+/// 返回默认一键入库动作名。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `String`：`"import_to_library"`
+fn default_import_action() -> String {
+    "import_to_library".to_string()
+}
+
+/// 基于官方 `rmcp` 的 Melo MCP 服务端。
+#[derive(Clone)]
+pub struct MeloMcpServer {
+    tool_router: ToolRouter<Self>,
+}
+
+impl Default for MeloMcpServer {
+    /// 构造默认 Melo MCP 服务端实例。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：就绪的 `MeloMcpServer`
+    fn default() -> Self {
+        Self::new()
     }
 }
 
-/// 按工具名分发到 ApiClient。
-///
-/// # 参数
-/// - `name`：工具名
-/// - `args`：参数
-///
-/// # 返回值
-/// - `MeloResult<Value>`：业务数据 JSON
-async fn dispatch_tool(name: &str, args: &Value) -> MeloResult<Value> {
-    let client = require_client().await?;
-    match name {
-        "status" | "queue.show" => to_value(client.status().await?),
-        "play" => to_value(client.post_json("/api/player/play").await?),
-        "pause" => to_value(client.post_json("/api/player/pause").await?),
-        "toggle" => to_value(client.post_json("/api/player/toggle").await?),
-        "next" => to_value(client.post_json("/api/player/next").await?),
-        "prev" => to_value(client.post_json("/api/player/prev").await?),
-        "stop" => to_value(client.post_json("/api/player/stop").await?),
-        "bootstrap" => to_value(client.bootstrap().await?),
-        "track.content" => {
-            let song_id = require_i64(args, "song_id")?;
-            to_value(client.track_content(song_id).await?)
+#[tool_router]
+impl MeloMcpServer {
+    /// 创建 `MeloMcpServer` 并初始化 10 个高内聚意图工具路由。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：包含完整工具路由的服务实例
+    pub fn new() -> Self {
+        Self {
+            tool_router: Self::tool_router(),
         }
-        "queue.select" => {
-            let index = require_usize(args, "index")?;
-            to_value(client.queue_select(index).await?)
-        }
-        "queue.add" => {
-            let song_ids = require_i64_array(args, "song_ids")?;
-            if song_ids.is_empty() {
-                return Err(MeloError::Message(
-                    "queue add requires at least one song id".to_string(),
-                ));
+    }
+
+    /// 返回当前已注册的所有 MCP 工具定义（供单元测试与契约校验）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Vec<rmcp::model::Tool>`：已注册工具清单
+    pub fn registered_tools(&self) -> Vec<rmcp::model::Tool> {
+        self.tool_router.list_all()
+    }
+
+    #[tool(
+        name = "melo_status",
+        description = "查询 Melo daemon 健康、当前播放与队列状态，以及可选的音频引擎规格（采样率/位深/独占模式）与任务快照。starts_server_audio=false."
+    )]
+    async fn melo_status(
+        &self,
+        Parameters(input): Parameters<StatusToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            let player = client.status().await?;
+            let daemon = client.daemon_status().await.ok();
+            let audio = if input.include_audio {
+                client.get_json::<Value>("/api/audio/status").await.ok()
+            } else {
+                None
+            };
+            let tasks = if input.include_tasks {
+                client.tasks_current().await.ok()
+            } else {
+                None
+            };
+            Ok(json!({
+                "daemon": daemon,
+                "player": player,
+                "audio": audio,
+                "tasks": tasks,
+            }))
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+
+    #[tool(
+        name = "melo_library_search",
+        description = "检索、分页浏览、统计或触发扫描本地音乐曲库（action: search | list | stats | scan）。starts_server_audio=false."
+    )]
+    async fn melo_library_search(
+        &self,
+        Parameters(input): Parameters<LibrarySearchToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            let page = input.page.unwrap_or(1).max(1);
+            let page_size = input.page_size.unwrap_or(20).clamp(1, 200);
+            match input.action.as_str() {
+                "search" => {
+                    let q = input.query.unwrap_or_default();
+                    let encoded = urlencoding_component(&q);
+                    client
+                        .get_json::<Value>(&format!(
+                            "/api/library/search?q={encoded}&page={page}&page_size={page_size}"
+                        ))
+                        .await
+                }
+                "list" => {
+                    client
+                        .get_json::<Value>(&format!(
+                            "/api/library/songs?page={page}&page_size={page_size}"
+                        ))
+                        .await
+                }
+                "stats" => client.get_json::<Value>("/api/library/stats").await,
+                "scan" => {
+                    if input.paths.is_empty() {
+                        return Err(MeloError::Message(
+                            "paths is required when action=scan".to_string(),
+                        ));
+                    }
+                    client
+                        .post_json_data::<Value>(
+                            "/api/library/scan",
+                            json!({ "paths": input.paths }),
+                        )
+                        .await
+                }
+                other => Err(MeloError::Message(format!(
+                    "unsupported library action: {other}"
+                ))),
             }
-            let settings = crate::core::config::settings::Settings::load()?;
-            let items = crate::domain::library::service::LibraryService::with_lofty(settings)
-                .queue_items_for_song_ids(&song_ids)
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+
+    #[tool(
+        name = "melo_playback_control",
+        description = "控制播放状态（play/pause/toggle/stop/next/prev/skip_next/skip_prev/seek/volume/mute/unmute/mode）。skip_next/skip_prev 仅切索引不触发服务端出声（starts_server_audio=false）。"
+    )]
+    async fn melo_playback_control(
+        &self,
+        Parameters(input): Parameters<PlaybackControlToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            let snap = match input.action.as_str() {
+                "play" => client.post_json("/api/player/play").await?,
+                "pause" => client.post_json("/api/player/pause").await?,
+                "toggle" => client.post_json("/api/player/toggle").await?,
+                "stop" => client.post_json("/api/player/stop").await?,
+                "next" => client.post_json("/api/player/next").await?,
+                "prev" => client.post_json("/api/player/prev").await?,
+                "skip_next" => client.skip_next().await?,
+                "skip_prev" => client.skip_prev().await?,
+                "mute" => client.player_mute().await?,
+                "unmute" => client.player_unmute().await?,
+                "volume" => {
+                    let v = input.volume.ok_or_else(|| {
+                        MeloError::Message("volume (0..=100) is required".to_string())
+                    })?;
+                    client.player_volume(v.min(100)).await?
+                }
+                "seek" => {
+                    let pos = input.position_seconds.ok_or_else(|| {
+                        MeloError::Message("position_seconds is required".to_string())
+                    })?;
+                    client
+                        .post_json_with_body("/api/player/seek", json!({ "position_seconds": pos }))
+                        .await?
+                }
+                "mode" => {
+                    let mut body = serde_json::Map::new();
+                    if let Some(repeat) = input.repeat {
+                        body.insert("repeat_mode".to_string(), json!(repeat));
+                    }
+                    if let Some(shuffle) = input.shuffle {
+                        body.insert("shuffle".to_string(), json!(shuffle));
+                    }
+                    client
+                        .post_json_with_body("/api/player/mode", Value::Object(body))
+                        .await?
+                }
+                other => {
+                    return Err(MeloError::Message(format!(
+                        "unsupported playback action: {other}"
+                    )));
+                }
+            };
+            Ok(serde_json::to_value(snap).unwrap_or(Value::Null))
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+
+    #[tool(
+        name = "melo_queue_manage",
+        description = "管理播放队列（show/add/insert/play_index/select_index/remove/move/clear）。select_index 仅切换当前索引不触发服务端出声（starts_server_audio=false）。"
+    )]
+    async fn melo_queue_manage(
+        &self,
+        Parameters(input): Parameters<QueueManageToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            let snap = match input.action.as_str() {
+                "show" => client.queue_show().await?,
+                "clear" => client.queue_clear().await?,
+                "add" => {
+                    client
+                        .post_json_with_body(
+                            "/api/queue/add",
+                            json!({ "song_ids": input.song_ids }),
+                        )
+                        .await?
+                }
+                "insert" => {
+                    let index = input.index.unwrap_or(0);
+                    client
+                        .post_json_with_body(
+                            "/api/queue/insert",
+                            json!({ "song_ids": input.song_ids, "index": index }),
+                        )
+                        .await?
+                }
+                "play_index" => {
+                    let index = input.index.ok_or_else(|| {
+                        MeloError::Message("index is required for play_index".to_string())
+                    })?;
+                    client.queue_play_index(index).await?
+                }
+                "select_index" => {
+                    let index = input.index.ok_or_else(|| {
+                        MeloError::Message("index is required for select_index".to_string())
+                    })?;
+                    client.queue_select(index).await?
+                }
+                "remove" => {
+                    let index = input.index.ok_or_else(|| {
+                        MeloError::Message("index is required for remove".to_string())
+                    })?;
+                    client.queue_remove(index).await?
+                }
+                "move" => {
+                    let from = input.from.ok_or_else(|| {
+                        MeloError::Message("from is required for move".to_string())
+                    })?;
+                    let to = input
+                        .to
+                        .ok_or_else(|| MeloError::Message("to is required for move".to_string()))?;
+                    client.queue_move(from, to).await?
+                }
+                other => {
+                    return Err(MeloError::Message(format!(
+                        "unsupported queue action: {other}"
+                    )));
+                }
+            };
+            Ok(serde_json::to_value(snap).unwrap_or(Value::Null))
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+
+    #[tool(
+        name = "melo_playlist_manage",
+        description = "维护与加载歌单（list/show/create/rename/delete/add_songs/remove_songs/load/sync）。默认 autoplay=false 静默入队（starts_server_audio=false）。"
+    )]
+    async fn melo_playlist_manage(
+        &self,
+        Parameters(input): Parameters<PlaylistManageToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            match input.action.as_str() {
+                "list" => client.get_json::<Value>("/api/playlists").await,
+                "sync" => client.post_json_typed::<Value>("/api/playlists/sync").await,
+                "show" => {
+                    let name = require_name(input.name)?;
+                    client
+                        .get_json::<Value>(&format!(
+                            "/api/playlists/{}",
+                            urlencoding_component(&name)
+                        ))
+                        .await
+                }
+                "create" => {
+                    let name = require_name(input.name)?;
+                    client
+                        .post_json_data::<Value>(
+                            "/api/playlists",
+                            json!({ "name": name, "query": input.query }),
+                        )
+                        .await
+                }
+                "rename" => {
+                    let name = require_name(input.name)?;
+                    let new_name = input.new_name.ok_or_else(|| {
+                        MeloError::Message("new_name is required for rename".to_string())
+                    })?;
+                    client
+                        .post_json_data::<Value>(
+                            &format!("/api/playlists/{}/rename", urlencoding_component(&name)),
+                            json!({ "name": new_name }),
+                        )
+                        .await
+                }
+                "delete" => {
+                    let name = require_name(input.name)?;
+                    client
+                        .delete_json::<Value>(&format!(
+                            "/api/playlists/{}",
+                            urlencoding_component(&name)
+                        ))
+                        .await
+                }
+                "add_songs" => {
+                    let name = require_name(input.name)?;
+                    client
+                        .post_json_data::<Value>(
+                            &format!("/api/playlists/{}/add", urlencoding_component(&name)),
+                            json!({ "song_ids": input.song_ids }),
+                        )
+                        .await
+                }
+                "remove_songs" => {
+                    let name = require_name(input.name)?;
+                    client
+                        .post_json_data::<Value>(
+                            &format!("/api/playlists/{}/remove", urlencoding_component(&name)),
+                            json!({ "song_ids": input.song_ids }),
+                        )
+                        .await
+                }
+                "load" => {
+                    let name = require_name(input.name)?;
+                    client
+                        .post_json_typed::<Value>(&format!(
+                            "/api/playlists/{}/load?autoplay={}",
+                            urlencoding_component(&name),
+                            input.autoplay
+                        ))
+                        .await
+                }
+                other => Err(MeloError::Message(format!(
+                    "unsupported playlist action: {other}"
+                ))),
+            }
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+
+    #[tool(
+        name = "melo_track_inspect",
+        description = "查询单首歌曲详情、内嵌封面/元数据快照与带时间轴歌词，支持按需刷新。starts_server_audio=false."
+    )]
+    async fn melo_track_inspect(
+        &self,
+        Parameters(input): Parameters<TrackInspectToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            let detail = client
+                .get_json::<Value>(&format!("/api/library/songs/{}", input.song_id))
                 .await?;
-            to_value(
+            let content = if input.refresh {
                 client
-                    .post_json_with_body("/api/queue/add", json!({ "items": items }))
-                    .await?,
+                    .get_json::<Value>(&format!("/api/tracks/refresh?song_id={}", input.song_id))
+                    .await
+                    .ok()
+            } else {
+                client
+                    .get_json::<Value>(&format!("/api/tracks/content?song_id={}", input.song_id))
+                    .await
+                    .ok()
+            };
+            let lyrics = if input.include_lyrics {
+                client
+                    .get_json::<Value>(&format!("/api/library/songs/{}/lyrics", input.song_id))
+                    .await
+                    .ok()
+            } else {
+                None
+            };
+            Ok(json!({
+                "detail": detail,
+                "content": content,
+                "lyrics": lyrics,
+            }))
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+
+    #[tool(
+        name = "melo_track_update_tags",
+        description = "将标题/艺人/专辑/流派/曲目号或带时间轴 LRC 歌词原子写回音频文件本体并刷新索引（受全局 library.read_only 保护）。starts_server_audio=false."
+    )]
+    async fn melo_track_update_tags(
+        &self,
+        Parameters(input): Parameters<TrackUpdateTagsToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            client
+                .patch_json_data::<Value>(
+                    &format!("/api/library/songs/{}/tags", input.song_id),
+                    json!({
+                        "title": input.title,
+                        "artist": input.artist,
+                        "album": input.album,
+                        "genre": input.genre,
+                        "track_no": input.track_no,
+                        "disc_no": input.disc_no,
+                        "lyrics": input.lyrics,
+                    }),
+                )
+                .await
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+
+    #[tool(
+        name = "melo_audio_output",
+        description = "查看本机音频输出设备列表与音频引擎状态，或切换输出设备与独占/Bit-Perfect 模式（action: status | configure）。starts_server_audio=false."
+    )]
+    async fn melo_audio_output(
+        &self,
+        Parameters(input): Parameters<AudioOutputToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            match input.action.as_str() {
+                "status" => {
+                    let devices = client.get_json::<Value>("/api/audio/devices").await?;
+                    let status = client.get_json::<Value>("/api/audio/status").await?;
+                    Ok(json!({ "status": status, "devices": devices }))
+                }
+                "configure" => {
+                    client
+                        .post_json_data::<Value>(
+                            "/api/audio/config",
+                            json!({
+                                "exclusive_mode": input.exclusive_mode,
+                                "output_device": input.output_device,
+                            }),
+                        )
+                        .await
+                }
+                other => Err(MeloError::Message(format!(
+                    "unsupported audio output action: {other}"
+                ))),
+            }
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+
+    #[tool(
+        name = "melo_plugin_discover",
+        description = "查看已加载的 rquickjs 插件，或通过插件搜歌、搜歌词、刮削元数据/封面、导入外部歌单（action: list | search_tracks | search_lyrics | scrape_metadata | import_playlist）。starts_server_audio=false."
+    )]
+    async fn melo_plugin_discover(
+        &self,
+        Parameters(input): Parameters<PluginDiscoverToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            match input.action.as_str() {
+                "list" => client.get_json::<Value>("/api/plugins").await,
+                "search_tracks" => {
+                    let query = input.query.ok_or_else(|| {
+                        MeloError::Message("query is required for search_tracks".to_string())
+                    })?;
+                    client
+                        .post_json_data::<Value>(
+                            "/api/plugins/search",
+                            json!({
+                                "plugin_id": input.plugin_id,
+                                "query": query,
+                                "artist": input.artist,
+                                "album": input.album,
+                                "limit": input.limit,
+                            }),
+                        )
+                        .await
+                }
+                "search_lyrics" => {
+                    let title = input.query.ok_or_else(|| {
+                        MeloError::Message(
+                            "query (track title) is required for search_lyrics".to_string(),
+                        )
+                    })?;
+                    client
+                        .post_json_data::<Value>(
+                            "/api/plugins/lyrics",
+                            json!({
+                                "plugin_id": input.plugin_id,
+                                "title": title,
+                                "artist": input.artist,
+                                "album": input.album,
+                            }),
+                        )
+                        .await
+                }
+                "scrape_metadata" => {
+                    let title = input.query.ok_or_else(|| {
+                        MeloError::Message(
+                            "query (track title) is required for scrape_metadata".to_string(),
+                        )
+                    })?;
+                    client
+                        .post_json_data::<Value>(
+                            "/api/plugins/metadata",
+                            json!({
+                                "plugin_id": input.plugin_id,
+                                "title": title,
+                                "artist": input.artist,
+                                "album": input.album,
+                            }),
+                        )
+                        .await
+                }
+                "import_playlist" => {
+                    let plugin_id = input.plugin_id.ok_or_else(|| {
+                        MeloError::Message("plugin_id is required for import_playlist".to_string())
+                    })?;
+                    let url_or_id = input.query.ok_or_else(|| {
+                        MeloError::Message("query (playlist url_or_id) is required".to_string())
+                    })?;
+                    client
+                        .post_json_data::<Value>(
+                            "/api/plugins/playlist/import",
+                            json!({
+                                "plugin_id": plugin_id,
+                                "url_or_id": url_or_id,
+                            }),
+                        )
+                        .await
+                }
+                other => Err(MeloError::Message(format!(
+                    "unsupported plugin discover action: {other}"
+                ))),
+            }
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+
+    #[tool(
+        name = "melo_plugin_import_track",
+        description = "对插件音源执行在线流缓存（cache_stream）或一键收入本地曲库（import_to_library：下载原音质 + 自动内嵌标签/封面/LRC 歌词后入库）。starts_server_audio=false."
+    )]
+    async fn melo_plugin_import_track(
+        &self,
+        Parameters(input): Parameters<PluginImportTrackToolInput>,
+    ) -> Result<CallToolResult, McpError> {
+        let out = run_with_client(|client| async move {
+            match input.action.as_str() {
+                "cache_stream" => {
+                    client
+                        .post_json_data::<Value>(
+                            "/api/plugins/stream/cache",
+                            json!({
+                                "plugin_id": input.plugin_id,
+                                "track_id": input.track_id,
+                                "preferred_quality": input.preferred_quality,
+                            }),
+                        )
+                        .await
+                }
+                "import_to_library" => {
+                    let title = input.title.ok_or_else(|| {
+                        MeloError::Message("title is required for import_to_library".to_string())
+                    })?;
+                    let track = PluginTrack {
+                        id: input.track_id,
+                        title,
+                        artist: input.artist.unwrap_or_default(),
+                        album: input.album.unwrap_or_default(),
+                        duration_seconds: None,
+                        cover_url: input.cover_url,
+                        track_number: None,
+                        year: None,
+                        genre: None,
+                        available_qualities: Vec::new(),
+                        plugin_id: Some(input.plugin_id.clone()),
+                    };
+                    client
+                        .post_json_data::<Value>(
+                            "/api/plugins/import",
+                            json!({
+                                "plugin_id": input.plugin_id,
+                                "track": track,
+                                "preferred_quality": input.preferred_quality,
+                                "metadata_plugin_id": input.metadata_plugin_id,
+                                "lyrics_plugin_id": input.lyrics_plugin_id,
+                            }),
+                        )
+                        .await
+                }
+                other => Err(MeloError::Message(format!(
+                    "unsupported plugin import action: {other}"
+                ))),
+            }
+        })
+        .await;
+        Ok(to_tool_result(out))
+    }
+}
+
+#[tool_handler]
+impl ServerHandler for MeloMcpServer {
+    /// 返回官方 MCP `ServerConfig` 元信息与能力声明。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `ServerConfig`：包含名称、版本、工具能力与使用指引的协议信息
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("melo-mcp", env!("CARGO_PKG_VERSION")))
+            .with_instructions(
+                "Melo v2 personal music daemon MCP server (10 cohesive intent tools). \
+                 Use skip_next/skip_prev or select_index when changing current track silently (starts_server_audio=false).",
             )
-        }
-        "player.skip_next" => to_value(client.skip_next().await?),
-        "player.skip_prev" => to_value(client.skip_prev().await?),
-        "library.scan" => {
-            let path = require_string(args, "path")?;
-            client
-                .post_json_data::<Value>("/api/library/scan", json!({ "path": path }))
-                .await
-        }
-        "library.list" => {
-            let mut path = "/api/library/songs".to_string();
-            append_optional_query(&mut path, "limit", args.get("limit"));
-            append_optional_query(&mut path, "offset", args.get("offset"));
-            client.get_json::<Value>(&path).await
-        }
-        "library.search" => {
-            let query = require_string(args, "query")?;
-            let path = format!("/api/library/search?query={}", urlencoding_minimal(&query));
-            client.get_json::<Value>(&path).await
-        }
-        "library.show" => {
-            let id = require_i64(args, "id").or_else(|_| require_i64(args, "song_id"))?;
-            client
-                .get_json::<Value>(&format!("/api/library/songs/{id}"))
-                .await
-        }
-        "library.stats" => client.get_json::<Value>("/api/library/stats").await,
-        "playlist.list" => client.get_json::<Value>("/api/playlists").await,
-        "playlist.preview" => {
-            let name = require_string(args, "name")?;
-            to_value(client.playlist_preview(&name).await?)
-        }
-        "playlist.load" => {
-            let name = require_string(args, "name")?;
-            let mode = args
-                .get("mode")
-                .and_then(|v| v.as_str())
-                .unwrap_or("replace");
-            let play = args.get("play").and_then(|v| v.as_bool()).unwrap_or(false);
-            let mut path = format!(
-                "/api/playlists/{}/load?mode={}",
-                urlencoding_minimal(&name),
-                urlencoding_minimal(mode)
-            );
-            if play {
-                path.push_str("&play=true");
-            }
-            client.post_json_data::<Value>(&path, json!({})).await
-        }
-        "tasks.show" => {
-            let task = client.tasks_current().await?;
-            Ok(json!({ "ok": true, "task": task }))
-        }
-        "tasks.wait" => wait_task(&client, args).await,
-        other => Err(MeloError::Message(format!(
-            "tool not implemented in mcp dispatch: {other}"
-        ))),
     }
 }
 
-/// `tasks.wait`：复用 wait 判定，默认空闲成功。
+/// 发现可用 daemon 并执行异步回调。
 ///
 /// # 参数
-/// - `client`：API 客户端
-/// - `args`：timeout_ms / interval_ms / task_id
+/// - `f`：接收已发现 `ApiClient` 并返回 JSON 结果的异步闭包
 ///
 /// # 返回值
-/// - `MeloResult<Value>`
-async fn wait_task(client: &ApiClient, args: &Value) -> MeloResult<Value> {
-    let timeout_ms = args
-        .get("timeout_ms")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(120_000)
-        .max(1);
-    let interval_ms = args
-        .get("interval_ms")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(300)
-        .max(1);
-    let expected = args
-        .get("task_id")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    let timeout = std::time::Duration::from_millis(timeout_ms);
-    let interval = std::time::Duration::from_millis(interval_ms);
-    let started = std::time::Instant::now();
-    let mut saw_matching = false;
-
-    loop {
-        let task = client.tasks_current().await?;
-        if is_matching_task(task.as_ref(), expected.as_deref()) {
-            saw_matching = true;
-        }
-        match decide_wait_outcome(task.as_ref(), expected.as_deref(), saw_matching) {
-            WaitDecision::Continue => {}
-            WaitDecision::SuccessIdle => {
-                return Ok(json!({ "ok": true, "task": null, "reason": "idle" }));
-            }
-            WaitDecision::Success { task } => {
-                return Ok(json!({ "ok": true, "task": task }));
-            }
-            WaitDecision::Failed { message } => {
-                return Err(MeloError::Message(format!("runtime_task_failed:{message}")));
-            }
-            WaitDecision::MismatchedTask { expected, actual } => {
-                return Err(MeloError::Message(format!(
-                    "api_error:1:task_id_mismatch:expected={expected}:actual={actual}"
-                )));
-            }
-        }
-        if started.elapsed() >= timeout {
-            return Err(MeloError::Message(format!(
-                "timeout:runtime_task_wait:timeout_ms={timeout_ms}"
-            )));
-        }
-        tokio::time::sleep(interval).await;
-    }
+/// - `MeloResult<Value>`：业务 JSON 数据或清晰错误
+async fn run_with_client<F, Fut>(f: F) -> MeloResult<Value>
+where
+    F: FnOnce(ApiClient) -> Fut,
+    Fut: std::future::Future<Output = MeloResult<Value>>,
+{
+    let client = resolve_mcp_client().await?;
+    f(client).await
 }
 
-/// 序列化业务值为 JSON。
+/// 发现当前可用的 Melo daemon 客户端（优先 `MELO_BASE_URL`，否则读本机 daemon 注册表）。
 ///
 /// # 参数
-/// - `value`：可序列化值
-///
-/// # 返回值
-/// - `MeloResult<Value>`
-fn to_value<T: Serialize>(value: T) -> MeloResult<Value> {
-    serde_json::to_value(value).map_err(|err| MeloError::Message(err.to_string()))
-}
-
-/// 读取必填字符串参数。
-///
-/// # 参数
-/// - `args`：参数对象
-/// - `key`：键
-///
-/// # 返回值
-/// - `MeloResult<String>`
-fn require_string(args: &Value, key: &str) -> MeloResult<String> {
-    args.get(key)
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| MeloError::Message(format!("missing_{key}")))
-}
-
-/// 读取必填 i64 参数。
-///
-/// # 参数
-/// - `args`：参数对象
-/// - `key`：键
-///
-/// # 返回值
-/// - `MeloResult<i64>`
-fn require_i64(args: &Value, key: &str) -> MeloResult<i64> {
-    let v = args
-        .get(key)
-        .ok_or_else(|| MeloError::Message(format!("missing_{key}")))?;
-    if let Some(n) = v.as_i64() {
-        return Ok(n);
-    }
-    if let Some(s) = v.as_str() {
-        return s
-            .parse()
-            .map_err(|_| MeloError::Message(format!("invalid_{key}")));
-    }
-    Err(MeloError::Message(format!("invalid_{key}")))
-}
-
-/// 读取必填 usize 参数。
-///
-/// # 参数
-/// - `args`：参数对象
-/// - `key`：键
-///
-/// # 返回值
-/// - `MeloResult<usize>`
-fn require_usize(args: &Value, key: &str) -> MeloResult<usize> {
-    let n = require_i64(args, key)?;
-    if n < 0 {
-        return Err(MeloError::Message(format!("invalid_{key}")));
-    }
-    Ok(n as usize)
-}
-
-/// 读取 i64 数组参数。
-///
-/// # 参数
-/// - `args`：参数对象
-/// - `key`：键
-///
-/// # 返回值
-/// - `MeloResult<Vec<i64>>`
-fn require_i64_array(args: &Value, key: &str) -> MeloResult<Vec<i64>> {
-    let v = args
-        .get(key)
-        .ok_or_else(|| MeloError::Message(format!("missing_{key}")))?;
-    if let Some(arr) = v.as_array() {
-        let mut out = Vec::with_capacity(arr.len());
-        for item in arr {
-            let n = item
-                .as_i64()
-                .or_else(|| item.as_str().and_then(|s| s.parse().ok()))
-                .ok_or_else(|| MeloError::Message(format!("invalid_{key}")))?;
-            out.push(n);
-        }
-        return Ok(out);
-    }
-    // 兼容单值
-    if let Ok(n) = require_i64(args, key) {
-        return Ok(vec![n]);
-    }
-    Err(MeloError::Message(format!("invalid_{key}")))
-}
-
-/// 可选 query 拼接到 path。
-///
-/// # 参数
-/// - `path`：路径缓冲
-/// - `key`：query 键
-/// - `value`：可选 JSON 值
-///
-/// # 返回值
 /// - 无
-fn append_optional_query(path: &mut String, key: &str, value: Option<&Value>) {
-    let Some(value) = value else {
-        return;
-    };
-    let text = if let Some(n) = value.as_u64() {
-        n.to_string()
-    } else if let Some(n) = value.as_i64() {
-        n.to_string()
-    } else if let Some(s) = value.as_str() {
-        s.to_string()
-    } else {
-        return;
-    };
-    if path.contains('?') {
-        path.push('&');
-    } else {
-        path.push('?');
-    }
-    path.push_str(key);
-    path.push('=');
-    path.push_str(&text);
-}
-
-/// 极简 URL path/query 编码（字母数字与少量安全字符原样）。
-///
-/// # 参数
-/// - `raw`：原始字符串
 ///
 /// # 返回值
-/// - `String`：编码结果
-fn urlencoding_minimal(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for b in raw.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char);
-            }
-            b' ' => out.push_str("%20"),
-            _ => out.push_str(&format!("%{b:02X}")),
+/// - `MeloResult<ApiClient>`：就绪的 HTTP API 客户端
+async fn resolve_mcp_client() -> MeloResult<ApiClient> {
+    if let Ok(base_url) = std::env::var("MELO_BASE_URL") {
+        let trimmed = base_url.trim();
+        if !trimmed.is_empty() {
+            return Ok(ApiClient::new(trimmed.to_string()));
+        }
+    }
+    match observe_read_only_daemon().await? {
+        ObservedDaemon::Running { base_url, .. } => Ok(ApiClient::new(base_url)),
+        ObservedDaemon::Unavailable { reason, hint } => {
+            Err(MeloError::Message(format!("{reason} ({hint})")))
+        }
+    }
+}
+
+/// 将业务结果封装为标准 `rmcp::model::CallToolResult`（业务错误走 `is_error = true` 文本返回，避免中断 MCP 会话）。
+///
+/// # 参数
+/// - `result`：业务执行结果
+///
+/// # 返回值
+/// - `CallToolResult`：MCP 工具调用响应
+fn to_tool_result(result: MeloResult<Value>) -> CallToolResult {
+    match result {
+        Ok(value) => {
+            let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string());
+            CallToolResult::success(vec![ContentBlock::text(text)])
+        }
+        Err(err) => {
+            let payload = json!({
+                "ok": false,
+                "error": err.to_string(),
+            });
+            CallToolResult::error(vec![ContentBlock::text(payload.to_string())])
+        }
+    }
+}
+
+/// 校验必填歌单名称非空。
+///
+/// # 参数
+/// - `name`：可选歌单名
+///
+/// # 返回值
+/// - `MeloResult<String>`：非空歌单名
+fn require_name(name: Option<String>) -> MeloResult<String> {
+    name.filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| MeloError::Message("name is required".to_string()))
+}
+
+/// 对 URL 路径/查询片段执行百分号编码。
+///
+/// # 参数
+/// - `input`：原始文本
+///
+/// # 返回值
+/// - `String`：安全编码后的 URL 片段
+fn urlencoding_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
         }
     }
     out
-}
-
-/// 供单测：allowlist 条目均在 catalog 中。
-///
-/// # 参数
-/// - 无
-///
-/// # 返回值
-/// - `Vec<String>`：缺失名
-pub fn allowlist_missing_from_catalog() -> Vec<String> {
-    let catalog: std::collections::HashSet<_> = all_tools().into_iter().map(|t| t.name).collect();
-    MCP_TOOL_ALLOWLIST
-        .iter()
-        .filter(|name| !catalog.contains(**name))
-        .map(|s| (*s).to_string())
-        .collect()
 }

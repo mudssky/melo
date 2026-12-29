@@ -597,6 +597,129 @@ pub async fn song_lyrics(
     })))
 }
 
+/// 内嵌标签编辑请求（仅提供需要更新的字段；遵循 `library.read_only` 保护）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct UpdateSongTagsRequest {
+    /// 歌曲标题。
+    #[serde(default)]
+    pub title: Option<String>,
+    /// 艺人名。
+    #[serde(default)]
+    pub artist: Option<String>,
+    /// 专辑名。
+    #[serde(default)]
+    pub album: Option<String>,
+    /// 流派。
+    #[serde(default)]
+    pub genre: Option<String>,
+    /// 曲目号。
+    #[serde(default)]
+    pub track_no: Option<u32>,
+    /// 碟片号。
+    #[serde(default)]
+    pub disc_no: Option<u32>,
+    /// 歌词文本（支持带 `[mm:ss.xx]` 时间轴的 LRC 或纯文本）。
+    #[serde(default)]
+    pub lyrics: Option<String>,
+}
+
+/// 内嵌标签写回校验结果。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct UpdateSongTagsResponse {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 回读校验后的标题。
+    pub title: String,
+    /// 回读校验后的艺人。
+    pub artist: Option<String>,
+    /// 回读校验后的专辑。
+    pub album: Option<String>,
+    /// 回读校验后的流派。
+    pub genre: Option<String>,
+    /// 回读校验后的曲目号。
+    pub track_no: Option<u32>,
+    /// 回读校验后的碟片号。
+    pub disc_no: Option<u32>,
+    /// 是否包含内嵌歌词。
+    pub has_lyrics: bool,
+    /// 歌词来源标识。
+    pub lyrics_source_kind: String,
+}
+
+/// 原子写回歌曲音频文件本体的内嵌标签与 LRC 歌词，并同步更新曲库索引。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `song_id`：目标歌曲 ID
+/// - `req`：内嵌标签补丁
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError>`：回读验证后的最新标签摘要
+#[utoipa::path(
+    patch,
+    path = "/api/library/songs/{id}/tags",
+    params(
+        ("id" = i64, Path, description = "歌曲 ID")
+    ),
+    request_body = UpdateSongTagsRequest,
+    responses(
+        (status = 200, description = "原子写回并回读校验后的最新标签摘要", body = crate::api::response::ApiResponse<UpdateSongTagsResponse>)
+    )
+)]
+pub async fn update_song_tags(
+    State(state): State<AppState>,
+    Path(song_id): Path<i64>,
+    Json(req): Json<UpdateSongTagsRequest>,
+) -> Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError> {
+    let patch = crate::domain::library::tag_writer::EmbeddedTagPatch {
+        title: req.title,
+        artist: req.artist,
+        album: req.album,
+        genre: req.genre,
+        track_no: req.track_no,
+        disc_no: req.disc_no,
+        lyrics: req.lyrics,
+        cover: None,
+    };
+
+    let verified = state
+        .library
+        .update_embedded_tags(song_id, &patch)
+        .await
+        .map_err(|err| {
+            let msg = err.to_string();
+            if msg.contains("library_read_only") {
+                ApiError {
+                    status: StatusCode::FORBIDDEN,
+                    code: 1403,
+                    msg,
+                    data: None,
+                }
+            } else if msg.contains("song_not_found") {
+                ApiError {
+                    status: StatusCode::NOT_FOUND,
+                    code: 1404,
+                    msg,
+                    data: None,
+                }
+            } else {
+                ApiError::from(err)
+            }
+        })?;
+
+    Ok(Json(ApiResponse::ok(UpdateSongTagsResponse {
+        song_id,
+        title: verified.title,
+        artist: verified.artist,
+        album: verified.album,
+        genre: verified.genre,
+        track_no: verified.track_no,
+        disc_no: verified.disc_no,
+        has_lyrics: verified.lyrics.is_some(),
+        lyrics_source_kind: verified.lyrics_source_kind.as_str().to_string(),
+    })))
+}
+
 /// 返回封面引用。
 ///
 /// # 参数
