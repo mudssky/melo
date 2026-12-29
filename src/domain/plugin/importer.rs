@@ -1,8 +1,10 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tempfile::TempPath;
 use tokio::io::AsyncWriteExt;
 use utoipa::ToSchema;
 
@@ -23,6 +25,7 @@ use crate::domain::library::tag_writer::{EmbeddedTagPatch, write_embedded_tags_a
 const MAX_AUDIO_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
 /// 专辑封面图片下载上限（16 MiB）。
 const MAX_COVER_DOWNLOAD_BYTES: usize = 16 * 1024 * 1024;
+static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 /// 在线音源缓存结果（边下边播/缓存复用后可直接交给 `AudioEngineBackend` 播放）。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -61,7 +64,7 @@ pub struct ImportPluginTrackRequest {
     /// 可选指定歌词插件 ID（留空时自动尝试已加载的 `lyrics` 插件）。
     #[serde(default)]
     pub lyrics_plugin_id: Option<String>,
-    /// 可选目标根目录（留空则使用 `settings.plugins.import_target_dir` 或 `<config_dir>/downloads`）。
+    /// 可选导入子目录，必须位于配置的 import_target_dir（默认 downloads）下。
     #[serde(default)]
     pub target_dir: Option<String>,
 }
@@ -111,21 +114,38 @@ impl PluginMediaManager {
         plugin_id: &str,
         req: &StreamResolveRequest,
     ) -> PluginResult<CachedPluginStream> {
+        let _slot = DOWNLOADS.try_acquire().map_err(|_| PluginError::Busy)?;
         let resolved = self.registry.resolve_stream(plugin_id, req).await?;
         let bridge = self.registry.http_bridge_for(plugin_id)?;
-        let cache_dir = self.resolve_stream_cache_dir(plugin_id);
-        tokio::fs::create_dir_all(&cache_dir).await?;
+        let cache_dir = self.resolve_stream_cache_dir();
+        // 缓存不属于原曲写回，但绝不能把受保护目录当作可清理的缓存区。
+        let repo =
+            crate::domain::library::repository::LibraryRepository::new(self.settings.clone());
+        if repo
+            .is_path_under_read_only_root(&cache_dir)
+            .await
+            .map_err(|err| PluginError::Permission(err.to_string()))?
+        {
+            return Err(PluginError::Permission(
+                "stream_cache_read_only_root".into(),
+            ));
+        }
+        let cache_dir = checked_directory(&cache_dir, &cache_dir).await?;
+        let _guard = STREAM_CACHE_LOCK.lock().await;
 
         let ext = sanitize_audio_extension(&resolved.format);
         let cache_key = compute_cache_key(
             plugin_id,
             &req.track_id,
             req.preferred_quality.as_deref().unwrap_or("default"),
-            &resolved.url,
+            resolved.quality.as_deref().unwrap_or(""),
         );
         let final_path = cache_dir.join(format!("{cache_key}.{ext}"));
 
-        if final_path.is_file() {
+        if final_path
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file() && !expired(&meta, STREAM_CACHE_TTL))
+        {
             return Ok(CachedPluginStream {
                 plugin_id: plugin_id.to_string(),
                 track_id: req.track_id.clone(),
@@ -138,7 +158,11 @@ impl PluginMediaManager {
             });
         }
 
-        download_stream_atomic(&bridge, &resolved, &final_path).await?;
+        let staging = download_stream(&bridge, &resolved, &cache_dir, ".part").await?;
+        trim_stream_cache(&cache_dir, staging.metadata()?.len()).await?;
+        staging
+            .persist_noclobber(&final_path)
+            .map_err(|e| PluginError::Io(e.error.to_string()))?;
         Ok(CachedPluginStream {
             plugin_id: plugin_id.to_string(),
             track_id: req.track_id.clone(),
@@ -171,6 +195,11 @@ impl PluginMediaManager {
                     .to_string(),
             ));
         }
+
+        let _slot = DOWNLOADS.try_acquire().map_err(|_| PluginError::Busy)?;
+        let root = self.resolve_import_target_dir();
+        let target_root = import_target(&root, req.target_dir.as_deref())?;
+        check_writable(library, &target_root).await?;
 
         // 1. 解析最高可用原音质流地址
         let stream_req = StreamResolveRequest {
@@ -291,26 +320,21 @@ impl PluginMediaManager {
         };
 
         // 6. 构造安全目标文件路径并下载到同目录临时文件
-        let target_root = self.resolve_import_target_dir(req.target_dir.as_deref());
         let ext = sanitize_audio_extension(&resolved.format);
         let album_dir = target_root
             .join(sanitize_path_segment(&final_artist))
             .join(sanitize_path_segment(&final_album));
-        tokio::fs::create_dir_all(&album_dir).await?;
+        check_writable(library, &album_dir).await?;
+        let album_dir = checked_directory(&root, &album_dir).await?;
+        check_writable(library, &album_dir).await?;
 
         let file_stem = match final_track_no {
             Some(no) if no > 0 => format!("{no:02} - {}", sanitize_path_segment(&final_title)),
             _ => sanitize_path_segment(&final_title),
         };
-        let final_path = choose_non_colliding_path(&album_dir, &file_stem, &ext);
-        let staging_path = album_dir.join(format!(
-            ".{}.{}.import.{}",
-            file_stem,
-            uuid::Uuid::new_v4().simple(),
-            ext
-        ));
-
-        download_stream_atomic(&source_bridge, &resolved, &staging_path).await?;
+        let staging =
+            download_stream(&source_bridge, &resolved, &album_dir, &format!(".{ext}")).await?;
+        check_writable(library, &staging).await?;
 
         // 7. 使用 lofty 原子写回内嵌标签、专辑封面与 LRC 歌词（并自动回读校验）
         let patch = EmbeddedTagPatch {
@@ -323,28 +347,22 @@ impl PluginMediaManager {
             lyrics: final_lyrics.clone(),
             cover: embedded_cover_art.clone(),
         };
-        let staging_for_write = staging_path.clone();
-        let write_result = tokio::task::spawn_blocking(move || {
-            write_embedded_tags_atomic(&staging_for_write, &patch, false)
+        // 临时路径的所有权移入阻塞任务；即使 HTTP 请求被取消也会在写入结束后清除。
+        let staging = tokio::task::spawn_blocking(move || {
+            write_embedded_tags_atomic(&staging, &patch, false).map_err(|err| {
+                PluginError::Io(format!("embed_tags_before_import_failed: {err}"))
+            })?;
+            Ok::<_, PluginError>(staging)
         })
         .await
-        .map_err(|err| PluginError::Io(format!("tag_write_task_join_failed: {err}")))?;
+        .map_err(|err| PluginError::Io(format!("tag_write_task_join_failed: {err}")))??;
 
-        if let Err(err) = write_result {
-            let _ = tokio::fs::remove_file(&staging_path).await;
-            return Err(PluginError::Io(format!(
-                "embed_tags_before_import_failed: {err}"
-            )));
+        // 8. 提交前复核目录和只读状态，不依赖 exists + rename 的竞态检查。
+        check_writable(library, &staging).await?;
+        if album_dir.canonicalize()? != album_dir {
+            return Err(PluginError::Permission("import directory changed".into()));
         }
-
-        // 8. 原子落盘至曲库目标位置，并触发 LibraryService 入库索引
-        if let Err(err) = tokio::fs::rename(&staging_path, &final_path).await {
-            let _ = tokio::fs::remove_file(&staging_path).await;
-            return Err(PluginError::Io(format!(
-                "commit_imported_audio_failed: {err}"
-            )));
-        }
-
+        let final_path = commit_import(staging, &album_dir, &file_stem, &ext)?;
         let final_path_str = final_path.to_string_lossy().into_owned();
         let song_id = library
             .ensure_song_id_for_path(&final_path)
@@ -354,11 +372,10 @@ impl PluginMediaManager {
             })?;
 
         let song = library
-            .list_songs()
+            .repository()
+            .song_by_id(song_id)
             .await
             .map_err(|err| PluginError::Io(format!("query_imported_song_failed: {err}")))?
-            .into_iter()
-            .find(|s| s.id == song_id)
             .ok_or_else(|| {
                 PluginError::Io(format!(
                     "imported audio file was not indexed in library: {final_path_str}"
@@ -373,118 +390,177 @@ impl PluginMediaManager {
         })
     }
 
-    /// 解析在线流缓存目录路径。
-    ///
-    /// # 参数
-    /// - `plugin_id`：插件 ID
-    ///
-    /// # 返回值
-    /// - `PathBuf`：该插件的流缓存目录
-    fn resolve_stream_cache_dir(&self, plugin_id: &str) -> PathBuf {
-        let base = PathBuf::from(&self.settings.plugins.stream_cache_dir);
-        let root = if base.is_absolute() {
-            base
-        } else {
-            self.settings.config_base_dir().join(base)
-        };
-        root.join(sanitize_path_segment(plugin_id))
+    fn resolve_stream_cache_dir(&self) -> PathBuf {
+        // 仅管理 Melo 自有命名空间，不能把配置目录中的其他文件当成缓存清除。
+        self.settings
+            .config_base_dir()
+            .join(&self.settings.plugins.stream_cache_dir)
+            .join(".melo-streams-v1")
     }
 
-    /// 解析一键入库的目标曲库根目录。
-    ///
-    /// # 参数
-    /// - `override_dir`：调用方显式指定的目录
-    ///
-    /// # 返回值
-    /// - `PathBuf`：解析后的绝对目标根目录
-    fn resolve_import_target_dir(&self, override_dir: Option<&str>) -> PathBuf {
-        let configured = override_dir
-            .filter(|s| !s.trim().is_empty())
-            .or(self.settings.plugins.import_target_dir.as_deref())
-            .unwrap_or("downloads");
-        let path = PathBuf::from(configured);
-        if path.is_absolute() {
-            path
-        } else {
-            self.settings.config_base_dir().join(path)
-        }
+    fn resolve_import_target_dir(&self) -> PathBuf {
+        self.settings.config_base_dir().join(
+            self.settings
+                .plugins
+                .import_target_dir
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("downloads"),
+        )
     }
 }
 
-/// 将受控音频流以临时 `.part` 文件流式下载后原子重命名到目标路径。
-///
-/// # 参数
-/// - `bridge`：绑定插件白名单的受控 HTTP 桥接器
-/// - `resolved`：插件解析出的音频流描述
-/// - `dest_path`：最终落盘路径
-///
-/// # 返回值
-/// - `PluginResult<u64>`：写入总字节数
-async fn download_stream_atomic(
+async fn check_writable(library: &LibraryService, path: &Path) -> PluginResult<()> {
+    library
+        .check_writable(path)
+        .await
+        .map_err(|e| PluginError::Permission(e.to_string()))
+}
+
+/// 配置指定可信根；请求只可缩小范围，不可替换可信根。
+pub(super) fn import_target(root: &Path, value: Option<&str>) -> PluginResult<PathBuf> {
+    let path = root.join(value.map(str::trim).unwrap_or(""));
+    if !path.starts_with(root)
+        || path
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
+    {
+        return Err(PluginError::Permission(
+            "import path outside configured target".into(),
+        ));
+    }
+    Ok(path)
+}
+
+/// 从受信根逐级建目录；对已存在的目录先检查再下钻，避免递归穿过外部链接。
+pub(super) async fn checked_directory(root: &Path, dir: &Path) -> PluginResult<PathBuf> {
+    let denied = || PluginError::Permission("unsafe plugin directory".into());
+    let relative = dir.strip_prefix(root).map_err(|_| denied())?;
+    tokio::fs::create_dir_all(root).await?;
+    if !tokio::fs::symlink_metadata(root).await?.is_dir() {
+        return Err(denied());
+    }
+    let root = tokio::fs::canonicalize(root).await?;
+    let mut current = root.clone();
+    for part in relative.components() {
+        let Component::Normal(name) = part else {
+            return Err(denied());
+        };
+        current.push(name);
+        if let Err(err) = tokio::fs::create_dir(&current).await
+            && err.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(err.into());
+        }
+        if !tokio::fs::symlink_metadata(&current).await?.is_dir()
+            || !tokio::fs::canonicalize(&current).await?.starts_with(&root)
+        {
+            return Err(denied());
+        }
+    }
+    Ok(current)
+}
+
+// 全局串行缓存提交与去重，避免同一首歌被并发写入，磁盘峰值最多增加一份下载。
+static STREAM_CACHE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+const MAX_STREAM_CACHE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const STREAM_CACHE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+fn expired(meta: &std::fs::Metadata, ttl: Duration) -> bool {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age >= ttl)
+}
+
+pub(super) async fn trim_stream_cache(dir: &Path, incoming: u64) -> PluginResult<()> {
+    let mut entries = tokio::fs::read_dir(dir).await?;
+    let mut files = Vec::new();
+    let mut total = incoming;
+    while let Some(entry) = entries.next_entry().await? {
+        let path = entry.path();
+        let Some(stem) = path.file_stem().and_then(|v| v.to_str()) else {
+            continue;
+        };
+        let Some(ext) = path.extension().and_then(|v| v.to_str()) else {
+            continue;
+        };
+        if !entry.file_type().await?.is_file() {
+            continue;
+        }
+        let meta = entry.metadata().await?;
+        if ext == "part"
+            && stem.starts_with(".melo-import-")
+            && expired(&meta, Duration::from_secs(86400))
+        {
+            tokio::fs::remove_file(&path).await?;
+            continue;
+        }
+        if stem.len() != 32
+            || !stem.bytes().all(|b| b.is_ascii_hexdigit())
+            || sanitize_audio_extension(ext) != ext
+        {
+            continue;
+        }
+        if expired(&meta, STREAM_CACHE_TTL) {
+            tokio::fs::remove_file(&path).await?;
+            continue;
+        }
+        total = total.saturating_add(meta.len());
+        files.push((meta.modified()?, path, meta.len()));
+    }
+    if total > MAX_STREAM_CACHE_BYTES {
+        files.sort_unstable();
+        for (_, path, len) in files {
+            tokio::fs::remove_file(path).await?;
+            total -= len;
+            if total <= MAX_STREAM_CACHE_BYTES {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 未成功提交时由 TempPath 回收文件，覆盖下载取消、flush 及提交失败等路径。
+async fn download_stream(
     bridge: &PluginHttpBridge,
     resolved: &StreamResolveResponse,
-    dest_path: &Path,
-) -> PluginResult<u64> {
+    parent: &Path,
+    suffix: &str,
+) -> PluginResult<TempPath> {
     let resp = bridge
         .open_allowed_stream(&resolved.url, &resolved.headers)
         .await?;
-
-    if let Some(len) = resp.content_length()
-        && len > MAX_AUDIO_DOWNLOAD_BYTES
+    if resp
+        .content_length()
+        .is_some_and(|len| len > MAX_AUDIO_DOWNLOAD_BYTES)
     {
-        return Err(PluginError::Http(format!(
-            "audio stream size {len} exceeds limit {MAX_AUDIO_DOWNLOAD_BYTES}"
-        )));
+        return Err(PluginError::Http("audio stream exceeds size limit".into()));
     }
-
-    let parent = dest_path.parent().unwrap_or_else(|| Path::new("."));
-    tokio::fs::create_dir_all(parent).await?;
-    let part_path = parent.join(format!(
-        ".{}.{}.part",
-        dest_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("stream"),
-        uuid::Uuid::new_v4().simple()
-    ));
-
-    let mut file = tokio::fs::File::create(&part_path).await?;
+    let (handle, temp) = tempfile::Builder::new()
+        .prefix(".melo-import-")
+        .suffix(suffix)
+        .tempfile_in(parent)?
+        .into_parts();
+    let mut file = tokio::fs::File::from_std(handle);
     let mut stream = resp.bytes_stream();
-    let mut total: u64 = 0;
-
-    while let Some(chunk_res) = stream.next().await {
-        let chunk = match chunk_res {
-            Ok(c) => c,
-            Err(err) => {
-                let _ = tokio::fs::remove_file(&part_path).await;
-                return Err(PluginError::Http(format!("download stream failed: {err}")));
-            }
-        };
+    let mut total = 0u64;
+    while let Some(chunk) = stream.next().await {
+        let chunk =
+            chunk.map_err(|err| PluginError::Http(format!("download stream failed: {err}")))?;
         total = total.saturating_add(chunk.len() as u64);
         if total > MAX_AUDIO_DOWNLOAD_BYTES {
-            let _ = tokio::fs::remove_file(&part_path).await;
-            return Err(PluginError::Http(format!(
-                "audio stream exceeded max limit {MAX_AUDIO_DOWNLOAD_BYTES} bytes"
-            )));
+            return Err(PluginError::Http("audio stream exceeds size limit".into()));
         }
-        if let Err(err) = file.write_all(&chunk).await {
-            let _ = tokio::fs::remove_file(&part_path).await;
-            return Err(PluginError::Io(format!("write cache chunk failed: {err}")));
-        }
+        file.write_all(&chunk).await?;
     }
-
     file.flush().await?;
     drop(file);
-
     if total == 0 {
-        let _ = tokio::fs::remove_file(&part_path).await;
-        return Err(PluginError::Http(
-            "downloaded audio stream is empty".to_string(),
-        ));
+        return Err(PluginError::Http("downloaded audio stream is empty".into()));
     }
-
-    tokio::fs::rename(&part_path, dest_path).await?;
-    Ok(total)
+    Ok(temp)
 }
 
 /// 下载并封装内嵌专辑封面字节。
@@ -533,25 +609,27 @@ async fn download_cover_artwork(
     })
 }
 
-/// 计算在线流缓存键（SHA-256 前 24 字节十六进制）。
+/// 计算在线流缓存键（SHA-256 前 16 字节十六进制）。
 ///
 /// # 参数
 /// - `plugin_id`：插件 ID
 /// - `track_id`：曲目 ID
 /// - `quality`：音质标识
-/// - `url`：音频流 URL
+/// - `resolved_quality`：实际音质；不将短效签名 URL 作为歌曲身份
 ///
 /// # 返回值
 /// - `String`：稳定缓存键
-fn compute_cache_key(plugin_id: &str, track_id: &str, quality: &str, url: &str) -> String {
+fn compute_cache_key(
+    plugin_id: &str,
+    track_id: &str,
+    quality: &str,
+    resolved_quality: &str,
+) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(plugin_id.as_bytes());
-    hasher.update(b":");
-    hasher.update(track_id.as_bytes());
-    hasher.update(b":");
-    hasher.update(quality.as_bytes());
-    hasher.update(b":");
-    hasher.update(url.as_bytes());
+    for value in [plugin_id, track_id, quality, resolved_quality] {
+        hasher.update((value.len() as u64).to_be_bytes());
+        hasher.update(value.as_bytes());
+    }
     let digest = hasher.finalize();
     digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
@@ -595,27 +673,27 @@ fn sanitize_path_segment(raw: &str) -> String {
     }
 }
 
-/// 若目标文件已存在，自动追加递增数字后缀避免覆盖已有本地珍藏文件。
-///
-/// # 参数
-/// - `dir`：目标目录
-/// - `stem`：基础文件名（不含扩展名）
-/// - `ext`：扩展名
-///
-/// # 返回值
-/// - `PathBuf`：不与既有文件冲突的目标路径
-fn choose_non_colliding_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
-    let initial = dir.join(format!("{stem}.{ext}"));
-    if !initial.exists() {
-        return initial;
-    }
-    for idx in 1..=9999 {
-        let candidate = dir.join(format!("{stem} ({idx}).{ext}"));
-        if !candidate.exists() {
-            return candidate;
+/// 目标已存在时以序号重试，绝不覆盖原文件。
+pub(super) fn commit_import(
+    mut temp: TempPath,
+    dir: &Path,
+    stem: &str,
+    ext: &str,
+) -> PluginResult<PathBuf> {
+    for idx in 0..=9999 {
+        let next = if idx == 0 {
+            format!("{stem}.{ext}")
+        } else {
+            format!("{stem} ({idx}).{ext}")
+        };
+        let path = dir.join(next);
+        match temp.persist_noclobber(&path) {
+            Ok(()) => return Ok(path),
+            Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => temp = err.path,
+            Err(err) => return Err(err.error.into()),
         }
     }
-    dir.join(format!("{stem}-{}.{ext}", uuid::Uuid::new_v4().simple()))
+    Err(PluginError::Io("too many import name collisions".into()))
 }
 
 /// 将空白字符串折叠为 `None`。

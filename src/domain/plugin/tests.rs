@@ -538,6 +538,30 @@ async fn http_bridge_stream_cache_and_one_click_import_with_embedded_tags_work_e
         .expect_err("read_only must block import");
     assert!(matches!(ro_err, PluginError::Permission(_)));
 
+    // 单目录只读同样不能通过插件导入绕过；拒绝必须早于创建目录。
+    let blocked = tmp.path().join("music-library/blocked");
+    library
+        .repository()
+        .upsert_library_root(blocked.to_str().unwrap(), None, true, true, false)
+        .await
+        .unwrap();
+    let err = manager
+        .import_to_library(
+            &ImportPluginTrackRequest {
+                plugin_id: "local-mock".to_string(),
+                track: track.clone(),
+                preferred_quality: None,
+                metadata_plugin_id: None,
+                lyrics_plugin_id: None,
+                target_dir: Some("blocked".into()),
+            },
+            &library,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, PluginError::Permission(_)));
+    assert!(!blocked.exists());
+
     // 3. 正式一键收入本地曲库：下载 + lofty 原子内嵌标签/封面/LRC + 扫描入库
     let imported = manager
         .import_to_library(
@@ -578,4 +602,93 @@ async fn http_bridge_stream_cache_and_one_click_import_with_embedded_tags_work_e
     );
 
     server_handle.abort();
+}
+
+#[test]
+fn public_resolver_checks_mapped_addresses_and_special_networks() {
+    use super::http_bridge::is_public_destination;
+    for addr in [
+        "10.0.0.2",
+        "100.64.0.1",
+        "169.254.1.1",
+        "224.0.0.1",
+        "::1",
+        "::ffff:127.0.0.1",
+        "fc00::1",
+        "fe80::1",
+        "2001:db8::5",
+        "64:ff9b::a00:1",
+    ] {
+        assert!(!is_public_destination(addr.parse().unwrap()), "{addr}");
+    }
+    for addr in ["8.8.8.8", "2606:4700:4700::1111"] {
+        assert!(is_public_destination(addr.parse().unwrap()));
+    }
+}
+
+#[tokio::test]
+async fn import_is_confined_and_existing_files_are_never_overwritten() {
+    use super::importer::{checked_directory, commit_import, import_target};
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().join("imports");
+    assert!(import_target(&root, Some("../outside")).is_err());
+    assert!(import_target(&root, Some(tmp.path().to_str().unwrap())).is_err());
+    let album = checked_directory(&root, &import_target(&root, Some("artist/album")).unwrap())
+        .await
+        .unwrap();
+    let original = album.join("same.mp3");
+    std::fs::write(&original, b"original").unwrap();
+    let staging = tempfile::NamedTempFile::new_in(&album)
+        .unwrap()
+        .into_temp_path();
+    let next = commit_import(staging, &album, "same", "mp3").unwrap();
+    assert_ne!(next, original);
+    assert_eq!(std::fs::read(&original).unwrap(), b"original");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(tmp.path(), root.join("link")).unwrap();
+        assert!(
+            checked_directory(&root, &root.join("link/escape"))
+                .await
+                .is_err()
+        );
+        assert!(!tmp.path().join("escape").exists());
+    }
+}
+
+#[tokio::test]
+async fn stream_quota_never_deletes_unmanaged_files() {
+    let tmp = TempDir::new().unwrap();
+    let unrelated = tmp.path().join("track.mp3");
+    let ours = tmp.path().join("abcdefabcdefabcdefabcdefabcdefab.mp3");
+    std::fs::write(&unrelated, b"library").unwrap();
+    std::fs::write(&ours, b"cache").unwrap();
+    super::importer::trim_stream_cache(tmp.path(), 2 * 1024 * 1024 * 1024)
+        .await
+        .unwrap();
+    assert!(!ours.exists());
+    assert!(unrelated.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn plugin_entry_cannot_follow_outside_link() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path().join("plugins");
+    let dir = write_plugin_dir(
+        &root,
+        "linked",
+        r#"{"id":"linked","name":"linked","entry":"other.js"}"#,
+        "",
+    );
+    let outside = tmp.path().join("outside.js");
+    std::fs::write(&outside, "globalThis.meloPlugin = {};").unwrap();
+    std::os::unix::fs::symlink(outside, dir.join("other.js")).unwrap();
+    let registry = PluginRegistry::load_from_dirs(
+        &[root],
+        SandboxBudget::default(),
+        HttpBridgePolicy::default(),
+    );
+    assert!(registry.load_report().loaded.is_empty());
+    assert_eq!(registry.load_report().failed.len(), 1);
 }

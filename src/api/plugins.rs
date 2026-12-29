@@ -110,6 +110,12 @@ pub struct PluginCacheStreamApiRequest {
 /// - `ApiError`：带合理状态码与错误码的 API 错误
 fn map_plugin_error(err: PluginError) -> ApiError {
     match err {
+        PluginError::Busy => ApiError {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: 1503,
+            msg: "plugin_runtime_busy".into(),
+            data: None,
+        },
         PluginError::NotFound(msg) => ApiError {
             status: StatusCode::NOT_FOUND,
             code: 1404,

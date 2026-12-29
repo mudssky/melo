@@ -148,7 +148,7 @@ impl PluginRegistry {
             };
             let mut subdirs: Vec<PathBuf> = entries
                 .filter_map(|entry| entry.ok().map(|e| e.path()))
-                .filter(|path| path.is_dir())
+                .filter(|path| path.symlink_metadata().is_ok_and(|meta| meta.is_dir()))
                 .collect();
             subdirs.sort();
 
@@ -479,13 +479,14 @@ fn load_single_plugin_dir(
     plugin_dir: &Path,
     http_policy: HttpBridgePolicy,
 ) -> PluginResult<LoadedPlugin> {
-    let manifest = PluginManifest::load_from_path(plugin_dir.join("manifest.json"))?;
-    let entry_path = manifest.entry_path(plugin_dir)?;
-    let script_source = std::fs::read_to_string(&entry_path).map_err(|err| {
-        PluginError::Io(format!(
-            "read plugin entry `{}` failed: {err}",
-            entry_path.display()
-        ))
-    })?;
+    // 清单和入口脚本都属于不可信输入；禁止经链接读取插件包之外的文件。
+    let root = plugin_dir.canonicalize()?;
+    let read = |path: &Path, limit: u64| -> PluginResult<String> {
+        let bytes = crate::domain::library::assets::read_asset(path, limit)
+            .map_err(|err| PluginError::Io(format!("plugin_file_rejected: {err}")))?;
+        String::from_utf8(bytes).map_err(|_| PluginError::Io("invalid plugin file encoding".into()))
+    };
+    let manifest = PluginManifest::parse(&read(&root.join("manifest.json"), 256 * 1024)?)?;
+    let script_source = read(&manifest.entry_path(&root)?, 4 * 1024 * 1024)?;
     LoadedPlugin::new(manifest, script_source, http_policy)
 }

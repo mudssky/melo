@@ -5,6 +5,9 @@ use thiserror::Error;
 /// 所有插件执行错误均在宿主机侧捕获，不得向 daemon 主循环 panic。
 #[derive(Debug, Error)]
 pub enum PluginError {
+    /// 全局插件执行或下载槽位已耗尽，调用方可以稍后重试。
+    #[error("plugin runtime busy")]
+    Busy,
     /// 清单解析或字段校验失败。
     #[error("plugin manifest error: {0}")]
     Manifest(String),

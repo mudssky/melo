@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{Client, Method, Url};
 use serde::{Deserialize, Serialize};
 
@@ -132,7 +133,12 @@ impl PluginHttpBridge {
     /// - `PluginResult<Self>`：初始化后的桥接器
     pub fn new(manifest: PluginManifest, policy: HttpBridgePolicy) -> PluginResult<Self> {
         // 禁止自动跟随重定向，避免攻击者通过 302 跳转到未授权域名或内网地址绕过白名单
-        let client = Client::builder()
+        let mut builder = Client::builder().no_proxy();
+        // 只让连接器消费本次已校验的解析结果，不走环境代理或二次 DNS 查询。
+        if policy.block_private_ips {
+            builder = builder.dns_resolver(PublicResolver);
+        }
+        let client = builder
             .redirect(reqwest::redirect::Policy::none())
             .timeout(policy.request_timeout)
             .user_agent(format!("melo-plugin/{}", manifest.id))
@@ -156,7 +162,12 @@ impl PluginHttpBridge {
     /// - `PluginResult<Url>`：通过校验的 `Url`
     pub fn validate_url(&self, raw_url: &str) -> PluginResult<Url> {
         let parsed = Url::parse(raw_url)
-            .map_err(|err| PluginError::Permission(format!("invalid url `{raw_url}`: {err}")))?;
+            .map_err(|err| PluginError::Permission(format!("invalid plugin url: {err}")))?;
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err(PluginError::Permission(
+                "URL credentials are forbidden".into(),
+            ));
+        }
         let scheme = parsed.scheme();
         if scheme != "http" && scheme != "https" {
             return Err(PluginError::Permission(format!(
@@ -217,6 +228,7 @@ impl PluginHttpBridge {
             .unwrap_or(self.policy.request_timeout);
 
         let mut builder = self.client.request(method, url).timeout(timeout);
+        validate_headers(&req.headers)?;
         for (key, value) in &req.headers {
             builder = builder.header(key, value);
         }
@@ -224,10 +236,9 @@ impl PluginHttpBridge {
             builder = builder.body(body);
         }
 
-        let resp = builder
-            .send()
-            .await
-            .map_err(|err| PluginError::Http(format!("http request failed: {err}")))?;
+        let resp = builder.send().await.map_err(|err| {
+            PluginError::Http(format!("http request failed: {}", err.without_url()))
+        })?;
 
         let status = resp.status();
         let mut headers = BTreeMap::new();
@@ -272,13 +283,13 @@ impl PluginHttpBridge {
         self.check_rate_limit()?;
         let url = self.validate_url(raw_url)?;
         let mut builder = self.client.get(url);
+        validate_headers(headers)?;
         for (k, v) in headers {
             builder = builder.header(k, v);
         }
-        let resp = builder
-            .send()
-            .await
-            .map_err(|err| PluginError::Http(format!("stream request failed: {err}")))?;
+        let resp = builder.send().await.map_err(|err| {
+            PluginError::Http(format!("stream request failed: {}", err.without_url()))
+        })?;
         if !resp.status().is_success() {
             return Err(PluginError::Http(format!(
                 "upstream returned status {}",
@@ -365,22 +376,73 @@ fn is_private_or_loopback_host(host: &str) -> bool {
     if clean == "localhost" || clean.ends_with(".localhost") || clean.ends_with(".local") {
         return true;
     }
-    if let Ok(ip) = clean.parse::<IpAddr>() {
-        return match ip {
-            IpAddr::V4(v4) => {
-                v4.is_loopback()
-                    || v4.is_private()
-                    || v4.is_link_local()
-                    || v4.is_unspecified()
-                    || v4.is_broadcast()
-            }
-            IpAddr::V6(v6) => {
-                v6.is_loopback()
-                    || v6.is_unspecified()
-                    || (v6.segments()[0] & 0xfe00) == 0xfc00
-                    || (v6.segments()[0] & 0xffc0) == 0xfe80
-            }
-        };
+    clean
+        .parse::<IpAddr>()
+        .is_ok_and(|ip| !is_public_destination(ip))
+}
+
+/// 仅允许常规公网单播目的地；映射地址与 IPv4 字面量遵循同一个规则。
+pub(super) fn is_public_destination(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !(ip.is_private()
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_documentation()
+                || a == 0
+                || a >= 224
+                || (a == 100 && (64..=127).contains(&b))
+                || (a == 192 && matches!((b, c), (0, 0) | (88, 99)))
+                || (a == 198 && matches!(b, 18 | 19)))
+        }
+        IpAddr::V6(ip) => {
+            let [a, b, ..] = ip.segments();
+            // 限制到 2000::/3，并排除特殊分配、文档及 6to4。
+            (0x2000..0x4000).contains(&a)
+                && a != 0x2002
+                && !(a == 0x2001 && (b < 0x200 || b == 0xdb8))
+                && !(a == 0x3fff && b < 0x1000)
+        }
     }
-    false
+}
+
+struct PublicResolver;
+
+impl Resolve for PublicResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let addrs: Vec<_> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            if addrs.is_empty() || addrs.iter().any(|addr| !is_public_destination(addr.ip())) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "non-public plugin destination",
+                )
+                .into());
+            }
+            Ok(Box::new(addrs.into_iter()) as Addrs)
+        })
+    }
+}
+
+fn validate_headers(headers: &BTreeMap<String, String>) -> PluginResult<()> {
+    for name in headers.keys() {
+        if matches!(
+            name.to_ascii_lowercase().as_str(),
+            "host"
+                | "connection"
+                | "content-length"
+                | "transfer-encoding"
+                | "upgrade"
+                | "proxy-authorization"
+                | "proxy-connection"
+                | "forwarded"
+                | "x-forwarded-host"
+        ) {
+            return Err(PluginError::Permission(format!(
+                "forbidden request header: {name}"
+            )));
+        }
+    }
+    Ok(())
 }

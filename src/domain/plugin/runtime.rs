@@ -112,7 +112,40 @@ impl LoadedPlugin {
         In: Serialize,
         Out: DeserializeOwned,
     {
+        // 同步 JS 在单次 poll 内可能占满时间预算，不能占用 Tokio 的 I/O 工作线程。
+        // 把许可移入阻塞任务，调用方断开后也不会突破并发上限。
+        static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+        let slot = SLOTS.try_acquire().map_err(|_| PluginError::Busy)?;
         let input_json = serde_json::to_string(input)?;
+        let method = method_name.to_string();
+        let source = self.script_source.clone();
+        let plugin_id = self.manifest.id.clone();
+        let bridge = Arc::clone(&self.http_bridge);
+        let handle = tokio::runtime::Handle::current();
+        let raw_json = tokio::task::spawn_blocking(move || {
+            let _slot = slot;
+            handle.block_on(Self::run_isolated(
+                input_json, method, source, plugin_id, bridge, budget,
+            ))
+        })
+        .await
+        .map_err(|err| PluginError::Execution(format!("plugin_worker_failed: {err}")))??;
+        serde_json::from_str::<Out>(&raw_json).map_err(|err| {
+            PluginError::Contract(format!(
+                "plugin `{}` method `{method_name}` returned invalid JSON contract: {err}",
+                self.manifest.id
+            ))
+        })
+    }
+
+    async fn run_isolated(
+        input_json: String,
+        method: String,
+        script_source: String,
+        plugin_id: String,
+        bridge: Arc<PluginHttpBridge>,
+        budget: SandboxBudget,
+    ) -> PluginResult<String> {
         let timeout_ms = budget.timeout_ms.max(10);
         let timeout_dur = Duration::from_millis(timeout_ms);
         let deadline = Instant::now() + timeout_dur;
@@ -127,11 +160,6 @@ impl LoadedPlugin {
         let ctx = AsyncContext::full(&rt)
             .await
             .map_err(|err| PluginError::Script(format!("create_quickjs_context_failed: {err}")))?;
-
-        let plugin_id = self.manifest.id.clone();
-        let script_source = self.script_source.clone();
-        let method = method_name.to_string();
-        let bridge = Arc::clone(&self.http_bridge);
 
         let fut = async move {
             let output_json: PluginResult<String> = ctx
@@ -282,16 +310,9 @@ impl LoadedPlugin {
             output_json
         };
 
-        let raw_json = tokio::time::timeout(timeout_dur, fut)
+        tokio::time::timeout(timeout_dur, fut)
             .await
-            .map_err(|_| PluginError::Timeout(timeout_ms))??;
-
-        serde_json::from_str::<Out>(&raw_json).map_err(|err| {
-            PluginError::Contract(format!(
-                "plugin `{}` method `{method_name}` returned invalid JSON contract: {err}",
-                self.manifest.id
-            ))
-        })
+            .map_err(|_| PluginError::Timeout(timeout_ms))?
     }
 }
 
