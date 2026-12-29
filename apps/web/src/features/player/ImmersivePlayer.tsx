@@ -426,7 +426,7 @@ export function ImmersivePlayer({
   return (
     <section
       data-state={visible ? 'open' : 'closed'}
-      className="melo-sheet-up fixed inset-0 z-50 grid grid-rows-[58px_1fr_56px_96px] overflow-hidden transition-[background] duration-700"
+      className="melo-sheet-up fixed inset-0 z-50 grid grid-rows-[58px_1fr_62px_96px] overflow-hidden transition-[background] duration-700"
       style={
         {
           background: pageBackground,
@@ -916,14 +916,14 @@ export function ImmersivePlayer({
         </div>
       </div>
 
-      {/* 控制区正上方的居中聚焦 60fps 声波天际线（收拢在视觉中心、两端自然渐隐） */}
-      <div className="pointer-events-none relative z-10 mx-auto flex h-full w-full max-w-[740px] items-end px-6">
+      {/* 控制区正上方的宽幅多峰 60fps 声波天际线（非对称多起伏、两翼平顶窗柔隐） */}
+      <div className="pointer-events-none relative z-10 mx-auto flex h-full w-full max-w-[880px] items-end px-6">
         <AudioSpectrumCanvas
           styleType={effectiveSpectrumStyle}
           isPlaying={isPlaying}
           active={open}
           colors={spectrumColors}
-          className="h-[46px]"
+          className="h-[54px]"
         />
       </div>
 

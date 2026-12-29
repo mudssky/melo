@@ -24,6 +24,10 @@ export interface CoverPalette {
   spectrumDark: [string, string, string]
   /** 深色高质感彩胶盘三阶色（从封面主色压暗计算，保证任何浅色封面下圆盘都偏深沉有光泽、绝不发白）。 */
   vinylDisc: [string, string, string]
+  /** 角落和谐补色光晕（如冷蓝封面在右上角自然透出清透柔粉，避免单色调封面背景发平）。 */
+  harmonyGlowLight: string
+  /** 深色沉浸态下的角落和谐补色光晕。 */
+  harmonyGlowDark: string
 }
 
 const paletteCache = new Map<string, CoverPalette>()
@@ -82,14 +86,35 @@ function rgbStr([r, g, b]: RgbTuple): string {
 }
 
 /**
- * 由主/辅双色构造完整的浅色柔光 + 深色沉浸播放页配色方案（纯函数，可用于离线单测与无封面回退）。
+ * 根据封面主色相计算右上角和谐氛围补色色相（Color Harmony Mesh）：
+ * - 冷蓝/青蓝封面（170°~270°）→ 右上角自然透出一抹清透淡粉/暮紫（316°~342°）；
+ * - 紫红封面（270°~340°）→ 偏转至柔杏/冰青；
+ * - 暖红/橙金封面（340°~70°）→ 偏转至清透浅玫紫；
+ * - 绿/青绿封面（70°~170°）→ 偏转至淡紫蓝/薄雾晨光。
+ */
+function resolveHarmonyAccentHue(h1: number): number {
+  const hue = ((h1 % 360) + 360) % 360
+  if (hue >= 170 && hue <= 270) {
+    return (318 + (hue - 170) * 0.24) % 360
+  }
+  if (hue > 270 && hue < 340) {
+    return (hue + 56) % 360
+  }
+  if (hue >= 340 || hue <= 70) {
+    return (hue - 48 + 360) % 360
+  }
+  return (hue + 82) % 360
+}
+
+/**
+ * 由主/辅双色构造完整的浅色柔光 + 深色沉浸多锚点极光配色方案（纯函数，可用于离线单测与无封面回退）。
  *
  * # 参数
  * - `primary`：提取的主色 RGB
  * - `secondary`：提取的辅色 RGB
  *
  * # 返回值
- * - `CoverPalette`：完整背景渐变、高亮强调色与频谱三段色
+ * - `CoverPalette`：完整背景渐变、高亮强调色、深色彩胶色阶与频谱三段色
  */
 export function buildCoverPalette(
   primary: RgbTuple,
@@ -101,19 +126,22 @@ export function buildCoverPalette(
   // 校正饱和度，避免极灰封面缺乏氛围或过艳荧光色刺眼
   const sat1 = Math.max(0.28, Math.min(0.74, s1 || 0.42))
   const sat2 = Math.max(0.25, Math.min(0.7, s2 || 0.38))
-  const hue2 = Math.abs(h1 - h2) < 18 ? (h1 + 38) % 360 : h2
+  const hue2 = Math.abs(h1 - h2) < 22 ? (h1 + 34) % 360 : h2
+  const harmonyHue = resolveHarmonyAccentHue(h1)
 
-  // 浅色柔光：极淡高明度通透底色 + 主辅双色轻柔光晕
-  const lightBase1 = hslToRgb(h1, Math.min(0.42, sat1 * 0.6), 0.94)
-  const lightBase2 = hslToRgb(hue2, Math.min(0.38, sat2 * 0.55), 0.96)
-  const lightGlow1 = hslToRgb(h1, Math.min(0.68, sat1), 0.78)
-  const lightGlow2 = hslToRgb(hue2, Math.min(0.64, sat2), 0.8)
+  // 浅色柔光：极淡高明度通透底色 + 左下主色柔光 + 右上角和谐补色柔粉/微光（多锚点极光网格）
+  const lightBase1 = hslToRgb(h1, Math.min(0.36, sat1 * 0.52), 0.945)
+  const lightBase2 = hslToRgb(harmonyHue, 0.28, 0.965)
+  const lightGlow1 = hslToRgb(h1, Math.min(0.68, sat1), 0.8)
+  const lightGlow2 = hslToRgb(hue2, Math.min(0.58, sat2), 0.83)
+  const harmonyLightRgb = hslToRgb(harmonyHue, 0.62, 0.85)
 
-  // 深色沉浸：暗房深邃底色 + 饱和流光
+  // 深色沉浸：暗房深邃底色 + 主辅双色 + 右上角和谐暮色流光
   const darkBase1 = hslToRgb(h1, Math.min(0.48, sat1 * 0.7), 0.12)
   const darkBase2 = hslToRgb(hue2, Math.min(0.4, sat2 * 0.6), 0.08)
   const darkGlow1 = hslToRgb(h1, Math.min(0.72, sat1), 0.42)
   const darkGlow2 = hslToRgb(hue2, Math.min(0.66, sat2), 0.36)
+  const harmonyDarkRgb = hslToRgb(harmonyHue, 0.6, 0.44)
 
   const accentLightRgb = hslToRgb(h1, Math.max(0.56, sat1), 0.44)
   const accentDarkRgb = hslToRgb(h1, Math.max(0.66, sat1), 0.72)
@@ -135,15 +163,17 @@ export function buildCoverPalette(
     primary,
     secondary,
     lightBackground: [
-      `radial-gradient(circle at 18% 22%, ${rgba(lightGlow1, 0.44)}, transparent 54%)`,
-      `radial-gradient(circle at 82% 26%, ${rgba(lightGlow2, 0.4)}, transparent 52%)`,
-      `radial-gradient(circle at 52% 88%, ${rgba(lightGlow1, 0.28)}, transparent 58%)`,
-      `linear-gradient(145deg, ${rgbStr(lightBase1)} 0%, ${rgbStr(lightBase2)} 55%, #f5f7fb 100%)`,
+      `radial-gradient(ellipse 68% 62% at 88% 12%, ${rgba(harmonyLightRgb, 0.48)}, transparent 62%)`,
+      `radial-gradient(ellipse 64% 66% at 14% 78%, ${rgba(lightGlow1, 0.46)}, transparent 60%)`,
+      `radial-gradient(ellipse 56% 52% at 24% 18%, ${rgba(lightGlow2, 0.34)}, transparent 58%)`,
+      `radial-gradient(ellipse 54% 48% at 72% 88%, ${rgba(lightGlow1, 0.24)}, transparent 58%)`,
+      `linear-gradient(135deg, ${rgbStr(lightBase1)} 0%, #f6f8fc 50%, ${rgbStr(lightBase2)} 100%)`,
     ].join(', '),
     darkBackground: [
-      `radial-gradient(circle at 24% 30%, ${rgba(darkGlow1, 0.42)}, transparent 55%)`,
-      `radial-gradient(circle at 78% 66%, ${rgba(darkGlow2, 0.36)}, transparent 54%)`,
-      `linear-gradient(165deg, ${rgbStr(darkBase1)} 0%, ${rgbStr(darkBase2)} 62%, #111318 100%)`,
+      `radial-gradient(ellipse 62% 58% at 86% 16%, ${rgba(harmonyDarkRgb, 0.32)}, transparent 60%)`,
+      `radial-gradient(ellipse 62% 62% at 20% 72%, ${rgba(darkGlow1, 0.42)}, transparent 58%)`,
+      `radial-gradient(ellipse 52% 48% at 68% 72%, ${rgba(darkGlow2, 0.32)}, transparent 56%)`,
+      `linear-gradient(155deg, ${rgbStr(darkBase1)} 0%, ${rgbStr(darkBase2)} 58%, #101218 100%)`,
     ].join(', '),
     accentLight: rgbStr(accentLightRgb),
     accentDark: rgbStr(accentDarkRgb),
@@ -152,6 +182,8 @@ export function buildCoverPalette(
     spectrumLight: [rgbStr(accentLightRgb), rgbStr(specL2), rgbStr(specL3)],
     spectrumDark: [rgbStr(accentDarkRgb), rgbStr(specD2), rgbStr(specD3)],
     vinylDisc: [rgbStr(vinylDeep), rgbStr(vinylMid), rgbStr(vinylRim)],
+    harmonyGlowLight: rgbStr(harmonyLightRgb),
+    harmonyGlowDark: rgbStr(harmonyDarkRgb),
   }
 }
 

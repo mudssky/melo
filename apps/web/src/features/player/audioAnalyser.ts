@@ -1,8 +1,9 @@
 /**
  * Web Audio API 实时频谱采样桥（供沉浸播放页 Canvas 音频频谱使用）：
- * - 仅在频谱实际激活时才惰性创建 `AudioContext` 与 `AnalyserNode`；
- * - 同一 `<audio>` 元素只会创建一次 `MediaElementAudioSourceNode`，避免浏览器重复绑定报错；
- * - 若受限环境无法接入 Web Audio，提供平滑的降级节拍波形，绝不阻塞或静音原音频播放。
+ * - 仅在频谱实际激活时才惰性创建 `AudioContext` 与 `AnalyserNode`（`fftSize = 512` 高频段分辨率）；
+ * - 采用对数音乐频带映射 + 心理声学高频补偿 + 自适应 AGC 归一化 + 空间柔和滤波 + 快升慢降阻尼，
+ *   让低音鼓点、人声中频与高频泛音在水平宽域上自然涌现多个独立起伏的音乐波峰；
+ * - 若受限环境无法接入 Web Audio，提供平滑的多峰降级律动波形，绝不阻塞或静音原音频播放。
  */
 
 interface AnalyserBinding {
@@ -15,6 +16,7 @@ interface AnalyserBinding {
 let currentAudioElement: HTMLAudioElement | null = null
 let currentStreamOffsetGetter: (() => number) | null = null
 let binding: AnalyserBinding | null = null
+let runningAgcPeak = 0.55
 
 /**
  * 注册当前全局 `<audio>` 宿主元素及服务端偏移读取器（由 `AudioPlaybackBridge` 调用）。
@@ -58,6 +60,81 @@ export function getLivePlaybackSeconds(fallbackSeconds: number): number {
 }
 
 /**
+ * 将原始 FFT 字节频域数组按人耳对数频带映射为宽幅多峰频谱能量（纯函数，可用于离线单测）。
+ *
+ * 相比线性切分，对数映射把低音鼓点、人声基频与高频泛音自然铺展到左/中/右各段，
+ * 配合高频心理声学补偿与三点空间高斯平滑，避免所有能量挤在单一中心峰。
+ *
+ * # 参数
+ * - `fftBytes`：Web Audio `getByteFrequencyData` 输出字节数组（`0..=255`）
+ * - `bandCount`：目标输出频带数量
+ * - `agcReference`：当前自适应归一化参考峰值（`0.25..=1.0`）
+ *
+ * # 返回值
+ * - `{ bands: Float32Array; framePeak: number }`：空间平滑后的各频带归一化能量与本帧原始峰值
+ */
+export function mapLogFrequencyBands(
+  fftBytes: ArrayLike<number>,
+  bandCount: number,
+  agcReference = 0.72,
+): { bands: Float32Array; framePeak: number } {
+  const out = new Float32Array(bandCount)
+  if (bandCount <= 0 || fftBytes.length < 4) {
+    return { bands: out, framePeak: 0 }
+  }
+
+  const minBin = 1
+  const maxBin = Math.max(
+    minBin + 2,
+    Math.min(fftBytes.length - 1, Math.floor(fftBytes.length * 0.76)),
+  )
+  const raw = new Float32Array(bandCount)
+  let framePeak = 0
+
+  for (let i = 0; i < bandCount; i += 1) {
+    const r0 = i / bandCount
+    const r1 = (i + 1) / bandCount
+    const f0 = minBin + (maxBin - minBin) * r0 ** 1.65
+    const f1 = minBin + (maxBin - minBin) * r1 ** 1.65
+    const start = Math.floor(f0)
+    const end = Math.max(start + 1, Math.ceil(f1))
+
+    let weightedSum = 0
+    let peak = 0
+    let count = 0
+    for (let b = start; b < end && b < fftBytes.length; b += 1) {
+      const v = (fftBytes[b] ?? 0) / 255
+      weightedSum += v
+      if (v > peak) peak = v
+      count += 1
+    }
+    const avg = count > 0 ? weightedSum / count : 0
+    // 兼顾瞬态鼓点峰值与稳态人声平均能量
+    const blended = peak * 0.65 + avg * 0.35
+    // 高频听感倾斜补偿：避免中高频能量天然衰减导致右侧一直发平
+    const midRatio = (i + 0.5) / bandCount
+    const tilt = 0.78 + 0.58 * midRatio ** 0.72
+    const val = blended * tilt
+    raw[i] = val
+    if (val > framePeak) framePeak = val
+  }
+
+  const normDenom = Math.max(0.28, agcReference)
+  for (let i = 0; i < bandCount; i += 1) {
+    const prev = raw[Math.max(0, i - 1)] ?? 0
+    const curr = raw[i] ?? 0
+    const next = raw[Math.min(bandCount - 1, i + 1)] ?? 0
+    // 三点柔和空间滤波，塑造流畅起伏的多重波峰轮廓
+    const smoothed = prev * 0.22 + curr * 0.56 + next * 0.22
+    const scaled = Math.min(1, smoothed / normDenom)
+    // 轻度伽马塑形：压低底噪，突出清晰波峰层次
+    out[i] = scaled ** 1.28
+  }
+
+  return { bands: out, framePeak }
+}
+
+/**
  * 惰性建立并恢复 Web Audio `AnalyserNode` 链路。
  */
 function ensureAnalyserBinding(): AnalyserBinding | null {
@@ -79,8 +156,8 @@ function ensureAnalyserBinding(): AnalyserBinding | null {
     const context = new AudioCtx()
     const source = context.createMediaElementSource(currentAudioElement)
     const analyser = context.createAnalyser()
-    analyser.fftSize = 256
-    analyser.smoothingTimeConstant = 0.82
+    analyser.fftSize = 512
+    analyser.smoothingTimeConstant = 0.78
     source.connect(analyser)
     analyser.connect(context.destination)
     const buffer = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
@@ -105,7 +182,7 @@ function ensureAnalyserBinding(): AnalyserBinding | null {
  * # 参数
  * - `target`：输出数组（长度即频谱采样点数）
  * - `isPlaying`：当前是否处于播放中
- * - `timeMs`：当前帧时间戳（用于 Daemon 模式或极少数受限环境平滑柔和呼吸）
+ * - `timeMs`：当前帧时间戳（用于 Daemon 模式或极少数受限环境平滑柔和多峰律动）
  *
  * # 返回值
  * - 无
@@ -120,7 +197,7 @@ export function sampleNormalizedSpectrum(
 
   if (!isPlaying) {
     for (let i = 0; i < count; i += 1) {
-      target[i] = (target[i] ?? 0) * 0.86
+      target[i] = (target[i] ?? 0) * 0.85
     }
     return
   }
@@ -128,43 +205,62 @@ export function sampleNormalizedSpectrum(
   const active = ensureAnalyserBinding()
   if (active) {
     active.analyser.getByteFrequencyData(active.buffer)
-    // 人耳敏感的音乐能量主要集中在低中频（前 72% FFT bin）
-    const usableBins = Math.max(1, Math.floor(active.buffer.length * 0.72))
     let energySum = 0
-    for (let i = 0; i < usableBins; i += 1) {
+    for (let i = 1; i < active.buffer.length; i += 1) {
       energySum += active.buffer[i] ?? 0
     }
     if (energySum > 0) {
+      const { bands, framePeak } = mapLogFrequencyBands(
+        active.buffer,
+        count,
+        runningAgcPeak,
+      )
+      // 平滑 AGC：强节奏快速抬升防爆顶，轻柔乐段缓缓降回保持律动幅度
+      if (framePeak > runningAgcPeak) {
+        runningAgcPeak = runningAgcPeak * 0.76 + framePeak * 0.24
+      } else {
+        runningAgcPeak = Math.max(0.32, runningAgcPeak * 0.992)
+      }
+
       for (let i = 0; i < count; i += 1) {
-        const start = Math.floor((i / count) * usableBins)
-        const end = Math.max(
-          start + 1,
-          Math.floor(((i + 1) / count) * usableBins),
-        )
-        let peak = 0
-        for (let b = start; b < end; b += 1) {
-          const v = active.buffer[b] ?? 0
-          if (v > peak) peak = v
-        }
-        const normalized = (peak / 255) ** 1.15
-        const prev = target[i] ?? 0
-        target[i] = prev * 0.45 + normalized * 0.55
+        const nextVal = bands[i] ?? 0
+        const prevVal = target[i] ?? 0
+        // 快升慢降阻尼：鼓点起峰利落，回落丝滑有呼吸感
+        const alpha = nextVal > prevVal ? 0.56 : 0.17
+        target[i] = prevVal + (nextVal - prevVal) * alpha
       }
       return
     }
   }
 
-  // Daemon 远端出声或刚起播首帧尚未产出频谱时的温和呼吸占位
-  const t = timeMs * 0.0024
+  // Daemon 远端出声或刚起播首帧尚未产出频谱时的多峰流动律动占位（3~4 个错落波峰）
+  const t = timeMs * 0.0022
+  const peakCenters = [
+    { pos: 0.2 + 0.05 * Math.sin(t * 0.7), width: 0.11, amp: 0.74, phase: 0 },
+    { pos: 0.44 + 0.06 * Math.cos(t * 0.9), width: 0.1, amp: 0.58, phase: 1.7 },
+    {
+      pos: 0.67 + 0.05 * Math.sin(t * 1.1),
+      width: 0.12,
+      amp: 0.68,
+      phase: 3.1,
+    },
+    {
+      pos: 0.83 + 0.03 * Math.cos(t * 0.8),
+      width: 0.08,
+      amp: 0.45,
+      phase: 4.5,
+    },
+  ]
   for (let i = 0; i < count; i += 1) {
     const ratio = i / Math.max(1, count - 1)
-    const env = Math.sin(ratio * Math.PI)
-    const wave =
-      0.24 +
-      0.16 * Math.sin(t * 1.4 + ratio * 7.5) +
-      0.12 * Math.cos(t * 2.1 - ratio * 11.2)
-    const next = Math.max(0.04, Math.min(0.85, wave * (0.45 + env * 0.75)))
+    let energy = 0.05
+    for (const pk of peakCenters) {
+      const d = (ratio - pk.pos) / pk.width
+      const pulse = 0.58 + 0.42 * Math.sin(t * 1.65 + pk.phase)
+      energy += pk.amp * pulse * Math.exp(-(d * d) * 0.9)
+    }
+    const clamped = Math.max(0.03, Math.min(0.92, energy))
     const prev = target[i] ?? 0
-    target[i] = prev * 0.7 + next * 0.3
+    target[i] = prev * 0.72 + clamped * 0.28
   }
 }
