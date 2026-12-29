@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use sqlx::{QueryBuilder, Row};
@@ -8,6 +8,8 @@ use crate::core::db::connection::connect;
 use crate::core::db::traits::PlaylistStore;
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
+use crate::domain::playlist::codec::ExportSongRecord;
+use crate::domain::playlist::folder::FolderPlaylistSpec;
 
 /// 静态歌单摘要。
 #[derive(Debug, Clone)]
@@ -27,6 +29,10 @@ pub struct StoredPlaylistSummary {
     pub kind: String,
     /// 歌单内歌曲数量。
     pub count: usize,
+    /// 可选描述。
+    pub description: Option<String>,
+    /// 来源键（`folder` 歌单存 `FolderPlaylistSpec` JSON）。
+    pub source_key: Option<String>,
 }
 
 /// 已持久化歌单记录。
@@ -40,6 +46,10 @@ pub struct StoredPlaylist {
     pub kind: String,
     /// 是否在常规列表中可见。
     pub visible: bool,
+    /// 可选描述。
+    pub description: Option<String>,
+    /// 来源键（`folder` 歌单存 `FolderPlaylistSpec` JSON）。
+    pub source_key: Option<String>,
 }
 
 /// smart 歌单物化 diff 结果。
@@ -116,6 +126,9 @@ impl PlaylistRepository {
             .map_err(|err| MeloError::Message(err.to_string()))?;
         if kind == "smart" {
             return Err(MeloError::Message("playlist_is_smart".to_string()));
+        }
+        if kind == "folder" {
+            return Err(MeloError::Message("playlist_is_folder".to_string()));
         }
 
         Self::append_entries(&mut tx, playlist_id, song_ids).await?;
@@ -265,12 +278,13 @@ impl PlaylistRepository {
     /// 按名称查找已持久化歌单。
     pub async fn find_by_name(&self, name: &str) -> MeloResult<Option<StoredPlaylist>> {
         let pool = connect(&self.settings).await?;
-        let row =
-            sqlx::query("SELECT id, name, kind, visible FROM playlists WHERE name = ? LIMIT 1")
-                .bind(name)
-                .fetch_optional(&pool)
-                .await
-                .map_err(|err| MeloError::Message(err.to_string()))?;
+        let row = sqlx::query(
+            "SELECT id, name, kind, visible, description, source_key FROM playlists WHERE name = ? LIMIT 1",
+        )
+        .bind(name)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
 
         row.map(|row| {
             Ok(StoredPlaylist {
@@ -278,6 +292,8 @@ impl PlaylistRepository {
                 name: row.try_get("name")?,
                 kind: row.try_get("kind")?,
                 visible: row.try_get("visible")?,
+                description: row.try_get("description")?,
+                source_key: row.try_get("source_key")?,
             })
         })
         .transpose()
@@ -314,7 +330,9 @@ impl PlaylistRepository {
     pub async fn list_visible(&self) -> MeloResult<Vec<StoredPlaylistSummary>> {
         let pool = connect(&self.settings).await?;
         let rows = sqlx::query(
-            "SELECT playlists.name AS name, playlists.kind AS kind, COUNT(playlist_entries.id) AS count
+            "SELECT playlists.name AS name, playlists.kind AS kind,
+                    playlists.description AS description, playlists.source_key AS source_key,
+                    COUNT(playlist_entries.id) AS count
              FROM playlists
              LEFT JOIN playlist_entries ON playlist_entries.playlist_id = playlists.id
              WHERE playlists.visible = 1
@@ -331,6 +349,8 @@ impl PlaylistRepository {
                     name: row.try_get("name")?,
                     kind: row.try_get("kind")?,
                     count: row.try_get::<i64, _>("count")? as usize,
+                    description: row.try_get("description")?,
+                    source_key: row.try_get("source_key")?,
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -502,6 +522,8 @@ impl PlaylistRepository {
             name: name.to_string(),
             kind: "ephemeral".to_string(),
             visible,
+            description: None,
+            source_key: Some(source_key.to_string()),
         })
     }
 
@@ -690,6 +712,363 @@ impl PlaylistRepository {
         .fetch_all(&pool)
         .await
         .map_err(|err| MeloError::Message(err.to_string()))
+    }
+
+    /// 创建绑定曲库目录的动态文件夹歌单（`kind = 'folder'`）。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `description`：可选描述
+    /// - `spec`：目录与递归策略定义
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：写入结果（重名返回 `playlist_conflict`）
+    pub async fn create_folder(
+        &self,
+        name: &str,
+        description: Option<&str>,
+        spec: &FolderPlaylistSpec,
+    ) -> MeloResult<()> {
+        let pool = connect(&self.settings).await?;
+        let existing =
+            sqlx::query_scalar::<_, i64>("SELECT id FROM playlists WHERE name = ? LIMIT 1")
+                .bind(name)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+        if existing.is_some() {
+            return Err(MeloError::Message("playlist_conflict".to_string()));
+        }
+
+        let spec_json =
+            serde_json::to_string(spec).map_err(|err| MeloError::Message(err.to_string()))?;
+        let now = crate::core::db::now_text();
+        sqlx::query(
+            "INSERT INTO playlists
+             (name, description, kind, source_kind, source_key, visible, expires_at, last_activated_at, created_at, updated_at)
+             VALUES (?, ?, 'folder', 'folder', ?, 1, NULL, NULL, ?, ?)",
+        )
+        .bind(name)
+        .bind(description)
+        .bind(&spec_json)
+        .bind(&now)
+        .bind(&now)
+        .execute(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(())
+    }
+
+    /// 更新已有文件夹动态歌单的规则（如切换 `recursive` 开关）。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `spec`：新的目录规则
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：更新结果
+    pub async fn update_folder_spec(
+        &self,
+        name: &str,
+        spec: &FolderPlaylistSpec,
+    ) -> MeloResult<()> {
+        let pool = connect(&self.settings).await?;
+        let row = sqlx::query("SELECT id, kind FROM playlists WHERE name = ? LIMIT 1")
+            .bind(name)
+            .fetch_optional(&pool)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .ok_or_else(|| MeloError::Message("playlist_not_found".to_string()))?;
+        let kind: String = row
+            .try_get("kind")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        if kind != "folder" {
+            return Err(MeloError::Message("playlist_not_folder".to_string()));
+        }
+        let id: i64 = row
+            .try_get("id")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let spec_json =
+            serde_json::to_string(spec).map_err(|err| MeloError::Message(err.to_string()))?;
+        sqlx::query("UPDATE playlists SET source_key = ?, updated_at = ? WHERE id = ?")
+            .bind(&spec_json)
+            .bind(crate::core::db::now_text())
+            .bind(id)
+            .execute(&pool)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(())
+    }
+
+    /// 删除静态或文件夹动态歌单，并返回 `(影响行数, 原类型)`。
+    pub async fn delete_static_or_folder(&self, name: &str) -> MeloResult<(u64, String)> {
+        let pool = connect(&self.settings).await?;
+        let row = sqlx::query(
+            "SELECT id, kind FROM playlists WHERE name = ? AND kind IN ('static', 'folder') LIMIT 1",
+        )
+        .bind(name)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?
+        .ok_or_else(|| MeloError::Message("playlist_not_found".to_string()))?;
+
+        let playlist_id: i64 = row
+            .try_get("id")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let kind: String = row
+            .try_get("kind")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let mut tx = pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        sqlx::query("DELETE FROM playlist_entries WHERE playlist_id = ?")
+            .bind(playlist_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let result = sqlx::query("DELETE FROM playlists WHERE id = ?")
+            .bind(playlist_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        tx.commit()
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok((result.rows_affected(), kind))
+    }
+
+    /// 重命名静态或文件夹动态歌单，并返回歌单类型。
+    pub async fn rename_static_or_folder(&self, old: &str, new: &str) -> MeloResult<String> {
+        let pool = connect(&self.settings).await?;
+        let row = sqlx::query(
+            "SELECT id, kind FROM playlists WHERE name = ? AND kind IN ('static', 'folder') LIMIT 1",
+        )
+        .bind(old)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?
+        .ok_or_else(|| MeloError::Message("playlist_not_found".to_string()))?;
+
+        let playlist_id: i64 = row
+            .try_get("id")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let kind: String = row
+            .try_get("kind")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        if old == new {
+            return Ok(kind);
+        }
+
+        let conflict =
+            sqlx::query_scalar::<_, i64>("SELECT id FROM playlists WHERE name = ? LIMIT 1")
+                .bind(new)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+        if conflict.is_some() {
+            return Err(MeloError::Message("playlist_conflict".to_string()));
+        }
+
+        sqlx::query("UPDATE playlists SET name = ?, updated_at = ? WHERE id = ?")
+            .bind(new)
+            .bind(crate::core::db::now_text())
+            .bind(playlist_id)
+            .execute(&pool)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(kind)
+    }
+
+    /// 列出全部已固定的文件夹动态歌单 `(name, description, FolderPlaylistSpec)`。
+    pub async fn list_folder_specs(
+        &self,
+    ) -> MeloResult<Vec<(String, Option<String>, FolderPlaylistSpec)>> {
+        let pool = connect(&self.settings).await?;
+        let rows = sqlx::query(
+            "SELECT name, description, source_key FROM playlists WHERE kind = 'folder' ORDER BY name ASC",
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let name: String = row
+                .try_get("name")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let description: Option<String> = row
+                .try_get("description")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let raw_key: Option<String> = row
+                .try_get("source_key")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            if let Some(key) = raw_key
+                && let Ok(spec) = serde_json::from_str::<FolderPlaylistSpec>(&key)
+            {
+                out.push((name, description, spec));
+            }
+        }
+        Ok(out)
+    }
+
+    /// 在单事务内新建或覆盖静态歌单的全部成员（供导入提交与文件夹快照使用）。
+    ///
+    /// # 参数
+    /// - `name`：目标静态歌单名
+    /// - `description`：可选描述
+    /// - `song_ids`：按顺序写入的歌曲 ID 列表
+    /// - `overwrite_existing`：`true` 允许覆盖已有静态歌单；`false` 遇重名返回 `playlist_conflict`
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：写入结果
+    pub async fn upsert_static_entries(
+        &self,
+        name: &str,
+        description: Option<&str>,
+        song_ids: &[i64],
+        overwrite_existing: bool,
+    ) -> MeloResult<()> {
+        let pool = connect(&self.settings).await?;
+        let mut tx = pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let now = crate::core::db::now_text();
+
+        let existing = sqlx::query("SELECT id, kind FROM playlists WHERE name = ? LIMIT 1")
+            .bind(name)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let playlist_id = match existing {
+            Some(row) => {
+                if !overwrite_existing {
+                    return Err(MeloError::Message("playlist_conflict".to_string()));
+                }
+                let kind: String = row
+                    .try_get("kind")
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                if kind != "static" {
+                    return Err(MeloError::Message("playlist_conflict".to_string()));
+                }
+                let id: i64 = row
+                    .try_get("id")
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                sqlx::query("UPDATE playlists SET description = ?, updated_at = ? WHERE id = ?")
+                    .bind(description)
+                    .bind(&now)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                sqlx::query("DELETE FROM playlist_entries WHERE playlist_id = ?")
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                id
+            }
+            None => sqlx::query(
+                "INSERT INTO playlists
+                 (name, description, kind, source_kind, source_key, visible, expires_at, last_activated_at, created_at, updated_at)
+                 VALUES (?, ?, 'static', NULL, NULL, 1, NULL, NULL, ?, ?)",
+            )
+            .bind(name)
+            .bind(description)
+            .bind(&now)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+            .last_insert_rowid(),
+        };
+
+        if !song_ids.is_empty() {
+            Self::append_entries(&mut tx, playlist_id, song_ids).await?;
+        }
+        tx.commit()
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        Ok(())
+    }
+
+    /// 按指定顺序的 `song_ids` 批量读取完整导出字段（用于 5 种歌单格式导出）。
+    pub async fn export_songs_by_ids(&self, song_ids: &[i64]) -> MeloResult<Vec<ExportSongRecord>> {
+        if song_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pool = connect(&self.settings).await?;
+        let mut by_id: HashMap<i64, ExportSongRecord> = HashMap::with_capacity(song_ids.len());
+        for chunk in song_ids.chunks(200) {
+            let mut qb = QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT s.id, s.title, a.name AS artist, al.title AS album,
+                        s.duration_seconds, s.path, s.relative_path, s.audio_hash,
+                        s.is_favorite, s.rating
+                 FROM songs s
+                 LEFT JOIN artists a ON a.id = s.artist_id
+                 LEFT JOIN albums al ON al.id = s.album_id
+                 WHERE s.id IN (",
+            );
+            let mut separated = qb.separated(", ");
+            for id in chunk {
+                separated.push_bind(*id);
+            }
+            separated.push_unseparated(")");
+            let rows = qb
+                .build()
+                .fetch_all(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            for row in rows {
+                let id: i64 = row
+                    .try_get("id")
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                by_id.insert(
+                    id,
+                    ExportSongRecord {
+                        id,
+                        title: row
+                            .try_get("title")
+                            .map_err(|err| MeloError::Message(err.to_string()))?,
+                        artist: row
+                            .try_get("artist")
+                            .map_err(|err| MeloError::Message(err.to_string()))?,
+                        album: row
+                            .try_get("album")
+                            .map_err(|err| MeloError::Message(err.to_string()))?,
+                        duration_seconds: row
+                            .try_get("duration_seconds")
+                            .map_err(|err| MeloError::Message(err.to_string()))?,
+                        path: row
+                            .try_get("path")
+                            .map_err(|err| MeloError::Message(err.to_string()))?,
+                        relative_path: row
+                            .try_get("relative_path")
+                            .map_err(|err| MeloError::Message(err.to_string()))?,
+                        audio_hash: row
+                            .try_get("audio_hash")
+                            .map_err(|err| MeloError::Message(err.to_string()))?,
+                        is_favorite: row
+                            .try_get::<i64, _>("is_favorite")
+                            .map_err(|err| MeloError::Message(err.to_string()))?
+                            != 0,
+                        rating: u8::try_from(
+                            row.try_get::<i64, _>("rating")
+                                .map_err(|err| MeloError::Message(err.to_string()))?,
+                        )
+                        .unwrap_or(0),
+                    },
+                );
+            }
+        }
+        Ok(song_ids
+            .iter()
+            .filter_map(|id| by_id.get(id).cloned())
+            .collect())
     }
 }
 

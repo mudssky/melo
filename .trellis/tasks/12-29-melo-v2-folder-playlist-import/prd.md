@@ -1,4 +1,4 @@
-# 文件夹歌单视图与多格式歌单导入/导出（方案已定稿，待开工）
+# 文件夹歌单视图与多格式歌单导入/导出（已完成并验收）
 
 ## Goal
 
@@ -70,7 +70,12 @@
 
 - [x] 与用户确认文件夹歌单交互形态（独立文件夹视图 / 一键 Pin 动态歌单 / 静态快照）及默认递归策略
 - [x] 与用户确认首版支持的歌单导入/导出格式集合（M3U/M3U8、JSON、PLS、XSPF、CSV）与手动导入为主策略
-- [ ] 数据库 migration（支持文件夹动态歌单类型或复用 SmartQuery、导入来源元数据）
-- [ ] 后端歌单解析器（M3U/M3U8/PLS/XSPF/CSV/JSON）+ 跨平台路径重映射 + Dry-Run 预览与导入/导出 HTTP API + OpenAPI 刷新
-- [ ] Web 端「文件夹」浏览视图、一键固定/转歌单、以及歌单导入预览（含未命中/重映射提示）与导出 UI
-- [ ] 使用脱敏/临时副本样本覆盖测试（含 Windows 反斜杠 `.m3u8` 路径重映射用例）与 `pnpm qa` 全绿
+- [x] 数据库复用 `playlists` 表（`kind = 'folder'` + `source_kind = 'folder'` + `source_key` JSON `FolderPlaylistSpec`，免额外 migration 且无缝兼容既有库）
+- [x] 后端歌单解析器（M3U/M3U8/PLS/XSPF/CSV/JSON）+ 跨平台路径重映射 + Dry-Run 预览与导入/导出 HTTP API + OpenAPI 刷新
+- [x] Web 端「文件夹」浏览视图、一键固定/转歌单、以及歌单导入预览（含未命中/重映射提示）与导出 UI
+- [x] 使用脱敏/临时副本样本覆盖测试（含 Windows 反斜杠 `.m3u8` 路径重映射用例）与 `pnpm qa` 全绿
+
+## Verification Summary (2026-12-29)
+
+- `pnpm web:build && pnpm qa && cargo deny check` 全绿（Rust 491 passed / 2 skipped，TS 17 + 29 = 46 passed，Clippy 0 warnings，Biome 0 warnings，OpenAPI 0 漂移，`cargo deny` 全 ok）。
+- 本机 `ser8` 热更新 `melo.service` 只读实测 `/mnt/data/MusicLibrary`：`GET /api/library/folders` 返回 19 个含音频子目录、3,394 首歌曲；`GET /api/playlists/import/server-files` 扫出 `Others/playlist` 下全部 18 个 `.m3u8`；`VocaloidCN.m3u8`（Windows 绝对路径）零配置 Dry-Run 匹配 **218 / 218（100% 命中，0 歧义，0 缺失）**。

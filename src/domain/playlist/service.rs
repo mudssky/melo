@@ -1,8 +1,23 @@
+use std::collections::{HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
 use crate::core::config::settings::Settings;
+use crate::core::db::connection::connect;
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
 use crate::domain::events::{EventBus, PlaylistEvent, PlaylistMutationAction};
 use crate::domain::library::repository::{ArtworkRefRecord, LibraryRepository, SongRecord};
+use crate::domain::playlist::codec::{ExportPathMode, PlaylistFileFormat, export_playlist_content};
+use crate::domain::playlist::folder::{
+    FolderPlaylistSpec, LibraryFolderBrowseResponse, browse_library_folders,
+    count_songs_for_folders_batch, list_songs_for_folder, normalize_relative_dir,
+    queue_items_for_folder,
+};
+use crate::domain::playlist::import::{
+    ImportMatchOptions, PlaylistImportPreviewResult, TrackMatchIndex,
+};
 use crate::domain::playlist::query::SmartQuery;
 use crate::domain::playlist::repository::{PlaylistRepository, StoredPlaylist};
 
@@ -11,10 +26,58 @@ use crate::domain::playlist::repository::{PlaylistRepository, StoredPlaylist};
 pub struct PlaylistSummary {
     /// 歌单名称。
     pub name: String,
-    /// 歌单类型。
+    /// 歌单类型（`static` / `folder` / `smart` / `ephemeral`）。
     pub kind: String,
     /// 歌曲数。
     pub count: usize,
+    /// 可选描述。
+    pub description: Option<String>,
+    /// 当 `kind == "folder"` 时附带绑定的目录与递归规则。
+    pub folder_spec: Option<FolderPlaylistSpec>,
+}
+
+/// 歌单导入时的重名冲突处理策略。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ImportConflictStrategy {
+    /// 若已存在同名歌单，自动追加数字后缀（如 `歌单 (2)`）新建。
+    #[default]
+    Rename,
+    /// 覆盖已有静态歌单的曲目列表。
+    Replace,
+    /// 跳过已存在的同名歌单。
+    Skip,
+}
+
+/// 批量固定曲库顶层目录为文件夹歌单的结果摘要。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct BatchPinFoldersResult {
+    /// 本次新固定的文件夹歌单名列表。
+    pub created: Vec<String>,
+    /// 已固定或被排除而跳过的目录名列表。
+    pub skipped: Vec<String>,
+}
+
+/// 单次导入提交结果。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ImportCommitResult {
+    /// 实际写入（或跳过）的歌单名。
+    pub name: String,
+    /// 写入的歌曲数量。
+    pub imported_count: usize,
+    /// 是否因重名策略为 `skip` 而跳过。
+    pub skipped: bool,
+}
+
+/// 导出后的歌单文本及 HTTP 响应元信息。
+#[derive(Debug, Clone)]
+pub struct ExportedPlaylistFile {
+    /// 建议下载文件名（含扩展名）。
+    pub file_name: String,
+    /// HTTP `Content-Type`。
+    pub content_type: &'static str,
+    /// UTF-8 歌单文件内容。
+    pub content: String,
 }
 
 /// 歌单载入队列模式。
@@ -163,7 +226,7 @@ impl PlaylistService {
         Ok(())
     }
 
-    /// 删除静态歌单。
+    /// 删除静态或文件夹动态歌单。
     ///
     /// # 参数
     /// - `name`：歌单名
@@ -171,14 +234,14 @@ impl PlaylistService {
     /// # 返回值
     /// - `MeloResult<u64>`：删除的歌单行数
     pub async fn delete(&self, name: &str) -> MeloResult<u64> {
-        let affected = self.repository.delete_static(name).await?;
+        let (affected, kind) = self.repository.delete_static_or_folder(name).await?;
         if affected > 0 {
-            self.publish_mutated(name, "static", PlaylistMutationAction::Deleted);
+            self.publish_mutated(name, &kind, PlaylistMutationAction::Deleted);
         }
         Ok(affected)
     }
 
-    /// 重命名静态歌单。
+    /// 重命名静态或文件夹动态歌单。
     ///
     /// # 参数
     /// - `old`：原名称
@@ -187,8 +250,8 @@ impl PlaylistService {
     /// # 返回值
     /// - `MeloResult<()>`：重命名结果
     pub async fn rename(&self, old: &str, new: &str) -> MeloResult<()> {
-        self.repository.rename_static(old, new).await?;
-        self.publish_mutated(new, "static", PlaylistMutationAction::Renamed);
+        let kind = self.repository.rename_static_or_folder(old, new).await?;
+        self.publish_mutated(new, &kind, PlaylistMutationAction::Renamed);
         Ok(())
     }
 
@@ -302,25 +365,51 @@ impl PlaylistService {
             .await
     }
 
-    /// 列出 static + visible ephemeral + smart 统一视图。
+    /// 列出 static + folder + visible ephemeral + smart 统一视图。
     ///
     /// # 参数
     /// - 无
     ///
-    /// # 返回
+    /// # 返回值
     /// - `MeloResult<Vec<PlaylistSummary>>`：统一歌单摘要
     pub async fn list_all(&self) -> MeloResult<Vec<PlaylistSummary>> {
         // 已物化的 smart 行不在此重复列出；smart 统一从配置叠加。
-        let mut playlists = self
-            .repository
-            .list_visible()
-            .await?
+        let stored = self.repository.list_visible().await?;
+        let mut folder_items = Vec::new();
+        for item in &stored {
+            if item.kind == "folder"
+                && let Some(raw_key) = item.source_key.as_deref()
+                && let Ok(spec) = serde_json::from_str::<FolderPlaylistSpec>(raw_key)
+            {
+                folder_items.push((item.name.clone(), spec));
+            }
+        }
+        let folder_counts = if folder_items.is_empty() {
+            HashMap::new()
+        } else {
+            let pool = connect(&self.settings).await?;
+            count_songs_for_folders_batch(&pool, &self.library_repository, &folder_items).await?
+        };
+        let folder_spec_map: HashMap<String, FolderPlaylistSpec> =
+            folder_items.into_iter().collect();
+
+        let mut playlists = stored
             .into_iter()
             .filter(|playlist| playlist.kind != "smart")
-            .map(|playlist| PlaylistSummary {
-                name: playlist.name,
-                kind: playlist.kind,
-                count: playlist.count,
+            .map(|playlist| {
+                let folder_spec = folder_spec_map.get(&playlist.name).cloned();
+                let count = if playlist.kind == "folder" {
+                    folder_counts.get(&playlist.name).copied().unwrap_or(0)
+                } else {
+                    playlist.count
+                };
+                PlaylistSummary {
+                    name: playlist.name,
+                    kind: playlist.kind,
+                    count,
+                    description: playlist.description,
+                    folder_spec,
+                }
             })
             .collect::<Vec<_>>();
 
@@ -331,6 +420,8 @@ impl PlaylistService {
                 name,
                 kind: "smart".to_string(),
                 count: self.library_repository.count_by_query(&query).await?,
+                description: None,
+                folder_spec: None,
             });
         }
 
@@ -342,16 +433,28 @@ impl PlaylistService {
     /// # 参数
     /// - 无
     ///
-    /// # 返回
+    /// # 返回值
     /// - `MeloResult<Vec<PlaylistSummary>>`：可见歌单摘要
     pub async fn list_visible(&self) -> MeloResult<Vec<PlaylistSummary>> {
         self.repository.list_visible().await.map(|playlists| {
             playlists
                 .into_iter()
-                .map(|playlist| PlaylistSummary {
-                    name: playlist.name,
-                    kind: playlist.kind,
-                    count: playlist.count,
+                .map(|playlist| {
+                    let folder_spec = if playlist.kind == "folder" {
+                        playlist
+                            .source_key
+                            .as_deref()
+                            .and_then(|s| serde_json::from_str::<FolderPlaylistSpec>(s).ok())
+                    } else {
+                        None
+                    };
+                    PlaylistSummary {
+                        name: playlist.name,
+                        kind: playlist.kind,
+                        count: playlist.count,
+                        description: playlist.description,
+                        folder_spec,
+                    }
                 })
                 .collect()
         })
@@ -387,7 +490,7 @@ impl PlaylistService {
     /// # 参数
     /// - `name`：歌单名
     ///
-    /// # 返回
+    /// # 返回值
     /// - `MeloResult<Vec<SongRecord>>`：歌单歌曲列表
     pub async fn preview(&self, name: &str) -> MeloResult<Vec<SongRecord>> {
         let settings = self.current_settings()?;
@@ -395,8 +498,22 @@ impl PlaylistService {
             let query = SmartQuery::parse(&definition.query)?;
             return self.library_repository.list_by_query(&query).await;
         }
+        if let Some(stored) = self.repository.find_by_name(name).await?
+            && stored.kind == "folder"
+            && let Some(raw_key) = stored.source_key.as_deref()
+        {
+            let spec: FolderPlaylistSpec = serde_json::from_str(raw_key)
+                .map_err(|err| MeloError::Message(format!("invalid_folder_spec:{err}")))?;
+            let pool = connect(&self.settings).await?;
+            return list_songs_for_folder(&pool, &self.library_repository, &spec).await;
+        }
 
         self.repository.preview_static(name).await
+    }
+
+    /// 按名称查询单个歌单的持久化元信息（描述与 `FolderPlaylistSpec`）。
+    pub async fn stored_meta(&self, name: &str) -> MeloResult<Option<StoredPlaylist>> {
+        self.repository.find_by_name(name).await
     }
 
     /// 按歌曲 ID 读取一条歌曲记录。
@@ -426,16 +543,24 @@ impl PlaylistService {
     /// # 参数
     /// - `name`：歌单名
     ///
-    /// # 返回
+    /// # 返回值
     /// - `MeloResult<Vec<QueueItem>>`：播放器队列项列表
     pub async fn queue_items(&self, name: &str) -> MeloResult<Vec<QueueItem>> {
         let settings = self.current_settings()?;
         if let Some(definition) = settings.playlists.smart.get(name) {
             let query = SmartQuery::parse(&definition.query)?;
-            self.library_repository.queue_for_query(&query).await
-        } else {
-            self.repository.queue_items(name).await
+            return self.library_repository.queue_for_query(&query).await;
         }
+        if let Some(stored) = self.repository.find_by_name(name).await?
+            && stored.kind == "folder"
+            && let Some(raw_key) = stored.source_key.as_deref()
+        {
+            let spec: FolderPlaylistSpec = serde_json::from_str(raw_key)
+                .map_err(|err| MeloError::Message(format!("invalid_folder_spec:{err}")))?;
+            let pool = connect(&self.settings).await?;
+            return queue_items_for_folder(&pool, &self.library_repository, &spec).await;
+        }
+        self.repository.queue_items(name).await
     }
 
     /// 按稳定顺序返回指定来源中的曲目列表。
@@ -553,5 +678,363 @@ impl PlaylistService {
                 "synced".to_string()
             },
         })
+    }
+
+    /// 浏览曲库根目录下的文件夹层级与曲目列表（附带已固定文件夹歌单标记）。
+    ///
+    /// # 参数
+    /// - `root_id`：可选根目录 ID
+    /// - `raw_dir`：可选相对目录路径
+    /// - `recursive`：是否递归包含子目录歌曲
+    ///
+    /// # 返回值
+    /// - `MeloResult<LibraryFolderBrowseResponse>`：文件夹视图快照
+    pub async fn browse_folders(
+        &self,
+        root_id: Option<i64>,
+        raw_dir: Option<&str>,
+        recursive: bool,
+    ) -> MeloResult<LibraryFolderBrowseResponse> {
+        let pool = connect(&self.settings).await?;
+        let pinned_specs = self.repository.list_folder_specs().await?;
+        let mut pinned_map = HashMap::with_capacity(pinned_specs.len());
+        for (name, _, spec) in pinned_specs {
+            if let Ok(norm) = normalize_relative_dir(&spec.relative_dir) {
+                pinned_map.insert((spec.root_id, norm), name);
+            }
+        }
+        browse_library_folders(
+            &pool,
+            &self.library_repository,
+            root_id,
+            raw_dir,
+            recursive,
+            &pinned_map,
+        )
+        .await
+    }
+
+    /// 将指定曲库文件夹固定为动态文件夹歌单（`kind = 'folder'`，默认递归）。
+    ///
+    /// # 参数
+    /// - `root_id`：曲库根目录 ID
+    /// - `raw_dir`：相对目录路径
+    /// - `requested_name`：可选自定义歌单名（留空时自动取目录尾名）
+    /// - `recursive`：是否递归包含子目录（默认 `true`）
+    /// - `description`：可选描述
+    ///
+    /// # 返回值
+    /// - `MeloResult<(String, FolderPlaylistSpec)>`：创建后的歌单名与规则
+    pub async fn pin_folder(
+        &self,
+        root_id: i64,
+        raw_dir: &str,
+        requested_name: Option<&str>,
+        recursive: bool,
+        description: Option<&str>,
+    ) -> MeloResult<(String, FolderPlaylistSpec)> {
+        let Some(root) = self.library_repository.get_library_root(root_id).await? else {
+            return Err(MeloError::Message(format!(
+                "library_root_not_found:{root_id}"
+            )));
+        };
+        let relative_dir = normalize_relative_dir(raw_dir)?;
+        let default_name = if relative_dir.is_empty() {
+            root.name
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| {
+                    std::path::Path::new(&root.path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| format!("Root {root_id}"))
+        } else {
+            relative_dir
+                .rsplit('/')
+                .next()
+                .unwrap_or(&relative_dir)
+                .to_string()
+        };
+        let name = requested_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&default_name)
+            .to_string();
+        let spec = FolderPlaylistSpec {
+            root_id,
+            relative_dir,
+            recursive,
+        };
+        self.repository
+            .create_folder(&name, description, &spec)
+            .await?;
+        self.publish_mutated(&name, "folder", PlaylistMutationAction::Created);
+        Ok((name, spec))
+    }
+
+    /// 批量将某个曲库根目录的一级子文件夹固定为动态文件夹歌单（支持排除列表与自动去重）。
+    ///
+    /// # 参数
+    /// - `root_id`：曲库根目录 ID
+    /// - `exclude_dirs`：要排除的目录名列表（大小写不敏感，如 `Others`、`TrashSongs`）
+    /// - `recursive`：是否递归包含子目录
+    ///
+    /// # 返回值
+    /// - `MeloResult<BatchPinFoldersResult>`：本次新建与跳过的目录清单
+    pub async fn batch_pin_top_folders(
+        &self,
+        root_id: i64,
+        exclude_dirs: &[String],
+        recursive: bool,
+    ) -> MeloResult<BatchPinFoldersResult> {
+        let browse = self.browse_folders(Some(root_id), Some(""), true).await?;
+        if browse.current_root_id != Some(root_id) {
+            return Err(MeloError::Message(format!(
+                "library_root_not_found:{root_id}"
+            )));
+        }
+        let excluded: HashSet<String> = exclude_dirs
+            .iter()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        let mut created = Vec::new();
+        let mut skipped = Vec::new();
+        for folder in browse.subfolders {
+            if folder.pinned_playlist_name.is_some()
+                || excluded.contains(&folder.name.to_ascii_lowercase())
+            {
+                skipped.push(folder.name);
+                continue;
+            }
+            let unique_name = self.allocate_unique_name(&folder.name).await?;
+            let spec = FolderPlaylistSpec {
+                root_id,
+                relative_dir: folder.relative_dir,
+                recursive,
+            };
+            self.repository
+                .create_folder(&unique_name, None, &spec)
+                .await?;
+            self.publish_mutated(&unique_name, "folder", PlaylistMutationAction::Created);
+            created.push(unique_name);
+        }
+        Ok(BatchPinFoldersResult { created, skipped })
+    }
+
+    /// 更新已有文件夹动态歌单的 `recursive` 开关（递归 / 仅当前层）。
+    ///
+    /// # 参数
+    /// - `name`：文件夹歌单名
+    /// - `recursive`：新的递归开关
+    ///
+    /// # 返回值
+    /// - `MeloResult<FolderPlaylistSpec>`：更新后的规则
+    pub async fn update_folder_recursive(
+        &self,
+        name: &str,
+        recursive: bool,
+    ) -> MeloResult<FolderPlaylistSpec> {
+        let stored = self
+            .repository
+            .find_by_name(name)
+            .await?
+            .ok_or_else(|| MeloError::Message("playlist_not_found".to_string()))?;
+        if stored.kind != "folder" {
+            return Err(MeloError::Message("playlist_not_folder".to_string()));
+        }
+        let raw_key = stored
+            .source_key
+            .as_deref()
+            .ok_or_else(|| MeloError::Message("invalid_folder_spec:missing".to_string()))?;
+        let mut spec: FolderPlaylistSpec = serde_json::from_str(raw_key)
+            .map_err(|err| MeloError::Message(format!("invalid_folder_spec:{err}")))?;
+        spec.recursive = recursive;
+        self.repository.update_folder_spec(name, &spec).await?;
+        self.publish_mutated(name, "folder", PlaylistMutationAction::Synced);
+        Ok(spec)
+    }
+
+    /// 将动态文件夹歌单（或智能歌单）当前曲目另存为一份独立可编辑的静态歌单快照。
+    ///
+    /// # 参数
+    /// - `source_name`：源歌单名
+    /// - `target_name`：目标静态歌单名（留空默认 `<source_name> (快照)`）
+    ///
+    /// # 返回值
+    /// - `MeloResult<(String, usize)>`：新建静态歌单名与曲目数
+    pub async fn snapshot_to_static(
+        &self,
+        source_name: &str,
+        target_name: Option<&str>,
+    ) -> MeloResult<(String, usize)> {
+        if self.resolve_kind(source_name).await?.is_none() {
+            return Err(MeloError::Message("playlist_not_found".to_string()));
+        }
+        let songs = self.preview(source_name).await?;
+        let song_ids: Vec<i64> = songs.into_iter().map(|s| s.id).collect();
+        let base_name = target_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{source_name} (快照)"));
+        let final_name = self.allocate_unique_name(&base_name).await?;
+        let desc = format!("由「{source_name}」生成的静态歌单快照");
+        self.repository
+            .upsert_static_entries(&final_name, Some(&desc), &song_ids, false)
+            .await?;
+        self.publish_mutated(&final_name, "static", PlaylistMutationAction::Created);
+        Ok((final_name, song_ids.len()))
+    }
+
+    /// 对歌单文本执行 Dry-Run 解析与曲库匹配预览（不写入数据库）。
+    ///
+    /// # 参数
+    /// - `content`：歌单文件内容
+    /// - `explicit_format`：可选显式格式
+    /// - `file_name`：可选原始文件名
+    /// - `options`：路径重映射选项
+    ///
+    /// # 返回值
+    /// - `MeloResult<PlaylistImportPreviewResult>`：完整 Dry-Run 匹配预览
+    pub async fn preview_import(
+        &self,
+        content: &str,
+        explicit_format: Option<PlaylistFileFormat>,
+        file_name: Option<&str>,
+        options: &ImportMatchOptions,
+    ) -> MeloResult<PlaylistImportPreviewResult> {
+        let pool = connect(&self.settings).await?;
+        let index = TrackMatchIndex::load(&pool).await?;
+        index.preview_content(content, explicit_format, file_name, options)
+    }
+
+    /// 装载可复用的曲库匹配索引（供服务端目录批量导入复用，避免重复建索引）。
+    pub async fn load_match_index(&self) -> MeloResult<TrackMatchIndex> {
+        let pool = connect(&self.settings).await?;
+        TrackMatchIndex::load(&pool).await
+    }
+
+    /// 提交导入结果并生成或更新静态歌单。
+    ///
+    /// # 参数
+    /// - `name`：目标歌单名
+    /// - `description`：可选描述
+    /// - `song_ids`：已确认要导入的歌曲 ID 列表
+    /// - `conflict_strategy`：重名策略（`rename` / `replace` / `skip`）
+    ///
+    /// # 返回值
+    /// - `MeloResult<ImportCommitResult>`：导入提交结果
+    pub async fn commit_import(
+        &self,
+        name: &str,
+        description: Option<&str>,
+        song_ids: &[i64],
+        conflict_strategy: ImportConflictStrategy,
+    ) -> MeloResult<ImportCommitResult> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(MeloError::Message("playlist_name_empty".to_string()));
+        }
+        let exists = self.resolve_kind(trimmed).await?.is_some();
+        let (final_name, overwrite) = match (exists, conflict_strategy) {
+            (false, _) => (trimmed.to_string(), false),
+            (true, ImportConflictStrategy::Skip) => {
+                return Ok(ImportCommitResult {
+                    name: trimmed.to_string(),
+                    imported_count: 0,
+                    skipped: true,
+                });
+            }
+            (true, ImportConflictStrategy::Replace) => (trimmed.to_string(), true),
+            (true, ImportConflictStrategy::Rename) => {
+                (self.allocate_unique_name(trimmed).await?, false)
+            }
+        };
+
+        self.repository
+            .upsert_static_entries(&final_name, description, song_ids, overwrite)
+            .await?;
+        self.publish_mutated(&final_name, "static", PlaylistMutationAction::Created);
+        Ok(ImportCommitResult {
+            name: final_name,
+            imported_count: song_ids.len(),
+            skipped: false,
+        })
+    }
+
+    /// 导出任意类型歌单（`static` / `folder` / `smart` / `ephemeral`）为 5 种受支持格式之一。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `format`：目标导出格式
+    /// - `path_mode`：相对路径或绝对路径策略
+    ///
+    /// # 返回值
+    /// - `MeloResult<ExportedPlaylistFile>`：导出文本与响应头元信息
+    pub async fn export_playlist(
+        &self,
+        name: &str,
+        format: PlaylistFileFormat,
+        path_mode: ExportPathMode,
+    ) -> MeloResult<ExportedPlaylistFile> {
+        let kind = self
+            .resolve_kind(name)
+            .await?
+            .ok_or_else(|| MeloError::Message("playlist_not_found".to_string()))?;
+        let description = self
+            .repository
+            .find_by_name(name)
+            .await?
+            .and_then(|s| s.description);
+        let preview_songs = self.preview(name).await?;
+        let song_ids: Vec<i64> = preview_songs.into_iter().map(|s| s.id).collect();
+        let records = self.repository.export_songs_by_ids(&song_ids).await?;
+        let content = export_playlist_content(
+            format,
+            name,
+            description.as_deref(),
+            &kind,
+            &records,
+            path_mode,
+        )?;
+        let safe_stem: String = name
+            .chars()
+            .map(|c| match c {
+                '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+                other => other,
+            })
+            .collect();
+        let file_name = format!(
+            "{}.{}",
+            if safe_stem.trim().is_empty() {
+                "playlist"
+            } else {
+                safe_stem.trim()
+            },
+            format.extension()
+        );
+        Ok(ExportedPlaylistFile {
+            file_name,
+            content_type: format.content_type(),
+            content,
+        })
+    }
+
+    /// 分配不冲突的歌单名称（若重名则依次尝试 `name (2)`、`name (3)`...）。
+    async fn allocate_unique_name(&self, base: &str) -> MeloResult<String> {
+        if self.resolve_kind(base).await?.is_none() {
+            return Ok(base.to_string());
+        }
+        for idx in 2..=999 {
+            let candidate = format!("{base} ({idx})");
+            if self.resolve_kind(&candidate).await?.is_none() {
+                return Ok(candidate);
+            }
+        }
+        Err(MeloError::Message("playlist_conflict".to_string()))
     }
 }

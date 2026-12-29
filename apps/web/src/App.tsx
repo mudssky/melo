@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Disc,
+  FolderOpen,
   Heart,
   ListMusic,
   Music2,
@@ -24,6 +25,7 @@ import {
   AlbumsView,
   PlaylistsView,
 } from './features/library/AlbumsAndPlaylistsView'
+import { FoldersView } from './features/library/FoldersView'
 import { LibraryView } from './features/library/LibraryView'
 import {
   TagEditorDrawer,
@@ -45,6 +47,7 @@ const SIDEBAR_COLLAPSED_KEY = 'melo.v2.sidebarCollapsed'
 const VIEW_TITLES: Record<NavSection, string> = {
   library: '全部歌曲',
   favorites: '我喜欢的音乐',
+  folders: '文件夹',
   albums: '专辑墙',
   playlists: '我的歌单',
   plugins: '插件',
@@ -283,6 +286,13 @@ export function App() {
                     onClick={() => setSection('favorites')}
                   />
                   <NavButton
+                    active={section === 'folders'}
+                    collapsed={sidebarCollapsed}
+                    icon={<FolderOpen className="h-4 w-4 shrink-0" />}
+                    label="文件夹"
+                    onClick={() => setSection('folders')}
+                  />
+                  <NavButton
                     active={section === 'albums'}
                     collapsed={sidebarCollapsed}
                     icon={<Disc className="h-4 w-4 shrink-0" />}
@@ -473,6 +483,15 @@ export function App() {
               {section === 'favorites' && (
                 <LibraryView
                   preset="favorites"
+                  onEditTags={(target) => {
+                    setPlaylistDrawerOpen(false)
+                    setEditingSong(target)
+                  }}
+                  onNotify={notify}
+                />
+              )}
+              {section === 'folders' && (
+                <FoldersView
                   onEditTags={(target) => {
                     setPlaylistDrawerOpen(false)
                     setEditingSong(target)

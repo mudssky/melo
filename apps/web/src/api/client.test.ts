@@ -7,6 +7,8 @@ import {
   ensureMediaTicket,
   formatStreamQualityLabel,
   getApiToken,
+  PLAYLIST_EXPORT_FORMATS,
+  parseDownloadFilename,
   resetPreferredStreamFormatCache,
   setApiBaseUrl,
   setApiToken,
@@ -138,5 +140,25 @@ describe('api/client URL 与单 Bearer Token 组装', () => {
         data: { code: 1403, msg: 'library_read_only', data: null },
       }),
     ).toThrow('library_read_only')
+  })
+
+  it('parseDownloadFilename 正确解析 RFC 5987 中文文件名并包含完整 5 种导出格式', () => {
+    expect(
+      parseDownloadFilename(
+        'attachment; filename="playlist.m3u8"; filename*=UTF-8\'\'%E5%9B%BDV%E7%B2%BE%E9%80%89.m3u8',
+        'fallback.m3u8',
+      ),
+    ).toBe('国V精选.m3u8')
+    expect(
+      parseDownloadFilename('attachment; filename="MyList.json"', 'a.json'),
+    ).toBe('MyList.json')
+    expect(parseDownloadFilename(null, 'fallback.csv')).toBe('fallback.csv')
+    expect(PLAYLIST_EXPORT_FORMATS.map((item) => item.format)).toEqual([
+      'm3u8',
+      'json',
+      'pls',
+      'xspf',
+      'csv',
+    ])
   })
 })

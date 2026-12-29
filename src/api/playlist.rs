@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::api::error::ApiError;
 use crate::api::response::ApiResponse;
 use crate::daemon::app::AppState;
+use crate::domain::playlist::folder::FolderPlaylistSpec;
 use crate::domain::playlist::service::LoadMode;
 
 /// 歌单预览查询参数。
@@ -33,6 +34,18 @@ pub struct PlaylistPreviewSong {
     pub id: i64,
     /// 歌曲标题。
     pub title: String,
+    /// 艺人名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    /// 时长（秒）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_seconds: Option<f64>,
+    /// 是否加入「我喜欢的音乐」。
+    #[serde(default)]
+    pub is_favorite: bool,
+    /// 半星评分（`0..=10`）。
+    #[serde(default)]
+    pub rating: u8,
 }
 
 /// 歌单预览响应。
@@ -59,7 +72,7 @@ pub struct PlaylistPlayCommandResponse {
     pub accepted_generation: u64,
 }
 
-/// 统一歌单摘要（static / smart / ephemeral）。
+/// 统一歌单摘要（static / folder / smart / ephemeral）。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct PlaylistSummaryResponse {
     /// 歌单名。
@@ -70,6 +83,9 @@ pub struct PlaylistSummaryResponse {
     pub count: usize,
     /// 可选描述。
     pub description: Option<String>,
+    /// 当 `kind == "folder"` 时附带目录规则。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_spec: Option<FolderPlaylistSpec>,
 }
 
 /// 歌单详情响应。
@@ -83,6 +99,9 @@ pub struct PlaylistDetailResponse {
     pub count: usize,
     /// 可选描述。
     pub description: Option<String>,
+    /// 当 `kind == "folder"` 时附带目录规则。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_spec: Option<FolderPlaylistSpec>,
     /// 歌曲预览列表。
     pub songs: Vec<PlaylistPreviewSong>,
 }
@@ -171,7 +190,7 @@ pub struct PlaylistMutationResponse {
 ///
 /// # 返回值
 /// - `ApiError`：HTTP 错误
-fn map_playlist_error(err: crate::core::error::MeloError) -> ApiError {
+pub(crate) fn map_playlist_error(err: crate::core::error::MeloError) -> ApiError {
     match err {
         crate::core::error::MeloError::Message(message) if message == "playlist_not_found" => {
             ApiError::not_found("playlist_not_found")
@@ -193,7 +212,13 @@ fn map_playlist_error(err: crate::core::error::MeloError) -> ApiError {
             }
         }
         crate::core::error::MeloError::Message(message)
-            if message == "playlist_not_smart" || message == "playlist_is_smart" =>
+            if message == "playlist_not_smart"
+                || message == "playlist_is_smart"
+                || message == "playlist_is_folder"
+                || message == "playlist_not_folder"
+                || message == "invalid_folder_path"
+                || message == "playlist_name_empty"
+                || message.starts_with("invalid_playlist_json:") =>
         {
             ApiError {
                 status: axum::http::StatusCode::BAD_REQUEST,
@@ -248,7 +273,8 @@ pub async fn list(
             name: playlist.name,
             kind: playlist.kind,
             count: playlist.count,
-            description: None,
+            description: playlist.description,
+            folder_spec: playlist.folder_spec,
         })
         .collect::<Vec<_>>();
     Ok(Json(ApiResponse::ok(items)))
@@ -265,6 +291,7 @@ pub async fn list(
 #[utoipa::path(
     get,
     path = "/api/playlists/{name}",
+    operation_id = "playlist_show",
     params(("name" = String, Path, description = "歌单名")),
     responses(
         (status = 200, body = crate::api::response::ApiResponse<PlaylistDetailResponse>),
@@ -282,6 +309,18 @@ pub async fn show(
         .map_err(map_playlist_error)?
         .ok_or_else(|| ApiError::not_found("playlist_not_found"))?;
 
+    let stored = state
+        .playlists
+        .stored_meta(&name)
+        .await
+        .map_err(map_playlist_error)?;
+    let description = stored.as_ref().and_then(|s| s.description.clone());
+    let folder_spec = stored
+        .as_ref()
+        .filter(|s| s.kind == "folder")
+        .and_then(|s| s.source_key.as_deref())
+        .and_then(|raw| serde_json::from_str::<FolderPlaylistSpec>(raw).ok());
+
     let songs = state
         .playlists
         .preview(&name)
@@ -291,6 +330,10 @@ pub async fn show(
         .map(|song| PlaylistPreviewSong {
             id: song.id,
             title: song.title,
+            artist: song.artist,
+            duration_seconds: song.duration_seconds,
+            is_favorite: song.is_favorite,
+            rating: song.rating,
         })
         .collect::<Vec<_>>();
 
@@ -298,7 +341,8 @@ pub async fn show(
         name,
         kind,
         count: songs.len(),
-        description: None,
+        description,
+        folder_spec,
         songs,
     })))
 }
@@ -616,6 +660,10 @@ pub async fn preview(
         .map(|song| PlaylistPreviewSong {
             id: song.id,
             title: song.title,
+            artist: song.artist,
+            duration_seconds: song.duration_seconds,
+            is_favorite: song.is_favorite,
+            rating: song.rating,
         })
         .collect::<Vec<_>>();
 

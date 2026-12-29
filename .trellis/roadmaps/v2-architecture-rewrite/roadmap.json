@@ -67,6 +67,17 @@
         "12-29-melo-v2-web-ux-polish",
         "12-29-melo-v2-stable-track-identity"
       ]
+    },
+    {
+      "id": "v2-4-post-mvp-intelligence",
+      "title": "v2.4 远期增强：声学指纹、听歌识曲与高级整理",
+      "target_version": "v2.4.0",
+      "acceptance": "可选接入声学指纹（Chromaprint/AcoustID）与听歌识曲、跨格式查重，且保持默认只读保护",
+      "checkpoint": null,
+      "external_ref": null,
+      "tasks": [
+        "12-29-melo-v2-acoustic-fingerprint-recognition"
+      ]
     }
   ]
 }

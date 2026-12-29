@@ -323,6 +323,70 @@
         }
       }
     },
+    "/api/library/folders": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "浏览曲库根目录下的文件夹层级与实时曲目列表（同时标注已固定为动态歌单的目录）。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：根目录、相对目录与递归参数\n\n# 返回值\n- `Result<Json<ApiResponse<crate::domain::playlist::folder::LibraryFolderBrowseResponse>>, ApiError>`：文件夹视图快照",
+        "operationId": "browse_folders",
+        "parameters": [
+          {
+            "name": "root_id",
+            "in": "query",
+            "description": "可选曲库根目录 ID（缺省默认第一个已注册根目录）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "description": "可选相对目录路径（POSIX `/` 分隔，空字符串表示根目录顶层）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "recursive",
+            "in": "query",
+            "description": "是否递归包含子目录歌曲（默认 `true`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "曲库文件夹层级与曲目视图",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryFolderBrowseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "相对目录路径非法"
+          }
+        }
+      }
+    },
     "/api/library/recent": {
       "get": {
         "tags": [
@@ -2045,6 +2109,232 @@
         }
       }
     },
+    "/api/playlists/folder": {
+      "post": {
+        "tags": [
+          "crate::api::playlist_io"
+        ],
+        "summary": "固定曲库文件夹为动态文件夹歌单。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：文件夹固定参数\n\n# 返回值\n- `Result<Json<ApiResponse<PinFolderPlaylistResponse>>, ApiError>`：创建后的文件夹歌单摘要",
+        "operationId": "pin_folder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinFolderPlaylistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "文件夹已固定为动态歌单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PinFolderPlaylistResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "曲库根目录不存在"
+          },
+          "409": {
+            "description": "歌单名冲突"
+          }
+        }
+      }
+    },
+    "/api/playlists/folder/batch": {
+      "post": {
+        "tags": [
+          "crate::api::playlist_io"
+        ],
+        "summary": "批量将曲库根目录的一级子目录固定为动态文件夹歌单。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：批量固定请求（支持排除如 `Others` / `TrashSongs`）\n\n# 返回值\n- `Result<Json<ApiResponse<BatchPinFoldersResult>>, ApiError>`：创建与跳过清单",
+        "operationId": "batch_pin_folders",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchPinFoldersRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "批量固定完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchPinFoldersResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "曲库根目录不存在"
+          }
+        }
+      }
+    },
+    "/api/playlists/import": {
+      "post": {
+        "tags": [
+          "crate::api::playlist_io"
+        ],
+        "summary": "提交确认后的导入结果并保存为静态歌单。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：目标歌单名、歌曲 ID 列表与冲突策略\n\n# 返回值\n- `Result<Json<ApiResponse<ImportCommitResult>>, ApiError>`：提交结果",
+        "operationId": "commit_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistImportCommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "歌单导入完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ImportCommitResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "歌单名无效"
+          }
+        }
+      }
+    },
+    "/api/playlists/import/preview": {
+      "post": {
+        "tags": [
+          "crate::api::playlist_io"
+        ],
+        "summary": "歌单导入 Dry-Run 预览：解析 5 种受支持格式并返回命中 / 歧义 / 缺失明细，不修改数据库。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：上传文本或服务端文件路径与可选前缀映射\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistImportPreviewResult>>, ApiError>`：Dry-Run 匹配预览",
+        "operationId": "preview_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistImportPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "歌单导入 Dry-Run 预览结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PlaylistImportPreviewResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或歌单内容无效"
+          },
+          "403": {
+            "description": "服务端路径超出白名单"
+          }
+        }
+      }
+    },
+    "/api/playlists/import/server-dir": {
+      "post": {
+        "tags": [
+          "crate::api::playlist_io"
+        ],
+        "summary": "批量导入服务端目录下的全部或选定歌单文件（单次构建曲库匹配索引，高效批量导入）。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：服务端目录路径、可选文件名白名单、前缀映射与冲突策略\n\n# 返回值\n- `Result<Json<ApiResponse<BatchImportServerDirResponse>>, ApiError>`：逐文件批量导入汇总",
+        "operationId": "batch_import_server_dir",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchImportServerDirRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "批量导入完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchImportServerDirResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "服务端路径超出白名单"
+          },
+          "404": {
+            "description": "目标目录不存在"
+          }
+        }
+      }
+    },
+    "/api/playlists/import/server-files": {
+      "get": {
+        "tags": [
+          "crate::api::playlist_io"
+        ],
+        "summary": "浏览服务端白名单目录并列出子目录及可导入的歌单文件（`.m3u`/`.m3u8`/`.pls`/`.xspf`/`.csv`/`.json`）。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：目标服务端目录路径\n\n# 返回值\n- `Result<Json<ApiResponse<ServerPlaylistBrowseResponse>>, ApiError>`：目录与歌单文件列表",
+        "operationId": "browse_server_playlists",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "目标服务端目录绝对路径（留空返回白名单顶层或根目录）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "服务端目录与歌单文件清单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ServerPlaylistBrowseResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "超出允许浏览的白名单目录"
+          },
+          "404": {
+            "description": "目录不存在"
+          }
+        }
+      }
+    },
     "/api/playlists/play": {
       "post": {
         "tags": [
@@ -2196,7 +2486,7 @@
         ],
         "summary": "查询单个歌单详情。",
         "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n\n# 返回值\n- `Result<Json<ApiResponse<PlaylistDetailResponse>>, ApiError>`：详情",
-        "operationId": "show",
+        "operationId": "playlist_show",
         "parameters": [
           {
             "name": "name",
@@ -2307,6 +2597,114 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/playlists/{name}/export": {
+      "get": {
+        "tags": [
+          "crate::api::playlist_io"
+        ],
+        "summary": "将任意类型歌单导出下载为 M3U8 / Melo JSON / PLS / XSPF / CSV 文件。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：歌单名\n- `query`：目标格式与路径策略（默认 `m3u8` + `relative`）\n\n# 返回值\n- `Result<Response, ApiError>`：带 `Content-Disposition` 的 UTF-8 文件响应",
+        "operationId": "export_playlist",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "导出格式：`m3u8` / `json` / `pls` / `xspf` / `csv`（默认 `m3u8`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "path_mode",
+            "in": "query",
+            "description": "路径策略：`relative`（默认）或 `absolute`。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "歌单文件下载流",
+            "content": {
+              "text/plain": {}
+            }
+          },
+          "400": {
+            "description": "不支持的导出格式或路径策略"
+          },
+          "404": {
+            "description": "歌单不存在"
+          }
+        }
+      }
+    },
+    "/api/playlists/{name}/folder": {
+      "patch": {
+        "tags": [
+          "crate::api::playlist_io"
+        ],
+        "summary": "切换已有文件夹动态歌单的递归包含开关。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：文件夹歌单名\n- `request`：递归开关更新\n\n# 返回值\n- `Result<Json<ApiResponse<PinFolderPlaylistResponse>>, ApiError>`：更新后的文件夹歌单规则",
+        "operationId": "update_folder",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "文件夹歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFolderPlaylistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已更新文件夹歌单规则",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PinFolderPlaylistResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "目标歌单不是文件夹类型"
+          },
+          "404": {
+            "description": "歌单不存在"
           }
         }
       }
@@ -2465,6 +2863,52 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/playlists/{name}/snapshot": {
+      "post": {
+        "tags": [
+          "crate::api::playlist_io"
+        ],
+        "summary": "将动态文件夹歌单或智能歌单另存为可自由编辑的静态歌单快照。",
+        "description": "# 参数\n- `state`：应用状态\n- `name`：源歌单名\n- `request`：可选新静态歌单名\n\n# 返回值\n- `Result<Json<ApiResponse<SnapshotPlaylistResponse>>, ApiError>`：快照结果",
+        "operationId": "snapshot",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "源歌单名",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapshotPlaylistRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已生成静态歌单快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SnapshotPlaylistResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "源歌单不存在"
           }
         }
       }
@@ -3846,6 +4290,96 @@
           }
         }
       },
+      "ApiResponse_BatchImportServerDirResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "服务端目录批量导入响应。",
+            "required": [
+              "items",
+              "imported_playlists",
+              "imported_songs"
+            ],
+            "properties": {
+              "imported_playlists": {
+                "type": "integer",
+                "description": "成功写入的歌单数。",
+                "minimum": 0
+              },
+              "imported_songs": {
+                "type": "integer",
+                "description": "成功写入的总曲目数。",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BatchImportFileResult"
+                },
+                "description": "逐文件导入结果。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_BatchPinFoldersResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "批量固定曲库顶层目录为文件夹歌单的结果摘要。",
+            "required": [
+              "created",
+              "skipped"
+            ],
+            "properties": {
+              "created": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "本次新固定的文件夹歌单名列表。"
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "已固定或被排除而跳过的目录名列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_CachedPluginStream": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -4217,6 +4751,49 @@
           }
         }
       },
+      "ApiResponse_ImportCommitResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "单次导入提交结果。",
+            "required": [
+              "name",
+              "imported_count",
+              "skipped"
+            ],
+            "properties": {
+              "imported_count": {
+                "type": "integer",
+                "description": "写入的歌曲数量。",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string",
+                "description": "实际写入（或跳过）的歌单名。"
+              },
+              "skipped": {
+                "type": "boolean",
+                "description": "是否因重名策略为 `skip` 而跳过。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_ImportPluginTrackResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -4305,6 +4882,94 @@
                   "null"
                 ],
                 "description": "封面路径（sidecar 时有值）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LibraryFolderBrowseResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "`GET /api/library/folders` 响应载荷。",
+            "required": [
+              "roots",
+              "current_root_name",
+              "current_dir",
+              "recursive",
+              "subfolders",
+              "songs"
+            ],
+            "properties": {
+              "current_dir": {
+                "type": "string",
+                "description": "当前浏览的相对目录（空字符串表示根目录顶层）。"
+              },
+              "current_pinned_playlist_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "当前目录若已固定为文件夹动态歌单，返回其歌单名。"
+              },
+              "current_root_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "当前浏览的根目录 ID。"
+              },
+              "current_root_name": {
+                "type": "string",
+                "description": "当前根目录展示名。"
+              },
+              "parent_dir": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "上级相对目录（根目录顶层时为 `None`）。"
+              },
+              "recursive": {
+                "type": "boolean",
+                "description": "当前曲目列表是否递归包含子目录。"
+              },
+              "roots": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LibraryFolderRootSummary"
+                },
+                "description": "已注册的全部曲库根目录。"
+              },
+              "songs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FolderSongSummary"
+                },
+                "description": "当前目录（按 `recursive` 规则）下的歌曲列表。"
+              },
+              "subfolders": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LibraryFolderItem"
+                },
+                "description": "当前目录下的直接子目录列表。"
               }
             }
           },
@@ -5071,6 +5736,48 @@
           }
         }
       },
+      "ApiResponse_PinFolderPlaylistResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "固定/更新文件夹歌单响应。",
+            "required": [
+              "name",
+              "kind",
+              "folder_spec"
+            ],
+            "properties": {
+              "folder_spec": {
+                "$ref": "#/components/schemas/FolderPlaylistSpec",
+                "description": "生效的目录规则。"
+              },
+              "kind": {
+                "type": "string",
+                "description": "歌单类型（固定 `folder`）。"
+              },
+              "name": {
+                "type": "string",
+                "description": "歌单名。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_PlaybackRuntimeSnapshot": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -5351,6 +6058,17 @@
                 ],
                 "description": "可选描述。"
               },
+              "folder_spec": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FolderPlaylistSpec",
+                    "description": "当 `kind == \"folder\"` 时附带目录规则。"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "kind": {
                 "type": "string",
                 "description": "歌单类型。"
@@ -5365,6 +6083,91 @@
                   "$ref": "#/components/schemas/PlaylistPreviewSong"
                 },
                 "description": "歌曲预览列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PlaylistImportPreviewResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "歌单导入 Dry-Run 预览结果。",
+            "required": [
+              "format",
+              "suggested_name",
+              "total_entries",
+              "matched_count",
+              "ambiguous_count",
+              "missing_count",
+              "matched_song_ids",
+              "entries"
+            ],
+            "properties": {
+              "ambiguous_count": {
+                "type": "integer",
+                "description": "歧义条目数。",
+                "minimum": 0
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "解析出的可选描述。"
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ImportPreviewEntry"
+                },
+                "description": "逐条匹配明细。"
+              },
+              "format": {
+                "$ref": "#/components/schemas/PlaylistFileFormat",
+                "description": "识别到的格式。"
+              },
+              "matched_count": {
+                "type": "integer",
+                "description": "成功匹配数。",
+                "minimum": 0
+              },
+              "matched_song_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "description": "去重保序后的可入库歌曲 ID 列表。"
+              },
+              "missing_count": {
+                "type": "integer",
+                "description": "缺失条目数。",
+                "minimum": 0
+              },
+              "suggested_name": {
+                "type": "string",
+                "description": "建议导入后的歌单名（优先文件内 `#PLAYLIST`/`name`，其次文件名，最后兜底）。"
+              },
+              "total_entries": {
+                "type": "integer",
+                "description": "原歌单总条目数。",
+                "minimum": 0
               }
             }
           },
@@ -5919,6 +6722,107 @@
           }
         }
       },
+      "ApiResponse_ServerPlaylistBrowseResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "服务端目录与可导入歌单文件浏览响应。",
+            "required": [
+              "current_path",
+              "allowed_roots",
+              "directories",
+              "files"
+            ],
+            "properties": {
+              "allowed_roots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "当前生效的白名单根目录列表。"
+              },
+              "current_path": {
+                "type": "string",
+                "description": "当前目录路径（处于白名单虚拟顶层时为空串）。"
+              },
+              "directories": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FsBrowseEntry"
+                },
+                "description": "当前目录下的子目录列表。"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ServerPlaylistFileEntry"
+                },
+                "description": "当前目录下可直接导入的歌单文件列表（`.m3u` / `.m3u8` / `.pls` / `.xspf` / `.csv` / `.json`）。"
+              },
+              "parent_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "上一级目录路径。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_SnapshotPlaylistResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "静态歌单快照结果响应。",
+            "required": [
+              "name",
+              "count"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "description": "复制进去的曲目数量。",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string",
+                "description": "新建静态歌单名。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_SongPreferenceResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -6432,7 +7336,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "description": "统一歌单摘要（static / smart / ephemeral）。",
+              "description": "统一歌单摘要（static / folder / smart / ephemeral）。",
               "required": [
                 "name",
                 "kind",
@@ -6450,6 +7354,17 @@
                     "null"
                   ],
                   "description": "可选描述。"
+                },
+                "folder_spec": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FolderPlaylistSpec",
+                      "description": "当 `kind == \"folder\"` 时附带目录规则。"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "kind": {
                   "type": "string",
@@ -6817,6 +7732,175 @@
           }
         }
       },
+      "BatchImportFileResult": {
+        "type": "object",
+        "description": "服务端目录批量导入单文件明细。",
+        "required": [
+          "file_name",
+          "playlist_name",
+          "total_entries",
+          "matched_count",
+          "ambiguous_count",
+          "missing_count",
+          "skipped"
+        ],
+        "properties": {
+          "ambiguous_count": {
+            "type": "integer",
+            "description": "歧义条目数。",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选错误信息（单个文件损坏不中断整批导入）。"
+          },
+          "file_name": {
+            "type": "string",
+            "description": "源文件名。"
+          },
+          "matched_count": {
+            "type": "integer",
+            "description": "成功匹配曲目数。",
+            "minimum": 0
+          },
+          "missing_count": {
+            "type": "integer",
+            "description": "缺失条目数。",
+            "minimum": 0
+          },
+          "playlist_name": {
+            "type": "string",
+            "description": "目标歌单名。"
+          },
+          "skipped": {
+            "type": "boolean",
+            "description": "是否跳过。"
+          },
+          "total_entries": {
+            "type": "integer",
+            "description": "原文件条目总数。",
+            "minimum": 0
+          }
+        }
+      },
+      "BatchImportServerDirRequest": {
+        "type": "object",
+        "description": "批量导入服务端目录下多个歌单文件请求。",
+        "required": [
+          "dir_path"
+        ],
+        "properties": {
+          "conflict_strategy": {
+            "$ref": "#/components/schemas/ImportConflictStrategy",
+            "description": "同名冲突策略（默认 `rename`）。"
+          },
+          "dir_path": {
+            "type": "string",
+            "description": "服务端目录绝对路径（受 `browse_allowed_roots` 白名单保护）。"
+          },
+          "file_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "可选仅导入指定文件名集合（为空时导入该目录下全部受支持的歌单文件）。"
+          },
+          "path_prefix_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选旧路径前缀。"
+          },
+          "path_prefix_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选替换路径前缀。"
+          }
+        }
+      },
+      "BatchImportServerDirResponse": {
+        "type": "object",
+        "description": "服务端目录批量导入响应。",
+        "required": [
+          "items",
+          "imported_playlists",
+          "imported_songs"
+        ],
+        "properties": {
+          "imported_playlists": {
+            "type": "integer",
+            "description": "成功写入的歌单数。",
+            "minimum": 0
+          },
+          "imported_songs": {
+            "type": "integer",
+            "description": "成功写入的总曲目数。",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchImportFileResult"
+            },
+            "description": "逐文件导入结果。"
+          }
+        }
+      },
+      "BatchPinFoldersRequest": {
+        "type": "object",
+        "description": "批量固定曲库一级子目录为文件夹歌单请求。",
+        "required": [
+          "root_id"
+        ],
+        "properties": {
+          "exclude_dirs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "需要排除的一级目录名列表（如 `[\"Others\", \"TrashSongs\"]`）。"
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "是否递归包含子目录（默认 `true`）。"
+          },
+          "root_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "曲库根目录 ID。"
+          }
+        }
+      },
+      "BatchPinFoldersResult": {
+        "type": "object",
+        "description": "批量固定曲库顶层目录为文件夹歌单的结果摘要。",
+        "required": [
+          "created",
+          "skipped"
+        ],
+        "properties": {
+          "created": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "本次新固定的文件夹歌单名列表。"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "已固定或被排除而跳过的目录名列表。"
+          }
+        }
+      },
       "CachedPluginStream": {
         "type": "object",
         "description": "在线音源缓存结果（边下边播/缓存复用后可直接交给 `AudioEngineBackend` 播放）。",
@@ -7066,6 +8150,93 @@
           }
         }
       },
+      "ExportPathMode": {
+        "type": "string",
+        "description": "导出歌单时的路径写入策略。",
+        "enum": [
+          "relative",
+          "absolute"
+        ]
+      },
+      "FolderPlaylistSpec": {
+        "type": "object",
+        "description": "绑定到文件夹动态歌单的规则定义（持久化于 `playlists.source_key` JSON）。",
+        "required": [
+          "root_id",
+          "relative_dir"
+        ],
+        "properties": {
+          "recursive": {
+            "type": "boolean",
+            "description": "是否递归包含子目录（默认 `true`，可在单歌单上切换为仅当前层）。"
+          },
+          "relative_dir": {
+            "type": "string",
+            "description": "相对于根目录的 POSIX `/` 目录路径（空字符串表示整个根目录）。"
+          },
+          "root_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "归属曲库根目录 ID。"
+          }
+        }
+      },
+      "FolderSongSummary": {
+        "type": "object",
+        "description": "文件夹浏览曲目摘要（附带 `relative_path`）。",
+        "required": [
+          "id",
+          "title",
+          "lyrics_source_kind",
+          "is_favorite",
+          "rating",
+          "relative_path"
+        ],
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺人名。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长（秒）。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "是否红心喜欢。"
+          },
+          "lyrics_source_kind": {
+            "type": "string",
+            "description": "歌词来源类型。"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "半星评分（`0..=10`）。",
+            "minimum": 0
+          },
+          "relative_path": {
+            "type": "string",
+            "description": "相对根目录路径。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          }
+        }
+      },
       "FsBrowseEntry": {
         "type": "object",
         "description": "服务端目录浏览单项。",
@@ -7165,6 +8336,81 @@
           }
         }
       },
+      "ImportCommitResult": {
+        "type": "object",
+        "description": "单次导入提交结果。",
+        "required": [
+          "name",
+          "imported_count",
+          "skipped"
+        ],
+        "properties": {
+          "imported_count": {
+            "type": "integer",
+            "description": "写入的歌曲数量。",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "实际写入（或跳过）的歌单名。"
+          },
+          "skipped": {
+            "type": "boolean",
+            "description": "是否因重名策略为 `skip` 而跳过。"
+          }
+        }
+      },
+      "ImportConflictStrategy": {
+        "type": "string",
+        "description": "歌单导入时的重名冲突处理策略。",
+        "enum": [
+          "rename",
+          "replace",
+          "skip"
+        ]
+      },
+      "ImportMatchCandidate": {
+        "type": "object",
+        "description": "歧义候选歌曲摘要。",
+        "required": [
+          "song_id",
+          "title"
+        ],
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺人名。"
+          },
+          "relative_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "相对路径（若已归属曲库根）。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "候选歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          }
+        }
+      },
+      "ImportMatchStatus": {
+        "type": "string",
+        "description": "导入单曲匹配状态。",
+        "enum": [
+          "matched",
+          "ambiguous",
+          "missing"
+        ]
+      },
       "ImportPluginTrackRequest": {
         "type": "object",
         "description": "「一键收入本地曲库」请求载荷。",
@@ -7236,6 +8482,89 @@
           "song": {
             "$ref": "#/components/schemas/SongRecord",
             "description": "扫描入库后的歌曲记录（含新分配的 `song_id`）。"
+          }
+        }
+      },
+      "ImportPreviewEntry": {
+        "type": "object",
+        "description": "Dry-Run 预览中的单条匹配结果。",
+        "required": [
+          "index",
+          "status"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportMatchCandidate"
+            },
+            "description": "歧义时的候选列表（最多返回前 5 条）。"
+          },
+          "index": {
+            "type": "integer",
+            "description": "条目在原歌单中的 1-based 序号。",
+            "minimum": 0
+          },
+          "match_tier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "命中方式（`audio_hash` / `path_exact` / `path_remap` / `filename` / `filename_stem` / `metadata` / `metadata_title`）。"
+          },
+          "matched_artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "唯一命中时的艺人名。"
+          },
+          "matched_relative_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "唯一命中时的相对路径。"
+          },
+          "matched_song_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "唯一命中时的歌曲 ID。"
+          },
+          "matched_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "唯一命中时的歌曲标题。"
+          },
+          "raw_artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "原歌单解析出的艺人。"
+          },
+          "raw_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "原歌单中的路径或 URI。"
+          },
+          "raw_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "原歌单解析出的标题。"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportMatchStatus",
+            "description": "匹配状态。"
           }
         }
       },
@@ -7313,6 +8642,171 @@
               "null"
             ],
             "description": "封面路径（sidecar 时有值）。"
+          }
+        }
+      },
+      "LibraryFolderBrowseResponse": {
+        "type": "object",
+        "description": "`GET /api/library/folders` 响应载荷。",
+        "required": [
+          "roots",
+          "current_root_name",
+          "current_dir",
+          "recursive",
+          "subfolders",
+          "songs"
+        ],
+        "properties": {
+          "current_dir": {
+            "type": "string",
+            "description": "当前浏览的相对目录（空字符串表示根目录顶层）。"
+          },
+          "current_pinned_playlist_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前目录若已固定为文件夹动态歌单，返回其歌单名。"
+          },
+          "current_root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "当前浏览的根目录 ID。"
+          },
+          "current_root_name": {
+            "type": "string",
+            "description": "当前根目录展示名。"
+          },
+          "parent_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "上级相对目录（根目录顶层时为 `None`）。"
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "当前曲目列表是否递归包含子目录。"
+          },
+          "roots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFolderRootSummary"
+            },
+            "description": "已注册的全部曲库根目录。"
+          },
+          "songs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FolderSongSummary"
+            },
+            "description": "当前目录（按 `recursive` 规则）下的歌曲列表。"
+          },
+          "subfolders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryFolderItem"
+            },
+            "description": "当前目录下的直接子目录列表。"
+          }
+        }
+      },
+      "LibraryFolderItem": {
+        "type": "object",
+        "description": "当前文件夹下的直接子目录卡片摘要。",
+        "required": [
+          "name",
+          "relative_dir",
+          "song_count",
+          "direct_song_count"
+        ],
+        "properties": {
+          "direct_song_count": {
+            "type": "integer",
+            "description": "直接位于该子目录下的歌曲数（不含更深层级）。",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "子目录名（如 `VocaloidCN`）。"
+          },
+          "pinned_playlist_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "若该目录已固定为文件夹动态歌单，返回其歌单名。"
+          },
+          "relative_dir": {
+            "type": "string",
+            "description": "相对根目录的完整路径（如 `Singer/洛天依`）。"
+          },
+          "song_count": {
+            "type": "integer",
+            "description": "该子目录（含嵌套子目录）下的全部歌曲数。",
+            "minimum": 0
+          }
+        }
+      },
+      "LibraryFolderRootSummary": {
+        "type": "object",
+        "description": "文件夹浏览器里的根目录切换摘要。",
+        "required": [
+          "id",
+          "name",
+          "path",
+          "song_count"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "根目录 ID。"
+          },
+          "name": {
+            "type": "string",
+            "description": "展示名（若未设置则取目录尾名）。"
+          },
+          "path": {
+            "type": "string",
+            "description": "磁盘路径。"
+          },
+          "song_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已索引歌曲总数。",
+            "minimum": 0
+          }
+        }
+      },
+      "LibraryFoldersQuery": {
+        "type": "object",
+        "description": "文件夹浏览查询参数。",
+        "properties": {
+          "dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选相对目录路径（POSIX `/` 分隔，空字符串表示根目录顶层）。"
+          },
+          "recursive": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否递归包含子目录歌曲（默认 `true`）。"
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选曲库根目录 ID（缺省默认第一个已注册根目录）。"
           }
         }
       },
@@ -8106,6 +9600,65 @@
           }
         }
       },
+      "PinFolderPlaylistRequest": {
+        "type": "object",
+        "description": "固定曲库文件夹为动态歌单请求。",
+        "required": [
+          "root_id"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选描述。"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选自定义歌单名（留空取目录名）。"
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "是否递归包含子目录（默认 `true`）。"
+          },
+          "relative_dir": {
+            "type": "string",
+            "description": "相对根目录的 POSIX 目录路径（空字符串表示整个根目录）。"
+          },
+          "root_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "曲库根目录 ID。"
+          }
+        }
+      },
+      "PinFolderPlaylistResponse": {
+        "type": "object",
+        "description": "固定/更新文件夹歌单响应。",
+        "required": [
+          "name",
+          "kind",
+          "folder_spec"
+        ],
+        "properties": {
+          "folder_spec": {
+            "$ref": "#/components/schemas/FolderPlaylistSpec",
+            "description": "生效的目录规则。"
+          },
+          "kind": {
+            "type": "string",
+            "description": "歌单类型（固定 `folder`）。"
+          },
+          "name": {
+            "type": "string",
+            "description": "歌单名。"
+          }
+        }
+      },
       "PlaybackMode": {
         "type": "string",
         "description": "面向用户的播放模式枚举。",
@@ -8457,6 +10010,17 @@
             ],
             "description": "可选描述。"
           },
+          "folder_spec": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FolderPlaylistSpec",
+                "description": "当 `kind == \"folder\"` 时附带目录规则。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "type": "string",
             "description": "歌单类型。"
@@ -8471,6 +10035,168 @@
               "$ref": "#/components/schemas/PlaylistPreviewSong"
             },
             "description": "歌曲预览列表。"
+          }
+        }
+      },
+      "PlaylistFileFormat": {
+        "type": "string",
+        "description": "歌单导入/导出支持的格式枚举。",
+        "enum": [
+          "m3u8",
+          "json",
+          "pls",
+          "xspf",
+          "csv"
+        ]
+      },
+      "PlaylistImportCommitRequest": {
+        "type": "object",
+        "description": "确认提交单个歌单导入请求。",
+        "required": [
+          "name",
+          "song_ids"
+        ],
+        "properties": {
+          "conflict_strategy": {
+            "$ref": "#/components/schemas/ImportConflictStrategy",
+            "description": "同名冲突策略（默认 `rename`）。"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选歌单简介。"
+          },
+          "name": {
+            "type": "string",
+            "description": "目标歌单名。"
+          },
+          "song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Dry-Run 确认后的曲库歌曲 ID 列表。"
+          }
+        }
+      },
+      "PlaylistImportPreviewRequest": {
+        "type": "object",
+        "description": "歌单导入 Dry-Run 预览请求（支持上传文本或直接读取服务端路径二选一）。",
+        "properties": {
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "前端上传读取的歌单 UTF-8 文本内容（与 `server_path` 二选一）。"
+          },
+          "file_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选原始文件名（用于扩展名识别与默认歌单名推导）。"
+          },
+          "format": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaylistFileFormat",
+                "description": "可选显式指定格式（缺省自动识别）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path_prefix_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选旧路径前缀（如 `D:\\BaiduSyncdisk\\MusicLibrary`）。"
+          },
+          "path_prefix_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选替换路径前缀。"
+          },
+          "server_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "服务端歌单文件绝对路径（受 `browse_allowed_roots` 白名单约束，与 `content` 二选一）。"
+          }
+        }
+      },
+      "PlaylistImportPreviewResult": {
+        "type": "object",
+        "description": "歌单导入 Dry-Run 预览结果。",
+        "required": [
+          "format",
+          "suggested_name",
+          "total_entries",
+          "matched_count",
+          "ambiguous_count",
+          "missing_count",
+          "matched_song_ids",
+          "entries"
+        ],
+        "properties": {
+          "ambiguous_count": {
+            "type": "integer",
+            "description": "歧义条目数。",
+            "minimum": 0
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "解析出的可选描述。"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportPreviewEntry"
+            },
+            "description": "逐条匹配明细。"
+          },
+          "format": {
+            "$ref": "#/components/schemas/PlaylistFileFormat",
+            "description": "识别到的格式。"
+          },
+          "matched_count": {
+            "type": "integer",
+            "description": "成功匹配数。",
+            "minimum": 0
+          },
+          "matched_song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "去重保序后的可入库歌曲 ID 列表。"
+          },
+          "missing_count": {
+            "type": "integer",
+            "description": "缺失条目数。",
+            "minimum": 0
+          },
+          "suggested_name": {
+            "type": "string",
+            "description": "建议导入后的歌单名（优先文件内 `#PLAYLIST`/`name`，其次文件名，最后兜底）。"
+          },
+          "total_entries": {
+            "type": "integer",
+            "description": "原歌单总条目数。",
+            "minimum": 0
           }
         }
       },
@@ -8718,10 +10444,35 @@
           "title"
         ],
         "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺人名。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长（秒）。"
+          },
           "id": {
             "type": "integer",
             "format": "int64",
             "description": "歌曲 ID。"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "是否加入「我喜欢的音乐」。"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "半星评分（`0..=10`）。",
+            "minimum": 0
           },
           "title": {
             "type": "string",
@@ -8761,7 +10512,7 @@
       },
       "PlaylistSummaryResponse": {
         "type": "object",
-        "description": "统一歌单摘要（static / smart / ephemeral）。",
+        "description": "统一歌单摘要（static / folder / smart / ephemeral）。",
         "required": [
           "name",
           "kind",
@@ -8779,6 +10530,17 @@
               "null"
             ],
             "description": "可选描述。"
+          },
+          "folder_spec": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FolderPlaylistSpec",
+                "description": "当 `kind == \"folder\"` 时附带目录规则。"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind": {
             "type": "string",
@@ -9818,6 +11580,112 @@
           }
         }
       },
+      "ServerPlaylistBrowseResponse": {
+        "type": "object",
+        "description": "服务端目录与可导入歌单文件浏览响应。",
+        "required": [
+          "current_path",
+          "allowed_roots",
+          "directories",
+          "files"
+        ],
+        "properties": {
+          "allowed_roots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "当前生效的白名单根目录列表。"
+          },
+          "current_path": {
+            "type": "string",
+            "description": "当前目录路径（处于白名单虚拟顶层时为空串）。"
+          },
+          "directories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FsBrowseEntry"
+            },
+            "description": "当前目录下的子目录列表。"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServerPlaylistFileEntry"
+            },
+            "description": "当前目录下可直接导入的歌单文件列表（`.m3u` / `.m3u8` / `.pls` / `.xspf` / `.csv` / `.json`）。"
+          },
+          "parent_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "上一级目录路径。"
+          }
+        }
+      },
+      "ServerPlaylistFileEntry": {
+        "type": "object",
+        "description": "服务端目录中发现的歌单文件摘要。",
+        "required": [
+          "name",
+          "path",
+          "format",
+          "size_bytes"
+        ],
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/PlaylistFileFormat",
+            "description": "探测到的格式。"
+          },
+          "name": {
+            "type": "string",
+            "description": "文件名（如 `VocaloidCN.m3u8`）。"
+          },
+          "path": {
+            "type": "string",
+            "description": "服务端绝对路径。"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "文件大小（字节）。",
+            "minimum": 0
+          }
+        }
+      },
+      "SnapshotPlaylistRequest": {
+        "type": "object",
+        "description": "将动态歌单另存为静态歌单快照请求。",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "目标静态歌单名（留空默认 `<原名> (快照)`）。"
+          }
+        }
+      },
+      "SnapshotPlaylistResponse": {
+        "type": "object",
+        "description": "静态歌单快照结果响应。",
+        "required": [
+          "name",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "复制进去的曲目数量。",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "新建静态歌单名。"
+          }
+        }
+      },
       "SongPreferenceResponse": {
         "type": "object",
         "description": "单曲个人偏好响应。",
@@ -10126,6 +11994,19 @@
         "enum": [
           "playlist"
         ]
+      },
+      "UpdateFolderPlaylistRequest": {
+        "type": "object",
+        "description": "更新已有文件夹动态歌单配置请求。",
+        "required": [
+          "recursive"
+        ],
+        "properties": {
+          "recursive": {
+            "type": "boolean",
+            "description": "是否递归包含子目录。"
+          }
+        }
       },
       "UpdateLibraryRootRequest": {
         "type": "object",

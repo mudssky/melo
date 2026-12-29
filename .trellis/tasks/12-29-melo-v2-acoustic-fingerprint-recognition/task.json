@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-acoustic-fingerprint-recognition",
+  "name": "melo-v2-acoustic-fingerprint-recognition",
+  "title": "声学指纹、听歌识曲与跨格式查重（Chromaprint/AcoustID）",
+  "description": "远期规划：读取已有 ACOUSTID_FINGERPRINT 标签、按需计算 Chromaprint 声学指纹用于跨格式查重与无标签音频识别、支持听歌识曲，并讨论标签写回时机与只读保护边界",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { Command } from 'cmdk'
 import {
   Disc3,
+  FolderOpen,
   Globe,
   Heart,
   ListMusic,
@@ -15,6 +16,7 @@ import { useAnimatedPresence } from './MotionPrimitives'
 export type NavSection =
   | 'library'
   | 'favorites'
+  | 'folders'
   | 'albums'
   | 'playlists'
   | 'plugins'
@@ -118,6 +120,20 @@ export function CommandPalette({
               >
                 <Heart className="h-3.5 w-3.5 text-[#e5486d]" />
                 <span>打开我喜欢的音乐</span>
+              </Command.Item>
+              <Command.Item
+                onSelect={() => runAndClose(() => onNavigate('folders'))}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>按文件夹浏览与固定歌单</span>
+              </Command.Item>
+              <Command.Item
+                onSelect={() => runAndClose(() => onNavigate('playlists'))}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"
+              >
+                <ListMusic className="h-3.5 w-3.5" />
+                <span>管理我的歌单与导入导出</span>
               </Command.Item>
               <Command.Item
                 onSelect={() => runAndClose(() => onNavigate('plugins'))}

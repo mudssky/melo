@@ -262,6 +262,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 浏览曲库根目录下的文件夹层级与实时曲目列表（同时标注已固定为动态歌单的目录）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `query`：根目录、相对目录与递归参数
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<crate::domain::playlist::folder::LibraryFolderBrowseResponse>>, ApiError>`：文件夹视图快照
+         */
+        get: operations["browse_folders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/recent": {
         parameters: {
             query?: never;
@@ -1236,6 +1261,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/playlists/folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 固定曲库文件夹为动态文件夹歌单。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `request`：文件夹固定参数
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PinFolderPlaylistResponse>>, ApiError>`：创建后的文件夹歌单摘要
+         */
+        post: operations["pin_folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/folder/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量将曲库根目录的一级子目录固定为动态文件夹歌单。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `request`：批量固定请求（支持排除如 `Others` / `TrashSongs`）
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<BatchPinFoldersResult>>, ApiError>`：创建与跳过清单
+         */
+        post: operations["batch_pin_folders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 提交确认后的导入结果并保存为静态歌单。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `request`：目标歌单名、歌曲 ID 列表与冲突策略
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ImportCommitResult>>, ApiError>`：提交结果
+         */
+        post: operations["commit_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 歌单导入 Dry-Run 预览：解析 5 种受支持格式并返回命中 / 歧义 / 缺失明细，不修改数据库。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `request`：上传文本或服务端文件路径与可选前缀映射
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PlaylistImportPreviewResult>>, ApiError>`：Dry-Run 匹配预览
+         */
+        post: operations["preview_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/import/server-dir": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量导入服务端目录下的全部或选定歌单文件（单次构建曲库匹配索引，高效批量导入）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `request`：服务端目录路径、可选文件名白名单、前缀映射与冲突策略
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<BatchImportServerDirResponse>>, ApiError>`：逐文件批量导入汇总
+         */
+        post: operations["batch_import_server_dir"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/import/server-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 浏览服务端白名单目录并列出子目录及可导入的歌单文件（`.m3u`/`.m3u8`/`.pls`/`.xspf`/`.csv`/`.json`）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `query`：目标服务端目录路径
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ServerPlaylistBrowseResponse>>, ApiError>`：目录与歌单文件列表
+         */
+        get: operations["browse_server_playlists"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playlists/play": {
         parameters: {
             query?: never;
@@ -1352,7 +1527,7 @@ export interface paths {
          *     # 返回值
          *     - `Result<Json<ApiResponse<PlaylistDetailResponse>>, ApiError>`：详情
          */
-        get: operations["show"];
+        get: operations["playlist_show"];
         put?: never;
         post?: never;
         /**
@@ -1394,6 +1569,58 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/{name}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 将任意类型歌单导出下载为 M3U8 / Melo JSON / PLS / XSPF / CSV 文件。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `name`：歌单名
+         *     - `query`：目标格式与路径策略（默认 `m3u8` + `relative`）
+         *
+         *     # 返回值
+         *     - `Result<Response, ApiError>`：带 `Content-Disposition` 的 UTF-8 文件响应
+         */
+        get: operations["export_playlist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/{name}/folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 切换已有文件夹动态歌单的递归包含开关。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `name`：文件夹歌单名
+         *     - `request`：递归开关更新
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PinFolderPlaylistResponse>>, ApiError>`：更新后的文件夹歌单规则
+         */
+        patch: operations["update_folder"];
         trace?: never;
     };
     "/api/playlists/{name}/load": {
@@ -1468,6 +1695,32 @@ export interface paths {
          *     - `Result<Json<ApiResponse<PlaylistMutationResponse>>, ApiError>`：重命名结果
          */
         post: operations["rename"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/{name}/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 将动态文件夹歌单或智能歌单另存为可自由编辑的静态歌单快照。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `name`：源歌单名
+         *     - `request`：可选新静态歌单名
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<SnapshotPlaylistResponse>>, ApiError>`：快照结果
+         */
+        post: operations["snapshot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2443,6 +2696,58 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_BatchImportServerDirResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 服务端目录批量导入响应。 */
+            data?: {
+                /** @description 成功写入的歌单数。 */
+                imported_playlists: number;
+                /** @description 成功写入的总曲目数。 */
+                imported_songs: number;
+                /** @description 逐文件导入结果。 */
+                items: components["schemas"]["BatchImportFileResult"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_BatchPinFoldersResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 批量固定曲库顶层目录为文件夹歌单的结果摘要。 */
+            data?: {
+                /** @description 本次新固定的文件夹歌单名列表。 */
+                created: string[];
+                /** @description 已固定或被排除而跳过的目录名列表。 */
+                skipped: string[];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_CachedPluginStream: {
             /**
              * Format: int32
@@ -2670,6 +2975,33 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_ImportCommitResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 单次导入提交结果。 */
+            data?: {
+                /** @description 写入的歌曲数量。 */
+                imported_count: number;
+                /** @description 实际写入（或跳过）的歌单名。 */
+                name: string;
+                /** @description 是否因重名策略为 `skip` 而跳过。 */
+                skipped: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_ImportPluginTrackResponse: {
             /**
              * Format: int32
@@ -2718,6 +3050,48 @@ export interface components {
                 source_kind: string;
                 /** @description 封面路径（sidecar 时有值）。 */
                 source_path?: string | null;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_LibraryFolderBrowseResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description `GET /api/library/folders` 响应载荷。 */
+            data?: {
+                /** @description 当前浏览的相对目录（空字符串表示根目录顶层）。 */
+                current_dir: string;
+                /** @description 当前目录若已固定为文件夹动态歌单，返回其歌单名。 */
+                current_pinned_playlist_name?: string | null;
+                /**
+                 * Format: int64
+                 * @description 当前浏览的根目录 ID。
+                 */
+                current_root_id?: number | null;
+                /** @description 当前根目录展示名。 */
+                current_root_name: string;
+                /** @description 上级相对目录（根目录顶层时为 `None`）。 */
+                parent_dir?: string | null;
+                /** @description 当前曲目列表是否递归包含子目录。 */
+                recursive: boolean;
+                /** @description 已注册的全部曲库根目录。 */
+                roots: components["schemas"]["LibraryFolderRootSummary"][];
+                /** @description 当前目录（按 `recursive` 规则）下的歌曲列表。 */
+                songs: components["schemas"]["FolderSongSummary"][];
+                /** @description 当前目录下的直接子目录列表。 */
+                subfolders: components["schemas"]["LibraryFolderItem"][];
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -3205,6 +3579,33 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_PinFolderPlaylistResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 固定/更新文件夹歌单响应。 */
+            data?: {
+                /** @description 生效的目录规则。 */
+                folder_spec: components["schemas"]["FolderPlaylistSpec"];
+                /** @description 歌单类型（固定 `folder`）。 */
+                kind: string;
+                /** @description 歌单名。 */
+                name: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_PlaybackRuntimeSnapshot: {
             /**
              * Format: int32
@@ -3340,12 +3741,52 @@ export interface components {
                 count: number;
                 /** @description 可选描述。 */
                 description?: string | null;
+                folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
                 /** @description 歌单类型。 */
                 kind: string;
                 /** @description 歌单名。 */
                 name: string;
                 /** @description 歌曲预览列表。 */
                 songs: components["schemas"]["PlaylistPreviewSong"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_PlaylistImportPreviewResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 歌单导入 Dry-Run 预览结果。 */
+            data?: {
+                /** @description 歧义条目数。 */
+                ambiguous_count: number;
+                /** @description 解析出的可选描述。 */
+                description?: string | null;
+                /** @description 逐条匹配明细。 */
+                entries: components["schemas"]["ImportPreviewEntry"][];
+                /** @description 识别到的格式。 */
+                format: components["schemas"]["PlaylistFileFormat"];
+                /** @description 成功匹配数。 */
+                matched_count: number;
+                /** @description 去重保序后的可入库歌曲 ID 列表。 */
+                matched_song_ids: number[];
+                /** @description 缺失条目数。 */
+                missing_count: number;
+                /** @description 建议导入后的歌单名（优先文件内 `#PLAYLIST`/`name`，其次文件名，最后兜底）。 */
+                suggested_name: string;
+                /** @description 原歌单总条目数。 */
+                total_entries: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -3647,6 +4088,62 @@ export interface components {
                 updated_count: number;
                 /** @description 非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。 */
                 warnings: string[];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ServerPlaylistBrowseResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 服务端目录与可导入歌单文件浏览响应。 */
+            data?: {
+                /** @description 当前生效的白名单根目录列表。 */
+                allowed_roots: string[];
+                /** @description 当前目录路径（处于白名单虚拟顶层时为空串）。 */
+                current_path: string;
+                /** @description 当前目录下的子目录列表。 */
+                directories: components["schemas"]["FsBrowseEntry"][];
+                /** @description 当前目录下可直接导入的歌单文件列表（`.m3u` / `.m3u8` / `.pls` / `.xspf` / `.csv` / `.json`）。 */
+                files: components["schemas"]["ServerPlaylistFileEntry"][];
+                /** @description 上一级目录路径。 */
+                parent_path?: string | null;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_SnapshotPlaylistResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 静态歌单快照结果响应。 */
+            data?: {
+                /** @description 复制进去的曲目数量。 */
+                count: number;
+                /** @description 新建静态歌单名。 */
+                name: string;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -3973,6 +4470,7 @@ export interface components {
                 count: number;
                 /** @description 可选描述。 */
                 description?: string | null;
+                folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
                 /** @description 歌单类型。 */
                 kind: string;
                 /** @description 歌单名。 */
@@ -4142,6 +4640,66 @@ export interface components {
             /** @description 当前请求是否已通过认证（含免登、Bearer 或 Cookie）。 */
             authenticated: boolean;
         };
+        /** @description 服务端目录批量导入单文件明细。 */
+        BatchImportFileResult: {
+            /** @description 歧义条目数。 */
+            ambiguous_count: number;
+            /** @description 可选错误信息（单个文件损坏不中断整批导入）。 */
+            error?: string | null;
+            /** @description 源文件名。 */
+            file_name: string;
+            /** @description 成功匹配曲目数。 */
+            matched_count: number;
+            /** @description 缺失条目数。 */
+            missing_count: number;
+            /** @description 目标歌单名。 */
+            playlist_name: string;
+            /** @description 是否跳过。 */
+            skipped: boolean;
+            /** @description 原文件条目总数。 */
+            total_entries: number;
+        };
+        /** @description 批量导入服务端目录下多个歌单文件请求。 */
+        BatchImportServerDirRequest: {
+            /** @description 同名冲突策略（默认 `rename`）。 */
+            conflict_strategy?: components["schemas"]["ImportConflictStrategy"];
+            /** @description 服务端目录绝对路径（受 `browse_allowed_roots` 白名单保护）。 */
+            dir_path: string;
+            /** @description 可选仅导入指定文件名集合（为空时导入该目录下全部受支持的歌单文件）。 */
+            file_names?: string[];
+            /** @description 可选旧路径前缀。 */
+            path_prefix_from?: string | null;
+            /** @description 可选替换路径前缀。 */
+            path_prefix_to?: string | null;
+        };
+        /** @description 服务端目录批量导入响应。 */
+        BatchImportServerDirResponse: {
+            /** @description 成功写入的歌单数。 */
+            imported_playlists: number;
+            /** @description 成功写入的总曲目数。 */
+            imported_songs: number;
+            /** @description 逐文件导入结果。 */
+            items: components["schemas"]["BatchImportFileResult"][];
+        };
+        /** @description 批量固定曲库一级子目录为文件夹歌单请求。 */
+        BatchPinFoldersRequest: {
+            /** @description 需要排除的一级目录名列表（如 `["Others", "TrashSongs"]`）。 */
+            exclude_dirs?: string[];
+            /** @description 是否递归包含子目录（默认 `true`）。 */
+            recursive?: boolean;
+            /**
+             * Format: int64
+             * @description 曲库根目录 ID。
+             */
+            root_id: number;
+        };
+        /** @description 批量固定曲库顶层目录为文件夹歌单的结果摘要。 */
+        BatchPinFoldersResult: {
+            /** @description 本次新固定的文件夹歌单名列表。 */
+            created: string[];
+            /** @description 已固定或被排除而跳过的目录名列表。 */
+            skipped: string[];
+        };
         /** @description 在线音源缓存结果（边下边播/缓存复用后可直接交给 `AudioEngineBackend` 播放）。 */
         CachedPluginStream: {
             /**
@@ -4245,6 +4803,51 @@ export interface components {
              */
             pruned_songs: number;
         };
+        /**
+         * @description 导出歌单时的路径写入策略。
+         * @enum {string}
+         */
+        ExportPathMode: "relative" | "absolute";
+        /** @description 绑定到文件夹动态歌单的规则定义（持久化于 `playlists.source_key` JSON）。 */
+        FolderPlaylistSpec: {
+            /** @description 是否递归包含子目录（默认 `true`，可在单歌单上切换为仅当前层）。 */
+            recursive?: boolean;
+            /** @description 相对于根目录的 POSIX `/` 目录路径（空字符串表示整个根目录）。 */
+            relative_dir: string;
+            /**
+             * Format: int64
+             * @description 归属曲库根目录 ID。
+             */
+            root_id: number;
+        };
+        /** @description 文件夹浏览曲目摘要（附带 `relative_path`）。 */
+        FolderSongSummary: {
+            /** @description 艺人名。 */
+            artist?: string | null;
+            /**
+             * Format: double
+             * @description 时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            id: number;
+            /** @description 是否红心喜欢。 */
+            is_favorite: boolean;
+            /** @description 歌词来源类型。 */
+            lyrics_source_kind: string;
+            /**
+             * Format: int32
+             * @description 半星评分（`0..=10`）。
+             */
+            rating: number;
+            /** @description 相对根目录路径。 */
+            relative_path: string;
+            /** @description 标题。 */
+            title: string;
+        };
         /** @description 服务端目录浏览单项。 */
         FsBrowseEntry: {
             /** @description 浅层探测是否直接包含常见音频文件（用于 UI 辅助提示）。 */
@@ -4283,6 +4886,39 @@ export interface components {
             /** @description 当前 Melo 版本。 */
             version: string;
         };
+        /** @description 单次导入提交结果。 */
+        ImportCommitResult: {
+            /** @description 写入的歌曲数量。 */
+            imported_count: number;
+            /** @description 实际写入（或跳过）的歌单名。 */
+            name: string;
+            /** @description 是否因重名策略为 `skip` 而跳过。 */
+            skipped: boolean;
+        };
+        /**
+         * @description 歌单导入时的重名冲突处理策略。
+         * @enum {string}
+         */
+        ImportConflictStrategy: "rename" | "replace" | "skip";
+        /** @description 歧义候选歌曲摘要。 */
+        ImportMatchCandidate: {
+            /** @description 艺人名。 */
+            artist?: string | null;
+            /** @description 相对路径（若已归属曲库根）。 */
+            relative_path?: string | null;
+            /**
+             * Format: int64
+             * @description 候选歌曲 ID。
+             */
+            song_id: number;
+            /** @description 标题。 */
+            title: string;
+        };
+        /**
+         * @description 导入单曲匹配状态。
+         * @enum {string}
+         */
+        ImportMatchStatus: "matched" | "ambiguous" | "missing";
         /** @description 「一键收入本地曲库」请求载荷。 */
         ImportPluginTrackRequest: {
             /** @description 可选指定歌词插件 ID（留空时自动尝试已加载的 `lyrics` 插件）。 */
@@ -4308,6 +4944,34 @@ export interface components {
             file_path: string;
             /** @description 扫描入库后的歌曲记录（含新分配的 `song_id`）。 */
             song: components["schemas"]["SongRecord"];
+        };
+        /** @description Dry-Run 预览中的单条匹配结果。 */
+        ImportPreviewEntry: {
+            /** @description 歧义时的候选列表（最多返回前 5 条）。 */
+            candidates?: components["schemas"]["ImportMatchCandidate"][];
+            /** @description 条目在原歌单中的 1-based 序号。 */
+            index: number;
+            /** @description 命中方式（`audio_hash` / `path_exact` / `path_remap` / `filename` / `filename_stem` / `metadata` / `metadata_title`）。 */
+            match_tier?: string | null;
+            /** @description 唯一命中时的艺人名。 */
+            matched_artist?: string | null;
+            /** @description 唯一命中时的相对路径。 */
+            matched_relative_path?: string | null;
+            /**
+             * Format: int64
+             * @description 唯一命中时的歌曲 ID。
+             */
+            matched_song_id?: number | null;
+            /** @description 唯一命中时的歌曲标题。 */
+            matched_title?: string | null;
+            /** @description 原歌单解析出的艺人。 */
+            raw_artist?: string | null;
+            /** @description 原歌单中的路径或 URI。 */
+            raw_path?: string | null;
+            /** @description 原歌单解析出的标题。 */
+            raw_title?: string | null;
+            /** @description 匹配状态。 */
+            status: components["schemas"]["ImportMatchStatus"];
         };
         /** @description 专辑摘要。 */
         LibraryAlbumItem: {
@@ -4347,6 +5011,72 @@ export interface components {
             source_kind: string;
             /** @description 封面路径（sidecar 时有值）。 */
             source_path?: string | null;
+        };
+        /** @description `GET /api/library/folders` 响应载荷。 */
+        LibraryFolderBrowseResponse: {
+            /** @description 当前浏览的相对目录（空字符串表示根目录顶层）。 */
+            current_dir: string;
+            /** @description 当前目录若已固定为文件夹动态歌单，返回其歌单名。 */
+            current_pinned_playlist_name?: string | null;
+            /**
+             * Format: int64
+             * @description 当前浏览的根目录 ID。
+             */
+            current_root_id?: number | null;
+            /** @description 当前根目录展示名。 */
+            current_root_name: string;
+            /** @description 上级相对目录（根目录顶层时为 `None`）。 */
+            parent_dir?: string | null;
+            /** @description 当前曲目列表是否递归包含子目录。 */
+            recursive: boolean;
+            /** @description 已注册的全部曲库根目录。 */
+            roots: components["schemas"]["LibraryFolderRootSummary"][];
+            /** @description 当前目录（按 `recursive` 规则）下的歌曲列表。 */
+            songs: components["schemas"]["FolderSongSummary"][];
+            /** @description 当前目录下的直接子目录列表。 */
+            subfolders: components["schemas"]["LibraryFolderItem"][];
+        };
+        /** @description 当前文件夹下的直接子目录卡片摘要。 */
+        LibraryFolderItem: {
+            /** @description 直接位于该子目录下的歌曲数（不含更深层级）。 */
+            direct_song_count: number;
+            /** @description 子目录名（如 `VocaloidCN`）。 */
+            name: string;
+            /** @description 若该目录已固定为文件夹动态歌单，返回其歌单名。 */
+            pinned_playlist_name?: string | null;
+            /** @description 相对根目录的完整路径（如 `Singer/洛天依`）。 */
+            relative_dir: string;
+            /** @description 该子目录（含嵌套子目录）下的全部歌曲数。 */
+            song_count: number;
+        };
+        /** @description 文件夹浏览器里的根目录切换摘要。 */
+        LibraryFolderRootSummary: {
+            /**
+             * Format: int64
+             * @description 根目录 ID。
+             */
+            id: number;
+            /** @description 展示名（若未设置则取目录尾名）。 */
+            name: string;
+            /** @description 磁盘路径。 */
+            path: string;
+            /**
+             * Format: int64
+             * @description 已索引歌曲总数。
+             */
+            song_count: number;
+        };
+        /** @description 文件夹浏览查询参数。 */
+        LibraryFoldersQuery: {
+            /** @description 可选相对目录路径（POSIX `/` 分隔，空字符串表示根目录顶层）。 */
+            dir?: string | null;
+            /** @description 是否递归包含子目录歌曲（默认 `true`）。 */
+            recursive?: boolean | null;
+            /**
+             * Format: int64
+             * @description 可选曲库根目录 ID（缺省默认第一个已注册根目录）。
+             */
+            root_id?: number | null;
         };
         /** @description 歌词响应。 */
         LibraryLyricsResponse: {
@@ -4713,6 +5443,31 @@ export interface components {
             /** @description 持有者展示名。 */
             holder_name?: string | null;
         };
+        /** @description 固定曲库文件夹为动态歌单请求。 */
+        PinFolderPlaylistRequest: {
+            /** @description 可选描述。 */
+            description?: string | null;
+            /** @description 可选自定义歌单名（留空取目录名）。 */
+            name?: string | null;
+            /** @description 是否递归包含子目录（默认 `true`）。 */
+            recursive?: boolean;
+            /** @description 相对根目录的 POSIX 目录路径（空字符串表示整个根目录）。 */
+            relative_dir?: string;
+            /**
+             * Format: int64
+             * @description 曲库根目录 ID。
+             */
+            root_id: number;
+        };
+        /** @description 固定/更新文件夹歌单响应。 */
+        PinFolderPlaylistResponse: {
+            /** @description 生效的目录规则。 */
+            folder_spec: components["schemas"]["FolderPlaylistSpec"];
+            /** @description 歌单类型（固定 `folder`）。 */
+            kind: string;
+            /** @description 歌单名。 */
+            name: string;
+        };
         /**
          * @description 面向用户的播放模式枚举。
          * @enum {string}
@@ -4850,12 +5605,64 @@ export interface components {
             count: number;
             /** @description 可选描述。 */
             description?: string | null;
+            folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
             /** @description 歌单类型。 */
             kind: string;
             /** @description 歌单名。 */
             name: string;
             /** @description 歌曲预览列表。 */
             songs: components["schemas"]["PlaylistPreviewSong"][];
+        };
+        /**
+         * @description 歌单导入/导出支持的格式枚举。
+         * @enum {string}
+         */
+        PlaylistFileFormat: "m3u8" | "json" | "pls" | "xspf" | "csv";
+        /** @description 确认提交单个歌单导入请求。 */
+        PlaylistImportCommitRequest: {
+            /** @description 同名冲突策略（默认 `rename`）。 */
+            conflict_strategy?: components["schemas"]["ImportConflictStrategy"];
+            /** @description 可选歌单简介。 */
+            description?: string | null;
+            /** @description 目标歌单名。 */
+            name: string;
+            /** @description Dry-Run 确认后的曲库歌曲 ID 列表。 */
+            song_ids: number[];
+        };
+        /** @description 歌单导入 Dry-Run 预览请求（支持上传文本或直接读取服务端路径二选一）。 */
+        PlaylistImportPreviewRequest: {
+            /** @description 前端上传读取的歌单 UTF-8 文本内容（与 `server_path` 二选一）。 */
+            content?: string | null;
+            /** @description 可选原始文件名（用于扩展名识别与默认歌单名推导）。 */
+            file_name?: string | null;
+            format?: components["schemas"]["PlaylistFileFormat"] | null;
+            /** @description 可选旧路径前缀（如 `D:\BaiduSyncdisk\MusicLibrary`）。 */
+            path_prefix_from?: string | null;
+            /** @description 可选替换路径前缀。 */
+            path_prefix_to?: string | null;
+            /** @description 服务端歌单文件绝对路径（受 `browse_allowed_roots` 白名单约束，与 `content` 二选一）。 */
+            server_path?: string | null;
+        };
+        /** @description 歌单导入 Dry-Run 预览结果。 */
+        PlaylistImportPreviewResult: {
+            /** @description 歧义条目数。 */
+            ambiguous_count: number;
+            /** @description 解析出的可选描述。 */
+            description?: string | null;
+            /** @description 逐条匹配明细。 */
+            entries: components["schemas"]["ImportPreviewEntry"][];
+            /** @description 识别到的格式。 */
+            format: components["schemas"]["PlaylistFileFormat"];
+            /** @description 成功匹配数。 */
+            matched_count: number;
+            /** @description 去重保序后的可入库歌曲 ID 列表。 */
+            matched_song_ids: number[];
+            /** @description 缺失条目数。 */
+            missing_count: number;
+            /** @description 建议导入后的歌单名（优先文件内 `#PLAYLIST`/`name`，其次文件名，最后兜底）。 */
+            suggested_name: string;
+            /** @description 原歌单总条目数。 */
+            total_entries: number;
         };
         /** @description 扩展点 5：外部歌单导入响应。 */
         PlaylistImportResponse: {
@@ -4951,11 +5758,25 @@ export interface components {
         };
         /** @description 预览歌曲摘要。 */
         PlaylistPreviewSong: {
+            /** @description 艺人名。 */
+            artist?: string | null;
+            /**
+             * Format: double
+             * @description 时长（秒）。
+             */
+            duration_seconds?: number | null;
             /**
              * Format: int64
              * @description 歌曲 ID。
              */
             id: number;
+            /** @description 是否加入「我喜欢的音乐」。 */
+            is_favorite?: boolean;
+            /**
+             * Format: int32
+             * @description 半星评分（`0..=10`）。
+             */
+            rating?: number;
             /** @description 歌曲标题。 */
             title: string;
         };
@@ -4969,12 +5790,13 @@ export interface components {
             /** @description 歌曲 ID 列表。 */
             song_ids: number[];
         };
-        /** @description 统一歌单摘要（static / smart / ephemeral）。 */
+        /** @description 统一歌单摘要（static / folder / smart / ephemeral）。 */
         PlaylistSummaryResponse: {
             /** @description 歌曲数。 */
             count: number;
             /** @description 可选描述。 */
             description?: string | null;
+            folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
             /** @description 歌单类型。 */
             kind: string;
             /** @description 歌单名。 */
@@ -5353,6 +6175,45 @@ export interface components {
             /** @description 目标位置：纯数字表示绝对秒，`+N`/`-N` 表示相对偏移，支持 `s`/`m` 后缀。 */
             target: string;
         };
+        /** @description 服务端目录与可导入歌单文件浏览响应。 */
+        ServerPlaylistBrowseResponse: {
+            /** @description 当前生效的白名单根目录列表。 */
+            allowed_roots: string[];
+            /** @description 当前目录路径（处于白名单虚拟顶层时为空串）。 */
+            current_path: string;
+            /** @description 当前目录下的子目录列表。 */
+            directories: components["schemas"]["FsBrowseEntry"][];
+            /** @description 当前目录下可直接导入的歌单文件列表（`.m3u` / `.m3u8` / `.pls` / `.xspf` / `.csv` / `.json`）。 */
+            files: components["schemas"]["ServerPlaylistFileEntry"][];
+            /** @description 上一级目录路径。 */
+            parent_path?: string | null;
+        };
+        /** @description 服务端目录中发现的歌单文件摘要。 */
+        ServerPlaylistFileEntry: {
+            /** @description 探测到的格式。 */
+            format: components["schemas"]["PlaylistFileFormat"];
+            /** @description 文件名（如 `VocaloidCN.m3u8`）。 */
+            name: string;
+            /** @description 服务端绝对路径。 */
+            path: string;
+            /**
+             * Format: int64
+             * @description 文件大小（字节）。
+             */
+            size_bytes: number;
+        };
+        /** @description 将动态歌单另存为静态歌单快照请求。 */
+        SnapshotPlaylistRequest: {
+            /** @description 目标静态歌单名（留空默认 `<原名> (快照)`）。 */
+            name?: string | null;
+        };
+        /** @description 静态歌单快照结果响应。 */
+        SnapshotPlaylistResponse: {
+            /** @description 复制进去的曲目数量。 */
+            count: number;
+            /** @description 新建静态歌单名。 */
+            name: string;
+        };
         /** @description 单曲个人偏好响应。 */
         SongPreferenceResponse: {
             /** @description 当前是否红心喜欢。 */
@@ -5491,6 +6352,11 @@ export interface components {
          * @enum {string}
          */
         TuiViewKind: "playlist";
+        /** @description 更新已有文件夹动态歌单配置请求。 */
+        UpdateFolderPlaylistRequest: {
+            /** @description 是否递归包含子目录。 */
+            recursive: boolean;
+        };
         /** @description 更新曲库根目录请求体。 */
         UpdateLibraryRootRequest: {
             /** @description 可选更新启用开关。 */
@@ -5829,6 +6695,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_LibraryArtworkResponse"];
                 };
+            };
+        };
+    };
+    browse_folders: {
+        parameters: {
+            query?: {
+                /** @description 可选曲库根目录 ID（缺省默认第一个已注册根目录）。 */
+                root_id?: number | null;
+                /** @description 可选相对目录路径（POSIX `/` 分隔，空字符串表示根目录顶层）。 */
+                dir?: string | null;
+                /** @description 是否递归包含子目录歌曲（默认 `true`）。 */
+                recursive?: boolean | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 曲库文件夹层级与曲目视图 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LibraryFolderBrowseResponse"];
+                };
+            };
+            /** @description 相对目录路径非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7185,6 +8085,219 @@ export interface operations {
             };
         };
     };
+    pin_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinFolderPlaylistRequest"];
+            };
+        };
+        responses: {
+            /** @description 文件夹已固定为动态歌单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PinFolderPlaylistResponse"];
+                };
+            };
+            /** @description 曲库根目录不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 歌单名冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    batch_pin_folders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchPinFoldersRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量固定完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BatchPinFoldersResult"];
+                };
+            };
+            /** @description 曲库根目录不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    commit_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaylistImportCommitRequest"];
+            };
+        };
+        responses: {
+            /** @description 歌单导入完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ImportCommitResult"];
+                };
+            };
+            /** @description 歌单名无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaylistImportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 歌单导入 Dry-Run 预览结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PlaylistImportPreviewResult"];
+                };
+            };
+            /** @description 参数或歌单内容无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 服务端路径超出白名单 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    batch_import_server_dir: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchImportServerDirRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量导入完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BatchImportServerDirResponse"];
+                };
+            };
+            /** @description 服务端路径超出白名单 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 目标目录不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    browse_server_playlists: {
+        parameters: {
+            query?: {
+                /** @description 目标服务端目录绝对路径（留空返回白名单顶层或根目录）。 */
+                path?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 服务端目录与歌单文件清单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ServerPlaylistBrowseResponse"];
+                };
+            };
+            /** @description 超出允许浏览的白名单目录 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 目录不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     play: {
         parameters: {
             query?: never;
@@ -7291,7 +8404,7 @@ export interface operations {
             };
         };
     };
-    show: {
+    playlist_show: {
         parameters: {
             query?: never;
             header?: never;
@@ -7374,6 +8487,89 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_PlaylistMutationResponse"];
                 };
+            };
+        };
+    };
+    export_playlist: {
+        parameters: {
+            query?: {
+                /** @description 导出格式：`m3u8` / `json` / `pls` / `xspf` / `csv`（默认 `m3u8`）。 */
+                format?: string | null;
+                /** @description 路径策略：`relative`（默认）或 `absolute`。 */
+                path_mode?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description 歌单名 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 歌单文件下载流 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": unknown;
+                };
+            };
+            /** @description 不支持的导出格式或路径策略 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 歌单不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 文件夹歌单名 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFolderPlaylistRequest"];
+            };
+        };
+        responses: {
+            /** @description 已更新文件夹歌单规则 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PinFolderPlaylistResponse"];
+                };
+            };
+            /** @description 目标歌单不是文件夹类型 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 歌单不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -7469,6 +8665,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Value"];
                 };
+            };
+        };
+    };
+    snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 源歌单名 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotPlaylistRequest"];
+            };
+        };
+        responses: {
+            /** @description 已生成静态歌单快照 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SnapshotPlaylistResponse"];
+                };
+            };
+            /** @description 源歌单不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

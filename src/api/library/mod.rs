@@ -638,6 +638,57 @@ pub async fn search(
     song_page(&state, Some(&smart), limit, offset).await
 }
 
+/// 文件夹浏览查询参数。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema, IntoParams)]
+pub struct LibraryFoldersQuery {
+    /// 可选曲库根目录 ID（缺省默认第一个已注册根目录）。
+    #[serde(default)]
+    pub root_id: Option<i64>,
+    /// 可选相对目录路径（POSIX `/` 分隔，空字符串表示根目录顶层）。
+    #[serde(default)]
+    pub dir: Option<String>,
+    /// 是否递归包含子目录歌曲（默认 `true`）。
+    #[serde(default)]
+    pub recursive: Option<bool>,
+}
+
+/// 浏览曲库根目录下的文件夹层级与实时曲目列表（同时标注已固定为动态歌单的目录）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `query`：根目录、相对目录与递归参数
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<crate::domain::playlist::folder::LibraryFolderBrowseResponse>>, ApiError>`：文件夹视图快照
+#[utoipa::path(
+    get,
+    path = "/api/library/folders",
+    params(LibraryFoldersQuery),
+    responses(
+        (status = 200, description = "曲库文件夹层级与曲目视图", body = crate::api::response::ApiResponse<crate::domain::playlist::folder::LibraryFolderBrowseResponse>),
+        (status = 400, description = "相对目录路径非法")
+    )
+)]
+pub async fn browse_folders(
+    State(state): State<AppState>,
+    Query(query): Query<LibraryFoldersQuery>,
+) -> Result<Json<ApiResponse<crate::domain::playlist::folder::LibraryFolderBrowseResponse>>, ApiError>
+{
+    let recursive = query.recursive.unwrap_or(true);
+    let data = state
+        .playlists
+        .browse_folders(query.root_id, query.dir.as_deref(), recursive)
+        .await
+        .map_err(|err| {
+            if err.to_string() == "invalid_folder_path" {
+                ApiError::invalid_request("invalid_folder_path")
+            } else {
+                ApiError::from(err)
+            }
+        })?;
+    Ok(Json(ApiResponse::ok(data)))
+}
+
 /// 返回库统计。
 ///
 /// # 参数

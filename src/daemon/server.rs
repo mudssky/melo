@@ -350,8 +350,44 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::playlist::sync),
         )
         .route(
+            "/api/playlists/folder",
+            axum::routing::post(crate::api::playlist_io::pin_folder),
+        )
+        .route(
+            "/api/playlists/folder/batch",
+            axum::routing::post(crate::api::playlist_io::batch_pin_folders),
+        )
+        .route(
+            "/api/playlists/import",
+            axum::routing::post(crate::api::playlist_io::commit_import),
+        )
+        .route(
+            "/api/playlists/import/preview",
+            axum::routing::post(crate::api::playlist_io::preview_import),
+        )
+        .route(
+            "/api/playlists/import/server-files",
+            axum::routing::get(crate::api::playlist_io::browse_server_playlists),
+        )
+        .route(
+            "/api/playlists/import/server-dir",
+            axum::routing::post(crate::api::playlist_io::batch_import_server_dir),
+        )
+        .route(
             "/api/playlists/{name}",
             axum::routing::get(crate::api::playlist::show).delete(crate::api::playlist::delete),
+        )
+        .route(
+            "/api/playlists/{name}/folder",
+            axum::routing::patch(crate::api::playlist_io::update_folder),
+        )
+        .route(
+            "/api/playlists/{name}/snapshot",
+            axum::routing::post(crate::api::playlist_io::snapshot),
+        )
+        .route(
+            "/api/playlists/{name}/export",
+            axum::routing::get(crate::api::playlist_io::export_playlist),
         )
         .route(
             "/api/playlists/{name}/rename",
@@ -394,6 +430,10 @@ pub fn router(state: AppState) -> Router {
             "/api/library/roots/{id}",
             axum::routing::patch(crate::api::library::update_root)
                 .delete(crate::api::library::delete_root),
+        )
+        .route(
+            "/api/library/folders",
+            axum::routing::get(crate::api::library::browse_folders),
         )
         .route(
             "/api/library/songs",
@@ -612,6 +652,7 @@ fn build_cors_layer(daemon: &DaemonSettings) -> CorsLayer {
             header::ACCEPT_RANGES,
             header::CONTENT_RANGE,
             header::CONTENT_LENGTH,
+            header::CONTENT_DISPOSITION,
             header::ETAG,
         ])
         .allow_methods([

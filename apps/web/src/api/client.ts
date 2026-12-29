@@ -24,6 +24,140 @@ export type LibraryScanStatus =
   components['schemas']['LibraryScanStatusResponse']
 export type FsBrowseResponse = components['schemas']['FsBrowseResponse']
 export type FsBrowseEntry = components['schemas']['FsBrowseEntry']
+export type FolderPlaylistSpec = components['schemas']['FolderPlaylistSpec']
+export type LibraryFolderRootSummary =
+  components['schemas']['LibraryFolderRootSummary']
+export type LibraryFolderItem = components['schemas']['LibraryFolderItem']
+export type FolderSongSummary = components['schemas']['FolderSongSummary']
+export type LibraryFolderBrowseResponse =
+  components['schemas']['LibraryFolderBrowseResponse']
+export type PlaylistFileFormat = components['schemas']['PlaylistFileFormat']
+export type ExportPathMode = components['schemas']['ExportPathMode']
+export type ImportConflictStrategy =
+  components['schemas']['ImportConflictStrategy']
+export type ImportPreviewEntry = components['schemas']['ImportPreviewEntry']
+export type PlaylistImportPreviewResult =
+  components['schemas']['PlaylistImportPreviewResult']
+export type ServerPlaylistBrowseResponse =
+  components['schemas']['ServerPlaylistBrowseResponse']
+export type ServerPlaylistFileEntry =
+  components['schemas']['ServerPlaylistFileEntry']
+export type BatchImportServerDirResponse =
+  components['schemas']['BatchImportServerDirResponse']
+
+/** 支持导出/导入的 5 种歌单格式元数据。 */
+export const PLAYLIST_EXPORT_FORMATS: {
+  format: PlaylistFileFormat
+  label: string
+  description: string
+  supportsPathMode: boolean
+}[] = [
+  {
+    format: 'm3u8',
+    label: 'M3U8 通用歌单',
+    description: 'UTF-8 编码，跨播放器最通用',
+    supportsPathMode: true,
+  },
+  {
+    format: 'json',
+    label: 'Melo JSON 无损备份',
+    description: '含音频指纹与完整元数据，换机 100% 恢复',
+    supportsPathMode: false,
+  },
+  {
+    format: 'pls',
+    label: 'PLS 歌单',
+    description: '兼容 Winamp / MPD / 电台工具',
+    supportsPathMode: true,
+  },
+  {
+    format: 'xspf',
+    label: 'XSPF (XML)',
+    description: '兼容 VLC / Strawberry / Clementine',
+    supportsPathMode: true,
+  },
+  {
+    format: 'csv',
+    label: 'CSV 表格',
+    description: '兼容 Excel / Exportify / 第三方平台迁移',
+    supportsPathMode: false,
+  },
+]
+
+/**
+ * 从响应头 `Content-Disposition` 解析 RFC 5987 UTF-8 文件名，失败时回退默认文件名。
+ *
+ * # 参数
+ * - `headerValue`：`Content-Disposition` 响应头文本
+ * - `fallback`：回退文件名
+ *
+ * # 返回值
+ * - `string`：可直接用于下载保存的文件名
+ */
+export function parseDownloadFilename(
+  headerValue: string | null,
+  fallback: string,
+): string {
+  if (!headerValue) return fallback
+  const starMatch = headerValue.match(/filename\*\s*=\s*UTF-8''([^;]+)/i)
+  if (starMatch?.[1]) {
+    try {
+      return decodeURIComponent(starMatch[1].trim())
+    } catch {
+      // 忽略异常编码，退回普通 filename
+    }
+  }
+  const plainMatch = headerValue.match(/filename\s*=\s*"([^"]+)"/i)
+  if (plainMatch?.[1]) {
+    return plainMatch[1].trim()
+  }
+  return fallback
+}
+
+/**
+ * 通过带鉴权的 `fetch` 下载任意歌单为指定格式文件并触发浏览器保存。
+ *
+ * # 参数
+ * - `playlistName`：歌单名
+ * - `format`：目标格式（`m3u8` / `json` / `pls` / `xspf` / `csv`）
+ * - `pathMode`：路径策略（`relative` 默认或 `absolute`）
+ *
+ * # 返回值
+ * - `Promise<string>`：实际下载的文件名
+ */
+export async function downloadPlaylistExport(
+  playlistName: string,
+  format: PlaylistFileFormat,
+  pathMode: ExportPathMode = 'relative',
+): Promise<string> {
+  const base = getApiBaseUrl()
+  const token = getApiToken()
+  const params = new URLSearchParams({ format, path_mode: pathMode })
+  const url = `${base}/api/playlists/${encodeURIComponent(playlistName)}/export?${params.toString()}`
+  const resp = await fetch(url, {
+    method: 'GET',
+    credentials: token ? 'omit' : 'include',
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  })
+  if (!resp.ok) {
+    throw new Error(`导出失败 (HTTP ${resp.status})`)
+  }
+  const blob = await resp.blob()
+  const fallback = `${playlistName}.${format}`
+  const fileName = parseDownloadFilename(
+    resp.headers.get('content-disposition'),
+    fallback,
+  )
+  const objectUrl = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.download = fileName
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+  return fileName
+}
 
 /** 远程音频流音质档位（与后端 `?quality=` 契约对齐）。 */
 export type StreamQuality = 'original' | 'high' | 'balanced' | 'saver'

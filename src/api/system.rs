@@ -325,8 +325,63 @@ pub async fn browse_fs(
     })))
 }
 
+/// 校验服务端路径是否在允许浏览的白名单内且不含 `..` 路径穿越。
+///
+/// # 参数
+/// - `settings`：全局配置（读取 `library.browse_allowed_roots`）
+/// - `raw_path`：请求路径文本
+/// - `expect_dir`：`true` 要求为目录，`false` 要求为普通文件
+///
+/// # 返回值
+/// - `Result<PathBuf, ApiError>`：规范化（`canonicalize`）后的安全路径
+pub(crate) fn validate_allowed_server_path(
+    settings: &crate::core::config::settings::Settings,
+    raw_path: &str,
+    expect_dir: bool,
+) -> Result<PathBuf, ApiError> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::invalid_request("server_path_empty"));
+    }
+    if Path::new(trimmed)
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(ApiError {
+            status: StatusCode::FORBIDDEN,
+            code: 1403,
+            msg: "browse_path_traversal_forbidden".to_string(),
+            data: None,
+        });
+    }
+    let target = std::fs::canonicalize(trimmed)
+        .map_err(|_| ApiError::not_found(format!("browse_path_not_found:{trimmed}")))?;
+    if expect_dir && !target.is_dir() {
+        return Err(ApiError::invalid_request("browse_path_not_directory"));
+    }
+    if !expect_dir && !target.is_file() {
+        return Err(ApiError::invalid_request("server_path_not_file"));
+    }
+    let allowed_raw = &settings.library.browse_allowed_roots;
+    if !allowed_raw.is_empty() {
+        let allowed_canon: Vec<PathBuf> = allowed_raw
+            .iter()
+            .filter_map(|p| std::fs::canonicalize(p.trim()).ok())
+            .collect();
+        if !allowed_canon.iter().any(|root| target.starts_with(root)) {
+            return Err(ApiError {
+                status: StatusCode::FORBIDDEN,
+                code: 1403,
+                msg: "browse_path_outside_allowed_roots".to_string(),
+                data: None,
+            });
+        }
+    }
+    Ok(target)
+}
+
 /// 读取指定目录下的所有可见子目录，按名称不区分大小写排序。
-fn list_child_directories(dir: &Path) -> Vec<FsBrowseEntry> {
+pub(crate) fn list_child_directories(dir: &Path) -> Vec<FsBrowseEntry> {
     let Ok(read_dir) = std::fs::read_dir(dir) else {
         return Vec::new();
     };

@@ -145,6 +145,8 @@ export function useSongPreferenceMutation(onNotify?: (msg: string) => void) {
     },
     onSettled: (_data, _err, vars) => {
       void queryClient.invalidateQueries({ queryKey: ['library-songs'] })
+      void queryClient.invalidateQueries({ queryKey: ['library-folders'] })
+      void queryClient.invalidateQueries({ queryKey: ['playlist-detail'] })
       void queryClient.invalidateQueries({ queryKey: ['library-stats'] })
       void queryClient.invalidateQueries({
         queryKey: ['song-detail', vars.songId],
