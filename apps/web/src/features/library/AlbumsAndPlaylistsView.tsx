@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Copy,
-  Disc,
   Download,
   Eye,
   EyeOff,
@@ -122,73 +121,6 @@ export function buildUnifiedPlaylists(
   }
 
   return result
-}
-
-/**
- * 专辑墙视图：按本地内嵌专辑标签聚合展示。
- *
- * # 参数
- * - 无
- *
- * # 返回值
- * - `JSX.Element`
- */
-export function AlbumsView() {
-  const { data: albums = [], isLoading } = useQuery({
-    queryKey: ['library-albums'],
-    queryFn: async () => {
-      const api = createApiClient()
-      const resp = await api.GET('/api/library/albums')
-      return unwrapApiData(resp)
-    },
-  })
-
-  return (
-    <section className="flex-1 overflow-y-auto p-4">
-      {isLoading ? (
-        <div
-          className="py-16 text-center text-xs"
-          style={{ color: 'var(--text-muted)' }}
-        >
-          正在读取专辑墙…
-        </div>
-      ) : albums.length === 0 ? (
-        <div
-          className="py-16 text-center text-xs"
-          style={{ color: 'var(--text-muted)' }}
-        >
-          暂无专辑数据
-        </div>
-      ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4">
-          {albums.map((album) => (
-            <div
-              key={album.id}
-              className="rounded-[10px] border p-2.5 transition hover:border-[var(--border-strong)]"
-              style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            >
-              <div
-                className="mb-2.5 flex aspect-square items-end rounded-lg p-3 text-white"
-                style={{ background: coverFallbackGradient(album.title) }}
-              >
-                <Disc className="h-6 w-6 opacity-75" />
-              </div>
-              <div className="truncate font-semibold">{album.title}</div>
-              <div
-                className="font-mono-num mt-0.5 truncate text-xs"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {album.year ? `${album.year} 年` : '本地无损专辑'}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  )
 }
 
 interface PlaylistsViewProps {

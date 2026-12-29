@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-albums-and-floating-lyrics",
+  "name": "melo-v2-albums-and-floating-lyrics",
+  "title": "专辑墙真封面与全宽专辑详情",
+  "description": "补齐专辑墙真实封面、艺人/曲目数与可点击专辑详情页（复用 TrackTable），并实现独立可拖拽/支持浏览器 Document PiP 的 React 悬浮歌词组件（解耦直复用至 Tauri 桌面歌词）",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-29",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

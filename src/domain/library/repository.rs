@@ -104,6 +104,23 @@ pub struct AlbumSummaryRecord {
     pub title: String,
     /// 发行年份。
     pub year: Option<i32>,
+    /// 专辑艺人（优先 `albums.album_artist_id`，缺失时回退首曲艺人）。
+    pub artist: Option<String>,
+    /// 专辑内曲目数。
+    pub song_count: u64,
+    /// 用于读取专辑真实封面的代表曲目 ID（优先选择已有封面记录的曲目）。
+    pub cover_song_id: Option<i64>,
+    /// 专辑内最新加入曲目的时间（RFC3339）。
+    pub latest_added_at: Option<String>,
+}
+
+/// 单张专辑详情（元信息 + 按碟号/曲目号排序的曲目列表）。
+#[derive(Debug, Clone)]
+pub struct AlbumDetailRecord {
+    /// 专辑摘要信息。
+    pub album: AlbumSummaryRecord,
+    /// 专辑内全部歌曲列表。
+    pub songs: Vec<SongRecord>,
 }
 
 /// 曲库汇总统计记录。
@@ -778,13 +795,30 @@ impl LibraryRepository {
             .map_err(|err| MeloError::Message(err.to_string()))
     }
 
-    /// 列出全部专辑摘要。
+    /// 列出全部专辑摘要（聚合艺人、曲目数、封面代表曲目 ID 与最近加入时间）。
     pub async fn list_albums(&self) -> MeloResult<Vec<AlbumSummaryRecord>> {
         let pool = connect(&self.settings).await?;
-        let rows = sqlx::query("SELECT id, title, year FROM albums ORDER BY title ASC")
-            .fetch_all(&pool)
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let rows = sqlx::query(
+            "SELECT al.id, al.title, al.year,
+                    COALESCE(aa.name, MIN(sa.name)) AS artist,
+                    COUNT(s.id) AS song_count,
+                    COALESCE(
+                        MAX(CASE WHEN ar.id IS NOT NULL THEN s.id END),
+                        MIN(s.id)
+                    ) AS cover_song_id,
+                    MAX(s.added_at) AS latest_added_at
+             FROM albums al
+             LEFT JOIN artists aa ON aa.id = al.album_artist_id
+             LEFT JOIN songs s ON s.album_id = al.id
+             LEFT JOIN artists sa ON sa.id = s.artist_id
+             LEFT JOIN artwork_refs ar ON ar.owner_kind = 'song' AND ar.owner_id = s.id
+             GROUP BY al.id
+             HAVING COUNT(s.id) > 0
+             ORDER BY LOWER(al.title) ASC, al.id ASC",
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
 
         rows.into_iter()
             .map(|row| {
@@ -792,10 +826,76 @@ impl LibraryRepository {
                     id: row.try_get("id")?,
                     title: row.try_get("title")?,
                     year: row.try_get("year")?,
+                    artist: row.try_get("artist")?,
+                    song_count: row.try_get::<i64, _>("song_count")? as u64,
+                    cover_song_id: row.try_get("cover_song_id")?,
+                    latest_added_at: row.try_get("latest_added_at")?,
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
             .map_err(|err| MeloError::Message(err.to_string()))
+    }
+
+    /// 按专辑 ID 查询专辑详情与按碟号/曲目号排序的曲目列表。
+    ///
+    /// # 参数
+    /// - `album_id`：专辑主键 ID
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<AlbumDetailRecord>>`：命中时返回专辑元信息与歌曲清单
+    pub async fn album_detail(&self, album_id: i64) -> MeloResult<Option<AlbumDetailRecord>> {
+        let pool = connect(&self.settings).await?;
+        let header = sqlx::query(
+            "SELECT al.id, al.title, al.year,
+                    COALESCE(aa.name, MIN(sa.name)) AS artist,
+                    COUNT(s.id) AS song_count,
+                    COALESCE(
+                        MAX(CASE WHEN ar.id IS NOT NULL THEN s.id END),
+                        MIN(s.id)
+                    ) AS cover_song_id,
+                    MAX(s.added_at) AS latest_added_at
+             FROM albums al
+             LEFT JOIN artists aa ON aa.id = al.album_artist_id
+             LEFT JOIN songs s ON s.album_id = al.id
+             LEFT JOIN artists sa ON sa.id = s.artist_id
+             LEFT JOIN artwork_refs ar ON ar.owner_kind = 'song' AND ar.owner_id = s.id
+             WHERE al.id = ?
+             GROUP BY al.id",
+        )
+        .bind(album_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(db_error)?;
+
+        let Some(row) = header else {
+            return Ok(None);
+        };
+        let album = AlbumSummaryRecord {
+            id: row.try_get("id").map_err(db_error)?,
+            title: row.try_get("title").map_err(db_error)?,
+            year: row.try_get("year").map_err(db_error)?,
+            artist: row.try_get("artist").map_err(db_error)?,
+            song_count: row.try_get::<i64, _>("song_count").map_err(db_error)? as u64,
+            cover_song_id: row.try_get("cover_song_id").map_err(db_error)?,
+            latest_added_at: row.try_get("latest_added_at").map_err(db_error)?,
+        };
+
+        let songs = sqlx::query_as(
+            "SELECT songs.id, songs.title, NULL AS lyrics, songs.lyrics_source_kind,
+                    songs.duration_seconds, artists.name AS artist,
+                    songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
+                    songs.relative_path
+             FROM songs
+             LEFT JOIN artists ON artists.id = songs.artist_id
+             WHERE songs.album_id = ?
+             ORDER BY COALESCE(songs.disc_no, 1) ASC, COALESCE(songs.track_no, 99999) ASC, songs.id ASC",
+        )
+        .bind(album_id)
+        .fetch_all(&pool)
+        .await
+        .map_err(db_error)?;
+
+        Ok(Some(AlbumDetailRecord { album, songs }))
     }
 
     /// 查询曲库汇总统计。

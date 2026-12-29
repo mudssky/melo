@@ -253,6 +253,39 @@ pub struct LibraryAlbumItem {
     pub title: String,
     /// 年份。
     pub year: Option<i32>,
+    /// 专辑艺人（优先专辑艺人标签，缺失回退首曲艺人）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    /// 曲目数。
+    #[serde(default)]
+    pub song_count: u64,
+    /// 代表封面曲目 ID（用于前端直接加载 `/api/library/songs/{id}/artwork`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_song_id: Option<i64>,
+    /// 专辑内最新加入时间（RFC3339）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_added_at: Option<String>,
+}
+
+/// 单张专辑详情响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryAlbumDetailResponse {
+    /// 专辑 ID。
+    pub id: i64,
+    /// 标题。
+    pub title: String,
+    /// 年份。
+    pub year: Option<i32>,
+    /// 专辑艺人。
+    pub artist: Option<String>,
+    /// 曲目数。
+    pub song_count: u64,
+    /// 代表封面曲目 ID。
+    pub cover_song_id: Option<i64>,
+    /// 专辑内最新加入时间（RFC3339）。
+    pub latest_added_at: Option<String>,
+    /// 按碟号/曲目号排好的曲目清单。
+    pub songs: Vec<LibrarySongSummary>,
 }
 
 /// 库统计。
@@ -642,9 +675,70 @@ pub async fn list_albums(
             id: model.id,
             title: model.title,
             year: model.year,
+            artist: model.artist,
+            song_count: model.song_count,
+            cover_song_id: model.cover_song_id,
+            latest_added_at: model.latest_added_at,
         })
         .collect();
     Ok(Json(ApiResponse::ok(items)))
+}
+
+/// 查询单张专辑详情及其曲目列表。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `album_id`：专辑 ID
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibraryAlbumDetailResponse>>, ApiError>`：专辑详情
+#[utoipa::path(
+    get,
+    path = "/api/library/albums/{id}",
+    params(
+        ("id" = i64, Path, description = "专辑 ID")
+    ),
+    responses(
+        (status = 200, description = "专辑详情与曲目清单", body = crate::api::response::ApiResponse<LibraryAlbumDetailResponse>),
+        (status = 404, description = "专辑不存在")
+    )
+)]
+pub async fn show_album(
+    State(state): State<AppState>,
+    Path(album_id): Path<i64>,
+) -> Result<Json<ApiResponse<LibraryAlbumDetailResponse>>, ApiError> {
+    let repo = LibraryRepository::new(state.settings.clone());
+    let detail = repo
+        .album_detail(album_id)
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(|| ApiError::not_found(format!("album_not_found:{album_id}")))?;
+    let songs = detail
+        .songs
+        .into_iter()
+        .map(|song| LibrarySongSummary {
+            id: song.id,
+            title: song.title,
+            artist: song.artist,
+            duration_seconds: song.duration_seconds,
+            lyrics_source_kind: song.lyrics_source_kind,
+            is_favorite: song.is_favorite,
+            rating: song.rating,
+            added_at: song.added_at,
+            file_mtime: song.file_mtime,
+            relative_path: song.relative_path,
+        })
+        .collect();
+    Ok(Json(ApiResponse::ok(LibraryAlbumDetailResponse {
+        id: detail.album.id,
+        title: detail.album.title,
+        year: detail.album.year,
+        artist: detail.album.artist,
+        song_count: detail.album.song_count,
+        cover_song_id: detail.album.cover_song_id,
+        latest_added_at: detail.album.latest_added_at,
+        songs,
+    })))
 }
 
 /// SmartQuery 搜索歌曲。

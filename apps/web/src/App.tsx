@@ -25,10 +25,10 @@ import {
 import { CommandPalette, type NavSection } from './components/CommandPalette'
 import { AuthGate } from './features/auth/AuthGate'
 import {
-  AlbumsView,
   buildUnifiedPlaylists,
   PlaylistsView,
 } from './features/library/AlbumsAndPlaylistsView'
+import { AlbumsView } from './features/library/AlbumsView'
 import { LibraryView } from './features/library/LibraryView'
 import type { PlaylistTarget } from './features/library/PlaylistDetailView'
 import {
@@ -106,6 +106,7 @@ export function App() {
   const [activePlaylist, setActivePlaylist] = useState<PlaylistTarget | null>(
     null,
   )
+  const [activeAlbumId, setActiveAlbumId] = useState<number | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     readInitialSidebarCollapsed,
   )
@@ -149,6 +150,9 @@ export function App() {
     setSection(next)
     if (next === 'playlists') {
       setActivePlaylist(null)
+    }
+    if (next === 'albums') {
+      setActiveAlbumId(null)
     }
   }, [])
 
@@ -652,7 +656,17 @@ export function App() {
                   onNotify={notify}
                 />
               )}
-              {section === 'albums' && <AlbumsView />}
+              {section === 'albums' && (
+                <AlbumsView
+                  selectedAlbumId={activeAlbumId}
+                  onSelectAlbum={setActiveAlbumId}
+                  onEditTags={(target) => {
+                    setPlaylistDrawerOpen(false)
+                    setEditingSong(target)
+                  }}
+                  onNotify={notify}
+                />
+              )}
               {section === 'playlists' && (
                 <PlaylistsView
                   activeTarget={activePlaylist}

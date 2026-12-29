@@ -451,3 +451,78 @@ async fn library_songs_sorting_and_view_preferences_persist_on_read_only_library
     assert_eq!(prefs_data["items"].as_array().unwrap().len(), 1);
     assert_eq!(prefs_data["items"][0]["view_key"], "folders");
 }
+
+#[tokio::test]
+async fn library_albums_return_cover_song_id_and_album_detail_tracks() {
+    let harness = melo::test_support::TestHarness::new().await;
+    harness
+        .seed_song("Track 2", "Aimer", "Sun Dance", 2019)
+        .await;
+    harness
+        .seed_song("Track 1", "Aimer", "Sun Dance", 2019)
+        .await;
+
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET track_no = 2 WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET album_id = (SELECT album_id FROM songs WHERE id = 1), track_no = 1 WHERE id = 2")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+
+    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+
+    let list = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/albums")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list.status(), StatusCode::OK);
+    let albums = data_from_body(&to_bytes(list.into_body(), usize::MAX).await.unwrap());
+    let arr = albums.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["title"], "Sun Dance");
+    assert_eq!(arr[0]["artist"], "Aimer");
+    assert_eq!(arr[0]["song_count"], 2);
+    assert!(arr[0]["cover_song_id"].as_i64().is_some());
+    let album_id = arr[0]["id"].as_i64().unwrap();
+
+    let detail = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/albums/{album_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail.status(), StatusCode::OK);
+    let detail_data = data_from_body(&to_bytes(detail.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(detail_data["title"], "Sun Dance");
+    assert_eq!(detail_data["songs"].as_array().unwrap().len(), 2);
+    // 按 track_no 升序排列：Track 1 在前、Track 2 在后
+    assert_eq!(detail_data["songs"][0]["title"], "Track 1");
+    assert_eq!(detail_data["songs"][1]["title"], "Track 2");
+
+    let missing = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/albums/999999")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}

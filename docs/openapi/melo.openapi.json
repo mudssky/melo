@@ -258,6 +258,43 @@
         }
       }
     },
+    "/api/library/albums/{id}": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询单张专辑详情及其曲目列表。",
+        "description": "# 参数\n- `state`：应用状态\n- `album_id`：专辑 ID\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryAlbumDetailResponse>>, ApiError>`：专辑详情",
+        "operationId": "show_album",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "专辑 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "专辑详情与曲目清单",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryAlbumDetailResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "专辑不存在"
+          }
+        }
+      }
+    },
     "/api/library/artists": {
       "get": {
         "tags": [
@@ -4973,6 +5010,89 @@
           }
         }
       },
+      "ApiResponse_LibraryAlbumDetailResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "单张专辑详情响应。",
+            "required": [
+              "id",
+              "title",
+              "song_count",
+              "songs"
+            ],
+            "properties": {
+              "artist": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "专辑艺人。"
+              },
+              "cover_song_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "代表封面曲目 ID。"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "专辑 ID。"
+              },
+              "latest_added_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "专辑内最新加入时间（RFC3339）。"
+              },
+              "song_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "曲目数。",
+                "minimum": 0
+              },
+              "songs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/LibrarySongSummary"
+                },
+                "description": "按碟号/曲目号排好的曲目清单。"
+              },
+              "title": {
+                "type": "string",
+                "description": "标题。"
+              },
+              "year": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "年份。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_LibraryArtworkResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -7328,10 +7448,38 @@
                 "title"
               ],
               "properties": {
+                "artist": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "专辑艺人（优先专辑艺人标签，缺失回退首曲艺人）。"
+                },
+                "cover_song_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "代表封面曲目 ID（用于前端直接加载 `/api/library/songs/{id}/artwork`）。"
+                },
                 "id": {
                   "type": "integer",
                   "format": "int64",
                   "description": "专辑 ID。"
+                },
+                "latest_added_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "专辑内最新加入时间（RFC3339）。"
+                },
+                "song_count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "曲目数。",
+                  "minimum": 0
                 },
                 "title": {
                   "type": "string",
@@ -8791,6 +8939,70 @@
           }
         }
       },
+      "LibraryAlbumDetailResponse": {
+        "type": "object",
+        "description": "单张专辑详情响应。",
+        "required": [
+          "id",
+          "title",
+          "song_count",
+          "songs"
+        ],
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑艺人。"
+          },
+          "cover_song_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "代表封面曲目 ID。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "专辑 ID。"
+          },
+          "latest_added_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑内最新加入时间（RFC3339）。"
+          },
+          "song_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "曲目数。",
+            "minimum": 0
+          },
+          "songs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibrarySongSummary"
+            },
+            "description": "按碟号/曲目号排好的曲目清单。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "年份。"
+          }
+        }
+      },
       "LibraryAlbumItem": {
         "type": "object",
         "description": "专辑摘要。",
@@ -8799,10 +9011,38 @@
           "title"
         ],
         "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑艺人（优先专辑艺人标签，缺失回退首曲艺人）。"
+          },
+          "cover_song_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "代表封面曲目 ID（用于前端直接加载 `/api/library/songs/{id}/artwork`）。"
+          },
           "id": {
             "type": "integer",
             "format": "int64",
             "description": "专辑 ID。"
+          },
+          "latest_added_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑内最新加入时间（RFC3339）。"
+          },
+          "song_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "曲目数。",
+            "minimum": 0
           },
           "title": {
             "type": "string",
