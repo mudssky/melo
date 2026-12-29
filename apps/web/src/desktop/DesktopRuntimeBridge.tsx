@@ -6,16 +6,21 @@ import {
   getApiBaseUrl,
   isTauriDesktop,
   setApiBaseUrl,
+  setApiToken,
   unwrapApiData,
 } from '../api/client'
 import { usePlayerStore } from '../features/player/playerStore'
 import {
   dispatchDesktopMediaAction,
+  flushDesktopOfflinePlayEvents,
   getDesktopDaemonBaseUrl,
+  getDesktopOfflineCacheSummary,
+  getDesktopPrefs,
   subscribeDesktopFilesDropped,
   subscribeDesktopMediaActions,
   syncDesktopMediaMetadata,
 } from './bridge'
+import { useDesktopOfflineStore } from './offlineStore'
 
 interface DesktopRuntimeBridgeProps {
   onNotify: (msg: string) => void
@@ -23,7 +28,8 @@ interface DesktopRuntimeBridgeProps {
 
 /**
  * 桌面端运行态无界面桥接器（仅在 Tauri 容器内生效，Web 浏览器零开销）：
- * - 启动时若未手动指定远端地址，自动绑定本机 sidecar daemon 地址；
+ * - 启动时按 `desktop.json` 恢复「本机独立模式」或「远端自托管 Profile」连接配置；
+ * - 远端模式下周期性探活 `/api/health`，断网自动进入「离线只读听歌模式」，重连自动幂等补报离线播放事件；
  * - 监听托盘菜单 / 全局媒体快捷键 / OS 媒体控制中心动作并驱动播放器；
  * - 监听原生文件/文件夹拖拽，自动调用 `/api/open` 打开并入列；
  * - 将当前曲目元信息与播放状态同步至 OS 媒体控制中心（SMTC / MPRIS / Now Playing）。
@@ -45,19 +51,53 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
   const durationSeconds = usePlayerStore((s) => s.durationSeconds)
   const positionSeconds = usePlayerStore((s) => s.positionSeconds)
 
+  const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
+  const activeProfileId = useDesktopOfflineStore((s) => s.activeProfileId)
+
   const currentTrack =
     currentIndex >= 0 && currentIndex < tracks.length
       ? tracks[currentIndex]
       : null
 
-  // 1. 启动时自动对齐本机 sidecar baseUrl，并绑定媒体动作与拖拽事件
+  // 1. 启动时恢复 Profile / sidecar 连接，并绑定媒体动作与拖拽事件
   useEffect(() => {
     if (!isTauriDesktop()) return
     let disposed = false
     const cleanups: Array<() => void> = []
 
     void (async () => {
-      if (!getApiBaseUrl()) {
+      const prefs = await getDesktopPrefs()
+      if (!disposed && prefs) {
+        const offlineStore = useDesktopOfflineStore.getState()
+        if (prefs.connection_mode === 'remote' && prefs.active_profile_id) {
+          const active = prefs.remote_profiles.find(
+            (p) => p.id === prefs.active_profile_id,
+          )
+          if (active) {
+            setApiBaseUrl(active.base_url)
+            setApiToken(active.token)
+            offlineStore.setConnectionContext({
+              connectionMode: 'remote',
+              activeProfileId: active.id,
+              activeProfileName: active.name,
+            })
+            void queryClient.invalidateQueries()
+          }
+        } else {
+          offlineStore.setConnectionContext({
+            connectionMode: 'local',
+            activeProfileId: null,
+            activeProfileName: null,
+          })
+          if (!getApiBaseUrl()) {
+            const localUrl = await getDesktopDaemonBaseUrl()
+            if (!disposed && localUrl) {
+              setApiBaseUrl(localUrl)
+              void queryClient.invalidateQueries()
+            }
+          }
+        }
+      } else if (!getApiBaseUrl()) {
         const localUrl = await getDesktopDaemonBaseUrl()
         if (!disposed && localUrl) {
           setApiBaseUrl(localUrl)
@@ -115,7 +155,82 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
     }
   }, [queryClient])
 
-  // 2. 曲目或播放态变化时同步 OS 媒体控制中心元信息
+  // 2. 远端模式连通性探活、离线只读降级与重连自动幂等补报离线播放事件
+  useEffect(() => {
+    if (!isTauriDesktop() || connectionMode !== 'remote' || !activeProfileId) {
+      return
+    }
+    let disposed = false
+
+    const probeAndSync = async () => {
+      const base = getApiBaseUrl()
+      if (!base) return
+      let reachable = false
+      try {
+        const controller = new AbortController()
+        const timer = window.setTimeout(() => controller.abort(), 3500)
+        const resp = await fetch(`${base}/api/health`, {
+          method: 'GET',
+          signal: controller.signal,
+        })
+        window.clearTimeout(timer)
+        reachable = resp.ok
+      } catch {
+        reachable = false
+      }
+      if (disposed) return
+
+      const store = useDesktopOfflineStore.getState()
+      const wasOffline = store.offlineMode
+      store.setOfflineMode(!reachable)
+
+      const summary = await getDesktopOfflineCacheSummary(activeProfileId)
+      if (!disposed && summary) {
+        store.setPendingPlayEventsCount(summary.pending_play_events)
+        if (reachable && summary.pending_play_events > 0) {
+          try {
+            const flushed = await flushDesktopOfflinePlayEvents(activeProfileId)
+            if (!disposed && flushed) {
+              store.setPendingPlayEventsCount(flushed.remaining)
+              if (flushed.accepted > 0) {
+                notifyRef.current(
+                  `✓ 远端已恢复连接，已自动补报 ${flushed.accepted} 条离线听歌记录`,
+                )
+              }
+            }
+          } catch {
+            // 补报失败保留队列，下次探测再自动重试
+          }
+        }
+      }
+
+      if (!wasOffline && !reachable) {
+        notifyRef.current('远端服务端暂不可达，已自动切换为离线只读听歌模式')
+      } else if (wasOffline && reachable) {
+        void queryClient.invalidateQueries()
+      }
+    }
+
+    void probeAndSync()
+    const interval = window.setInterval(() => {
+      void probeAndSync()
+    }, 20_000)
+    const onOnline = () => void probeAndSync()
+    const onOffline = () => {
+      useDesktopOfflineStore.getState().setOfflineMode(true)
+    }
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+
+    return () => {
+      disposed = true
+      window.clearInterval(interval)
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [activeProfileId, connectionMode, queryClient])
+
+  // 3. 曲目或播放态变化时同步 OS 媒体控制中心元信息
   const positionBucket = Math.floor(positionSeconds / 5)
   useEffect(() => {
     if (!isTauriDesktop()) return

@@ -102,6 +102,7 @@ async fn song_stats_tracks_plays_completed_device_nickname_and_audio_hash_contin
     service
         .record_play_event(RecordPlayEventInput {
             event_id: None,
+            client_event_id: None,
             song_id: song_v1,
             context_kind: Some("playlist".to_string()),
             context_key: Some("playlist:通勤歌单".to_string()),
@@ -126,6 +127,7 @@ async fn song_stats_tracks_plays_completed_device_nickname_and_audio_hash_contin
     service
         .record_play_event(RecordPlayEventInput {
             event_id: None,
+            client_event_id: None,
             song_id: song_v1,
             context_kind: Some("playlist".to_string()),
             context_key: Some("playlist:通勤歌单".to_string()),
@@ -150,6 +152,7 @@ async fn song_stats_tracks_plays_completed_device_nickname_and_audio_hash_contin
     let first_heartbeat = service
         .record_play_event(RecordPlayEventInput {
             event_id: None,
+            client_event_id: None,
             song_id: song_v1,
             context_kind: Some("album".to_string()),
             context_key: Some("album:1".to_string()),
@@ -176,6 +179,7 @@ async fn song_stats_tracks_plays_completed_device_nickname_and_audio_hash_contin
     let mid_heartbeat = service
         .record_play_event(RecordPlayEventInput {
             event_id: Some(first_heartbeat.id),
+            client_event_id: None,
             song_id: song_v1,
             context_kind: Some("album".to_string()),
             context_key: Some("album:1".to_string()),
@@ -202,6 +206,7 @@ async fn song_stats_tracks_plays_completed_device_nickname_and_audio_hash_contin
     let finalized = service
         .record_play_event(RecordPlayEventInput {
             event_id: Some(first_heartbeat.id),
+            client_event_id: None,
             song_id: song_v1,
             context_kind: Some("album".to_string()),
             context_key: Some("album:1".to_string()),

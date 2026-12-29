@@ -4183,6 +4183,43 @@
         ]
       }
     },
+    "/api/stats/play-events/batch": {
+      "post": {
+        "tags": [
+          "crate::api::stats"
+        ],
+        "summary": "批量幂等补报桌面端离线播放事件（按 `client_event_id` 去重，支持 `audio_hash` 兜底匹配曲目）。",
+        "description": "# 参数\n- `state`：应用状态\n- `payload`：离线播放事件批次\n\n# 返回值\n- `Result<Json<ApiResponse<BatchRecordPlayEventsResponse>>, ApiError>`：批量入库结果与已确认事件 ID",
+        "operationId": "stats_record_play_events_batch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRecordPlayEventsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "批量补报完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchRecordPlayEventsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/stats/songs/{id}": {
       "get": {
         "tags": [
@@ -5233,6 +5270,59 @@
                   "type": "string"
                 },
                 "description": "已固定或被排除而跳过的目录名列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_BatchRecordPlayEventsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "批量离线播放事件补报响应。",
+            "required": [
+              "accepted",
+              "duplicates",
+              "skipped",
+              "acknowledged_client_event_ids"
+            ],
+            "properties": {
+              "accepted": {
+                "type": "integer",
+                "description": "本次新落库的条数。",
+                "minimum": 0
+              },
+              "acknowledged_client_event_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "已确认可从客户端本地队列移除的 `client_event_id` 列表（包含新落库、重复及无效条目）。"
+              },
+              "duplicates": {
+                "type": "integer",
+                "description": "已存在相同 `client_event_id` 幂等跳过的条数。",
+                "minimum": 0
+              },
+              "skipped": {
+                "type": "integer",
+                "description": "找不到对应曲目或时长过短被忽略的条数。",
+                "minimum": 0
               }
             }
           },
@@ -6582,6 +6672,13 @@
               "lyrics_source_kind"
             ],
             "properties": {
+              "audio_hash": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。"
+              },
               "bitrate": {
                 "type": [
                   "integer",
@@ -10216,6 +10313,136 @@
           }
         }
       },
+      "BatchOfflinePlayEventItem": {
+        "type": "object",
+        "description": "桌面端离线播放单条补报入参（支持 `song_id` 或稳定 `audio_hash` 解析）。",
+        "required": [
+          "client_event_id",
+          "listened_seconds"
+        ],
+        "properties": {
+          "audio_hash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选音频内容哈希（`song_id` 缺失或曲库搬迁重扫后兜底匹配）。"
+          },
+          "client_event_id": {
+            "type": "string",
+            "description": "客户端生成的唯一幂等键（UUID，必填）。"
+          },
+          "client_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "客户端类型（默认 `tauri`）。"
+          },
+          "context_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "播放来源稳定键。"
+          },
+          "context_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "播放来源类型。"
+          },
+          "context_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "播放来源展示文案。"
+          },
+          "device_default_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "默认设备名。"
+          },
+          "device_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "客户端设备唯一 ID。"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "结束播放时间（UTC RFC3339）。"
+          },
+          "listened_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "本次实际收听秒数。"
+          },
+          "naturally_ended": {
+            "type": "boolean",
+            "description": "是否自然播完。"
+          },
+          "output_target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "出声目标（`daemon` / `browser`）。"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "平台名。"
+          },
+          "song_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选歌曲 ID（优先匹配）。"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "开始播放时间（UTC RFC3339）。"
+          },
+          "stream_quality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "缓存音质档位。"
+          },
+          "track_duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "曲目总时长秒数。"
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "User-Agent。"
+          }
+        }
+      },
       "BatchPinFoldersRequest": {
         "type": "object",
         "description": "批量固定曲库一级子目录为文件夹歌单请求。",
@@ -10262,6 +10489,56 @@
               "type": "string"
             },
             "description": "已固定或被排除而跳过的目录名列表。"
+          }
+        }
+      },
+      "BatchRecordPlayEventsRequest": {
+        "type": "object",
+        "description": "批量离线播放事件补报请求体。",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchOfflinePlayEventItem"
+            },
+            "description": "待补报的离线播放流水列表（单次上限 200 条）。"
+          }
+        }
+      },
+      "BatchRecordPlayEventsResponse": {
+        "type": "object",
+        "description": "批量离线播放事件补报响应。",
+        "required": [
+          "accepted",
+          "duplicates",
+          "skipped",
+          "acknowledged_client_event_ids"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "description": "本次新落库的条数。",
+            "minimum": 0
+          },
+          "acknowledged_client_event_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "已确认可从客户端本地队列移除的 `client_event_id` 列表（包含新落库、重复及无效条目）。"
+          },
+          "duplicates": {
+            "type": "integer",
+            "description": "已存在相同 `client_event_id` 幂等跳过的条数。",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "description": "找不到对应曲目或时长过短被忽略的条数。",
+            "minimum": 0
           }
         }
       },
@@ -12140,6 +12417,13 @@
           "lyrics_source_kind"
         ],
         "properties": {
+          "audio_hash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。"
+          },
           "bitrate": {
             "type": [
               "integer",
@@ -14961,6 +15245,13 @@
           "listened_seconds"
         ],
         "properties": {
+          "client_event_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选客户端幂等事件键（UUID）：用于桌面端离线播放事件追加补报，网络重试绝不重复计次。"
+          },
           "client_kind": {
             "type": [
               "string",

@@ -503,6 +503,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::stats::record_play_event),
         )
         .route(
+            "/api/stats/play-events/batch",
+            axum::routing::post(crate::api::stats::record_play_events_batch),
+        )
+        .route(
             "/api/stats/overview",
             axum::routing::get(crate::api::stats::overview),
         )

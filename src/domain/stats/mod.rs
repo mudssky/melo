@@ -127,6 +127,9 @@ pub struct RecordPlayEventInput {
     /// 可选的既有播放事件 ID：用于同一次播放会话在 30 秒达标即时落库后，播完或切歌时原地更新最终收听时长与完播状态，避免重复计次。
     #[serde(default)]
     pub event_id: Option<i64>,
+    /// 可选客户端幂等事件键（UUID）：用于桌面端离线播放事件追加补报，网络重试绝不重复计次。
+    #[serde(default)]
+    pub client_event_id: Option<String>,
     /// 歌曲 ID。
     pub song_id: i64,
     /// 播放来源类型（`library` / `favorites` / `playlist` / `folder` / `album` / `search` / `queue`）。
@@ -160,6 +163,83 @@ pub struct RecordPlayEventInput {
     /// 是否自然播完至曲尾。
     #[serde(default)]
     pub naturally_ended: bool,
+}
+
+/// 桌面端离线播放单条补报入参（支持 `song_id` 或稳定 `audio_hash` 解析）。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct BatchOfflinePlayEventItem {
+    /// 客户端生成的唯一幂等键（UUID，必填）。
+    pub client_event_id: String,
+    /// 可选歌曲 ID（优先匹配）。
+    #[serde(default)]
+    pub song_id: Option<i64>,
+    /// 可选音频内容哈希（`song_id` 缺失或曲库搬迁重扫后兜底匹配）。
+    #[serde(default)]
+    pub audio_hash: Option<String>,
+    /// 播放来源类型。
+    #[serde(default)]
+    pub context_kind: Option<String>,
+    /// 播放来源稳定键。
+    #[serde(default)]
+    pub context_key: Option<String>,
+    /// 播放来源展示文案。
+    #[serde(default)]
+    pub context_label: Option<String>,
+    /// 客户端设备唯一 ID。
+    #[serde(default)]
+    pub device_id: Option<String>,
+    /// 默认设备名。
+    #[serde(default)]
+    pub device_default_name: Option<String>,
+    /// 客户端类型（默认 `tauri`）。
+    #[serde(default)]
+    pub client_kind: Option<String>,
+    /// 平台名。
+    #[serde(default)]
+    pub platform: Option<String>,
+    /// User-Agent。
+    #[serde(default)]
+    pub user_agent: Option<String>,
+    /// 出声目标（`daemon` / `browser`）。
+    #[serde(default)]
+    pub output_target: Option<String>,
+    /// 缓存音质档位。
+    #[serde(default)]
+    pub stream_quality: Option<String>,
+    /// 开始播放时间（UTC RFC3339）。
+    #[serde(default)]
+    pub started_at: Option<String>,
+    /// 结束播放时间（UTC RFC3339）。
+    #[serde(default)]
+    pub ended_at: Option<String>,
+    /// 本次实际收听秒数。
+    pub listened_seconds: f64,
+    /// 曲目总时长秒数。
+    #[serde(default)]
+    pub track_duration_seconds: Option<f64>,
+    /// 是否自然播完。
+    #[serde(default)]
+    pub naturally_ended: bool,
+}
+
+/// 批量离线播放事件补报请求体。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct BatchRecordPlayEventsRequest {
+    /// 待补报的离线播放流水列表（单次上限 200 条）。
+    pub events: Vec<BatchOfflinePlayEventItem>,
+}
+
+/// 批量离线播放事件补报响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct BatchRecordPlayEventsResponse {
+    /// 本次新落库的条数。
+    pub accepted: usize,
+    /// 已存在相同 `client_event_id` 幂等跳过的条数。
+    pub duplicates: usize,
+    /// 找不到对应曲目或时长过短被忽略的条数。
+    pub skipped: usize,
+    /// 已确认可从客户端本地队列移除的 `client_event_id` 列表（包含新落库、重复及无效条目）。
+    pub acknowledged_client_event_ids: Vec<String>,
 }
 
 /// 已落库的一条播放事件记录。
@@ -468,6 +548,13 @@ impl ListeningStatsService {
         }
 
         let pool = self.pool().await?;
+        let client_event_id = sanitize_opt_text(input.client_event_id.as_deref(), 96);
+        if let Some(ref cid) = client_event_id
+            && let Some(existing) = self.find_play_event_by_client_id(&pool, cid).await?
+        {
+            return Ok(existing);
+        }
+
         let song_row = sqlx::query(
             "SELECT s.id, s.title, s.audio_hash, s.duration_seconds,
                     a.name AS artist, al.title AS album
@@ -655,9 +742,9 @@ impl ListeningStatsService {
                     context_kind, context_key, context_label,
                     device_id, device_name_snapshot, output_target, stream_quality,
                     started_at, ended_at, listened_seconds, track_duration_seconds,
-                    completed, skipped, effective_play
+                    completed, skipped, effective_play, client_event_id
                  )
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(input.song_id)
             .bind(&audio_hash)
@@ -678,6 +765,7 @@ impl ListeningStatsService {
             .bind(i64::from(final_classification.completed))
             .bind(i64::from(final_classification.skipped))
             .bind(i64::from(final_classification.effective_play))
+            .bind(&client_event_id)
             .execute(&pool)
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
@@ -711,6 +799,136 @@ impl ListeningStatsService {
             completed: final_classification.completed,
             skipped: final_classification.skipped,
             effective_play: final_classification.effective_play,
+        })
+    }
+
+    /// 按客户端幂等键查询既有播放事件。
+    async fn find_play_event_by_client_id(
+        &self,
+        pool: &SqlitePool,
+        client_event_id: &str,
+    ) -> MeloResult<Option<PlayEventItem>> {
+        let row = sqlx::query(
+            "SELECT e.id, e.song_id, e.song_title, e.song_artist, e.song_album,
+                    e.context_kind, e.context_key, e.context_label,
+                    e.device_id,
+                    COALESCE(NULLIF(TRIM(d.nickname), ''), d.default_name, e.device_name_snapshot) AS device_name,
+                    e.output_target, e.stream_quality,
+                    e.started_at, e.ended_at, e.listened_seconds, e.track_duration_seconds,
+                    e.completed, e.skipped, e.effective_play
+             FROM play_events e
+             LEFT JOIN client_devices d ON d.device_id = e.device_id
+             WHERE e.client_event_id = ?
+             LIMIT 1",
+        )
+        .bind(client_event_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+        row.as_ref().map(row_to_play_event).transpose()
+    }
+
+    /// 批量幂等补报桌面端离线播放事件流水（支持 `song_id` 或稳定 `audio_hash` 归属）。
+    ///
+    /// # 参数
+    /// - `request`：批量补报请求（单次最多处理 200 条）
+    ///
+    /// # 返回值
+    /// - `MeloResult<BatchRecordPlayEventsResponse>`：新落库/重复/忽略计数及已确认客户端事件 ID 列表
+    pub async fn record_play_events_batch(
+        &self,
+        request: BatchRecordPlayEventsRequest,
+    ) -> MeloResult<BatchRecordPlayEventsResponse> {
+        let pool = self.pool().await?;
+        let mut accepted = 0usize;
+        let mut duplicates = 0usize;
+        let mut skipped = 0usize;
+        let mut acknowledged = Vec::new();
+
+        for item in request.events.into_iter().take(200) {
+            let Some(cid) = sanitize_opt_text(Some(item.client_event_id.as_str()), 96) else {
+                skipped += 1;
+                continue;
+            };
+            if self
+                .find_play_event_by_client_id(&pool, &cid)
+                .await?
+                .is_some()
+            {
+                duplicates += 1;
+                acknowledged.push(cid);
+                continue;
+            }
+
+            let resolved_song_id = if let Some(id) = item.song_id.filter(|v| *v > 0) {
+                let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM songs WHERE id = ?")
+                    .bind(id)
+                    .fetch_optional(&pool)
+                    .await
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                exists
+            } else {
+                None
+            };
+
+            let song_id = match resolved_song_id {
+                Some(id) => Some(id),
+                None => match sanitize_opt_text(item.audio_hash.as_deref(), 128) {
+                    Some(hash) => {
+                        sqlx::query_scalar("SELECT id FROM songs WHERE audio_hash = ? LIMIT 1")
+                            .bind(hash)
+                            .fetch_optional(&pool)
+                            .await
+                            .map_err(|err| MeloError::Message(err.to_string()))?
+                    }
+                    None => None,
+                },
+            };
+
+            let Some(song_id) = song_id else {
+                skipped += 1;
+                acknowledged.push(cid);
+                continue;
+            };
+
+            let single = RecordPlayEventInput {
+                event_id: None,
+                client_event_id: Some(cid.clone()),
+                song_id,
+                context_kind: item.context_kind,
+                context_key: item.context_key,
+                context_label: item.context_label,
+                device_id: item.device_id,
+                device_default_name: item.device_default_name,
+                client_kind: item.client_kind.or_else(|| Some("tauri".to_string())),
+                platform: item.platform,
+                user_agent: item.user_agent,
+                output_target: item.output_target.or_else(|| Some("daemon".to_string())),
+                stream_quality: item.stream_quality,
+                started_at: item.started_at,
+                ended_at: item.ended_at,
+                listened_seconds: item.listened_seconds,
+                track_duration_seconds: item.track_duration_seconds,
+                naturally_ended: item.naturally_ended,
+            };
+
+            match self.record_play_event(single).await {
+                Ok(_) => {
+                    accepted += 1;
+                    acknowledged.push(cid);
+                }
+                Err(_) => {
+                    skipped += 1;
+                    acknowledged.push(cid);
+                }
+            }
+        }
+
+        Ok(BatchRecordPlayEventsResponse {
+            accepted,
+            duplicates,
+            skipped,
+            acknowledged_client_event_ids: acknowledged,
         })
     }
 

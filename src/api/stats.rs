@@ -7,8 +7,9 @@ use crate::api::error::ApiError;
 use crate::api::response::ApiResponse;
 use crate::daemon::app::AppState;
 use crate::domain::stats::{
-    ClientDeviceItem, ContextStatsResponse, ListeningOverviewResponse, PlayEventItem,
-    RecordPlayEventInput, SongStatsResponse, StatsTimeRange, UpsertDeviceInput,
+    BatchRecordPlayEventsRequest, BatchRecordPlayEventsResponse, ClientDeviceItem,
+    ContextStatsResponse, ListeningOverviewResponse, PlayEventItem, RecordPlayEventInput,
+    SongStatsResponse, StatsTimeRange, UpsertDeviceInput,
 };
 
 /// 单曲统计查询参数。
@@ -91,6 +92,36 @@ pub async fn record_play_event(
         .await
         .map_err(|err| ApiError::invalid_request(err.to_string()))?;
     Ok(Json(ApiResponse::ok(item)))
+}
+
+/// 批量幂等补报桌面端离线播放事件（按 `client_event_id` 去重，支持 `audio_hash` 兜底匹配曲目）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `payload`：离线播放事件批次
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<BatchRecordPlayEventsResponse>>, ApiError>`：批量入库结果与已确认事件 ID
+#[utoipa::path(
+    post,
+    path = "/api/stats/play-events/batch",
+    operation_id = "stats_record_play_events_batch",
+    request_body = BatchRecordPlayEventsRequest,
+    responses(
+        (status = 200, description = "批量补报完成", body = ApiResponse<BatchRecordPlayEventsResponse>)
+    ),
+    security(("bearerAuth" = []))
+)]
+pub async fn record_play_events_batch(
+    State(state): State<AppState>,
+    Json(payload): Json<BatchRecordPlayEventsRequest>,
+) -> Result<Json<ApiResponse<BatchRecordPlayEventsResponse>>, ApiError> {
+    let data = state
+        .stats
+        .record_play_events_batch(payload)
+        .await
+        .map_err(|err| ApiError::invalid_request(err.to_string()))?;
+    Ok(Json(ApiResponse::ok(data)))
 }
 
 /// 查询全局听歌画像、排行榜、设备分布与最近播放流水。

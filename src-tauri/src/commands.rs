@@ -1,11 +1,17 @@
 //! 暴露给前端的 `tauri-specta` 强类型 IPC 命令集合。
 
+use std::path::PathBuf;
+
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::config::{DesktopPrefs, DesktopPrefsState};
+use crate::config::{ConnectionMode, DesktopPrefs, DesktopPrefsState, RemoteServerProfile};
 use crate::daemon::{DaemonSidecarStatus, DaemonState};
 use crate::media_controls::{MediaMetadataPayload, OsMediaControlsState};
+use crate::offline_cache::{
+    CacheTrackRequest, OfflineCacheManager, OfflineCacheSummary, OfflineFlushResult,
+    OfflinePlayEvent, OfflineTrackEntry,
+};
 
 /// 返回当前本机 daemon sidecar 的 base URL（供前端本地模式直连）。
 ///
@@ -114,4 +120,232 @@ pub fn desktop_update_media_metadata(
 pub fn desktop_quit_app(app: AppHandle, prefs: State<'_, DesktopPrefsState>) {
     prefs.mark_quitting();
     app.exit(0);
+}
+
+/// 切换桌面端数据源模式（本机独立 vs 远端自托管服务端 Profile）。
+///
+/// # 参数
+/// - `mode`：目标连接模式
+/// - `active_profile_id`：远端模式下的目标 Profile ID
+/// - `prefs`：偏好状态容器
+///
+/// # 返回值
+/// - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+#[tauri::command]
+pub fn desktop_set_connection_mode(
+    mode: ConnectionMode,
+    active_profile_id: Option<String>,
+    prefs: State<'_, DesktopPrefsState>,
+) -> Result<DesktopPrefs, String> {
+    prefs.set_connection_mode(mode, active_profile_id)
+}
+
+/// 新增或更新一个远端 Melo 服务端 Profile（含按设备缓存音质、格式与 Auto LRU 容量上限）。
+///
+/// # 参数
+/// - `profile`：远端档案定义
+/// - `prefs`：偏好状态容器
+///
+/// # 返回值
+/// - `Result<DesktopPrefs, String>`：保存后的完整偏好快照
+#[tauri::command]
+pub fn desktop_upsert_remote_profile(
+    profile: RemoteServerProfile,
+    prefs: State<'_, DesktopPrefsState>,
+) -> Result<DesktopPrefs, String> {
+    prefs.upsert_remote_profile(profile)
+}
+
+/// 删除指定远端 Melo 服务端 Profile。
+///
+/// # 参数
+/// - `profile_id`：待删除 Profile ID
+/// - `prefs`：偏好状态容器
+///
+/// # 返回值
+/// - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+#[tauri::command]
+pub fn desktop_delete_remote_profile(
+    profile_id: String,
+    prefs: State<'_, DesktopPrefsState>,
+) -> Result<DesktopPrefs, String> {
+    prefs.delete_remote_profile(&profile_id)
+}
+
+/// 读取指定远端 Profile 的三件套离线缓存统计摘要与待补报队列条数。
+///
+/// # 参数
+/// - `profile_id`：远端 Profile ID
+/// - `prefs`：偏好状态容器
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `OfflineCacheSummary`：缓存体积与队列统计摘要
+#[tauri::command]
+pub fn desktop_offline_cache_summary(
+    profile_id: String,
+    prefs: State<'_, DesktopPrefsState>,
+    cache: State<'_, OfflineCacheManager>,
+) -> OfflineCacheSummary {
+    let max_bytes = prefs
+        .find_profile(&profile_id)
+        .map(|p| p.max_auto_cache_bytes)
+        .unwrap_or(10 * 1024 * 1024 * 1024);
+    cache.summary(&profile_id, max_bytes)
+}
+
+/// 列出指定远端 Profile 当前所有已缓存的离线曲目。
+///
+/// # 参数
+/// - `profile_id`：远端 Profile ID
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `Vec<OfflineTrackEntry>`：离线曲目清单
+#[tauri::command]
+pub fn desktop_offline_list_tracks(
+    profile_id: String,
+    cache: State<'_, OfflineCacheManager>,
+) -> Vec<OfflineTrackEntry> {
+    cache.list_tracks(&profile_id)
+}
+
+/// 从远端服务端下载单曲三件套（音频、去重封面、歌词）并存入本地缓存池（支持自动缓存或固定离线）。
+///
+/// # 参数
+/// - `req`：目标曲目元信息与固定标记
+/// - `prefs`：偏好状态容器
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `Result<OfflineTrackEntry, String>`：落盘后的缓存条目
+#[tauri::command]
+pub async fn desktop_offline_cache_track(
+    req: CacheTrackRequest,
+    prefs: State<'_, DesktopPrefsState>,
+    cache: State<'_, OfflineCacheManager>,
+) -> Result<OfflineTrackEntry, String> {
+    let profile = prefs
+        .find_profile(&req.profile_id)
+        .ok_or_else(|| format!("remote profile not found: {}", req.profile_id))?;
+    cache.cache_track_from_remote(&profile, &req).await
+}
+
+/// 切换已缓存曲目的「固定离线（Pinned）」保护状态。
+///
+/// # 参数
+/// - `profile_id`：远端 Profile ID
+/// - `cache_key`：缓存键
+/// - `pinned`：是否固定保护
+/// - `prefs`：偏好状态容器
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `Result<OfflineTrackEntry, String>`：更新后的条目
+#[tauri::command]
+pub fn desktop_offline_set_pinned(
+    profile_id: String,
+    cache_key: String,
+    pinned: bool,
+    prefs: State<'_, DesktopPrefsState>,
+    cache: State<'_, OfflineCacheManager>,
+) -> Result<OfflineTrackEntry, String> {
+    let max_bytes = prefs
+        .find_profile(&profile_id)
+        .map(|p| p.max_auto_cache_bytes)
+        .unwrap_or(10 * 1024 * 1024 * 1024);
+    cache.set_track_pinned(&profile_id, &cache_key, pinned, max_bytes)
+}
+
+/// 仅清空「自动边听边缓存区（Auto LRU）」，保留全部「固定离线区（Pinned）」曲目。
+///
+/// # 参数
+/// - `profile_id`：远端 Profile ID
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `Result<u32, String>`：清理掉的自动缓存曲目数
+#[tauri::command]
+pub fn desktop_offline_clear_auto_cache(
+    profile_id: String,
+    cache: State<'_, OfflineCacheManager>,
+) -> Result<u32, String> {
+    cache.clear_auto_cache(&profile_id)
+}
+
+/// 导出离线曲目的可读明文副本（`艺人 - 歌名.<ext>` + 同干名歌词）到用户选定目录。
+///
+/// # 参数
+/// - `profile_id`：远端 Profile ID
+/// - `cache_key`：缓存键
+/// - `target_dir`：目标导出目录
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `Result<String, String>`：导出后的音频绝对路径
+#[tauri::command]
+pub fn desktop_offline_export_track(
+    profile_id: String,
+    cache_key: String,
+    target_dir: String,
+    cache: State<'_, OfflineCacheManager>,
+) -> Result<String, String> {
+    cache.export_readable_copy(&profile_id, &cache_key, &PathBuf::from(target_dir))
+}
+
+/// 在系统文件管理器中显示离线缓存曲目所在目录。
+///
+/// # 参数
+/// - `profile_id`：远端 Profile ID
+/// - `cache_key`：缓存键
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `Result<(), String>`：打开成功返回 `Ok(())`
+#[tauri::command]
+pub fn desktop_offline_reveal_track(
+    profile_id: String,
+    cache_key: String,
+    cache: State<'_, OfflineCacheManager>,
+) -> Result<(), String> {
+    cache.reveal_track_in_file_manager(&profile_id, &cache_key)
+}
+
+/// 将离线听歌事件追加记账到本地队列（自动分配 UUID `client_event_id`）。
+///
+/// # 参数
+/// - `profile_id`：远端 Profile ID
+/// - `event`：离线播放事件详情
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `Result<u32, String>`：入队后当前待补报条数
+#[tauri::command]
+pub fn desktop_offline_enqueue_play_event(
+    profile_id: String,
+    event: OfflinePlayEvent,
+    cache: State<'_, OfflineCacheManager>,
+) -> Result<u32, String> {
+    cache.enqueue_play_event(&profile_id, event)
+}
+
+/// 重连后批量幂等补报指定 Profile 的待同步离线播放事件。
+///
+/// # 参数
+/// - `profile_id`：远端 Profile ID
+/// - `prefs`：偏好状态容器
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `Result<OfflineFlushResult, String>`：补报汇总结果
+#[tauri::command]
+pub async fn desktop_offline_flush_play_events(
+    profile_id: String,
+    prefs: State<'_, DesktopPrefsState>,
+    cache: State<'_, OfflineCacheManager>,
+) -> Result<OfflineFlushResult, String> {
+    let profile = prefs
+        .find_profile(&profile_id)
+        .ok_or_else(|| format!("remote profile not found: {profile_id}"))?;
+    cache.flush_play_events(&profile).await
 }

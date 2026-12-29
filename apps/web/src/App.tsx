@@ -23,6 +23,7 @@ import { BrandMark } from './components/BrandMark'
 import { CommandPalette, type NavSection } from './components/CommandPalette'
 import { PopoverShell } from './components/MotionPrimitives'
 import { DesktopRuntimeBridge } from './desktop/DesktopRuntimeBridge'
+import { useDesktopOfflineStore } from './desktop/offlineStore'
 import { AuthGate } from './features/auth/AuthGate'
 import {
   buildUnifiedPlaylists,
@@ -127,6 +128,11 @@ export function App() {
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
+  const offlineMode = useDesktopOfflineStore((s) => s.offlineMode)
+  const activeProfileName = useDesktopOfflineStore((s) => s.activeProfileName)
+  const pendingOfflineEvents = useDesktopOfflineStore(
+    (s) => s.pendingPlayEventsCount,
+  )
 
   const [section, setSection] = useState<NavSection>(readInitialSection)
   const [activePlaylist, setActivePlaylist] = useState<PlaylistTarget | null>(
@@ -360,6 +366,27 @@ export function App() {
       <div className="flex h-dvh w-screen flex-col overflow-hidden">
         <AudioPlaybackBridge />
         <DesktopRuntimeBridge onNotify={notify} />
+
+        {offlineMode && (
+          <div
+            className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 text-[11px]"
+            style={{
+              background: 'rgba(245, 158, 11, 0.14)',
+              borderColor: 'rgba(245, 158, 11, 0.35)',
+              color: 'var(--text-primary)',
+            }}
+            role="status"
+          >
+            <span className="truncate">
+              离线只读听歌模式 · 远端服务端
+              {activeProfileName ? `（${activeProfileName}）` : ''}
+              暂不可达，写操作已暂停；本机缓存曲目仍可播放
+              {pendingOfflineEvents > 0
+                ? ` · 待补报听歌记录 ${pendingOfflineEvents} 条`
+                : ''}
+            </span>
+          </div>
+        )}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {/* Sidebar（支持展开/图标收起平滑过渡 + 可折叠歌单直达区） */}

@@ -2412,6 +2412,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/play-events/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量幂等补报桌面端离线播放事件（按 `client_event_id` 去重，支持 `audio_hash` 兜底匹配曲目）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `payload`：离线播放事件批次
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<BatchRecordPlayEventsResponse>>, ApiError>`：批量入库结果与已确认事件 ID
+         */
+        post: operations["stats_record_play_events_batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stats/songs/{id}": {
         parameters: {
             query?: never;
@@ -3188,6 +3213,35 @@ export interface components {
                 created: string[];
                 /** @description 已固定或被排除而跳过的目录名列表。 */
                 skipped: string[];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_BatchRecordPlayEventsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 批量离线播放事件补报响应。 */
+            data?: {
+                /** @description 本次新落库的条数。 */
+                accepted: number;
+                /** @description 已确认可从客户端本地队列移除的 `client_event_id` 列表（包含新落库、重复及无效条目）。 */
+                acknowledged_client_event_ids: string[];
+                /** @description 已存在相同 `client_event_id` 幂等跳过的条数。 */
+                duplicates: number;
+                /** @description 找不到对应曲目或时长过短被忽略的条数。 */
+                skipped: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -4006,6 +4060,8 @@ export interface components {
             code: number;
             /** @description 歌曲详情。 */
             data?: {
+                /** @description 音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。 */
+                audio_hash?: string | null;
                 /**
                  * Format: int32
                  * @description 源音频码率（kbps）。
@@ -5990,6 +6046,54 @@ export interface components {
             /** @description 逐文件导入结果。 */
             items: components["schemas"]["BatchImportFileResult"][];
         };
+        /** @description 桌面端离线播放单条补报入参（支持 `song_id` 或稳定 `audio_hash` 解析）。 */
+        BatchOfflinePlayEventItem: {
+            /** @description 可选音频内容哈希（`song_id` 缺失或曲库搬迁重扫后兜底匹配）。 */
+            audio_hash?: string | null;
+            /** @description 客户端生成的唯一幂等键（UUID，必填）。 */
+            client_event_id: string;
+            /** @description 客户端类型（默认 `tauri`）。 */
+            client_kind?: string | null;
+            /** @description 播放来源稳定键。 */
+            context_key?: string | null;
+            /** @description 播放来源类型。 */
+            context_kind?: string | null;
+            /** @description 播放来源展示文案。 */
+            context_label?: string | null;
+            /** @description 默认设备名。 */
+            device_default_name?: string | null;
+            /** @description 客户端设备唯一 ID。 */
+            device_id?: string | null;
+            /** @description 结束播放时间（UTC RFC3339）。 */
+            ended_at?: string | null;
+            /**
+             * Format: double
+             * @description 本次实际收听秒数。
+             */
+            listened_seconds: number;
+            /** @description 是否自然播完。 */
+            naturally_ended?: boolean;
+            /** @description 出声目标（`daemon` / `browser`）。 */
+            output_target?: string | null;
+            /** @description 平台名。 */
+            platform?: string | null;
+            /**
+             * Format: int64
+             * @description 可选歌曲 ID（优先匹配）。
+             */
+            song_id?: number | null;
+            /** @description 开始播放时间（UTC RFC3339）。 */
+            started_at?: string | null;
+            /** @description 缓存音质档位。 */
+            stream_quality?: string | null;
+            /**
+             * Format: double
+             * @description 曲目总时长秒数。
+             */
+            track_duration_seconds?: number | null;
+            /** @description User-Agent。 */
+            user_agent?: string | null;
+        };
         /** @description 批量固定曲库一级子目录为文件夹歌单请求。 */
         BatchPinFoldersRequest: {
             /** @description 需要排除的一级目录名列表（如 `["Others", "TrashSongs"]`）。 */
@@ -6008,6 +6112,22 @@ export interface components {
             created: string[];
             /** @description 已固定或被排除而跳过的目录名列表。 */
             skipped: string[];
+        };
+        /** @description 批量离线播放事件补报请求体。 */
+        BatchRecordPlayEventsRequest: {
+            /** @description 待补报的离线播放流水列表（单次上限 200 条）。 */
+            events: components["schemas"]["BatchOfflinePlayEventItem"][];
+        };
+        /** @description 批量离线播放事件补报响应。 */
+        BatchRecordPlayEventsResponse: {
+            /** @description 本次新落库的条数。 */
+            accepted: number;
+            /** @description 已确认可从客户端本地队列移除的 `client_event_id` 列表（包含新落库、重复及无效条目）。 */
+            acknowledged_client_event_ids: string[];
+            /** @description 已存在相同 `client_event_id` 幂等跳过的条数。 */
+            duplicates: number;
+            /** @description 找不到对应曲目或时长过短被忽略的条数。 */
+            skipped: number;
         };
         /** @description 孤儿 Blob 清理结果。 */
         BlobGcResult: {
@@ -6834,6 +6954,8 @@ export interface components {
         };
         /** @description 歌曲详情。 */
         LibrarySongDetail: {
+            /** @description 音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。 */
+            audio_hash?: string | null;
             /**
              * Format: int32
              * @description 源音频码率（kbps）。
@@ -7968,6 +8090,8 @@ export interface components {
         };
         /** @description 上报单次播放事件的领域入参。 */
         RecordPlayEventInput: {
+            /** @description 可选客户端幂等事件键（UUID）：用于桌面端离线播放事件追加补报，网络重试绝不重复计次。 */
+            client_event_id?: string | null;
             /** @description 客户端类型（`web` / `tauri` / `tui` / `daemon`）。 */
             client_kind?: string | null;
             /** @description 播放来源稳定键（如 `playlist:夏日精选` / `folder:1:Anime` / `album:42`）。 */
@@ -11835,6 +11959,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_PlayEventItem"];
+                };
+            };
+        };
+    };
+    stats_record_play_events_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchRecordPlayEventsRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量补报完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BatchRecordPlayEventsResponse"];
                 };
             };
         };

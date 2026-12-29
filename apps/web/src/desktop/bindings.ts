@@ -82,6 +82,149 @@ export const commands = {
 	 * - 无
 	 */
 	desktopQuitApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("desktop_quit_app", undefined, options),
+	/**
+	 * 切换桌面端数据源模式（本机独立 vs 远端自托管服务端 Profile）。
+	 * 
+	 * # 参数
+	 * - `mode`：目标连接模式
+	 * - `active_profile_id`：远端模式下的目标 Profile ID
+	 * - `prefs`：偏好状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+	 */
+	desktopSetConnectionMode: (mode: ConnectionMode, activeProfileId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPrefs_Serialize>("desktop_set_connection_mode", { mode, activeProfileId }, options),
+	/**
+	 * 新增或更新一个远端 Melo 服务端 Profile（含按设备缓存音质、格式与 Auto LRU 容量上限）。
+	 * 
+	 * # 参数
+	 * - `profile`：远端档案定义
+	 * - `prefs`：偏好状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopPrefs, String>`：保存后的完整偏好快照
+	 */
+	desktopUpsertRemoteProfile: (profile: RemoteServerProfile_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPrefs_Serialize>("desktop_upsert_remote_profile", { profile }, options),
+	/**
+	 * 删除指定远端 Melo 服务端 Profile。
+	 * 
+	 * # 参数
+	 * - `profile_id`：待删除 Profile ID
+	 * - `prefs`：偏好状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+	 */
+	desktopDeleteRemoteProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPrefs_Serialize>("desktop_delete_remote_profile", { profileId }, options),
+	/**
+	 * 读取指定远端 Profile 的三件套离线缓存统计摘要与待补报队列条数。
+	 * 
+	 * # 参数
+	 * - `profile_id`：远端 Profile ID
+	 * - `prefs`：偏好状态容器
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `OfflineCacheSummary`：缓存体积与队列统计摘要
+	 */
+	desktopOfflineCacheSummary: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<OfflineCacheSummary>("desktop_offline_cache_summary", { profileId }, options),
+	/**
+	 * 列出指定远端 Profile 当前所有已缓存的离线曲目。
+	 * 
+	 * # 参数
+	 * - `profile_id`：远端 Profile ID
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `Vec<OfflineTrackEntry>`：离线曲目清单
+	 */
+	desktopOfflineListTracks: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<OfflineTrackEntry_Serialize[]>("desktop_offline_list_tracks", { profileId }, options),
+	/**
+	 * 从远端服务端下载单曲三件套（音频、去重封面、歌词）并存入本地缓存池（支持自动缓存或固定离线）。
+	 * 
+	 * # 参数
+	 * - `req`：目标曲目元信息与固定标记
+	 * - `prefs`：偏好状态容器
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `Result<OfflineTrackEntry, String>`：落盘后的缓存条目
+	 */
+	desktopOfflineCacheTrack: (req: CacheTrackRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OfflineTrackEntry_Serialize>("desktop_offline_cache_track", { req }, options),
+	/**
+	 * 切换已缓存曲目的「固定离线（Pinned）」保护状态。
+	 * 
+	 * # 参数
+	 * - `profile_id`：远端 Profile ID
+	 * - `cache_key`：缓存键
+	 * - `pinned`：是否固定保护
+	 * - `prefs`：偏好状态容器
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `Result<OfflineTrackEntry, String>`：更新后的条目
+	 */
+	desktopOfflineSetPinned: (profileId: string, cacheKey: string, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<OfflineTrackEntry_Serialize>("desktop_offline_set_pinned", { profileId, cacheKey, pinned }, options),
+	/**
+	 * 仅清空「自动边听边缓存区（Auto LRU）」，保留全部「固定离线区（Pinned）」曲目。
+	 * 
+	 * # 参数
+	 * - `profile_id`：远端 Profile ID
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `Result<u32, String>`：清理掉的自动缓存曲目数
+	 */
+	desktopOfflineClearAutoCache: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("desktop_offline_clear_auto_cache", { profileId }, options),
+	/**
+	 * 导出离线曲目的可读明文副本（`艺人 - 歌名.<ext>` + 同干名歌词）到用户选定目录。
+	 * 
+	 * # 参数
+	 * - `profile_id`：远端 Profile ID
+	 * - `cache_key`：缓存键
+	 * - `target_dir`：目标导出目录
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `Result<String, String>`：导出后的音频绝对路径
+	 */
+	desktopOfflineExportTrack: (profileId: string, cacheKey: string, targetDir: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("desktop_offline_export_track", { profileId, cacheKey, targetDir }, options),
+	/**
+	 * 在系统文件管理器中显示离线缓存曲目所在目录。
+	 * 
+	 * # 参数
+	 * - `profile_id`：远端 Profile ID
+	 * - `cache_key`：缓存键
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `Result<(), String>`：打开成功返回 `Ok(())`
+	 */
+	desktopOfflineRevealTrack: (profileId: string, cacheKey: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_offline_reveal_track", { profileId, cacheKey }, options),
+	/**
+	 * 将离线听歌事件追加记账到本地队列（自动分配 UUID `client_event_id`）。
+	 * 
+	 * # 参数
+	 * - `profile_id`：远端 Profile ID
+	 * - `event`：离线播放事件详情
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `Result<u32, String>`：入队后当前待补报条数
+	 */
+	desktopOfflineEnqueuePlayEvent: (profileId: string, event: OfflinePlayEvent_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<number>("desktop_offline_enqueue_play_event", { profileId, event }, options),
+	/**
+	 * 重连后批量幂等补报指定 Profile 的待同步离线播放事件。
+	 * 
+	 * # 参数
+	 * - `profile_id`：远端 Profile ID
+	 * - `prefs`：偏好状态容器
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `Result<OfflineFlushResult, String>`：补报汇总结果
+	 */
+	desktopOfflineFlushPlayEvents: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<OfflineFlushResult>("desktop_offline_flush_play_events", { profileId }, options),
 };
 
 /** Events */
@@ -127,6 +270,60 @@ export const tauriEvents = {
 };
 
 /* Types */
+/**  前端触发单曲缓存/离线固定时传入的曲目元数据。 */
+export type CacheTrackRequest = CacheTrackRequest_Serialize | CacheTrackRequest_Deserialize;
+
+/**  前端触发单曲缓存/离线固定时传入的曲目元数据。 */
+export type CacheTrackRequest_Deserialize = {
+	/**  远端 Profile ID。 */
+	profile_id: string,
+	/**  远端歌曲 ID。 */
+	song_id: number,
+	/**  稳定 `audio_hash`（若旧版服务端未返回，将回退为 `song-{song_id}`）。 */
+	audio_hash?: string | null,
+	/**  曲目标题。 */
+	title: string,
+	/**  艺人名。 */
+	artist: string,
+	/**  专辑名。 */
+	album?: string | null,
+	/**  曲目时长（秒）。 */
+	duration_seconds?: number | null,
+	/**  原始容器扩展名（`Original` 模式用于确定后缀，如 `flac` / `mp3`）。 */
+	source_format?: string | null,
+	/**  是否显式加入固定离线区（true 则不受 Auto LRU 淘汰）。 */
+	pinned: boolean,
+};
+
+/**  前端触发单曲缓存/离线固定时传入的曲目元数据。 */
+export type CacheTrackRequest_Serialize = {
+	/**  远端 Profile ID。 */
+	profile_id: string,
+	/**  远端歌曲 ID。 */
+	song_id: number,
+	/**  稳定 `audio_hash`（若旧版服务端未返回，将回退为 `song-{song_id}`）。 */
+	audio_hash: string | null,
+	/**  曲目标题。 */
+	title: string,
+	/**  艺人名。 */
+	artist: string,
+	/**  专辑名。 */
+	album: string | null,
+	/**  曲目时长（秒）。 */
+	duration_seconds: number | null,
+	/**  原始容器扩展名（`Original` 模式用于确定后缀，如 `flac` / `mp3`）。 */
+	source_format: string | null,
+	/**  是否显式加入固定离线区（true 则不受 Auto LRU 淘汰）。 */
+	pinned: boolean,
+};
+
+/**  桌面端当前运行模式：本机独立模式 vs 远端自托管服务端（Online-First + 离线只读兜底）。 */
+export type ConnectionMode = 
+/**  仅连接本机内置 sidecar daemon，与远端服务端无关。 */
+"local" | 
+/**  连接选定的远端 Melo 服务端 Profile（本地缓存池独立隔离）。 */
+"remote";
+
 /**  供前端强类型读取的本机 daemon sidecar 运行状态快照。 */
 export type DaemonSidecarStatus = {
 	/**  当前本机 daemon 基础地址（如 `http://127.0.0.1:38123`）。 */
@@ -161,12 +358,24 @@ export type DesktopPrefs = DesktopPrefs_Serialize | DesktopPrefs_Deserialize;
 export type DesktopPrefs_Deserialize = {
 	/**  点击主窗口关闭按钮（`×`）时是否最小化到系统托盘继续后台播放（默认 true）。 */
 	close_to_tray?: boolean,
+	/**  当前数据源连接模式（本机独立 vs 远端服务端）。 */
+	connection_mode?: ConnectionMode,
+	/**  远端模式下当前激活的 Profile ID。 */
+	active_profile_id?: string | null,
+	/**  已保存的远端 Melo 服务端 Profile 列表。 */
+	remote_profiles?: RemoteServerProfile_Deserialize[],
 };
 
 /**  桌面端壳体持久化偏好。 */
 export type DesktopPrefs_Serialize = {
 	/**  点击主窗口关闭按钮（`×`）时是否最小化到系统托盘继续后台播放（默认 true）。 */
 	close_to_tray: boolean,
+	/**  当前数据源连接模式（本机独立 vs 远端服务端）。 */
+	connection_mode: ConnectionMode,
+	/**  远端模式下当前激活的 Profile ID。 */
+	active_profile_id: string | null,
+	/**  已保存的远端 Melo 服务端 Profile 列表。 */
+	remote_profiles: RemoteServerProfile_Serialize[],
 };
 
 /**  前端同步至 OS 媒体中心的当前曲目与播放状态。 */
@@ -206,6 +415,239 @@ export type MediaMetadataPayload_Serialize = {
 	position_seconds: number | null,
 	/**  曲目总时长（秒）。 */
 	duration_seconds: number | null,
+};
+
+/**  桌面端离线音频缓存目标封装格式。 */
+export type OfflineCacheFormat = 
+/**  保留原文件编码封装（FLAC / WAV / MP3 等）。 */
+"original" | 
+/**  256k / 192k AAC（`.m4a` + faststart，macOS 省空间且跨播放器 100% 明文可读）。 */
+"m4a";
+
+/**  桌面端离线音频缓存音质档位（按设备独立配置）。 */
+export type OfflineCacheQuality = "original" | "high" | "balanced" | "saver";
+
+/**  单个远端 Profile 离线缓存池统计摘要。 */
+export type OfflineCacheSummary = {
+	/**  Profile ID。 */
+	profile_id: string,
+	/**  缓存池绝对路径。 */
+	cache_dir: string,
+	/**  已缓存曲目总数。 */
+	total_tracks: number,
+	/**  固定离线曲目数。 */
+	pinned_tracks: number,
+	/**  自动边听边缓存曲目数。 */
+	auto_tracks: number,
+	/**  自动缓存池已用字节数。 */
+	auto_bytes: number,
+	/**  固定离线池已用字节数。 */
+	pinned_bytes: number,
+	/**  去重封面总字节数。 */
+	artwork_bytes: number,
+	/**  独立歌词总字节数。 */
+	lyrics_bytes: number,
+	/**  当前配置的 Auto LRU 上限字节数。 */
+	max_auto_cache_bytes: number,
+	/**  待补报离线播放事件条数。 */
+	pending_play_events: number,
+};
+
+/**  离线播放事件批量补报执行结果。 */
+export type OfflineFlushResult = {
+	/**  服务端本次新落库条数。 */
+	accepted: number,
+	/**  幂等去重跳过条数。 */
+	duplicates: number,
+	/**  服务端忽略的无效条数。 */
+	skipped: number,
+	/**  本地队列剩余待补报条数。 */
+	remaining: number,
+};
+
+/**  离线期间本地追加记账、待重连幂等补报的单条播放事件。 */
+export type OfflinePlayEvent = OfflinePlayEvent_Serialize | OfflinePlayEvent_Deserialize;
+
+/**  离线期间本地追加记账、待重连幂等补报的单条播放事件。 */
+export type OfflinePlayEvent_Deserialize = {
+	/**  客户端生成的唯一幂等键（UUID），服务端按 `play_events.client_event_id` 去重。 */
+	client_event_id: string,
+	/**  远端曲目 ID（可选）。 */
+	song_id?: number | null,
+	/**  音频内容哈希（远端搬迁重扫后兜底匹配）。 */
+	audio_hash?: string | null,
+	/**  播放来源类型。 */
+	context_kind?: string | null,
+	/**  播放来源键。 */
+	context_key?: string | null,
+	/**  播放来源展示文案。 */
+	context_label?: string | null,
+	/**  设备 ID。 */
+	device_id?: string | null,
+	/**  默认设备名。 */
+	device_default_name?: string | null,
+	/**  平台名。 */
+	platform?: string | null,
+	/**  缓存音质档位。 */
+	stream_quality?: string | null,
+	/**  开始播放时间（UTC RFC3339）。 */
+	started_at?: string | null,
+	/**  结束播放时间（UTC RFC3339）。 */
+	ended_at?: string | null,
+	/**  本次实际收听秒数。 */
+	listened_seconds: number | null,
+	/**  曲目总时长秒数。 */
+	track_duration_seconds?: number | null,
+	/**  是否自然播完。 */
+	naturally_ended: boolean,
+};
+
+/**  离线期间本地追加记账、待重连幂等补报的单条播放事件。 */
+export type OfflinePlayEvent_Serialize = {
+	/**  客户端生成的唯一幂等键（UUID），服务端按 `play_events.client_event_id` 去重。 */
+	client_event_id: string,
+	/**  远端曲目 ID（可选）。 */
+	song_id: number | null,
+	/**  音频内容哈希（远端搬迁重扫后兜底匹配）。 */
+	audio_hash: string | null,
+	/**  播放来源类型。 */
+	context_kind: string | null,
+	/**  播放来源键。 */
+	context_key: string | null,
+	/**  播放来源展示文案。 */
+	context_label: string | null,
+	/**  设备 ID。 */
+	device_id: string | null,
+	/**  默认设备名。 */
+	device_default_name: string | null,
+	/**  平台名。 */
+	platform: string | null,
+	/**  缓存音质档位。 */
+	stream_quality: string | null,
+	/**  开始播放时间（UTC RFC3339）。 */
+	started_at: string | null,
+	/**  结束播放时间（UTC RFC3339）。 */
+	ended_at: string | null,
+	/**  本次实际收听秒数。 */
+	listened_seconds: number | null,
+	/**  曲目总时长秒数。 */
+	track_duration_seconds: number | null,
+	/**  是否自然播完。 */
+	naturally_ended: boolean,
+};
+
+/**  离线缓存池中记录的一首已缓存曲目条目。 */
+export type OfflineTrackEntry = OfflineTrackEntry_Serialize | OfflineTrackEntry_Deserialize;
+
+/**  离线缓存池中记录的一首已缓存曲目条目。 */
+export type OfflineTrackEntry_Deserialize = {
+	/**  稳定缓存键：`<audio_hash>_<quality>_<format>`（远端搬迁目录或重命名仍 100% 命中）。 */
+	cache_key: string,
+	/**  远端曲目 ID（重连后用于详情关联）。 */
+	song_id: number,
+	/**  稳定音频内容哈希。 */
+	audio_hash: string,
+	/**  曲目标题。 */
+	title: string,
+	/**  艺人名。 */
+	artist: string,
+	/**  专辑名。 */
+	album?: string | null,
+	/**  曲目时长（秒）。 */
+	duration_seconds?: number | null,
+	/**  缓存音质档位。 */
+	quality: OfflineCacheQuality,
+	/**  缓存封装格式。 */
+	format: OfflineCacheFormat,
+	/**  音频文件相对 `profiles/<id>/` 的路径（如 `audio/<key>.m4a`）。 */
+	audio_rel_path: string,
+	/**  音频文件大小（字节）。 */
+	audio_bytes: number,
+	/**  可选去重封面相对路径（如 `artwork/<sha256>.jpg`）。 */
+	artwork_rel_path?: string | null,
+	/**  可选歌词相对路径（如 `lyrics/<audio_hash>.lrc`）。 */
+	lyrics_rel_path?: string | null,
+	/**  是否属于「显式固定离线区」（受保护，绝不被 Auto LRU 淘汰）。 */
+	pinned: boolean,
+	/**  最近访问时间戳（毫秒，供 Auto LRU 淘汰排序）。 */
+	last_accessed_ms: number,
+	/**  缓存落盘时间戳（毫秒）。 */
+	cached_at_ms: number,
+};
+
+/**  离线缓存池中记录的一首已缓存曲目条目。 */
+export type OfflineTrackEntry_Serialize = {
+	/**  稳定缓存键：`<audio_hash>_<quality>_<format>`（远端搬迁目录或重命名仍 100% 命中）。 */
+	cache_key: string,
+	/**  远端曲目 ID（重连后用于详情关联）。 */
+	song_id: number,
+	/**  稳定音频内容哈希。 */
+	audio_hash: string,
+	/**  曲目标题。 */
+	title: string,
+	/**  艺人名。 */
+	artist: string,
+	/**  专辑名。 */
+	album: string | null,
+	/**  曲目时长（秒）。 */
+	duration_seconds: number | null,
+	/**  缓存音质档位。 */
+	quality: OfflineCacheQuality,
+	/**  缓存封装格式。 */
+	format: OfflineCacheFormat,
+	/**  音频文件相对 `profiles/<id>/` 的路径（如 `audio/<key>.m4a`）。 */
+	audio_rel_path: string,
+	/**  音频文件大小（字节）。 */
+	audio_bytes: number,
+	/**  可选去重封面相对路径（如 `artwork/<sha256>.jpg`）。 */
+	artwork_rel_path: string | null,
+	/**  可选歌词相对路径（如 `lyrics/<audio_hash>.lrc`）。 */
+	lyrics_rel_path: string | null,
+	/**  是否属于「显式固定离线区」（受保护，绝不被 Auto LRU 淘汰）。 */
+	pinned: boolean,
+	/**  最近访问时间戳（毫秒，供 Auto LRU 淘汰排序）。 */
+	last_accessed_ms: number,
+	/**  缓存落盘时间戳（毫秒）。 */
+	cached_at_ms: number,
+};
+
+/**  单个远端自托管 Melo 服务端档案（Profile）。 */
+export type RemoteServerProfile = RemoteServerProfile_Serialize | RemoteServerProfile_Deserialize;
+
+/**  单个远端自托管 Melo 服务端档案（Profile）。 */
+export type RemoteServerProfile_Deserialize = {
+	/**  稳定 Profile ID（用作缓存子目录 `<cache>/profiles/<id>/`）。 */
+	id?: string,
+	/**  展示名称（如 `ser8 家庭曲库`）。 */
+	name?: string,
+	/**  服务端基础地址（如 `http://melo.internal`）。 */
+	base_url?: string,
+	/**  单 Bearer Token（保存在本机用户配置目录，绝不写入日志）。 */
+	token?: string,
+	/**  边听边缓存与离线下载默认音质档位。 */
+	cache_quality?: OfflineCacheQuality,
+	/**  缓存目标封装格式。 */
+	cache_format?: OfflineCacheFormat,
+	/**  自动边听边缓存池（Auto LRU）字节上限；固定离线区不受此上限淘汰。 */
+	max_auto_cache_bytes?: number,
+};
+
+/**  单个远端自托管 Melo 服务端档案（Profile）。 */
+export type RemoteServerProfile_Serialize = {
+	/**  稳定 Profile ID（用作缓存子目录 `<cache>/profiles/<id>/`）。 */
+	id: string,
+	/**  展示名称（如 `ser8 家庭曲库`）。 */
+	name: string,
+	/**  服务端基础地址（如 `http://melo.internal`）。 */
+	base_url: string,
+	/**  单 Bearer Token（保存在本机用户配置目录，绝不写入日志）。 */
+	token: string,
+	/**  边听边缓存与离线下载默认音质档位。 */
+	cache_quality: OfflineCacheQuality,
+	/**  缓存目标封装格式。 */
+	cache_format: OfflineCacheFormat,
+	/**  自动边听边缓存池（Auto LRU）字节上限；固定离线区不受此上限淘汰。 */
+	max_auto_cache_bytes: number,
 };
 
 /* Tauri Specta runtime */

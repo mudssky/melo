@@ -172,6 +172,9 @@ pub struct ViewPreferencesResponse {
 pub struct LibrarySongDetail {
     /// 歌曲 ID。
     pub id: i64,
+    /// 音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_hash: Option<String>,
     /// 标题。
     pub title: String,
     /// 文件路径。
@@ -616,6 +619,7 @@ pub async fn show_song(
 
     Ok(Json(ApiResponse::ok(LibrarySongDetail {
         id: record.song_id,
+        audio_hash: record.audio_hash,
         title: record.title,
         path: record.path,
         duration_seconds: record.duration_seconds,

@@ -6,6 +6,7 @@ pub mod config;
 pub mod daemon;
 pub mod events;
 pub mod media_controls;
+pub mod offline_cache;
 pub mod shortcuts;
 pub mod tray;
 
@@ -19,6 +20,7 @@ use crate::config::DesktopPrefsState;
 use crate::daemon::{DaemonState, start_daemon_sidecar, stop_daemon_sidecar};
 use crate::events::{DesktopFilesDroppedEvent, DesktopMediaActionEvent};
 use crate::media_controls::OsMediaControlsState;
+use crate::offline_cache::OfflineCacheManager;
 
 /// 构造 `tauri-specta` 强类型命令与事件注册器（运行期与 TypeScript 绑定导出共用同一真源）。
 ///
@@ -37,6 +39,18 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_pick_music_folder,
             commands::desktop_update_media_metadata,
             commands::desktop_quit_app,
+            commands::desktop_set_connection_mode,
+            commands::desktop_upsert_remote_profile,
+            commands::desktop_delete_remote_profile,
+            commands::desktop_offline_cache_summary,
+            commands::desktop_offline_list_tracks,
+            commands::desktop_offline_cache_track,
+            commands::desktop_offline_set_pinned,
+            commands::desktop_offline_clear_auto_cache,
+            commands::desktop_offline_export_track,
+            commands::desktop_offline_reveal_track,
+            commands::desktop_offline_enqueue_play_event,
+            commands::desktop_offline_flush_play_events,
         ])
         .events(collect_events![
             DesktopMediaActionEvent,
@@ -58,6 +72,7 @@ pub fn run() {
     let daemon_state = DaemonState::new();
     let prefs_state = DesktopPrefsState::load_default();
     let media_controls_state = OsMediaControlsState::new();
+    let offline_cache_state = OfflineCacheManager::new_default();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -66,6 +81,7 @@ pub fn run() {
         .manage(daemon_state)
         .manage(prefs_state)
         .manage(media_controls_state)
+        .manage(offline_cache_state)
         .invoke_handler(specta_builder.invoke_handler())
         .setup(move |app| {
             specta_builder

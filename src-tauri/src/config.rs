@@ -1,4 +1,4 @@
-//! 桌面端本机壳体偏好设置（独立于 daemon 音乐库配置，保存在用户配置目录 `desktop.json`）。
+//! 桌面端本机壳体偏好设置与远端服务端 Profile 管理（保存在 `<config_dir>/melo/desktop.json`）。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,18 +10,119 @@ use specta::Type;
 #[cfg(test)]
 mod tests;
 
+/// 桌面端当前运行模式：本机独立模式 vs 远端自托管服务端（Online-First + 离线只读兜底）。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionMode {
+    /// 仅连接本机内置 sidecar daemon，与远端服务端无关。
+    #[default]
+    Local,
+    /// 连接选定的远端 Melo 服务端 Profile（本地缓存池独立隔离）。
+    Remote,
+}
+
+/// 桌面端离线音频缓存音质档位（按设备独立配置）。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum OfflineCacheQuality {
+    Original,
+    High,
+    Balanced,
+    Saver,
+}
+
+/// 桌面端离线音频缓存目标封装格式。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum OfflineCacheFormat {
+    /// 保留原文件编码封装（FLAC / WAV / MP3 等）。
+    Original,
+    /// 256k / 192k AAC（`.m4a` + faststart，macOS 省空间且跨播放器 100% 明文可读）。
+    M4a,
+}
+
+/// 单个远端自托管 Melo 服务端档案（Profile）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Type)]
+#[serde(default)]
+pub struct RemoteServerProfile {
+    /// 稳定 Profile ID（用作缓存子目录 `<cache>/profiles/<id>/`）。
+    pub id: String,
+    /// 展示名称（如 `ser8 家庭曲库`）。
+    pub name: String,
+    /// 服务端基础地址（如 `http://melo.internal`）。
+    pub base_url: String,
+    /// 单 Bearer Token（保存在本机用户配置目录，绝不写入日志）。
+    pub token: String,
+    /// 边听边缓存与离线下载默认音质档位。
+    pub cache_quality: OfflineCacheQuality,
+    /// 缓存目标封装格式。
+    pub cache_format: OfflineCacheFormat,
+    /// 自动边听边缓存池（Auto LRU）字节上限；固定离线区不受此上限淘汰。
+    #[specta(type = specta_typescript::Number)]
+    pub max_auto_cache_bytes: u64,
+}
+
+impl Default for RemoteServerProfile {
+    fn default() -> Self {
+        let (quality, format, max_bytes) = device_default_cache_policy();
+        Self {
+            id: String::new(),
+            name: String::new(),
+            base_url: String::new(),
+            token: String::new(),
+            cache_quality: quality,
+            cache_format: format,
+            max_auto_cache_bytes: max_bytes,
+        }
+    }
+}
+
+/// 按当前宿主操作系统返回推荐的默认离线缓存策略：
+/// - macOS（磁盘普遍偏紧张）：默认 `High` + `M4a`（AAC 256k `.m4a`）+ `4 GiB` Auto LRU；
+/// - Windows / Linux（大盘主力机）：默认 `Original` 原文件无损 + `10 GiB` Auto LRU。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `(OfflineCacheQuality, OfflineCacheFormat, u64)`：默认音质、格式与 Auto LRU 字节上限
+pub const fn device_default_cache_policy() -> (OfflineCacheQuality, OfflineCacheFormat, u64) {
+    if cfg!(target_os = "macos") {
+        (
+            OfflineCacheQuality::High,
+            OfflineCacheFormat::M4a,
+            4 * 1024 * 1024 * 1024,
+        )
+    } else {
+        (
+            OfflineCacheQuality::Original,
+            OfflineCacheFormat::Original,
+            10 * 1024 * 1024 * 1024,
+        )
+    }
+}
+
 /// 桌面端壳体持久化偏好。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Type)]
 #[serde(default)]
 pub struct DesktopPrefs {
     /// 点击主窗口关闭按钮（`×`）时是否最小化到系统托盘继续后台播放（默认 true）。
     pub close_to_tray: bool,
+    /// 当前数据源连接模式（本机独立 vs 远端服务端）。
+    pub connection_mode: ConnectionMode,
+    /// 远端模式下当前激活的 Profile ID。
+    pub active_profile_id: Option<String>,
+    /// 已保存的远端 Melo 服务端 Profile 列表。
+    pub remote_profiles: Vec<RemoteServerProfile>,
 }
 
 impl Default for DesktopPrefs {
     fn default() -> Self {
         Self {
             close_to_tray: true,
+            connection_mode: ConnectionMode::Local,
+            active_profile_id: None,
+            remote_profiles: Vec::new(),
         }
     }
 }
@@ -52,6 +153,22 @@ impl DesktopPrefsState {
         }
     }
 
+    /// 使用指定配置文件路径初始化偏好状态容器（供单元测试隔离使用）。
+    ///
+    /// # 参数
+    /// - `path`：自定义配置文件路径
+    ///
+    /// # 返回值
+    /// - `Self`：初始化完成的偏好状态容器
+    pub fn load_at(path: PathBuf) -> Self {
+        let prefs = load_from_path(&path);
+        Self {
+            prefs: Mutex::new(prefs),
+            path,
+            quitting: Mutex::new(false),
+        }
+    }
+
     /// 读取当前生效的桌面偏好快照。
     ///
     /// # 参数
@@ -71,16 +188,118 @@ impl DesktopPrefsState {
     /// # 返回值
     /// - `Result<DesktopPrefs, String>`：更新后的最新偏好快照或落盘错误
     pub fn set_close_to_tray(&self, enabled: bool) -> Result<DesktopPrefs, String> {
-        let updated = {
-            let mut guard = self
-                .prefs
-                .lock()
-                .map_err(|_| "desktop prefs lock poisoned".to_string())?;
-            guard.close_to_tray = enabled;
-            guard.clone()
-        };
-        save_to_path(&self.path, &updated)?;
-        Ok(updated)
+        self.mutate_and_save(|prefs| {
+            prefs.close_to_tray = enabled;
+            Ok(())
+        })
+    }
+
+    /// 切换桌面端数据源模式（本机独立 vs 指定远端 Profile）并原子落盘。
+    ///
+    /// # 参数
+    /// - `mode`：目标连接模式
+    /// - `active_profile_id`：远端模式下的目标 Profile ID
+    ///
+    /// # 返回值
+    /// - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+    pub fn set_connection_mode(
+        &self,
+        mode: ConnectionMode,
+        active_profile_id: Option<String>,
+    ) -> Result<DesktopPrefs, String> {
+        self.mutate_and_save(|prefs| {
+            if mode == ConnectionMode::Remote {
+                let target = active_profile_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "remote mode requires an active_profile_id".to_string())?;
+                if !prefs.remote_profiles.iter().any(|p| p.id == target) {
+                    return Err(format!("remote profile not found: {target}"));
+                }
+                prefs.active_profile_id = Some(target.to_string());
+            } else if active_profile_id.is_some() {
+                prefs.active_profile_id = active_profile_id;
+            }
+            prefs.connection_mode = mode;
+            Ok(())
+        })
+    }
+
+    /// 新增或更新一个远端 Melo 服务端 Profile 并原子落盘。
+    ///
+    /// # 参数
+    /// - `profile`：待保存的远端档案（`id` 为空时自动生成安全唯一 ID）
+    ///
+    /// # 返回值
+    /// - `Result<DesktopPrefs, String>`：保存后的最新完整偏好快照
+    pub fn upsert_remote_profile(
+        &self,
+        mut profile: RemoteServerProfile,
+    ) -> Result<DesktopPrefs, String> {
+        profile.name = profile.name.trim().to_string();
+        profile.base_url = profile.base_url.trim().trim_end_matches('/').to_string();
+        profile.token = profile.token.trim().to_string();
+        if profile.name.is_empty() {
+            return Err("profile name cannot be empty".to_string());
+        }
+        if !profile.base_url.starts_with("http://") && !profile.base_url.starts_with("https://") {
+            return Err("profile base_url must start with http:// or https://".to_string());
+        }
+        if profile.max_auto_cache_bytes < 64 * 1024 * 1024 {
+            profile.max_auto_cache_bytes = 64 * 1024 * 1024;
+        }
+        if profile.id.trim().is_empty() {
+            profile.id = format!("srv-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        } else {
+            profile.id = sanitize_profile_id(&profile.id);
+        }
+
+        self.mutate_and_save(|prefs| {
+            if let Some(existing) = prefs
+                .remote_profiles
+                .iter_mut()
+                .find(|p| p.id == profile.id)
+            {
+                *existing = profile;
+            } else {
+                prefs.remote_profiles.push(profile);
+            }
+            Ok(())
+        })
+    }
+
+    /// 删除指定远端 Profile（若恰为当前激活 Profile，自动安全切回本机模式）。
+    ///
+    /// # 参数
+    /// - `profile_id`：待删除 Profile ID
+    ///
+    /// # 返回值
+    /// - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+    pub fn delete_remote_profile(&self, profile_id: &str) -> Result<DesktopPrefs, String> {
+        let target = profile_id.trim();
+        self.mutate_and_save(|prefs| {
+            prefs.remote_profiles.retain(|p| p.id != target);
+            if prefs.active_profile_id.as_deref() == Some(target) {
+                prefs.active_profile_id = None;
+                prefs.connection_mode = ConnectionMode::Local;
+            }
+            Ok(())
+        })
+    }
+
+    /// 按 ID 查找远端 Profile。
+    ///
+    /// # 参数
+    /// - `profile_id`：Profile ID
+    ///
+    /// # 返回值
+    /// - `Option<RemoteServerProfile>`：匹配档案副本
+    pub fn find_profile(&self, profile_id: &str) -> Option<RemoteServerProfile> {
+        self.snapshot()
+            .remote_profiles
+            .into_iter()
+            .find(|p| p.id == profile_id)
     }
 
     /// 标记应用正在执行真正的进程退出（托盘「退出」或前端显式调用退出）。
@@ -105,6 +324,50 @@ impl DesktopPrefsState {
     /// - `bool`：显式退出中为 `true`
     pub fn is_quitting(&self) -> bool {
         self.quitting.lock().map(|g| *g).unwrap_or(false)
+    }
+
+    fn mutate_and_save<F>(&self, f: F) -> Result<DesktopPrefs, String>
+    where
+        F: FnOnce(&mut DesktopPrefs) -> Result<(), String>,
+    {
+        let updated = {
+            let mut guard = self
+                .prefs
+                .lock()
+                .map_err(|_| "desktop prefs lock poisoned".to_string())?;
+            let mut draft = guard.clone();
+            f(&mut draft)?;
+            *guard = draft.clone();
+            draft
+        };
+        save_to_path(&self.path, &updated)?;
+        Ok(updated)
+    }
+}
+
+/// 将 Profile ID 规范化为仅含字母、数字、`-` 与 `_` 的安全目录名。
+///
+/// # 参数
+/// - `raw`：原始 ID 文本
+///
+/// # 返回值
+/// - `String`：安全目录片段
+pub fn sanitize_profile_id(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        format!("srv-{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
+    } else {
+        cleaned
     }
 }
 

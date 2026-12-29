@@ -141,6 +141,8 @@ pub struct LibraryStatsRecord {
 pub struct TrackContentRecord {
     /// 歌曲 ID。
     pub song_id: i64,
+    /// 音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。
+    pub audio_hash: Option<String>,
     /// 文件路径。
     pub path: String,
     /// 标题。
@@ -1018,7 +1020,7 @@ impl LibraryRepository {
     pub async fn track_content(&self, song_id: i64) -> MeloResult<Option<TrackContentRecord>> {
         let pool = connect(&self.settings).await?;
         let row = sqlx::query(
-            "SELECT s.id, s.path, s.title, a.name AS artist, al.title AS album,
+            "SELECT s.id, s.audio_hash, s.path, s.title, a.name AS artist, al.title AS album,
                     s.duration_seconds, s.lyrics, s.lyrics_source_kind, s.lyrics_source_path,
                     s.lyrics_format, s.timed_lines_json, s.format, s.bitrate, s.sample_rate,
                     s.file_mtime, s.is_favorite, s.rating, s.rated_at, s.updated_at
@@ -1036,6 +1038,7 @@ impl LibraryRepository {
         row.map(|row| {
             Ok(TrackContentRecord {
                 song_id: row.try_get("id")?,
+                audio_hash: row.try_get("audio_hash")?,
                 path: row.try_get("path")?,
                 title: row.try_get("title")?,
                 artist: row.try_get("artist")?,

@@ -1,5 +1,7 @@
 import { isTauriDesktop } from '../api/client'
 import {
+  type CacheTrackRequest_Deserialize,
+  type ConnectionMode,
   commands,
   type DaemonSidecarStatus,
   type DesktopFilesDroppedEvent,
@@ -8,16 +10,34 @@ import {
   type DesktopPrefs_Serialize,
   events,
   type MediaMetadataPayload_Deserialize,
+  type OfflineCacheFormat,
+  type OfflineCacheQuality,
+  type OfflineCacheSummary,
+  type OfflineFlushResult,
+  type OfflinePlayEvent_Deserialize,
+  type OfflineTrackEntry_Serialize,
+  type RemoteServerProfile_Deserialize,
+  type RemoteServerProfile_Serialize,
 } from './bindings'
 
 export type {
+  ConnectionMode,
   DaemonSidecarStatus,
   DesktopFilesDroppedEvent,
   DesktopMediaAction,
   DesktopMediaActionEvent,
+  OfflineCacheFormat,
+  OfflineCacheQuality,
+  OfflineCacheSummary,
+  OfflineFlushResult,
 }
 export type DesktopPrefs = DesktopPrefs_Serialize
 export type MediaMetadataPayload = MediaMetadataPayload_Deserialize
+export type RemoteServerProfile = RemoteServerProfile_Serialize
+export type RemoteServerProfileInput = RemoteServerProfile_Deserialize
+export type CacheTrackRequest = CacheTrackRequest_Deserialize
+export type OfflineTrackEntry = OfflineTrackEntry_Serialize
+export type OfflinePlayEventInput = OfflinePlayEvent_Deserialize
 
 /**
  * 读取桌面壳托管的本机 daemon base URL（浏览器环境下返回 `null`）。
@@ -135,6 +155,113 @@ export async function syncDesktopMediaMetadata(
 export async function quitDesktopApp(): Promise<void> {
   if (!isTauriDesktop()) return
   await commands.desktopQuitApp()
+}
+
+/** 切换桌面端数据源模式（本机独立 vs 远端 Profile）。 */
+export async function setDesktopConnectionMode(
+  mode: ConnectionMode,
+  activeProfileId: string | null,
+): Promise<DesktopPrefs | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopSetConnectionMode(mode, activeProfileId)
+}
+
+/** 新增或更新一个远端 Melo 服务端 Profile。 */
+export async function upsertDesktopRemoteProfile(
+  profile: RemoteServerProfileInput,
+): Promise<DesktopPrefs | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopUpsertRemoteProfile(profile)
+}
+
+/** 删除指定远端 Melo 服务端 Profile。 */
+export async function deleteDesktopRemoteProfile(
+  profileId: string,
+): Promise<DesktopPrefs | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopDeleteRemoteProfile(profileId)
+}
+
+/** 获取指定远端 Profile 的离线缓存池统计摘要。 */
+export async function getDesktopOfflineCacheSummary(
+  profileId: string,
+): Promise<OfflineCacheSummary | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopOfflineCacheSummary(profileId)
+}
+
+/** 列出指定远端 Profile 已缓存的离线曲目列表。 */
+export async function listDesktopOfflineTracks(
+  profileId: string,
+): Promise<OfflineTrackEntry[]> {
+  if (!isTauriDesktop()) return []
+  return await commands.desktopOfflineListTracks(profileId)
+}
+
+/** 从远端服务端下载单曲三件套并缓存到本地离线池。 */
+export async function cacheDesktopTrackOffline(
+  req: CacheTrackRequest,
+): Promise<OfflineTrackEntry | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopOfflineCacheTrack(req)
+}
+
+/** 切换离线曲目的固定保护（Pinned）状态。 */
+export async function setDesktopOfflinePinned(
+  profileId: string,
+  cacheKey: string,
+  pinned: boolean,
+): Promise<OfflineTrackEntry | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopOfflineSetPinned(profileId, cacheKey, pinned)
+}
+
+/** 清空自动边听边缓存池（保留全部固定离线曲目）。 */
+export async function clearDesktopAutoCache(
+  profileId: string,
+): Promise<number> {
+  if (!isTauriDesktop()) return 0
+  return await commands.desktopOfflineClearAutoCache(profileId)
+}
+
+/** 将离线缓存曲目导出为可读明文副本（`艺人 - 歌名.<ext>` + 歌词）。 */
+export async function exportDesktopOfflineTrack(
+  profileId: string,
+  cacheKey: string,
+  targetDir: string,
+): Promise<string | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopOfflineExportTrack(
+    profileId,
+    cacheKey,
+    targetDir,
+  )
+}
+
+/** 在操作系统文件管理器中显示离线缓存曲目所在目录。 */
+export async function revealDesktopOfflineTrack(
+  profileId: string,
+  cacheKey: string,
+): Promise<void> {
+  if (!isTauriDesktop()) return
+  await commands.desktopOfflineRevealTrack(profileId, cacheKey)
+}
+
+/** 将离线听歌事件追加记账到本地队列。 */
+export async function enqueueDesktopOfflinePlayEvent(
+  profileId: string,
+  event: OfflinePlayEventInput,
+): Promise<number> {
+  if (!isTauriDesktop()) return 0
+  return await commands.desktopOfflineEnqueuePlayEvent(profileId, event)
+}
+
+/** 批量幂等补报指定 Profile 的离线听歌记录。 */
+export async function flushDesktopOfflinePlayEvents(
+  profileId: string,
+): Promise<OfflineFlushResult | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopOfflineFlushPlayEvents(profileId)
 }
 
 /**

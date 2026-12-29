@@ -191,3 +191,133 @@ async fn stats_play_events_song_context_overview_and_devices_api() {
     let devices = data_from_body(&devices_body);
     assert_eq!(devices.as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn stats_batch_offline_play_events_deduplicate_by_client_event_id_and_audio_hash() {
+    use axum::http::{Method, header};
+    use tempfile::TempDir;
+
+    let tmp = TempDir::new().unwrap();
+    let sample = tmp.path().join("offline_track.mp3");
+    std::fs::copy(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/full_test.mp3"),
+        &sample,
+    )
+    .unwrap();
+
+    let settings = melo::core::config::settings::Settings::for_test(tmp.path().join("melo.db"));
+    let state = melo::daemon::app::AppState::for_test_with_settings(settings).await;
+    let song_id = state
+        .library
+        .ensure_song_id_for_path(&sample)
+        .await
+        .expect("scan sample");
+    let app = melo::daemon::server::router(state);
+
+    let detail_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/songs/{song_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail_resp.status(), StatusCode::OK);
+    let detail_bytes = to_bytes(detail_resp.into_body(), usize::MAX).await.unwrap();
+    let detail_data = data_from_body(&detail_bytes);
+    let audio_hash = detail_data["audio_hash"]
+        .as_str()
+        .expect("audio_hash present")
+        .to_string();
+
+    let batch_body = serde_json::json!({
+        "events": [
+            {
+                "client_event_id": "offline-evt-1",
+                "song_id": song_id,
+                "device_id": "dev-macbook-1",
+                "device_default_name": "Melo Desktop · macOS",
+                "client_kind": "tauri",
+                "platform": "macOS",
+                "output_target": "daemon",
+                "stream_quality": "high",
+                "listened_seconds": 65.0,
+                "track_duration_seconds": 180.0,
+                "naturally_ended": false
+            },
+            {
+                "client_event_id": "offline-evt-2",
+                "audio_hash": audio_hash,
+                "device_id": "dev-macbook-1",
+                "device_default_name": "Melo Desktop · macOS",
+                "client_kind": "tauri",
+                "listened_seconds": 175.0,
+                "track_duration_seconds": 180.0,
+                "naturally_ended": true
+            }
+        ]
+    });
+
+    // 首次批量补报：两条均接受（其中第二条纯靠 audio_hash 兜底匹配）
+    let first_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/stats/play-events/batch")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(batch_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first_resp.status(), StatusCode::OK);
+    let first_bytes = to_bytes(first_resp.into_body(), usize::MAX).await.unwrap();
+    let first_data = data_from_body(&first_bytes);
+    assert_eq!(first_data["accepted"], 2);
+    assert_eq!(first_data["duplicates"], 0);
+    assert_eq!(first_data["skipped"], 0);
+    assert_eq!(
+        first_data["acknowledged_client_event_ids"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // 网络重试二次发送相同批次：必须全部识别为重复，绝不重复计次
+    let retry_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/stats/play-events/batch")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(batch_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(retry_resp.status(), StatusCode::OK);
+    let retry_bytes = to_bytes(retry_resp.into_body(), usize::MAX).await.unwrap();
+    let retry_data = data_from_body(&retry_bytes);
+    assert_eq!(retry_data["accepted"], 0);
+    assert_eq!(retry_data["duplicates"], 2);
+
+    // 单曲统计仍准确为 2 次有效播放
+    let stats_resp = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/stats/songs/{song_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stats_resp.status(), StatusCode::OK);
+    let stats_bytes = to_bytes(stats_resp.into_body(), usize::MAX).await.unwrap();
+    let stats_data = data_from_body(&stats_bytes);
+    assert_eq!(stats_data["total_plays"], 2);
+}
