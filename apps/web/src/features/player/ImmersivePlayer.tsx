@@ -11,22 +11,34 @@ import {
   SkipBack,
   SkipForward,
   Tag,
+  Volume1,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   type AudioEngineStatus,
   buildSongArtworkUrl,
   createApiClient,
+  detectPreferredStreamFormat,
+  formatStreamQualityLabel,
+  STREAM_QUALITY_OPTIONS,
+  type StreamQuality,
   unwrapApiData,
 } from '../../api/client'
+import {
+  RangeSlider,
+  useAnimatedPresence,
+} from '../../components/MotionPrimitives'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import { findActiveLyricIndex, parseRawLrc } from '../../lib/lyrics'
+import type { TagEditTarget } from '../library/TagEditorDrawer'
 import { useSkinStore } from '../theme/skinStore'
 import { usePlayerStore } from './playerStore'
 
 interface ImmersivePlayerProps {
   audioStatus?: AudioEngineStatus
-  onEditTags: (songId: number) => void
+  onEditTags: (target: TagEditTarget) => void
   onToggleExclusive: () => void
 }
 
@@ -58,6 +70,13 @@ export function ImmersivePlayer({
   const durationSeconds = usePlayerStore((s) => s.durationSeconds)
   const repeatMode = usePlayerStore((s) => s.repeatMode)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
+  const streamQuality = usePlayerStore((s) => s.streamQuality)
+  const setStreamQuality = usePlayerStore((s) => s.setStreamQuality)
+  const volume = usePlayerStore((s) => s.volume)
+  const muted = usePlayerStore((s) => s.muted)
+  const setVolume = usePlayerStore((s) => s.setVolume)
+  const toggleMute = usePlayerStore((s) => s.toggleMute)
+  const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const stepNext = usePlayerStore((s) => s.stepNext)
   const stepPrev = usePlayerStore((s) => s.stepPrev)
@@ -69,7 +88,9 @@ export function ImmersivePlayer({
   const vinylCover = useSkinStore((s) => s.vinylCover)
   const toggleVinylCover = useSkinStore((s) => s.toggleVinylCover)
   const [imgFailedId, setImgFailedId] = useState<number | null>(null)
+  const [seekPreview, setSeekPreview] = useState<number | null>(null)
   const activeLineRef = useRef<HTMLButtonElement | null>(null)
+  const { mounted, visible } = useAnimatedPresence(open, 260)
 
   const current =
     currentIndex >= 0 && currentIndex < tracks.length
@@ -113,22 +134,20 @@ export function ImmersivePlayer({
     })
   }, [open, activeLyricIdx])
 
-  if (!open) return null
+  if (!mounted) return null
 
   const maxDuration = Math.max(
     1,
     durationSeconds || current?.durationSeconds || 0,
   )
-  const specLabel =
-    outputTarget === 'browser'
-      ? 'Web Lossless Stream'
-      : audioStatus?.exclusive_mode
-        ? 'Pure Rust · Exclusive'
-        : 'Pure Rust · Shared'
+  const daemonSpecLabel = audioStatus?.exclusive_mode
+    ? 'Pure Rust · Exclusive'
+    : 'Pure Rust · Shared'
 
   return (
     <section
-      className="fixed inset-0 z-50 grid grid-rows-[58px_1fr_96px] text-[#f3f6f9]"
+      data-state={visible ? 'open' : 'closed'}
+      className="melo-sheet-up fixed inset-0 z-50 grid grid-rows-[58px_1fr_96px] text-[#f3f6f9]"
       style={{
         background:
           'radial-gradient(circle at 28% 36%, rgba(44, 134, 178, 0.36), transparent 54%), radial-gradient(circle at 74% 62%, rgba(31, 98, 92, 0.30), transparent 54%), linear-gradient(180deg, #10202d 0%, #19242c 54%, #1d1e21 100%)',
@@ -252,10 +271,15 @@ export function ImmersivePlayer({
               <button
                 type="button"
                 onClick={() => {
-                  setImmersiveOpen(false)
-                  onEditTags(current.id)
+                  setPlaylistDrawerOpen(false)
+                  onEditTags({
+                    id: current.id,
+                    title: current.title,
+                    artist: current.artist,
+                    album: current.album,
+                  })
                 }}
-                className="inline-flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-white/80 hover:bg-white/15"
+                className="melo-pressable inline-flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-white/80 hover:bg-white/15"
               >
                 <Tag className="h-3 w-3" />
                 编辑内嵌标签
@@ -314,39 +338,100 @@ export function ImmersivePlayer({
           </div>
 
           <div className="flex w-full max-w-[480px] items-center gap-2">
-            <span className="font-mono-num text-[11px] text-white/60">
-              {formatDuration(positionSeconds)}
+            <span className="font-mono-num w-9 text-right text-[11px] text-white/75">
+              {formatDuration(seekPreview ?? positionSeconds)}
             </span>
-            <input
-              type="range"
-              min={0}
-              max={maxDuration}
+            <RangeSlider
               value={Math.min(positionSeconds, maxDuration)}
-              onChange={(e) => seekTo(Number(e.target.value))}
-              className="h-1 flex-1 cursor-pointer accent-[#4e8df5]"
-              aria-label="沉浸页进度"
+              max={maxDuration}
+              commitOnRelease
+              onCommit={seekTo}
+              onDragChange={(dragging, preview) =>
+                setSeekPreview(dragging ? preview : null)
+              }
+              formatTooltip={(v) => formatDuration(v)}
+              tone="dark"
+              ariaLabel="沉浸页进度"
+              className="flex-1"
             />
-            <span className="font-mono-num text-[11px] text-white/60">
+            <span className="font-mono-num w-9 text-[11px] text-white/60">
               {formatDuration(durationSeconds || current?.durationSeconds)}
             </span>
           </div>
         </div>
 
         <div className="hidden items-center justify-end gap-2.5 md:flex">
+          {outputTarget === 'browser' ? (
+            <select
+              value={streamQuality}
+              onChange={(e) =>
+                setStreamQuality(e.target.value as StreamQuality)
+              }
+              aria-label="沉浸页流媒体音质"
+              title="切换远程流媒体音质档位"
+              className="font-mono-num h-7 cursor-pointer rounded border border-[#3cc89b]/45 bg-[#112628]/80 px-2 text-[11px] text-[#6ce5bc] outline-none transition hover:bg-[#163336]"
+            >
+              {STREAM_QUALITY_OPTIONS.map((opt) => (
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  className="bg-[#161c22] text-white"
+                >
+                  {
+                    formatStreamQualityLabel(
+                      opt.value,
+                      detectPreferredStreamFormat(),
+                    ).compact
+                  }
+                </option>
+              ))}
+            </select>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleExclusive}
+              className="melo-pressable font-mono-num rounded border border-[#3cc89b]/45 bg-[#3cc89b]/15 px-2.5 py-1 text-[11px] text-[#6ce5bc] hover:bg-[#3cc89b]/25"
+            >
+              {daemonSpecLabel}
+            </button>
+          )}
+
+          <div className="hidden items-center gap-1.5 lg:flex">
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="melo-pressable rounded p-1 text-white/75 hover:bg-white/10"
+              aria-label={muted ? '取消静音' : '静音'}
+              title={`音量 ${muted ? 0 : volume}%（点击静音，滚轮微调）`}
+            >
+              {muted || volume === 0 ? (
+                <VolumeX className="h-4 w-4" />
+              ) : volume < 50 ? (
+                <Volume1 className="h-4 w-4" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+            </button>
+            <RangeSlider
+              value={muted ? 0 : volume}
+              max={100}
+              wheelStep={5}
+              onChange={(next) => setVolume(next)}
+              formatTooltip={(v) => `${Math.round(v)}%`}
+              tone="dark"
+              ariaLabel="沉浸页音量"
+              className="w-20"
+            />
+          </div>
+
           <button
             type="button"
-            onClick={onToggleExclusive}
-            className="font-mono-num rounded border border-[#3cc89b]/45 bg-[#3cc89b]/15 px-2.5 py-1 text-[11px] text-[#6ce5bc]"
-          >
-            {specLabel}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setImmersiveOpen(false)
-              setPlaylistDrawerOpen(true)
-            }}
-            className="inline-flex items-center gap-1 rounded border border-white/15 bg-white/5 px-2.5 py-1 text-xs text-white/85 hover:bg-white/15"
+            onClick={() => setPlaylistDrawerOpen(!playlistDrawerOpen)}
+            className={`melo-pressable inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs transition ${
+              playlistDrawerOpen
+                ? 'border-[#79b8ff]/70 bg-[#4e8df5]/25 text-white'
+                : 'border-white/15 bg-white/5 text-white/85 hover:bg-white/15'
+            }`}
           >
             <ListMusic className="h-3.5 w-3.5" />
             <span>列表</span>

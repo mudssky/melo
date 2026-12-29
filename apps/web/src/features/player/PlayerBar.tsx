@@ -9,16 +9,20 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Volume1,
   Volume2,
   VolumeX,
 } from 'lucide-react'
 import { useState } from 'react'
 import {
   buildSongArtworkUrl,
+  detectPreferredStreamFormat,
   fetchSystemStreamCapabilities,
+  formatStreamQualityLabel,
   STREAM_QUALITY_OPTIONS,
   type StreamQuality,
 } from '../../api/client'
+import { RangeSlider } from '../../components/MotionPrimitives'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import { usePlayerStore } from './playerStore'
 
@@ -55,11 +59,14 @@ export function PlayerBar() {
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
 
   const [imgFailedId, setImgFailedId] = useState<number | null>(null)
+  const [seekPreview, setSeekPreview] = useState<number | null>(null)
+  const [volumeDragging, setVolumeDragging] = useState(false)
   const { data: streamCaps } = useQuery({
     queryKey: ['system-stream-capabilities'],
     queryFn: fetchSystemStreamCapabilities,
     staleTime: 60_000,
   })
+  const preferredFormat = detectPreferredStreamFormat()
   const transcodeFallback =
     outputTarget === 'browser' &&
     streamQuality !== 'original' &&
@@ -171,7 +178,7 @@ export function PlayerBar() {
           <button
             type="button"
             onClick={togglePlay}
-            className="flex h-8 w-8 items-center justify-center rounded-full transition hover:opacity-90"
+            className="melo-pressable flex h-8 w-8 items-center justify-center rounded-full hover:opacity-90"
             style={{
               background: 'var(--text-primary)',
               color: 'var(--bg-surface)',
@@ -188,7 +195,7 @@ export function PlayerBar() {
           <button
             type="button"
             onClick={() => stepNext(false)}
-            className="rounded-md p-1.5 hover:bg-[var(--bg-hover)]"
+            className="melo-pressable rounded-md p-1.5 hover:bg-[var(--bg-hover)]"
             aria-label="下一首"
           >
             <SkipForward className="h-4 w-4" />
@@ -197,23 +204,30 @@ export function PlayerBar() {
 
         <div className="flex w-full max-w-[500px] items-center gap-2">
           <span
-            className="font-mono-num text-[11px]"
-            style={{ color: 'var(--text-muted)' }}
+            className="font-mono-num w-9 text-right text-[11px]"
+            style={{
+              color:
+                seekPreview != null
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-muted)',
+            }}
           >
-            {formatDuration(positionSeconds)}
+            {formatDuration(seekPreview ?? positionSeconds)}
           </span>
-          <input
-            type="range"
-            min={0}
-            max={maxDuration}
+          <RangeSlider
             value={Math.min(positionSeconds, maxDuration)}
-            onChange={(e) => seekTo(Number(e.target.value))}
-            className="h-1 flex-1 cursor-pointer"
-            style={{ accentColor: 'var(--accent-primary)' }}
-            aria-label="播放进度"
+            max={maxDuration}
+            commitOnRelease
+            onCommit={seekTo}
+            onDragChange={(dragging, preview) =>
+              setSeekPreview(dragging ? preview : null)
+            }
+            formatTooltip={(v) => formatDuration(v)}
+            ariaLabel="播放进度"
+            className="flex-1"
           />
           <span
-            className="font-mono-num text-[11px]"
+            className="font-mono-num w-9 text-[11px]"
             style={{ color: 'var(--text-muted)' }}
           >
             {formatDuration(durationSeconds || current?.durationSeconds)}
@@ -231,7 +245,7 @@ export function PlayerBar() {
             title={
               transcodeFallback
                 ? '服务端未检测到 ffmpeg，当前已自动降级为原音质直出'
-                : '切换远程音频流音质档位（Web 默认均衡 192k 省流）'
+                : '切换远程音频流音质档位（Web 默认流式均衡省流）'
             }
             className="hidden h-7 cursor-pointer rounded-md border px-2 text-[11px] outline-none transition hover:bg-[var(--bg-hover)] md:inline-block"
             style={{
@@ -242,14 +256,20 @@ export function PlayerBar() {
               background: 'var(--bg-elevated)',
             }}
           >
-            {STREAM_QUALITY_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.shortLabel}
-                {transcodeFallback && opt.value === streamQuality
-                  ? '（降级原音）'
-                  : ''}
-              </option>
-            ))}
+            {STREAM_QUALITY_OPTIONS.map((opt) => {
+              const resolved = formatStreamQualityLabel(
+                opt.value,
+                preferredFormat,
+              )
+              return (
+                <option key={opt.value} value={opt.value}>
+                  {resolved.compact}
+                  {transcodeFallback && opt.value === streamQuality
+                    ? '（降级原音）'
+                    : ''}
+                </option>
+              )
+            })}
           </select>
         ) : (
           <span
@@ -267,7 +287,7 @@ export function PlayerBar() {
         <button
           type="button"
           onClick={() => setPlaylistDrawerOpen(!playlistDrawerOpen)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs transition hover:bg-[var(--bg-hover)]"
+          className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
           style={{
             borderColor: playlistDrawerOpen
               ? 'var(--accent-primary)'
@@ -287,26 +307,44 @@ export function PlayerBar() {
           <button
             type="button"
             onClick={toggleMute}
-            className="rounded p-1 hover:bg-[var(--bg-hover)]"
-            style={{ color: 'var(--text-secondary)' }}
+            className="melo-pressable rounded p-1 hover:bg-[var(--bg-hover)]"
+            style={{
+              color:
+                muted || volume === 0
+                  ? 'var(--text-muted)'
+                  : 'var(--text-secondary)',
+            }}
             aria-label={muted ? '取消静音' : '静音'}
+            title={`音量 ${muted ? 0 : volume}%（点击静音，滚轮微调）`}
           >
             {muted || volume === 0 ? (
               <VolumeX className="h-4 w-4" />
+            ) : volume < 50 ? (
+              <Volume1 className="h-4 w-4" />
             ) : (
               <Volume2 className="h-4 w-4" />
             )}
           </button>
-          <input
-            type="range"
-            min={0}
-            max={100}
+          <RangeSlider
             value={muted ? 0 : volume}
-            onChange={(e) => setVolume(Number(e.target.value))}
-            className="h-1 w-20 cursor-pointer"
-            style={{ accentColor: 'var(--accent-primary)' }}
-            aria-label="音量"
+            max={100}
+            wheelStep={5}
+            onChange={(next) => setVolume(next)}
+            onDragChange={(dragging) => setVolumeDragging(dragging)}
+            formatTooltip={(v) => `${Math.round(v)}%`}
+            ariaLabel="音量"
+            className="w-20"
           />
+          <span
+            className="font-mono-num hidden w-8 text-right text-[10.5px] lg:inline-block"
+            style={{
+              color: volumeDragging
+                ? 'var(--accent-primary)'
+                : 'var(--text-muted)',
+            }}
+          >
+            {muted ? 0 : volume}%
+          </span>
         </div>
       </div>
     </footer>

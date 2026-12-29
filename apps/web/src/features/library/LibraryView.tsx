@@ -20,9 +20,10 @@ import type { components } from '../../api/schema.d.ts'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import { type PlayableTrack, usePlayerStore } from '../player/playerStore'
 import { LibraryRootsPanel } from './LibraryRootsPanel'
+import type { TagEditTarget } from './TagEditorDrawer'
 
 interface LibraryViewProps {
-  onEditTags: (songId: number) => void
+  onEditTags: (target: TagEditTarget) => void
   onNotify: (msg: string) => void
 }
 
@@ -471,7 +472,13 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
                     </button>
                     <button
                       type="button"
-                      onClick={() => onEditTags(song.id)}
+                      onClick={() =>
+                        onEditTags({
+                          id: song.id,
+                          title: song.title,
+                          artist: song.artist,
+                        })
+                      }
                       className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:border-[var(--border-strong)]"
                       style={{
                         background: 'var(--bg-surface)',

@@ -2,18 +2,27 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, ShieldAlert, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
+import { DrawerShell } from '../../components/MotionPrimitives'
+
+export interface TagEditTarget {
+  id: number
+  title?: string
+  artist?: string | null
+  album?: string | null
+}
 
 interface TagEditorDrawerProps {
-  songId: number | null
+  target: TagEditTarget | null
   onClose: () => void
   onNotify: (msg: string) => void
 }
 
 /**
- * 右侧滑出「内嵌标签编辑器」：直接修改音频文件本体标签与 LRC 歌词（`PATCH /api/library/songs/{id}/tags`）。
+ * 右侧顶层滑出「内嵌标签编辑器」：直接修改音频文件本体标签与 LRC 歌词（`PATCH /api/library/songs/{id}/tags`）。
+ * 依托 `DrawerShell`（`z-[60]`），可直接叠加在沉浸歌词页之上，编辑或关闭后仍停留在当前页面。
  *
  * # 参数
- * - `songId`：正在编辑的歌曲 ID（`null` 时关闭）
+ * - `target`：正在编辑的歌曲上下文（`null` 时关闭）
  * - `onClose`：关闭回调
  * - `onNotify`：通知回调
  *
@@ -21,11 +30,12 @@ interface TagEditorDrawerProps {
  * - `JSX.Element | null`
  */
 export function TagEditorDrawer({
-  songId,
+  target,
   onClose,
   onNotify,
 }: TagEditorDrawerProps) {
   const queryClient = useQueryClient()
+  const songId = target?.id ?? null
   const [title, setTitle] = useState('')
   const [artist, setArtist] = useState('')
   const [album, setAlbum] = useState('')
@@ -45,12 +55,19 @@ export function TagEditorDrawer({
     },
   })
 
+  // 打开抽屉时先用列表/播放态已知元数据立即回填，随后合并服务端详情中的最新标题与内嵌歌词
+  useEffect(() => {
+    if (!target) return
+    setTitle(target.title ?? '')
+    setArtist(target.artist ?? '')
+    setAlbum(target.album ?? '')
+    setGenre('')
+    setLyrics('')
+  }, [target])
+
   useEffect(() => {
     if (!detail) return
     setTitle(detail.title)
-    setArtist('')
-    setAlbum('')
-    setGenre('')
     setLyrics(detail.lyrics ?? '')
   }, [detail])
 
@@ -82,17 +99,12 @@ export function TagEditorDrawer({
     },
   })
 
-  if (songId == null) return null
-
   return (
-    <aside
-      className="fixed top-[52px] right-0 bottom-[76px] z-40 flex w-96 max-w-[94vw] flex-col border-l"
-      style={{
-        background: 'var(--bg-surface)',
-        borderColor: 'var(--border-strong)',
-        boxShadow: 'var(--shadow-overlay)',
-      }}
-      aria-label="内嵌标签编辑器"
+    <DrawerShell
+      open={target != null}
+      onClose={onClose}
+      ariaLabel="内嵌标签编辑器"
+      widthClassName="w-96 max-w-[94vw]"
     >
       <div
         className="flex items-center justify-between border-b px-4 py-3"
@@ -266,6 +278,6 @@ export function TagEditorDrawer({
           </button>
         </div>
       </form>
-    </aside>
+    </DrawerShell>
   )
 }

@@ -1,6 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Play, Trash2, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { DrawerShell } from '../../components/MotionPrimitives'
 import { formatDuration } from '../../lib/format'
 import { usePlayerStore } from './playerStore'
 
@@ -37,19 +38,14 @@ export function PlaylistDrawer() {
     rowVirtualizer.scrollToIndex(currentIndex, { align: 'center' })
   }, [open, currentIndex, tracks.length, rowVirtualizer])
 
-  if (!open) return null
-
   const virtualRows = rowVirtualizer.getVirtualItems()
 
   return (
-    <aside
-      className="fixed top-[52px] right-0 bottom-[76px] z-40 flex w-96 max-w-[92vw] flex-col border-l"
-      style={{
-        background: 'var(--bg-surface)',
-        borderColor: 'var(--border-strong)',
-        boxShadow: 'var(--shadow-overlay)',
-      }}
-      aria-label="当前播放列表"
+    <DrawerShell
+      open={open}
+      onClose={() => setOpen(false)}
+      ariaLabel="当前播放列表"
+      widthClassName="w-96 max-w-[92vw]"
     >
       <div
         className="flex items-center justify-between border-b px-4 py-3"
@@ -176,6 +172,6 @@ export function PlaylistDrawer() {
           </div>
         )}
       </div>
-    </aside>
+    </DrawerShell>
   )
 }

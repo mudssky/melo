@@ -2,6 +2,7 @@ import { Command } from 'cmdk'
 import { Disc3, Globe, ListMusic, Palette, Puzzle, Speaker } from 'lucide-react'
 import { usePlayerStore } from '../features/player/playerStore'
 import { SKIN_PRESETS, useSkinStore } from '../features/theme/skinStore'
+import { useAnimatedPresence } from './MotionPrimitives'
 
 export type NavSection =
   | 'library'
@@ -39,24 +40,28 @@ export function CommandPalette({
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const setOutputTarget = usePlayerStore((s) => s.setOutputTarget)
   const setSkin = useSkinStore((s) => s.setSkin)
+  const { mounted, visible } = useAnimatedPresence(open, 200)
 
-  if (!open) return null
+  if (!mounted) return null
 
+  const state = visible ? 'open' : 'closed'
   const runAndClose = (fn: () => void) => {
     onClose()
     fn()
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh]">
+    <div className="fixed inset-0 z-[65] flex items-start justify-center pt-[12vh]">
       <button
         type="button"
         onClick={onClose}
         aria-label="关闭命令面板遮罩"
-        className="fixed inset-0 bg-black/35 backdrop-blur-xs"
+        data-state={state}
+        className="melo-backdrop fixed inset-0 bg-black/35 backdrop-blur-xs"
       />
       <div
-        className="relative z-10 w-[520px] max-w-[92vw] overflow-hidden rounded-[14px] border"
+        data-state={state}
+        className="melo-modal relative z-10 w-[520px] max-w-[92vw] overflow-hidden rounded-[14px] border"
         style={{
           background: 'var(--bg-surface)',
           borderColor: 'var(--border-strong)',
@@ -103,7 +108,7 @@ export function CommandPalette({
                 className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"
               >
                 <Puzzle className="h-3.5 w-3.5" />
-                <span>前往 rquickjs 插件发现与一键入库</span>
+                <span>前往插件中心</span>
               </Command.Item>
               <Command.Item
                 onSelect={() =>

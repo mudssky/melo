@@ -1,4 +1,5 @@
 import { Palette, RotateCcw, Type, X } from 'lucide-react'
+import { PopoverShell } from '../../components/MotionPrimitives'
 import {
   ACCENT_SWATCHES,
   SKIN_PRESETS,
@@ -34,22 +35,16 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
     setFontPreset,
   } = useSkinStore()
 
-  if (!open) return null
-
   const activePreset =
     SKIN_PRESETS.find((preset) => preset.id === skinId) ?? SKIN_PRESETS[0]
   const currentAccent = customAccent ?? activePreset.defaultAccent
 
   return (
-    <div
-      className="fixed top-14 right-4 z-50 w-80 rounded-[10px] border p-3.5"
-      style={{
-        background: 'var(--bg-surface)',
-        borderColor: 'var(--border-strong)',
-        boxShadow: 'var(--shadow-overlay)',
-      }}
-      role="dialog"
-      aria-label="外观与换肤中心"
+    <PopoverShell
+      open={open}
+      onClose={onClose}
+      ariaLabel="外观与换肤中心"
+      className="fixed top-14 right-4 w-80"
     >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-1.5 font-semibold">
@@ -229,6 +224,6 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
           })}
         </div>
       </div>
-    </div>
+    </PopoverShell>
   )
 }

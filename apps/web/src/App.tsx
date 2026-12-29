@@ -4,12 +4,19 @@ import {
   ListMusic,
   Music2,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Puzzle,
   Search,
-  Speaker,
+  Settings,
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { createApiClient, unwrapApiData } from './api/client'
+import {
+  createApiClient,
+  detectPreferredStreamFormat,
+  formatStreamQualityLabel,
+  unwrapApiData,
+} from './api/client'
 import { CommandPalette, type NavSection } from './components/CommandPalette'
 import { AuthGate } from './features/auth/AuthGate'
 import {
@@ -17,8 +24,12 @@ import {
   PlaylistsView,
 } from './features/library/AlbumsAndPlaylistsView'
 import { LibraryView } from './features/library/LibraryView'
-import { TagEditorDrawer } from './features/library/TagEditorDrawer'
+import {
+  TagEditorDrawer,
+  type TagEditTarget,
+} from './features/library/TagEditorDrawer'
 import { AudioPlaybackBridge } from './features/player/AudioPlaybackBridge'
+import { AudioStatusPopover } from './features/player/AudioStatusPopover'
 import { ImmersivePlayer } from './features/player/ImmersivePlayer'
 import { PlayerBar } from './features/player/PlayerBar'
 import { PlaylistDrawer } from './features/player/PlaylistDrawer'
@@ -28,18 +39,25 @@ import { AudioSettingsView } from './features/settings/AudioSettingsView'
 import { SkinCenterPopover } from './features/theme/SkinCenterPopover'
 import { useSkinStore } from './features/theme/skinStore'
 
+const SIDEBAR_COLLAPSED_KEY = 'melo.v2.sidebarCollapsed'
+
 const VIEW_TITLES: Record<NavSection, string> = {
   library: '全部歌曲',
   albums: '专辑墙',
   playlists: '我的歌单',
-  plugins: '插件发现与一键入库',
-  audio: '音频引擎与设置',
+  plugins: '插件',
+  audio: '设置',
+}
+
+function readInitialSidebarCollapsed(): boolean {
+  if (typeof window === 'undefined') return false
+  return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
 }
 
 /**
  * Melo v2 应用根壳体：
- * - 固定 `100dvh` 高密度工作台（左侧导航 + 顶栏换肤/信号胶囊 + 受控滚动主视图 + 底部播放栏）
- * - 支持键盘全局快捷键（`⌘K`/`Ctrl+K` 命令面板、`Space` 播停、`L` 切沉浸歌词、`Esc` 关闭弹层）
+ * - 固定 `100dvh` 高密度工作台（可折叠左侧导航 + 顶栏换肤/音频状态浮层 + 受控滚动主视图 + 底部播放栏）
+ * - 支持键盘全局快捷键（`⌘K`/`Ctrl+K` 命令面板、`Space` 播停、`L` 切沉浸歌词、`Esc` 分层逐级关闭弹层）
  *
  * # 参数
  * - 无
@@ -51,18 +69,35 @@ export function App() {
   const queryClient = useQueryClient()
   const hydrateSkin = useSkinStore((s) => s.hydrate)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
+  const streamQuality = usePlayerStore((s) => s.streamQuality)
+  const immersiveOpen = usePlayerStore((s) => s.immersiveOpen)
+  const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
 
   const [section, setSection] = useState<NavSection>('library')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    readInitialSidebarCollapsed,
+  )
   const [skinOpen, setSkinOpen] = useState(false)
+  const [audioPopoverOpen, setAudioPopoverOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
-  const [editingSongId, setEditingSongId] = useState<number | null>(null)
+  const [editingSong, setEditingSong] = useState<TagEditTarget | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
+  }, [])
+
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? '1' : '0')
+      }
+      return next
+    })
   }, [])
 
   useEffect(() => {
@@ -75,7 +110,7 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  // 全局快捷键绑定
+  // 全局快捷键绑定（Esc 分层逐级关闭：命令面板 → 顶栏浮层 → 右侧抽屉 → 沉浸歌词页）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -84,11 +119,18 @@ export function App() {
         return
       }
       if (e.key === 'Escape') {
-        setCmdOpen(false)
-        setSkinOpen(false)
-        setEditingSongId(null)
-        setImmersiveOpen(false)
-        setPlaylistDrawerOpen(false)
+        if (cmdOpen) {
+          setCmdOpen(false)
+        } else if (audioPopoverOpen || skinOpen) {
+          setAudioPopoverOpen(false)
+          setSkinOpen(false)
+        } else if (editingSong != null) {
+          setEditingSong(null)
+        } else if (playlistDrawerOpen) {
+          setPlaylistDrawerOpen(false)
+        } else if (immersiveOpen) {
+          setImmersiveOpen(false)
+        }
         return
       }
       const tag = (document.activeElement?.tagName ?? '').toUpperCase()
@@ -97,12 +139,22 @@ export function App() {
         e.preventDefault()
         togglePlay()
       } else if (e.key.toLowerCase() === 'l') {
-        setImmersiveOpen(true)
+        setImmersiveOpen(!immersiveOpen)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [togglePlay, setImmersiveOpen, setPlaylistDrawerOpen])
+  }, [
+    cmdOpen,
+    audioPopoverOpen,
+    skinOpen,
+    editingSong,
+    playlistDrawerOpen,
+    immersiveOpen,
+    togglePlay,
+    setImmersiveOpen,
+    setPlaylistDrawerOpen,
+  ])
 
   const { data: stats } = useQuery({
     queryKey: ['library-stats'],
@@ -143,64 +195,86 @@ export function App() {
     },
   })
 
+  const activeQualityMeta = formatStreamQualityLabel(
+    streamQuality,
+    detectPreferredStreamFormat(),
+  )
+
   return (
     <AuthGate onAuthenticated={() => notify('✓ 已解锁 Melo 会话')}>
       <div className="flex h-dvh w-screen flex-col overflow-hidden">
         <AudioPlaybackBridge />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          {/* Sidebar */}
+          {/* Sidebar（支持展开/图标收起平滑过渡） */}
           <aside
-            className="hidden w-[224px] shrink-0 flex-col gap-4 border-r px-2.5 py-3.5 md:flex"
+            className={`hidden shrink-0 flex-col gap-4 border-r py-3.5 transition-[width] duration-200 ease-out md:flex ${
+              sidebarCollapsed ? 'w-[64px] px-2' : 'w-[212px] px-2.5'
+            }`}
             style={{
               background: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
             }}
           >
-            <div className="flex items-center justify-between px-2 pb-1">
+            <div
+              className={`flex items-center pb-1 ${
+                sidebarCollapsed
+                  ? 'justify-center px-0'
+                  : 'justify-between px-2'
+              }`}
+            >
               <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#1a1c20] text-xs font-bold text-[#e0a85c]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#1a1c20] text-xs font-bold text-[#e0a85c]">
                   M
                 </span>
-                <span className="text-sm font-semibold">Melo</span>
+                {!sidebarCollapsed && (
+                  <span className="text-sm font-semibold">Melo</span>
+                )}
               </div>
-              <span
-                className="font-mono-num rounded border px-1.5 py-0.5 text-[10px]"
-                style={{
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                v2.0
-              </span>
+              {!sidebarCollapsed && (
+                <span
+                  className="font-mono-num rounded border px-1.5 py-0.5 text-[10px]"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  v2.0
+                </span>
+              )}
             </div>
 
             <nav className="space-y-4">
               <div>
-                <div
-                  className="px-2.5 pb-1 text-[11px] font-medium"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  本地曲库
-                </div>
+                {!sidebarCollapsed && (
+                  <div
+                    className="px-2.5 pb-1 text-[11px] font-medium"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    曲库
+                  </div>
+                )}
                 <div className="space-y-0.5">
                   <NavButton
                     active={section === 'library'}
-                    icon={<Music2 className="h-4 w-4" />}
+                    collapsed={sidebarCollapsed}
+                    icon={<Music2 className="h-4 w-4 shrink-0" />}
                     label="全部歌曲"
                     badge={stats ? String(stats.songs) : undefined}
                     onClick={() => setSection('library')}
                   />
                   <NavButton
                     active={section === 'albums'}
-                    icon={<Disc className="h-4 w-4" />}
+                    collapsed={sidebarCollapsed}
+                    icon={<Disc className="h-4 w-4 shrink-0" />}
                     label="专辑墙"
                     badge={stats ? String(stats.albums) : undefined}
                     onClick={() => setSection('albums')}
                   />
                   <NavButton
                     active={section === 'playlists'}
-                    icon={<ListMusic className="h-4 w-4" />}
+                    collapsed={sidebarCollapsed}
+                    icon={<ListMusic className="h-4 w-4 shrink-0" />}
                     label="我的歌单"
                     onClick={() => setSection('playlists')}
                   />
@@ -208,49 +282,58 @@ export function App() {
               </div>
 
               <div>
-                <div
-                  className="px-2.5 pb-1 text-[11px] font-medium"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  扩展与引擎
-                </div>
+                {!sidebarCollapsed && (
+                  <div
+                    className="px-2.5 pb-1 text-[11px] font-medium"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    扩展
+                  </div>
+                )}
                 <div className="space-y-0.5">
                   <NavButton
                     active={section === 'plugins'}
-                    icon={<Puzzle className="h-4 w-4" />}
-                    label="插件发现与入库"
-                    badge="JS"
+                    collapsed={sidebarCollapsed}
+                    icon={<Puzzle className="h-4 w-4 shrink-0" />}
+                    label="插件"
                     onClick={() => setSection('plugins')}
                   />
                   <NavButton
                     active={section === 'audio'}
-                    icon={<Speaker className="h-4 w-4" />}
-                    label="音频引擎与设置"
-                    badge={audioStatus?.exclusive_mode ? 'EXC' : 'SHR'}
+                    collapsed={sidebarCollapsed}
+                    icon={<Settings className="h-4 w-4 shrink-0" />}
+                    label="设置"
                     onClick={() => setSection('audio')}
                   />
                 </div>
               </div>
             </nav>
 
-            <div
-              className="mt-auto space-y-1.5 rounded-[10px] border p-2.5 text-[11px]"
-              style={{
-                background: 'var(--bg-elevated)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <div className="flex items-center justify-between">
-                <span>出声通道</span>
-                <span className="font-mono-num">
-                  {outputTarget === 'browser' ? 'Browser' : 'Daemon'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>内嵌标签真源</span>
-                <span className="font-mono-num">lofty 0.26</span>
-              </div>
+            <div className="mt-auto">
+              <button
+                type="button"
+                onClick={toggleSidebarCollapsed}
+                title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                className={`melo-pressable flex w-full items-center rounded-md border py-1.5 text-xs hover:bg-[var(--bg-hover)] ${
+                  sidebarCollapsed
+                    ? 'justify-center px-0'
+                    : 'justify-between px-2.5'
+                }`}
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="h-4 w-4" />
+                ) : (
+                  <>
+                    <span>收起侧栏</span>
+                    <PanelLeftClose className="h-4 w-4" />
+                  </>
+                )}
+              </button>
             </div>
           </aside>
 
@@ -271,7 +354,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setCmdOpen(true)}
-                className="hidden h-8 w-72 items-center justify-between rounded-md border px-2.5 text-xs transition hover:border-[var(--border-strong)] sm:flex"
+                className="melo-pressable hidden h-8 w-72 items-center justify-between rounded-md border px-2.5 text-xs hover:border-[var(--border-strong)] sm:flex"
                 style={{
                   background: 'var(--bg-elevated)',
                   borderColor: 'var(--border-subtle)',
@@ -280,7 +363,7 @@ export function App() {
               >
                 <span className="flex items-center gap-1.5">
                   <Search className="h-3.5 w-3.5" />
-                  <span>命令面板：切皮肤、切独占、搜功能…</span>
+                  <span>命令面板：切皮肤、切通道、搜功能…</span>
                 </span>
                 <kbd
                   className="font-mono-num rounded border px-1.5 py-0.5 text-[10px]"
@@ -296,23 +379,34 @@ export function App() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setSection('audio')}
-                  className="font-mono-num hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] sm:inline-flex"
+                  onClick={() => {
+                    setSkinOpen(false)
+                    setAudioPopoverOpen((prev) => !prev)
+                  }}
+                  aria-label="打开音频与流状态浮层"
+                  title="查看音频输出通道与快捷切换音质"
+                  className="melo-pressable font-mono-num hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] hover:bg-[var(--bg-hover)] sm:inline-flex"
                   style={{
-                    background: audioStatus?.exclusive_mode
-                      ? 'var(--signal-exclusive-soft)'
-                      : 'var(--bg-elevated)',
-                    borderColor: audioStatus?.exclusive_mode
-                      ? 'rgba(15, 138, 100, 0.36)'
-                      : 'var(--border-subtle)',
-                    color: audioStatus?.exclusive_mode
-                      ? 'var(--signal-exclusive)'
-                      : 'var(--text-secondary)',
+                    background: audioPopoverOpen
+                      ? 'var(--accent-soft)'
+                      : outputTarget === 'daemon' && audioStatus?.exclusive_mode
+                        ? 'var(--signal-exclusive-soft)'
+                        : 'var(--bg-elevated)',
+                    borderColor: audioPopoverOpen
+                      ? 'var(--accent-primary)'
+                      : outputTarget === 'daemon' && audioStatus?.exclusive_mode
+                        ? 'rgba(15, 138, 100, 0.36)'
+                        : 'var(--border-subtle)',
+                    color: audioPopoverOpen
+                      ? 'var(--accent-primary)'
+                      : outputTarget === 'daemon' && audioStatus?.exclusive_mode
+                        ? 'var(--signal-exclusive)'
+                        : 'var(--text-secondary)',
                   }}
                 >
                   <span>
                     {outputTarget === 'browser'
-                      ? 'Web Audio'
+                      ? `Web · ${activeQualityMeta.codecBitrate}`
                       : audioStatus?.exclusive_mode
                         ? 'Exclusive · Bit-Perfect'
                         : 'Shared · Resampled'}
@@ -321,8 +415,11 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => setSkinOpen((prev) => !prev)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
+                  onClick={() => {
+                    setAudioPopoverOpen(false)
+                    setSkinOpen((prev) => !prev)
+                  }}
+                  className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
                   style={{
                     borderColor: skinOpen
                       ? 'var(--accent-primary)'
@@ -340,19 +437,24 @@ export function App() {
             </header>
 
             {/* Active View */}
-            {section === 'library' && (
-              <LibraryView
-                onEditTags={(id) => {
-                  setPlaylistDrawerOpen(false)
-                  setEditingSongId(id)
-                }}
-                onNotify={notify}
-              />
-            )}
-            {section === 'albums' && <AlbumsView />}
-            {section === 'playlists' && <PlaylistsView onNotify={notify} />}
-            {section === 'plugins' && <PluginsView onNotify={notify} />}
-            {section === 'audio' && <AudioSettingsView onNotify={notify} />}
+            <div
+              key={section}
+              className="melo-view-enter flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              {section === 'library' && (
+                <LibraryView
+                  onEditTags={(target) => {
+                    setPlaylistDrawerOpen(false)
+                    setEditingSong(target)
+                  }}
+                  onNotify={notify}
+                />
+              )}
+              {section === 'albums' && <AlbumsView />}
+              {section === 'playlists' && <PlaylistsView onNotify={notify} />}
+              {section === 'plugins' && <PluginsView onNotify={notify} />}
+              {section === 'audio' && <AudioSettingsView onNotify={notify} />}
+            </div>
           </div>
         </div>
 
@@ -360,17 +462,25 @@ export function App() {
         <PlayerBar />
 
         {/* Overlays & Drawers */}
-        <SkinCenterPopover open={skinOpen} onClose={() => setSkinOpen(false)} />
-        <PlaylistDrawer />
-        <TagEditorDrawer
-          songId={editingSongId}
-          onClose={() => setEditingSongId(null)}
+        <AudioStatusPopover
+          open={audioPopoverOpen}
+          audioStatus={audioStatus}
+          onClose={() => setAudioPopoverOpen(false)}
+          onToggleExclusive={() => toggleExclusiveMutation.mutate()}
+          onOpenSettings={() => setSection('audio')}
           onNotify={notify}
         />
+        <SkinCenterPopover open={skinOpen} onClose={() => setSkinOpen(false)} />
         <ImmersivePlayer
           audioStatus={audioStatus}
-          onEditTags={(id) => setEditingSongId(id)}
+          onEditTags={(target) => setEditingSong(target)}
           onToggleExclusive={() => toggleExclusiveMutation.mutate()}
+        />
+        <PlaylistDrawer />
+        <TagEditorDrawer
+          target={editingSong}
+          onClose={() => setEditingSong(null)}
+          onNotify={notify}
         />
         <CommandPalette
           open={cmdOpen}
@@ -381,7 +491,7 @@ export function App() {
 
         {toast && (
           <div
-            className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs shadow-lg"
+            className="melo-toast-enter fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-full px-4 py-2 text-xs shadow-lg"
             style={{
               background: 'var(--text-primary)',
               color: 'var(--bg-surface)',
@@ -398,18 +508,30 @@ export function App() {
 
 interface NavButtonProps {
   active: boolean
+  collapsed: boolean
   icon: React.ReactNode
   label: string
   badge?: string
   onClick: () => void
 }
 
-function NavButton({ active, icon, label, badge, onClick }: NavButtonProps) {
+function NavButton({
+  active,
+  collapsed,
+  icon,
+  label,
+  badge,
+  onClick,
+}: NavButtonProps) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-[var(--bg-hover)]"
+      title={collapsed ? (badge ? `${label} (${badge})` : label) : undefined}
+      aria-label={label}
+      className={`melo-pressable flex w-full items-center rounded-md py-1.5 text-left text-[13px] hover:bg-[var(--bg-hover)] ${
+        collapsed ? 'justify-center px-0' : 'justify-between px-2.5'
+      }`}
       style={{
         background: active ? 'var(--accent-soft)' : undefined,
         color: active ? 'var(--accent-primary)' : 'var(--text-secondary)',
@@ -418,9 +540,9 @@ function NavButton({ active, icon, label, badge, onClick }: NavButtonProps) {
     >
       <span className="flex min-w-0 items-center gap-2">
         {icon}
-        <span className="truncate">{label}</span>
+        {!collapsed && <span className="truncate">{label}</span>}
       </span>
-      {badge && (
+      {!collapsed && badge && (
         <span
           className="font-mono-num text-[11px]"
           style={{ color: 'var(--text-muted)' }}
