@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ChevronDown,
+  ChevronRight,
   Disc,
-  FolderOpen,
+  Folder,
   Heart,
   ListMusic,
   Music2,
@@ -11,8 +13,9 @@ import {
   Puzzle,
   Search,
   Settings,
+  Sparkles,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   createApiClient,
   detectPreferredStreamFormat,
@@ -23,10 +26,11 @@ import { CommandPalette, type NavSection } from './components/CommandPalette'
 import { AuthGate } from './features/auth/AuthGate'
 import {
   AlbumsView,
+  buildUnifiedPlaylists,
   PlaylistsView,
 } from './features/library/AlbumsAndPlaylistsView'
-import { FoldersView } from './features/library/FoldersView'
 import { LibraryView } from './features/library/LibraryView'
+import type { PlaylistTarget } from './features/library/PlaylistDetailView'
 import {
   TagEditorDrawer,
   type TagEditTarget,
@@ -43,11 +47,11 @@ import { SkinCenterPopover } from './features/theme/SkinCenterPopover'
 import { useSkinStore } from './features/theme/skinStore'
 
 const SIDEBAR_COLLAPSED_KEY = 'melo.v2.sidebarCollapsed'
+const SIDEBAR_PLAYLISTS_OPEN_KEY = 'melo.v2.sidebarPlaylistsOpen'
 
 const VIEW_TITLES: Record<NavSection, string> = {
   library: '全部歌曲',
   favorites: '我喜欢的音乐',
-  folders: '文件夹',
   albums: '专辑墙',
   playlists: '我的歌单',
   plugins: '插件',
@@ -59,9 +63,26 @@ function readInitialSidebarCollapsed(): boolean {
   return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
 }
 
+function readInitialSidebarPlaylistsOpen(): boolean {
+  if (typeof window === 'undefined') return true
+  return window.localStorage.getItem(SIDEBAR_PLAYLISTS_OPEN_KEY) !== '0'
+}
+
+function isSamePlaylistTarget(
+  a: PlaylistTarget | null,
+  b: PlaylistTarget,
+): boolean {
+  if (!a || a.type !== b.type) return false
+  if (a.type === 'stored' && b.type === 'stored') return a.name === b.name
+  if (a.type === 'folder' && b.type === 'folder') {
+    return a.rootId === b.rootId && a.relativeDir === b.relativeDir
+  }
+  return false
+}
+
 /**
  * Melo v2 应用根壳体：
- * - 固定 `100dvh` 高密度工作台（可折叠左侧导航 + 顶栏换肤/音频状态浮层 + 受控滚动主视图 + 底部播放栏）
+ * - 固定 `100dvh` 高密度工作台（可折叠左侧导航 + 侧栏直达歌单列表 + 顶栏换肤/音频状态浮层 + 受控滚动主视图 + 底部播放栏）
  * - 支持键盘全局快捷键（`⌘K`/`Ctrl+K` 命令面板、`Space` 播停、`L` 切沉浸歌词、`Esc` 分层逐级关闭弹层）
  *
  * # 参数
@@ -82,8 +103,14 @@ export function App() {
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
 
   const [section, setSection] = useState<NavSection>('library')
+  const [activePlaylist, setActivePlaylist] = useState<PlaylistTarget | null>(
+    null,
+  )
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
     readInitialSidebarCollapsed,
+  )
+  const [sidebarPlaylistsOpen, setSidebarPlaylistsOpen] = useState<boolean>(
+    readInitialSidebarPlaylistsOpen,
   )
   const [skinOpen, setSkinOpen] = useState(false)
   const [audioPopoverOpen, setAudioPopoverOpen] = useState(false)
@@ -103,6 +130,31 @@ export function App() {
       }
       return next
     })
+  }, [])
+
+  const toggleSidebarPlaylistsOpen = useCallback(() => {
+    setSidebarPlaylistsOpen((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(
+          SIDEBAR_PLAYLISTS_OPEN_KEY,
+          next ? '1' : '0',
+        )
+      }
+      return next
+    })
+  }, [])
+
+  const navigateSection = useCallback((next: NavSection) => {
+    setSection(next)
+    if (next === 'playlists') {
+      setActivePlaylist(null)
+    }
+  }, [])
+
+  const openPlaylistDirect = useCallback((target: PlaylistTarget) => {
+    setSection('playlists')
+    setActivePlaylist(target)
   }, [])
 
   useEffect(() => {
@@ -170,6 +222,37 @@ export function App() {
     },
   })
 
+  const { data: sidebarStoredPlaylists = [] } = useQuery({
+    queryKey: ['playlists'],
+    queryFn: async () => {
+      const api = createApiClient()
+      const resp = await api.GET('/api/playlists')
+      return unwrapApiData(resp)
+    },
+  })
+
+  const { data: sidebarFolders } = useQuery({
+    queryKey: ['library-folders-overview', 'default'],
+    queryFn: async () => {
+      const api = createApiClient()
+      const resp = await api.GET('/api/library/folders', {
+        params: { query: { recursive: false } },
+      })
+      return unwrapApiData(resp)
+    },
+  })
+
+  const sidebarPlaylists = useMemo(
+    () =>
+      buildUnifiedPlaylists(
+        sidebarStoredPlaylists,
+        sidebarFolders?.current_root_id ?? undefined,
+        sidebarFolders?.subfolders ?? [],
+        false,
+      ),
+    [sidebarStoredPlaylists, sidebarFolders],
+  )
+
   const { data: audioStatus } = useQuery({
     queryKey: ['audio-status'],
     queryFn: async () => {
@@ -205,16 +288,30 @@ export function App() {
     detectPreferredStreamFormat(),
   )
 
+  const topbarTitle = useMemo(() => {
+    if (section === 'playlists' && activePlaylist) {
+      if (activePlaylist.type === 'stored') {
+        return `歌单 · ${activePlaylist.name}`
+      }
+      const leaf =
+        activePlaylist.label ||
+        activePlaylist.relativeDir.split('/').pop() ||
+        '曲库'
+      return `歌单 · ${leaf}`
+    }
+    return VIEW_TITLES[section]
+  }, [section, activePlaylist])
+
   return (
     <AuthGate onAuthenticated={() => notify('✓ 已解锁 Melo 会话')}>
       <div className="flex h-dvh w-screen flex-col overflow-hidden">
         <AudioPlaybackBridge />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          {/* Sidebar（支持展开/图标收起平滑过渡） */}
+          {/* Sidebar（支持展开/图标收起平滑过渡 + 可折叠歌单直达区） */}
           <aside
-            className={`hidden shrink-0 flex-col gap-4 border-r py-3.5 transition-[width] duration-200 ease-out md:flex ${
-              sidebarCollapsed ? 'w-[64px] px-2' : 'w-[212px] px-2.5'
+            className={`hidden shrink-0 flex-col gap-3 border-r py-3.5 transition-[width] duration-200 ease-out md:flex ${
+              sidebarCollapsed ? 'w-[64px] px-2' : 'w-[220px] px-2.5'
             }`}
             style={{
               background: 'var(--bg-surface)',
@@ -222,7 +319,7 @@ export function App() {
             }}
           >
             <div
-              className={`flex items-center pb-1 ${
+              className={`flex shrink-0 items-center pb-1 ${
                 sidebarCollapsed
                   ? 'justify-center px-0'
                   : 'justify-between px-2'
@@ -249,8 +346,8 @@ export function App() {
               )}
             </div>
 
-            <nav className="space-y-4">
-              <div>
+            <nav className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+              <div className="shrink-0">
                 {!sidebarCollapsed && (
                   <div
                     className="px-2.5 pb-1 text-[11px] font-medium"
@@ -266,7 +363,7 @@ export function App() {
                     icon={<Music2 className="h-4 w-4 shrink-0" />}
                     label="全部歌曲"
                     badge={stats ? String(stats.songs) : undefined}
-                    onClick={() => setSection('library')}
+                    onClick={() => navigateSection('library')}
                   />
                   <NavButton
                     active={section === 'favorites'}
@@ -283,14 +380,7 @@ export function App() {
                     }
                     label="我喜欢的音乐"
                     badge={stats ? String(stats.favorites ?? 0) : undefined}
-                    onClick={() => setSection('favorites')}
-                  />
-                  <NavButton
-                    active={section === 'folders'}
-                    collapsed={sidebarCollapsed}
-                    icon={<FolderOpen className="h-4 w-4 shrink-0" />}
-                    label="文件夹"
-                    onClick={() => setSection('folders')}
+                    onClick={() => navigateSection('favorites')}
                   />
                   <NavButton
                     active={section === 'albums'}
@@ -298,19 +388,87 @@ export function App() {
                     icon={<Disc className="h-4 w-4 shrink-0" />}
                     label="专辑墙"
                     badge={stats ? String(stats.albums) : undefined}
-                    onClick={() => setSection('albums')}
+                    onClick={() => navigateSection('albums')}
                   />
                   <NavButton
-                    active={section === 'playlists'}
+                    active={section === 'playlists' && activePlaylist === null}
                     collapsed={sidebarCollapsed}
                     icon={<ListMusic className="h-4 w-4 shrink-0" />}
                     label="我的歌单"
-                    onClick={() => setSection('playlists')}
+                    badge={
+                      sidebarPlaylists.length > 0
+                        ? String(sidebarPlaylists.length)
+                        : undefined
+                    }
+                    onClick={() => navigateSection('playlists')}
                   />
                 </div>
               </div>
 
-              <div>
+              {/* 侧栏直达歌单列表（单列表合并自建/导入/智能/文件夹歌单，1 次点击直达全宽详情） */}
+              {!sidebarCollapsed && sidebarPlaylists.length > 0 && (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={toggleSidebarPlaylistsOpen}
+                    className="flex shrink-0 items-center justify-between px-2.5 pb-1 text-[11px] font-medium hover:text-[var(--text-primary)]"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <span>歌单直达 ({sidebarPlaylists.length})</span>
+                    {sidebarPlaylistsOpen ? (
+                      <ChevronDown className="h-3 w-3" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3" />
+                    )}
+                  </button>
+                  {sidebarPlaylistsOpen && (
+                    <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+                      {sidebarPlaylists.map((pl) => {
+                        const isActive =
+                          section === 'playlists' &&
+                          isSamePlaylistTarget(activePlaylist, pl.target)
+                        return (
+                          <button
+                            key={pl.key}
+                            type="button"
+                            onClick={() => openPlaylistDirect(pl.target)}
+                            title={`${pl.name} (${pl.count} 首)`}
+                            className="melo-pressable flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[var(--bg-hover)]"
+                            style={{
+                              background: isActive
+                                ? 'var(--accent-soft)'
+                                : undefined,
+                              color: isActive
+                                ? 'var(--accent-primary)'
+                                : 'var(--text-secondary)',
+                              fontWeight: isActive ? 600 : 400,
+                            }}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              {pl.kind === 'folder' ? (
+                                <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                              ) : pl.kind === 'smart' ? (
+                                <Sparkles className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                              ) : (
+                                <ListMusic className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                              )}
+                              <span className="truncate">{pl.name}</span>
+                            </span>
+                            <span
+                              className="font-mono-num ml-1.5 shrink-0 text-[10.5px]"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {pl.count}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="shrink-0">
                 {!sidebarCollapsed && (
                   <div
                     className="px-2.5 pb-1 text-[11px] font-medium"
@@ -325,20 +483,20 @@ export function App() {
                     collapsed={sidebarCollapsed}
                     icon={<Puzzle className="h-4 w-4 shrink-0" />}
                     label="插件"
-                    onClick={() => setSection('plugins')}
+                    onClick={() => navigateSection('plugins')}
                   />
                   <NavButton
                     active={section === 'audio'}
                     collapsed={sidebarCollapsed}
                     icon={<Settings className="h-4 w-4 shrink-0" />}
                     label="设置"
-                    onClick={() => setSection('audio')}
+                    onClick={() => navigateSection('audio')}
                   />
                 </div>
               </div>
             </nav>
 
-            <div className="mt-auto">
+            <div className="shrink-0">
               <button
                 type="button"
                 onClick={toggleSidebarCollapsed}
@@ -377,7 +535,7 @@ export function App() {
               }}
             >
               <h1 className="truncate text-[15px] font-semibold">
-                {VIEW_TITLES[section]}
+                {topbarTitle}
               </h1>
 
               <button
@@ -467,7 +625,11 @@ export function App() {
 
             {/* Active View */}
             <div
-              key={section}
+              key={
+                section === 'playlists' && activePlaylist
+                  ? `pl:${activePlaylist.type === 'stored' ? activePlaylist.name : activePlaylist.relativeDir}`
+                  : section
+              }
               className="melo-view-enter flex min-h-0 flex-1 flex-col overflow-hidden"
             >
               {section === 'library' && (
@@ -490,8 +652,11 @@ export function App() {
                   onNotify={notify}
                 />
               )}
-              {section === 'folders' && (
-                <FoldersView
+              {section === 'albums' && <AlbumsView />}
+              {section === 'playlists' && (
+                <PlaylistsView
+                  activeTarget={activePlaylist}
+                  onSelectTarget={setActivePlaylist}
                   onEditTags={(target) => {
                     setPlaylistDrawerOpen(false)
                     setEditingSong(target)
@@ -499,8 +664,6 @@ export function App() {
                   onNotify={notify}
                 />
               )}
-              {section === 'albums' && <AlbumsView />}
-              {section === 'playlists' && <PlaylistsView onNotify={notify} />}
               {section === 'plugins' && <PluginsView onNotify={notify} />}
               {section === 'audio' && <AudioSettingsView onNotify={notify} />}
             </div>
@@ -516,7 +679,7 @@ export function App() {
           audioStatus={audioStatus}
           onClose={() => setAudioPopoverOpen(false)}
           onToggleExclusive={() => toggleExclusiveMutation.mutate()}
-          onOpenSettings={() => setSection('audio')}
+          onOpenSettings={() => navigateSection('audio')}
           onNotify={notify}
         />
         <SkinCenterPopover open={skinOpen} onClose={() => setSkinOpen(false)} />
@@ -534,7 +697,7 @@ export function App() {
         <CommandPalette
           open={cmdOpen}
           onClose={() => setCmdOpen(false)}
-          onNavigate={setSection}
+          onNavigate={navigateSection}
           onToggleExclusive={() => toggleExclusiveMutation.mutate()}
         />
 
