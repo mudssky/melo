@@ -1,9 +1,11 @@
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { Play, Trash2, X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { formatDuration } from '../../lib/format'
 import { usePlayerStore } from './playerStore'
 
 /**
- * 右侧滑出「当前播放列表」抽屉：展示当前正在按顺序播放的列表来源、曲目清单与快速切歌/移除。
+ * 右侧滑出「当前播放列表」抽屉：基于 `@tanstack/react-virtual` 虚拟滚动展示当前播放列表（支持数千首曲目无卡顿），支持快速切歌与移除。
  *
  * # 参数
  * - 无
@@ -21,7 +23,23 @@ export function PlaylistDrawer() {
   const clearPlaylist = usePlayerStore((s) => s.clearPlaylist)
   const setOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
 
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
+  const rowVirtualizer = useVirtualizer({
+    count: tracks.length,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => 56,
+    overscan: 8,
+  })
+
+  // 打开抽屉时自动滚动到当前正在播放的曲目附近，方便在数千首列表中快速定位
+  useEffect(() => {
+    if (!open || currentIndex < 0 || currentIndex >= tracks.length) return
+    rowVirtualizer.scrollToIndex(currentIndex, { align: 'center' })
+  }, [open, currentIndex, tracks.length, rowVirtualizer])
+
   if (!open) return null
+
+  const virtualRows = rowVirtualizer.getVirtualItems()
 
   return (
     <aside
@@ -40,7 +58,7 @@ export function PlaylistDrawer() {
         <div className="min-w-0">
           <div className="truncate font-semibold">当前播放列表</div>
           <div
-            className="truncate text-[11px]"
+            className="truncate text-xs"
             style={{ color: 'var(--text-secondary)' }}
           >
             来自「{playlistLabel}」· 共 {tracks.length} 首
@@ -51,7 +69,7 @@ export function PlaylistDrawer() {
             <button
               type="button"
               onClick={clearPlaylist}
-              className="rounded border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
+              className="rounded border px-2 py-1 text-xs hover:bg-[var(--bg-hover)]"
               style={{
                 borderColor: 'var(--border-subtle)',
                 color: 'var(--text-secondary)',
@@ -71,7 +89,7 @@ export function PlaylistDrawer() {
         </div>
       </div>
 
-      <div className="flex-1 space-y-1 overflow-y-auto p-3">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-3">
         {tracks.length === 0 ? (
           <div
             className="py-12 text-center text-xs"
@@ -80,66 +98,82 @@ export function PlaylistDrawer() {
             当前播放列表为空，在曲库或歌单点击任意曲目即自动生成播放列表
           </div>
         ) : (
-          tracks.map((track, idx) => {
-            const active = idx === currentIndex
-            return (
-              <div
-                key={`${track.id}-${track.title}`}
-                className="group flex items-center justify-between gap-2 rounded-md border px-3 py-2 transition"
-                style={{
-                  background: active
-                    ? 'var(--accent-soft)'
-                    : 'var(--bg-elevated)',
-                  borderColor: active
-                    ? 'var(--accent-primary)'
-                    : 'var(--border-subtle)',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => selectIndex(idx)}
-                  className="min-w-0 flex-1 text-left"
+          <div
+            className="relative w-full"
+            style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
+          >
+            {virtualRows.map((vRow) => {
+              const track = tracks[vRow.index]
+              if (!track) return null
+              const idx = vRow.index
+              const active = idx === currentIndex
+              return (
+                <div
+                  key={`${track.id}-${idx}`}
+                  className="absolute left-0 right-0 pb-1.5"
+                  style={{
+                    transform: `translateY(${vRow.start}px)`,
+                    height: `${vRow.size}px`,
+                  }}
                 >
                   <div
-                    className="flex items-center gap-1.5 truncate font-medium"
+                    className="group flex h-full items-center justify-between gap-2 rounded-md border px-3 py-1.5 transition"
                     style={{
-                      color: active
+                      background: active
+                        ? 'var(--accent-soft)'
+                        : 'var(--bg-elevated)',
+                      borderColor: active
                         ? 'var(--accent-primary)'
-                        : 'var(--text-primary)',
+                        : 'var(--border-subtle)',
                     }}
                   >
-                    {active && (
-                      <Play className="h-3 w-3 shrink-0 fill-current" />
-                    )}
-                    <span className="truncate">{track.title}</span>
+                    <button
+                      type="button"
+                      onClick={() => selectIndex(idx)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div
+                        className="flex items-center gap-1.5 truncate font-medium"
+                        style={{
+                          color: active
+                            ? 'var(--accent-primary)'
+                            : 'var(--text-primary)',
+                        }}
+                      >
+                        {active && (
+                          <Play className="h-3 w-3 shrink-0 fill-current" />
+                        )}
+                        <span className="truncate">{track.title}</span>
+                      </div>
+                      <div
+                        className="truncate text-xs"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {track.artist || '未知艺人'}
+                      </div>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className="font-mono-num text-xs"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {formatDuration(track.durationSeconds)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeAt(idx)}
+                        className="rounded p-1 opacity-0 transition hover:bg-[var(--bg-hover)] group-hover:opacity-100"
+                        style={{ color: 'var(--text-secondary)' }}
+                        aria-label={`从当前播放列表移出 ${track.title}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div
-                    className="truncate text-[11px]"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
-                    {track.artist || '未知艺人'}
-                  </div>
-                </button>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span
-                    className="font-mono-num text-[11px]"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    {formatDuration(track.durationSeconds)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => removeAt(idx)}
-                    className="rounded p-1 opacity-0 transition hover:bg-[var(--bg-hover)] group-hover:opacity-100"
-                    style={{ color: 'var(--text-secondary)' }}
-                    aria-label={`从当前播放列表移出 ${track.title}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
                 </div>
-              </div>
-            )
-          })
+              )
+            })}
+          </div>
         )}
       </div>
     </aside>

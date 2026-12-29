@@ -23,8 +23,10 @@
   --signal-warn-soft: rgba(194, 118, 26, 0.12);
   --signal-danger: #c93b3b;
   --shadow-overlay: 0 20px 56px rgba(18, 20, 23, 0.16);
+  --ui-font-scale: 1;
   --font-sans:
-    Inter, "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system,
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Segoe UI",
     sans-serif;
   --font-mono:
     "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -106,6 +108,10 @@ html[data-skin="midnight-ocean"] {
   box-sizing: border-box;
 }
 
+html {
+  font-size: calc(16px * var(--ui-font-scale, 1));
+}
+
 html,
 body,
 #root {
@@ -116,9 +122,14 @@ body,
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body,
+#root {
+  font-size: 0.9375rem;
+  line-height: 1.5;
 }
 
 .font-mono-num {

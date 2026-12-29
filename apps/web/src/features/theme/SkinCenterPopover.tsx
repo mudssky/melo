@@ -1,5 +1,11 @@
-import { Palette, RotateCcw, X } from 'lucide-react'
-import { ACCENT_SWATCHES, SKIN_PRESETS, useSkinStore } from './skinStore'
+import { Palette, RotateCcw, Type, X } from 'lucide-react'
+import {
+  ACCENT_SWATCHES,
+  SKIN_PRESETS,
+  UI_FONT_PRESETS,
+  UI_FONT_SCALE_OPTIONS,
+  useSkinStore,
+} from './skinStore'
 
 interface SkinCenterPopoverProps {
   open: boolean
@@ -7,7 +13,7 @@ interface SkinCenterPopoverProps {
 }
 
 /**
- * 顶栏一键唤出的「换肤中心」面板：提供 5 套内置皮肤（3 浅 + 2 深）与自定义强调色。
+ * 顶栏一键唤出的「外观与换肤中心」面板：提供 5 套内置皮肤（3 浅 + 2 深）、自定义强调色、界面字号缩放与中文字体风格切换。
  *
  * # 参数
  * - `open`：是否展示面板
@@ -17,7 +23,16 @@ interface SkinCenterPopoverProps {
  * - `JSX.Element | null`
  */
 export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
-  const { skinId, customAccent, setSkin, setCustomAccent } = useSkinStore()
+  const {
+    skinId,
+    customAccent,
+    fontScale,
+    fontPreset,
+    setSkin,
+    setCustomAccent,
+    setFontScale,
+    setFontPreset,
+  } = useSkinStore()
 
   if (!open) return null
 
@@ -34,7 +49,7 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
         boxShadow: 'var(--shadow-overlay)',
       }}
       role="dialog"
-      aria-label="换肤中心"
+      aria-label="外观与换肤中心"
     >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-1.5 font-semibold">
@@ -42,7 +57,7 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
             className="h-4 w-4"
             style={{ color: 'var(--accent-primary)' }}
           />
-          <span>换肤中心</span>
+          <span>外观与换肤中心</span>
         </div>
         <button
           type="button"
@@ -57,7 +72,7 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
         </button>
       </div>
 
-      <div className="mb-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+      <div className="mb-2 text-xs" style={{ color: 'var(--text-muted)' }}>
         精选皮肤预设（3 浅 + 2 深）
       </div>
       <div className="mb-3.5 grid grid-cols-2 gap-2">
@@ -91,13 +106,13 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
         })}
       </div>
 
-      <div className="mb-2 flex items-center justify-between text-[11px]">
+      <div className="mb-2 flex items-center justify-between text-xs">
         <span style={{ color: 'var(--text-muted)' }}>自定义强调色</span>
         {customAccent && (
           <button
             type="button"
             onClick={() => setCustomAccent(null)}
-            className="inline-flex items-center gap-1 text-[11px] hover:underline"
+            className="inline-flex items-center gap-1 text-xs hover:underline"
             style={{ color: 'var(--text-secondary)' }}
           >
             <RotateCcw className="h-3 w-3" />
@@ -106,7 +121,7 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
         )}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="mb-3.5 flex items-center gap-2">
         {ACCENT_SWATCHES.map((hex) => {
           const selected = currentAccent.toLowerCase() === hex.toLowerCase()
           return (
@@ -124,7 +139,7 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
             />
           )
         })}
-        <label className="ml-auto flex cursor-pointer items-center gap-1 text-[11px]">
+        <label className="ml-auto flex cursor-pointer items-center gap-1 text-xs">
           <span style={{ color: 'var(--text-secondary)' }}>自由拾色</span>
           <input
             type="color"
@@ -133,6 +148,86 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
             className="h-6 w-6 cursor-pointer border-0 bg-transparent p-0"
           />
         </label>
+      </div>
+
+      {/* Font Scale & Typography */}
+      <div
+        className="border-t pt-3"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="mb-2 flex items-center justify-between text-xs">
+          <span
+            className="inline-flex items-center gap-1"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <Type className="h-3.5 w-3.5" />
+            界面整体字号缩放
+          </span>
+          <span
+            className="font-mono-num"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {fontScale}%
+          </span>
+        </div>
+        <div className="mb-3 grid grid-cols-5 gap-1">
+          {UI_FONT_SCALE_OPTIONS.map((scale) => {
+            const active = fontScale === scale
+            return (
+              <button
+                key={scale}
+                type="button"
+                onClick={() => setFontScale(scale)}
+                className="font-mono-num rounded-md border py-1 text-xs transition"
+                style={{
+                  background: active
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-elevated)',
+                  borderColor: active
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)',
+                  color: active
+                    ? 'var(--accent-primary)'
+                    : 'var(--text-secondary)',
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                {scale}%
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mb-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+          中文字体风格
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {UI_FONT_PRESETS.map((preset) => {
+            const active = fontPreset === preset.id
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => setFontPreset(preset.id)}
+                className="rounded-md border px-2 py-1.5 text-xs transition"
+                style={{
+                  background: active
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-elevated)',
+                  borderColor: active
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)',
+                  color: active
+                    ? 'var(--accent-primary)'
+                    : 'var(--text-primary)',
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                {preset.name}
+              </button>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

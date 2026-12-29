@@ -6,10 +6,14 @@ describe('skinStore 换肤中心状态机', () => {
     window.localStorage.clear()
     document.documentElement.removeAttribute('data-skin')
     document.documentElement.style.removeProperty('--accent-primary')
+    document.documentElement.style.removeProperty('--ui-font-scale')
+    document.documentElement.style.removeProperty('--font-sans')
     useSkinStore.setState({
       skinId: 'studio-paper',
       customAccent: null,
       vinylCover: false,
+      fontScale: 100,
+      fontPreset: 'default',
     })
   })
 
@@ -41,5 +45,21 @@ describe('skinStore 换肤中心状态机', () => {
     )
     useSkinStore.getState().setSkin('studio-paper')
     expect(document.documentElement.hasAttribute('data-skin')).toBe(false)
+  })
+
+  it('支持调整界面字号缩放与中文字体风格并持久化', () => {
+    useSkinStore.getState().setFontScale(120)
+    useSkinStore.getState().setFontPreset('wenkai')
+    expect(
+      document.documentElement.style.getPropertyValue('--ui-font-scale'),
+    ).toBe('1.2')
+    expect(
+      document.documentElement.style.getPropertyValue('--font-sans'),
+    ).toContain('LXGW WenKai')
+
+    useSkinStore.setState({ fontScale: 100, fontPreset: 'default' })
+    useSkinStore.getState().hydrate()
+    expect(useSkinStore.getState().fontScale).toBe(120)
+    expect(useSkinStore.getState().fontPreset).toBe('wenkai')
   })
 })
