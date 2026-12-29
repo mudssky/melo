@@ -41,6 +41,7 @@ pub struct SeekRequest {
 #[utoipa::path(
     get,
     path = "/api/player/status",
+    operation_id = "player_status",
     responses(
         (status = 200, description = "当前播放器状态", body = crate::api::response::ApiResponse<crate::core::model::player::PlayerSnapshot>)
     )

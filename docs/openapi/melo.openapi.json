@@ -49,7 +49,7 @@
         ],
         "summary": "枚举本机可用音频输出设备及其支持的采样率。",
         "description": "# 参数\n- 无\n\n# 返回值\n- `Result<Json<ApiResponse<AudioDevicesResponse>>, ApiError>`：设备列表响应",
-        "operationId": "list_devices",
+        "operationId": "audio_list_devices",
         "responses": {
           "200": {
             "description": "可用音频输出设备列表",
@@ -93,7 +93,7 @@
         ],
         "summary": "查询当前纯 Rust 音频引擎状态（采样率、位深、独占模式与当前输出设备）。",
         "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<AudioEngineStatus>>, ApiError>`：音频引擎状态快照",
-        "operationId": "status",
+        "operationId": "audio_status",
         "responses": {
           "200": {
             "description": "当前音频引擎状态",
@@ -1236,7 +1236,7 @@
         ],
         "summary": "返回当前播放器状态快照。",
         "description": "# 参数\n- `state`：应用状态\n\n# 返回\n- `Json<ApiResponse<PlayerSnapshot>>`：播放器快照",
-        "operationId": "status",
+        "operationId": "player_status",
         "responses": {
           "200": {
             "description": "当前播放器状态",

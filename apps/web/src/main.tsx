@@ -1,37 +1,25 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
-
-import { ErrorBoundary } from '@/app/ErrorBoundary'
-import { AppRoutes } from '@/app/routes'
-import { I18nProvider } from '@/i18n'
-
-import '@/styles/global.css'
+import { App } from './App'
+import './styles/tokens.css'
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      refetchOnWindowFocus: false,
+      staleTime: 15_000,
+      retry: 1,
     },
   },
 })
 
-const rootElement = document.getElementById('root')
-if (!rootElement) {
-  throw new Error('Root element #root not found')
-}
-
-createRoot(rootElement).render(
-  <StrictMode>
-    <ErrorBoundary>
+const rootEl = document.getElementById('root')
+if (rootEl) {
+  createRoot(rootEl).render(
+    <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <I18nProvider>
-          <BrowserRouter>
-            <AppRoutes />
-          </BrowserRouter>
-        </I18nProvider>
+        <App />
       </QueryClientProvider>
-    </ErrorBoundary>
-  </StrictMode>,
-)
+    </StrictMode>,
+  )
+}

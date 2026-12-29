@@ -26,9 +26,11 @@
       "!**/.superpowers",
       "!**/.vscode",
       "!**/docs/openapi",
+      "!**/docs/prototypes",
       "!**/patched-crates",
       "!**/dist",
-      "!**/apps/web/dist"
+      "!**/apps/web/dist",
+      "!**/apps/web/src/api/schema.d.ts"
     ]
   },
   "formatter": {

@@ -1,38 +1,157 @@
-/**
- * Melo WebUI 设计 token（design-system §5 逐字落地）。
- * 一期仅暗色主题。
- */
+@import "tailwindcss";
+
+/* ==========================================================================
+   Melo v2 语义化设计 Token（与 docs/DESIGN.md 保持单一来源一致）
+   默认浅色：Studio Paper；初版内置 5 套皮肤（3 浅 + 2 深）+ 自定义强调色
+   ========================================================================== */
+
 :root {
-  /* 色彩 */
-  --bg: #0f0f23;
-  --surface: #1b1b30;
-  --surface-2: #27273b;
-  --fg: #f8fafc;
-  --fg-muted: #94a3b8;
-  --border: #312e81;
-  --border-soft: rgba(255, 255, 255, 0.08);
-  --accent: #ea4c89;
-  --accent-2: #22c55e;
-  --danger: #ef4444;
-  --focus: #ea4c89;
+  --bg-canvas: #f6f5f1;
+  --bg-surface: #ffffff;
+  --bg-elevated: #efece6;
+  --bg-hover: rgba(22, 24, 28, 0.045);
+  --border-subtle: rgba(22, 24, 28, 0.085);
+  --border-strong: rgba(22, 24, 28, 0.18);
+  --text-primary: #16181c;
+  --text-secondary: #555b66;
+  --text-muted: #848b96;
+  --accent-primary: #b57420;
+  --accent-soft: rgba(181, 116, 32, 0.11);
+  --signal-exclusive: #0f8a64;
+  --signal-exclusive-soft: rgba(15, 138, 100, 0.11);
+  --signal-warn: #c2761a;
+  --signal-warn-soft: rgba(194, 118, 26, 0.12);
+  --signal-danger: #c93b3b;
+  --shadow-overlay: 0 20px 56px rgba(18, 20, 23, 0.16);
+  --font-sans:
+    Inter, "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system,
+    sans-serif;
+  --font-mono:
+    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
 
-  /* 布局 */
-  --player-bar-height: 80px;
-  --sidebar-width: 220px;
-  --topbar-height: 56px;
-  --touch-target-min: 44px;
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --space: 8px;
-  --elevation: 0 2px 8px rgba(0, 0, 0, 0.35);
+html[data-skin="pure-cloud"] {
+  --bg-canvas: #f5f7fb;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ecf1f8;
+  --bg-hover: rgba(15, 23, 42, 0.045);
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+  --accent-primary: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --signal-exclusive: #0d9488;
+  --signal-exclusive-soft: rgba(13, 148, 136, 0.11);
+}
 
-  /* 字体 */
-  --font-ui:
-    Inter, Poppins, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-size-base: 16px;
-  --line-height-base: 1.5;
+html[data-skin="matcha-mist"] {
+  --bg-canvas: #f2f7f4;
+  --bg-surface: #ffffff;
+  --bg-elevated: #e6f0ea;
+  --bg-hover: rgba(15, 42, 32, 0.045);
+  --border-subtle: rgba(15, 42, 32, 0.085);
+  --border-strong: rgba(15, 42, 32, 0.18);
+  --text-primary: #13221c;
+  --text-secondary: #496056;
+  --text-muted: #7f948b;
+  --accent-primary: #148f68;
+  --accent-soft: rgba(20, 143, 104, 0.12);
+  --signal-exclusive: #0f8a64;
+  --signal-exclusive-soft: rgba(15, 138, 100, 0.12);
+}
+
+html[data-skin="studio-obsidian"] {
+  --bg-canvas: #0c0d0f;
+  --bg-surface: #131518;
+  --bg-elevated: #1a1d22;
+  --bg-hover: rgba(255, 255, 255, 0.055);
+  --border-subtle: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #f2f3f5;
+  --text-secondary: #9ca3af;
+  --text-muted: #646b76;
+  --accent-primary: #e0a85c;
+  --accent-soft: rgba(224, 168, 92, 0.14);
+  --signal-exclusive: #3cc89b;
+  --signal-exclusive-soft: rgba(60, 200, 155, 0.14);
+  --signal-warn: #e59a3c;
+  --signal-warn-soft: rgba(229, 154, 60, 0.15);
+  --signal-danger: #e25b5b;
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+html[data-skin="midnight-ocean"] {
+  --bg-canvas: #0b111c;
+  --bg-surface: #111927;
+  --bg-elevated: #182336;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --border-subtle: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.17);
+  --text-primary: #eef4ff;
+  --text-secondary: #99acc7;
+  --text-muted: #647894;
+  --accent-primary: #5ca8ff;
+  --accent-soft: rgba(92, 168, 255, 0.15);
+  --signal-exclusive: #34d399;
+  --signal-exclusive-soft: rgba(52, 211, 153, 0.15);
+  --signal-warn: #f0a44b;
+  --signal-warn-soft: rgba(240, 164, 75, 0.15);
+  --signal-danger: #f87171;
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.6);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.lyrics-mask {
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 8%,
+    black 82%,
+    transparent
+  );
+}
+.lyrics-mask::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.vinyl-spin {
+  animation: vinyl-spin 18s linear infinite;
+}
+.vinyl-spin-paused {
+  animation-play-state: paused;
 }

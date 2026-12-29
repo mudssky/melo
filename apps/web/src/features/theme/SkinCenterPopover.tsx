@@ -1,0 +1,139 @@
+import { Palette, RotateCcw, X } from 'lucide-react'
+import { ACCENT_SWATCHES, SKIN_PRESETS, useSkinStore } from './skinStore'
+
+interface SkinCenterPopoverProps {
+  open: boolean
+  onClose: () => void
+}
+
+/**
+ * 顶栏一键唤出的「换肤中心」面板：提供 5 套内置皮肤（3 浅 + 2 深）与自定义强调色。
+ *
+ * # 参数
+ * - `open`：是否展示面板
+ * - `onClose`：关闭回调
+ *
+ * # 返回值
+ * - `JSX.Element | null`
+ */
+export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
+  const { skinId, customAccent, setSkin, setCustomAccent } = useSkinStore()
+
+  if (!open) return null
+
+  const activePreset =
+    SKIN_PRESETS.find((preset) => preset.id === skinId) ?? SKIN_PRESETS[0]
+  const currentAccent = customAccent ?? activePreset.defaultAccent
+
+  return (
+    <div
+      className="fixed top-14 right-4 z-50 w-80 rounded-[10px] border p-3.5"
+      style={{
+        background: 'var(--bg-surface)',
+        borderColor: 'var(--border-strong)',
+        boxShadow: 'var(--shadow-overlay)',
+      }}
+      role="dialog"
+      aria-label="换肤中心"
+    >
+      <div className="mb-3 flex items-center justify-between">
+        <div className="flex items-center gap-1.5 font-semibold">
+          <Palette
+            className="h-4 w-4"
+            style={{ color: 'var(--accent-primary)' }}
+          />
+          <span>换肤中心</span>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded p-1 hover:bg-[var(--bg-hover)]"
+          aria-label="关闭换肤中心"
+        >
+          <X
+            className="h-3.5 w-3.5"
+            style={{ color: 'var(--text-secondary)' }}
+          />
+        </button>
+      </div>
+
+      <div className="mb-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        精选皮肤预设（3 浅 + 2 深）
+      </div>
+      <div className="mb-3.5 grid grid-cols-2 gap-2">
+        {SKIN_PRESETS.map((preset) => {
+          const active = preset.id === skinId
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => setSkin(preset.id)}
+              className="flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition"
+              style={{
+                background: 'var(--bg-elevated)',
+                borderColor: active
+                  ? 'var(--accent-primary)'
+                  : 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+                boxShadow: active ? '0 0 0 1px var(--accent-primary)' : 'none',
+              }}
+            >
+              <span
+                className="h-5 w-5 shrink-0 rounded-full border"
+                style={{
+                  background: preset.swatch,
+                  borderColor: 'rgba(128,128,128,0.28)',
+                }}
+              />
+              <span className="truncate">{preset.name}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="mb-2 flex items-center justify-between text-[11px]">
+        <span style={{ color: 'var(--text-muted)' }}>自定义强调色</span>
+        {customAccent && (
+          <button
+            type="button"
+            onClick={() => setCustomAccent(null)}
+            className="inline-flex items-center gap-1 text-[11px] hover:underline"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <RotateCcw className="h-3 w-3" />
+            恢复预设
+          </button>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2">
+        {ACCENT_SWATCHES.map((hex) => {
+          const selected = currentAccent.toLowerCase() === hex.toLowerCase()
+          return (
+            <button
+              key={hex}
+              type="button"
+              onClick={() => setCustomAccent(hex)}
+              className="h-5 w-5 rounded-full border-2 transition"
+              style={{
+                background: hex,
+                borderColor: selected ? 'var(--text-primary)' : 'transparent',
+                transform: selected ? 'scale(1.12)' : 'none',
+              }}
+              aria-label={`选择强调色 ${hex}`}
+            />
+          )
+        })}
+        <label className="ml-auto flex cursor-pointer items-center gap-1 text-[11px]">
+          <span style={{ color: 'var(--text-secondary)' }}>自由拾色</span>
+          <input
+            type="color"
+            value={currentAccent}
+            onChange={(e) => setCustomAccent(e.target.value)}
+            className="h-6 w-6 cursor-pointer border-0 bg-transparent p-0"
+          />
+        </label>
+      </div>
+    </div>
+  )
+}

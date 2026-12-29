@@ -39,6 +39,7 @@ pub struct AudioConfigUpdateRequest {
 #[utoipa::path(
     get,
     path = "/api/audio/devices",
+    operation_id = "audio_list_devices",
     responses(
         (status = 200, description = "可用音频输出设备列表", body = crate::api::response::ApiResponse<AudioDevicesResponse>)
     )
@@ -58,6 +59,7 @@ pub async fn list_devices() -> Result<Json<ApiResponse<AudioDevicesResponse>>, A
 #[utoipa::path(
     get,
     path = "/api/audio/status",
+    operation_id = "audio_status",
     responses(
         (status = 200, description = "当前音频引擎状态", body = crate::api::response::ApiResponse<AudioEngineStatus>)
     )

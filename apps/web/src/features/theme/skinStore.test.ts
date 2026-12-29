@@ -1,0 +1,45 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { SKIN_PRESETS, useSkinStore } from './skinStore'
+
+describe('skinStore 换肤中心状态机', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    document.documentElement.removeAttribute('data-skin')
+    document.documentElement.style.removeProperty('--accent-primary')
+    useSkinStore.setState({
+      skinId: 'studio-paper',
+      customAccent: null,
+      vinylCover: false,
+    })
+  })
+
+  it('内置 5 套皮肤预设且默认浅色 studio-paper', () => {
+    expect(SKIN_PRESETS).toHaveLength(5)
+    expect(useSkinStore.getState().skinId).toBe('studio-paper')
+  })
+
+  it('切换皮肤会写入 data-skin 与 localStorage，并重置旧自定义强调色', () => {
+    useSkinStore.getState().setCustomAccent('#d9485f')
+    expect(
+      document.documentElement.style.getPropertyValue('--accent-primary'),
+    ).toBe('#d9485f')
+
+    useSkinStore.getState().setSkin('matcha-mist')
+    expect(document.documentElement.getAttribute('data-skin')).toBe(
+      'matcha-mist',
+    )
+    expect(useSkinStore.getState().customAccent).toBeNull()
+
+    useSkinStore.getState().hydrate()
+    expect(useSkinStore.getState().skinId).toBe('matcha-mist')
+  })
+
+  it('切回默认 studio-paper 时移除 data-skin 属性', () => {
+    useSkinStore.getState().setSkin('studio-obsidian')
+    expect(document.documentElement.getAttribute('data-skin')).toBe(
+      'studio-obsidian',
+    )
+    useSkinStore.getState().setSkin('studio-paper')
+    expect(document.documentElement.hasAttribute('data-skin')).toBe(false)
+  })
+})

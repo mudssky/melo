@@ -1,473 +1,218 @@
-import type { ApiResponse } from './types'
+import createClient from 'openapi-fetch'
+import type { components, paths } from './schema.d.ts'
 
-/** Node/测试等非浏览器场景的默认 daemon 地址。 */
-export const DEFAULT_MELO_BASE_URL = 'http://127.0.0.1:38123'
-/** localStorage 中用户配置的 daemon base URL 键名。 */
-export const BASE_URL_STORAGE_KEY = 'melo.baseUrl'
-/** localStorage 中 API Bearer token 键名（与 design 契约固定，勿改）。 */
-export const API_TOKEN_STORAGE_KEY = 'melo.apiToken'
-/** 业务 envelope 未授权码（与 daemon ApiError::unauthorized 对齐）。 */
-export const UNAUTHORIZED_CODE = 1401
+export type SongSummary = components['schemas']['LibrarySongSummary']
+export type SongDetail = components['schemas']['LibrarySongDetail']
+export type LibraryStats = components['schemas']['LibraryStatsResponse']
+export type AlbumItem = components['schemas']['LibraryAlbumItem']
+export type PlaylistSummary = components['schemas']['PlaylistSummaryResponse']
+export type PlaylistDetail = components['schemas']['PlaylistDetailResponse']
+export type AudioEngineStatus = components['schemas']['AudioEngineStatus']
+export type AudioOutputDeviceInfo =
+  components['schemas']['AudioOutputDeviceInfo']
+export type AudioLevelSnapshot = components['schemas']['AudioLevelSnapshot']
+export type PluginSummary = components['schemas']['PluginSummary']
+export type PluginTrack = components['schemas']['PluginTrack']
+export type UpdateSongTagsRequest =
+  components['schemas']['UpdateSongTagsRequest']
+export type LyricsResponse = components['schemas']['LibraryLyricsResponse']
+export type PlayerSnapshot = components['schemas']['PlayerSnapshot']
+
+const BASE_URL_KEY = 'melo.v2.baseUrl'
+const TOKEN_KEY = 'melo.v2.apiToken'
 
 /**
- * 判断 host 是否为回环地址。
+ * 判断当前是否运行在 Tauri v2 桌面容器内。
  *
- * @param hostname 主机名
- * @returns 是否 loopback
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `boolean`：Tauri 桌面端返回 `true`，浏览器 Web 返回 `false`
  */
-export function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase()
+export function isTauriDesktop(): boolean {
   return (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host === '::1' ||
-    host === '[::1]'
+    typeof window !== 'undefined' &&
+    '__TAURI_INTERNALS__' in (window as unknown as Record<string, unknown>)
   )
 }
 
 /**
- * 判断 URL 是否指向回环。
+ * 读取持久化的远端 daemon 基础 URL（留空表示走当前站点同源 `/api`）。
  *
- * @param url 绝对或带 host 的 URL
- * @returns 是否 loopback
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `string`：规范化后的基础 URL（无尾斜杠）
  */
-export function isLoopbackUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url, 'http://127.0.0.1')
-    return isLoopbackHost(parsed.hostname)
-  } catch {
-    return false
-  }
+export function getApiBaseUrl(): string {
+  if (typeof window === 'undefined') return ''
+  const raw = window.localStorage.getItem(BASE_URL_KEY) ?? ''
+  return raw.trim().replace(/\/+$/, '')
 }
 
-/** API 错误原因分类。 */
-export type ApiErrorReason = 'unauthorized' | 'http' | 'business'
-
 /**
- * API 业务错误（HTTP 成功但 envelope code != 0，或传输层失败）。
- * message 永不包含 token 明文。
+ * 保存远端 daemon 基础 URL。
+ *
+ * # 参数
+ * - `url`：目标基础地址（空字符串表示同源）
+ *
+ * # 返回值
+ * - 无
  */
-export class ApiClientError extends Error {
-  /**
-   * @param code 业务或 HTTP 状态码
-   * @param message 错误说明（不得含 token）
-   * @param reason 错误分类
-   */
-  constructor(
-    readonly code: number,
-    message: string,
-    readonly reason: ApiErrorReason = 'business',
-  ) {
-    super(message)
-    this.name = 'ApiClientError'
+export function setApiBaseUrl(url: string): void {
+  if (typeof window === 'undefined') return
+  const cleaned = url.trim().replace(/\/+$/, '')
+  if (cleaned) {
+    window.localStorage.setItem(BASE_URL_KEY, cleaned)
+  } else {
+    window.localStorage.removeItem(BASE_URL_KEY)
   }
 }
 
 /**
- * 是否为未授权错误。
+ * 读取可选单 Bearer Token（远端访问时生效，本机 loopback 免登可留空）。
  *
- * @param error 未知错误
- * @returns 是否 unauthorized
- */
-export function isUnauthorizedError(error: unknown): boolean {
-  return error instanceof ApiClientError && error.reason === 'unauthorized'
-}
-
-type UnauthorizedListener = () => void
-
-const unauthorizedListeners = new Set<UnauthorizedListener>()
-let unauthorizedFlag = false
-
-/**
- * 订阅全局 401 / code=1401 事件（用于设置引导横幅）。
+ * # 参数
+ * - 无
  *
- * @param listener 回调
- * @returns 取消订阅
+ * # 返回值
+ * - `string`：Bearer Token 或空字符串
  */
-export function subscribeUnauthorized(
-  listener: UnauthorizedListener,
-): () => void {
-  unauthorizedListeners.add(listener)
-  return () => {
-    unauthorizedListeners.delete(listener)
-  }
+export function getApiToken(): string {
+  if (typeof window === 'undefined') return ''
+  return (window.localStorage.getItem(TOKEN_KEY) ?? '').trim()
 }
 
 /**
- * 当前是否处于未授权提示态。
+ * 保存或清除单 Bearer Token。
  *
- * @returns 是否需要引导配置 token
- */
-export function isUnauthorizedFlagSet(): boolean {
-  return unauthorizedFlag
-}
-
-/**
- * 清除未授权提示（保存/清除 token 后调用）。
+ * # 参数
+ * - `token`：静态 Bearer Token
  *
- * @returns 无
+ * # 返回值
+ * - 无
  */
-export function clearUnauthorizedFlag(): void {
-  unauthorizedFlag = false
-}
-
-/**
- * 标记未授权并通知订阅者。不记录 token。
- *
- * @returns 无
- */
-function markUnauthorized(): void {
-  unauthorizedFlag = true
-  for (const listener of unauthorizedListeners) {
-    listener()
+export function setApiToken(token: string): void {
+  if (typeof window === 'undefined') return
+  const cleaned = token.trim()
+  if (cleaned) {
+    window.localStorage.setItem(TOKEN_KEY, cleaned)
+  } else {
+    window.localStorage.removeItem(TOKEN_KEY)
   }
 }
 
 /**
- * 读取 localStorage 中用户保存的 base URL。
+ * 构造类型安全的 `openapi-fetch` 客户端实例，自动注入 Bearer 鉴权头。
  *
- * @returns 去掉尾部斜杠的 URL；未配置或不可用时返回 null
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - 绑定 `paths` OpenAPI 契约的强类型客户端
  */
-export function getStoredBaseUrl(): string | null {
-  if (typeof localStorage === 'undefined') {
-    return null
-  }
-  try {
-    const raw = localStorage.getItem(BASE_URL_STORAGE_KEY)
-    if (raw === null) {
-      return null
-    }
-    const trimmed = raw.trim().replace(/\/$/, '')
-    return trimmed.length > 0 ? trimmed : null
-  } catch {
-    // 隐私模式等场景下 localStorage 可能不可用
-    return null
-  }
-}
-
-/**
- * 将 daemon base URL 持久化到 localStorage。
- *
- * @param url 用户输入的 base URL
- * @returns 无
- */
-export function setStoredBaseUrl(url: string): void {
-  const normalized = url.trim().replace(/\/$/, '')
-  localStorage.setItem(BASE_URL_STORAGE_KEY, normalized)
-}
-
-/**
- * 读取持久化的 API token。
- *
- * @returns 非空 token；未配置时 null
- */
-export function getStoredApiToken(): string | null {
-  if (typeof localStorage === 'undefined') {
-    return null
-  }
-  try {
-    const raw = localStorage.getItem(API_TOKEN_STORAGE_KEY)
-    if (raw === null) {
-      return null
-    }
-    const trimmed = raw.trim()
-    return trimmed.length > 0 ? trimmed : null
-  } catch {
-    return null
-  }
-}
-
-/**
- * 持久化 API token（空串等价于清除）。
- *
- * @param token 用户输入的 token
- * @returns 无
- */
-export function setStoredApiToken(token: string): void {
-  const trimmed = token.trim()
-  if (trimmed.length === 0) {
-    clearStoredApiToken()
-    return
-  }
-  localStorage.setItem(API_TOKEN_STORAGE_KEY, trimmed)
-  clearUnauthorizedFlag()
-}
-
-/**
- * 清除持久化 API token。
- *
- * @returns 无
- */
-export function clearStoredApiToken(): void {
-  try {
-    localStorage.removeItem(API_TOKEN_STORAGE_KEY)
-  } catch {
-    // 忽略
-  }
-  clearUnauthorizedFlag()
-}
-
-/**
- * 是否运行在 Tauri WebView（桌面壳）。
- *
- * @returns boolean
- */
-export function isTauriRuntime(): boolean {
-  if (typeof window === 'undefined') {
-    return false
-  }
-  const w = window as Window & {
-    __TAURI_INTERNALS__?: unknown
-    __TAURI__?: unknown
-  }
-  return Boolean(w.__TAURI_INTERNALS__ || w.__TAURI__)
-}
-
-/**
- * 解析 API 客户端 baseURL。
- *
- * 优先级：localStorage `melo.baseUrl` > `VITE_MELO_BASE_URL` >
- * Tauri 默认 38123 > 浏览器默认同源空串（Vite proxy）> Node 默认 38123。
- *
- * @returns 去掉尾部斜杠后的 baseURL；空串表示同源相对路径
- */
-export function getBaseUrl(): string {
-  const stored = getStoredBaseUrl()
-  if (stored !== null) {
-    if (
-      typeof window !== 'undefined' &&
-      isLoopbackUrl(stored) &&
-      !isLoopbackHost(window.location.hostname)
-    ) {
-      return ''
-    }
-    return stored
-  }
-  const envValue = import.meta.env.VITE_MELO_BASE_URL
-  if (typeof envValue === 'string' && envValue.length > 0) {
-    return envValue.replace(/\/$/, '')
-  }
-  // 桌面壳：asset/自定义协议下不能走空 base 的相对 /api
-  if (typeof window !== 'undefined' && isTauriRuntime()) {
-    return DEFAULT_MELO_BASE_URL
-  }
-  if (typeof window !== 'undefined') {
-    return ''
-  }
-  return DEFAULT_MELO_BASE_URL
-}
-
-/**
- * 拼接绝对请求 URL。
- *
- * @param path API 路径（建议以 `/` 开头）
- * @returns 完整 URL 或相对路径（base 为空时）
- */
-export function resolveUrl(path: string): string {
-  const base = getBaseUrl()
-  const normalized = path.startsWith('/') ? path : `/${path}`
-  if (!base) {
-    return normalized
-  }
-  return `${base}${normalized}`
-}
-
-/**
- * 若已配置 token，则在 URL 上附加 `token` 查询参数（HTMLAudio stream / 无法自定义头时使用）。
- * 不把 token 写入日志。
- *
- * @param url 原始 URL
- * @returns 可能带 query 的 URL
- */
-export function withApiTokenQuery(url: string): string {
-  const token = getStoredApiToken()
-  if (!token) {
-    return url
-  }
-  const hashIndex = url.indexOf('#')
-  const beforeHash = hashIndex >= 0 ? url.slice(0, hashIndex) : url
-  const hash = hashIndex >= 0 ? url.slice(hashIndex) : ''
-  const sep = beforeHash.includes('?') ? '&' : '?'
-  return `${beforeHash}${sep}token=${encodeURIComponent(token)}${hash}`
-}
-
-/**
- * 合并请求头并注入 Authorization Bearer（token 非空且调用方未显式设置时）。
- *
- * @param extra 额外头
- * @returns Headers
- */
-export function buildAuthHeaders(extra?: HeadersInit): Headers {
-  const headers = new Headers(extra)
-  if (!headers.has('Accept')) {
-    headers.set('Accept', 'application/json')
-  }
-  const token = getStoredApiToken()
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`)
-  }
-  return headers
-}
-
-/**
- * 将 HTTP 失败或 envelope 失败转为 ApiClientError，并处理 401/1401。
- *
- * @param status HTTP 状态
- * @param body 可选 envelope
- * @returns never（总是抛）
- */
-function throwFromHttpFailure(
-  status: number,
-  body?: ApiResponse<unknown> | null,
-): never {
-  if (status === 401 || body?.code === UNAUTHORIZED_CODE) {
-    markUnauthorized()
-    throw new ApiClientError(
-      body?.code === UNAUTHORIZED_CODE ? UNAUTHORIZED_CODE : 401,
-      'unauthorized',
-      'unauthorized',
-    )
-  }
-  if (body && body.code !== 0) {
-    if (body.code === UNAUTHORIZED_CODE) {
-      markUnauthorized()
-      throw new ApiClientError(
-        UNAUTHORIZED_CODE,
-        'unauthorized',
-        'unauthorized',
-      )
-    }
-    throw new ApiClientError(
-      body.code,
-      body.msg || `API error ${body.code}`,
-      'business',
-    )
-  }
-  throw new ApiClientError(status, `HTTP ${status}`, 'http')
-}
-
-/**
- * 解包 `ApiResponse<T>`：仅当 `code === 0` 时返回 `data`。
- *
- * @param body 原始响应体
- * @returns 业务数据
- * @throws {ApiClientError} 业务失败时抛出
- */
-export function unwrapApiResponse<T>(body: ApiResponse<T>): T {
-  if (body.code !== 0) {
-    if (body.code === UNAUTHORIZED_CODE) {
-      markUnauthorized()
-      throw new ApiClientError(
-        UNAUTHORIZED_CODE,
-        'unauthorized',
-        'unauthorized',
-      )
-    }
-    throw new ApiClientError(
-      body.code,
-      body.msg || `API error ${body.code}`,
-      'business',
-    )
-  }
-  return body.data as T
-}
-
-/**
- * 统一 JSON 请求：注入 Bearer、解包 envelope、映射 401。
- *
- * @param path API 路径
- * @param init fetch 配置
- * @returns 业务数据
- */
-async function apiRequestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = buildAuthHeaders(init?.headers)
-  const response = await fetch(resolveUrl(path), {
-    ...init,
-    headers,
+export function createApiClient() {
+  const client = createClient<paths>({
+    baseUrl: getApiBaseUrl(),
   })
-
-  let body: ApiResponse<T> | null = null
-  const contentType =
-    typeof response.headers?.get === 'function'
-      ? (response.headers.get('content-type') ?? '')
-      : ''
-  // 测试 mock 可能无 headers；缺省按 JSON envelope 尝试解析
-  const shouldParseJson =
-    contentType.includes('application/json') || contentType.length === 0
-  if (shouldParseJson && typeof response.json === 'function') {
-    try {
-      body = (await response.json()) as ApiResponse<T>
-    } catch {
-      body = null
-    }
-  }
-
-  if (!response.ok) {
-    throwFromHttpFailure(response.status, body)
-  }
-
-  if (!body) {
-    throw new ApiClientError(response.status, 'invalid_json_response', 'http')
-  }
-
-  return unwrapApiResponse(body)
-}
-
-/**
- * 发送 JSON GET 请求并解包统一响应壳。
- *
- * @param path API 路径
- * @param init 可选 fetch 配置
- * @returns 解包后的业务数据
- */
-export async function apiGet<T>(path: string, init?: RequestInit): Promise<T> {
-  return apiRequestJson<T>(path, {
-    ...init,
-    method: 'GET',
+  client.use({
+    onRequest({ request }) {
+      const token = getApiToken()
+      if (token) {
+        request.headers.set('Authorization', `Bearer ${token}`)
+      }
+      return request
+    },
   })
+  return client
 }
 
 /**
- * 发送 JSON POST 请求并解包统一响应壳。
+ * 解包标准 `ApiResponse<T>` 响应载荷，统一抛出可读错误信息。
  *
- * @param path API 路径
- * @param payload 请求体；`undefined` 时不发送 body
- * @param init 可选 fetch 配置
- * @returns 解包后的业务数据
+ * # 参数
+ * - `response`：`openapi-fetch` 返回的 `{ data, error }` 结构
+ *
+ * # 返回值
+ * - `T`：业务数据体
  */
-export async function apiPost<T>(
-  path: string,
-  payload?: unknown,
-  init?: RequestInit,
-): Promise<T> {
-  const headers = buildAuthHeaders(init?.headers)
-  if (payload !== undefined && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json')
+export function unwrapApiData<T>(response: {
+  data?: { code: number; msg: string; data?: T | null } | undefined
+  error?: unknown
+}): T {
+  if (response.error) {
+    const errObj = response.error as { msg?: string; message?: string }
+    throw new Error(errObj.msg ?? errObj.message ?? '请求失败')
   }
-  const requestInit: RequestInit = {
-    ...init,
-    method: 'POST',
-    headers,
+  if (!response.data) {
+    throw new Error('服务未返回有效数据')
   }
-  if (payload !== undefined) {
-    requestInit.body = JSON.stringify(payload)
+  if (response.data.code !== 0) {
+    throw new Error(response.data.msg || `API 错误 (${response.data.code})`)
   }
-  return apiRequestJson<T>(path, requestInit)
+  return response.data.data as T
 }
 
 /**
- * 发送 JSON DELETE 请求并解包统一响应壳。
+ * 构造音频流 URL（供浏览器原生 `<audio>` 拉流播放，支持 HTTP Range 拖动与可选 token）。
  *
- * @param path API 路径
- * @param init 可选 fetch 配置
- * @returns 解包后的业务数据
+ * # 参数
+ * - `songId`：歌曲 ID
+ *
+ * # 返回值
+ * - `string`：可直接赋值给 `audio.src` 的完整流地址
  */
-export async function apiDelete<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
-  return apiRequestJson<T>(path, {
-    ...init,
-    method: 'DELETE',
-  })
+export function buildSongStreamUrl(songId: number): string {
+  const base = getApiBaseUrl()
+  const token = getApiToken()
+  const query = token ? `?token=${encodeURIComponent(token)}` : ''
+  return `${base}/api/library/songs/${songId}/stream${query}`
+}
+
+/**
+ * 构造歌曲封面图片 URL。
+ *
+ * # 参数
+ * - `songId`：歌曲 ID
+ * - `size`：`thumb`（列表缩略图）或 `full`（沉浸大图）
+ *
+ * # 返回值
+ * - `string`：封面图片地址
+ */
+export function buildSongArtworkUrl(
+  songId: number,
+  size: 'thumb' | 'full' = 'thumb',
+): string {
+  const base = getApiBaseUrl()
+  const token = getApiToken()
+  const params = new URLSearchParams({ size })
+  if (token) {
+    params.set('token', token)
+  }
+  return `${base}/api/library/songs/${songId}/artwork?${params.toString()}`
+}
+
+/**
+ * 构造 daemon WebSocket 订阅地址（自动将 http/https 转为 ws/wss 并携带可选 token）。
+ *
+ * # 参数
+ * - `wsPath`：以 `/api/ws/` 开头的路径
+ *
+ * # 返回值
+ * - `string`：完整 WebSocket URL
+ */
+export function buildWsUrl(wsPath: string): string {
+  const base =
+    getApiBaseUrl() ||
+    (typeof window !== 'undefined'
+      ? window.location.origin
+      : 'http://127.0.0.1:38123')
+  const wsBase = base.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:')
+  const token = getApiToken()
+  const sep = wsPath.includes('?') ? '&' : '?'
+  return token
+    ? `${wsBase}${wsPath}${sep}token=${encodeURIComponent(token)}`
+    : `${wsBase}${wsPath}`
 }

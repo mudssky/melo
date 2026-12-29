@@ -1,0 +1,376 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Cpu, Globe, KeyRound, Speaker } from 'lucide-react'
+import { useState } from 'react'
+import {
+  createApiClient,
+  getApiBaseUrl,
+  getApiToken,
+  setApiBaseUrl,
+  setApiToken,
+  unwrapApiData,
+} from '../../api/client'
+import { usePlayerStore } from '../player/playerStore'
+
+interface AudioSettingsViewProps {
+  onNotify: (msg: string) => void
+}
+
+/**
+ * 音频引擎与连接设置视图：
+ * - 出声通道切换（Web 浏览器前端本机播放 vs 遥控 Daemon 纯 Rust 引擎）
+ * - 本机声卡枚举与一键独占/Bit-Perfect 切换
+ * - 远端 Daemon 地址与单 Bearer Token 鉴权配置
+ *
+ * # 参数
+ * - `onNotify`：通知回调
+ *
+ * # 返回值
+ * - `JSX.Element`
+ */
+export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
+  const queryClient = useQueryClient()
+  const outputTarget = usePlayerStore((s) => s.outputTarget)
+  const setOutputTarget = usePlayerStore((s) => s.setOutputTarget)
+
+  const [baseUrl, setBaseUrlInput] = useState(() => getApiBaseUrl())
+  const [token, setTokenInput] = useState(() => getApiToken())
+
+  const { data: audioStatus } = useQuery({
+    queryKey: ['audio-status'],
+    queryFn: async () => {
+      const api = createApiClient()
+      const resp = await api.GET('/api/audio/status')
+      return unwrapApiData(resp)
+    },
+  })
+
+  const { data: devicesData } = useQuery({
+    queryKey: ['audio-devices'],
+    queryFn: async () => {
+      const api = createApiClient()
+      const resp = await api.GET('/api/audio/devices')
+      return unwrapApiData(resp)
+    },
+  })
+
+  const configMutation = useMutation({
+    mutationFn: async (body: {
+      exclusive_mode?: boolean | null
+      output_device?: string | null
+    }) => {
+      const api = createApiClient()
+      const resp = await api.POST('/api/audio/config', { body })
+      return unwrapApiData(resp)
+    },
+    onSuccess: (next) => {
+      void queryClient.invalidateQueries({ queryKey: ['audio-status'] })
+      onNotify(
+        next.exclusive_mode
+          ? '✓ 已开启独占 / Bit-Perfect 模式（下一次切歌生效）'
+          : '✓ 已切换为共享高精度重采样模式',
+      )
+    },
+    onError: (err) => {
+      onNotify(
+        `音频配置失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
+
+  const saveConnection = () => {
+    setApiBaseUrl(baseUrl)
+    setApiToken(token)
+    void queryClient.invalidateQueries()
+    onNotify('✓ 已保存连接与 Bearer Token 配置并刷新数据')
+  }
+
+  return (
+    <section className="flex-1 overflow-y-auto p-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Output Channel Selection */}
+        <div
+          className="rounded-[10px] border p-4"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="mb-1 flex items-center gap-2 font-semibold">
+            <Globe
+              className="h-4 w-4"
+              style={{ color: 'var(--accent-primary)' }}
+            />
+            <span>播放出声方式</span>
+          </div>
+          <p
+            className="mb-3 text-xs"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Web 页面默认由当前浏览器前端拉流播放；也可切换为遥控运行 daemon
+            的主机直接出声。
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setOutputTarget('browser')
+                onNotify('已切换：在当前浏览器前端出声')
+              }}
+              className="rounded-lg border p-3 text-left transition"
+              style={{
+                background:
+                  outputTarget === 'browser'
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-elevated)',
+                borderColor:
+                  outputTarget === 'browser'
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)',
+              }}
+            >
+              <div className="font-medium">浏览器前端播放（Web 默认）</div>
+              <div
+                className="mt-0.5 text-[11px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                拉取 `/stream` 在打开网页的本机出声
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOutputTarget('daemon')
+                onNotify('已切换：遥控 Daemon 纯 Rust 引擎出声')
+              }}
+              className="rounded-lg border p-3 text-left transition"
+              style={{
+                background:
+                  outputTarget === 'daemon'
+                    ? 'var(--signal-exclusive-soft)'
+                    : 'var(--bg-elevated)',
+                borderColor:
+                  outputTarget === 'daemon'
+                    ? 'var(--signal-exclusive)'
+                    : 'var(--border-subtle)',
+              }}
+            >
+              <div className="font-medium">Daemon 纯 Rust 引擎（桌面默认）</div>
+              <div
+                className="mt-0.5 text-[11px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                支持独占 Bit-Perfect 直出与 Gapless
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* Exclusive / Bit-Perfect Toggle */}
+        <div
+          className="rounded-[10px] border p-4"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 font-semibold">
+                <Cpu
+                  className="h-4 w-4"
+                  style={{ color: 'var(--signal-exclusive)' }}
+                />
+                <span>独占 / Bit-Perfect 直出模式</span>
+              </div>
+              <p
+                className="mt-1 text-xs"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                跟随曲目采样率硬件直出，旁路系统软件混音与软件音量衰减。
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={configMutation.isPending}
+              onClick={() =>
+                configMutation.mutate({
+                  exclusive_mode: !(audioStatus?.exclusive_mode ?? false),
+                })
+              }
+              className="shrink-0 rounded-full border px-3 py-1 text-xs font-medium"
+              style={{
+                background: audioStatus?.exclusive_mode
+                  ? 'var(--signal-exclusive)'
+                  : 'var(--bg-elevated)',
+                borderColor: audioStatus?.exclusive_mode
+                  ? 'var(--signal-exclusive)'
+                  : 'var(--border-strong)',
+                color: audioStatus?.exclusive_mode
+                  ? '#fff'
+                  : 'var(--text-primary)',
+              }}
+            >
+              {audioStatus?.exclusive_mode
+                ? '已开启 Exclusive'
+                : '共享重采样模式'}
+            </button>
+          </div>
+          <div
+            className="font-mono-num mt-3 border-t pt-2.5 text-[11.5px]"
+            style={{
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            当前声卡：
+            {audioStatus?.active_device ??
+              audioStatus?.configured_device ??
+              '系统默认设备'}
+          </div>
+        </div>
+
+        {/* Output Devices */}
+        <div
+          className="rounded-[10px] border p-4"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="mb-2 flex items-center gap-2 font-semibold">
+            <Speaker
+              className="h-4 w-4"
+              style={{ color: 'var(--accent-primary)' }}
+            />
+            <span>本机音频输出设备（cpal 0.18）</span>
+          </div>
+          <div className="space-y-2">
+            {(devicesData?.devices ?? []).length === 0 ? (
+              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                未枚举到声卡设备（无头服务器环境或未连接 daemon）
+              </div>
+            ) : (
+              (devicesData?.devices ?? []).map((dev) => {
+                const selected =
+                  audioStatus?.configured_device === dev.name ||
+                  (!audioStatus?.configured_device && dev.is_default)
+                return (
+                  <button
+                    key={dev.id}
+                    type="button"
+                    onClick={() =>
+                      configMutation.mutate({
+                        output_device: dev.is_default ? '' : dev.name,
+                      })
+                    }
+                    className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition"
+                    style={{
+                      background: selected
+                        ? 'var(--signal-exclusive-soft)'
+                        : 'var(--bg-elevated)',
+                      borderColor: selected
+                        ? 'var(--signal-exclusive)'
+                        : 'var(--border-subtle)',
+                    }}
+                  >
+                    <div>
+                      <div className="font-medium">
+                        {dev.name} {dev.is_default ? '（系统默认）' : ''}
+                      </div>
+                      <div
+                        className="font-mono-num text-[11px]"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {dev.supported_sample_rates.join(' / ')} Hz
+                      </div>
+                    </div>
+                    <span
+                      className="font-mono-num text-[11px]"
+                      style={{
+                        color: selected
+                          ? 'var(--signal-exclusive)'
+                          : 'var(--text-muted)',
+                      }}
+                    >
+                      {selected ? '● 已选' : '选择'}
+                    </span>
+                  </button>
+                )
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Remote Daemon & Single Bearer Token */}
+        <div
+          className="rounded-[10px] border p-4"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="mb-2 flex items-center gap-2 font-semibold">
+            <KeyRound
+              className="h-4 w-4"
+              style={{ color: 'var(--accent-primary)' }}
+            />
+            <span>Daemon 连接与单 Bearer Token</span>
+          </div>
+          <div className="space-y-2.5">
+            <label className="flex flex-col gap-1">
+              <span
+                className="text-[11px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Daemon 基础地址（本机同源留空即可）
+              </span>
+              <input
+                value={baseUrl}
+                onChange={(e) => setBaseUrlInput(e.target.value)}
+                placeholder="例如 http://192.168.1.10:38123（留空走同源）"
+                className="h-8 rounded-md border px-2.5 text-xs outline-none"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span
+                className="text-[11px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                远端访问 Bearer Token（本机免登可留空）
+              </span>
+              <input
+                type="password"
+                value={token}
+                onChange={(e) => setTokenInput(e.target.value)}
+                placeholder="与 config.toml [auth].token 一致"
+                className="h-8 rounded-md border px-2.5 text-xs outline-none"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={saveConnection}
+              className="rounded-md px-3 py-1.5 text-xs font-medium"
+              style={{
+                background: 'var(--text-primary)',
+                color: 'var(--bg-surface)',
+              }}
+            >
+              保存并重连
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}

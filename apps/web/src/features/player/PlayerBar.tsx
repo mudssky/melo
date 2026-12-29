@@ -1,445 +1,266 @@
-import { ListMusic, Repeat, Repeat1, Shuffle } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { songArtworkUrl } from '@/api/library'
-import type { PlayerSnapshot } from '@/api/types'
-import { useHealth } from '@/api/useHealth'
 import {
-  getDurationSeconds,
-  isEmptyPlayerSession,
-  usePlaybackStore,
-} from '@/stores/playbackStore'
-
-import { Controls } from './Controls'
-import { CoverArt } from './CoverArt'
-import { localAudioController } from './localAudio'
-import styles from './PlayerBar.module.css'
-import { QueueSheet } from './QueueSheet'
-import {
-  clockFromSnapshot,
-  displayRemotePosition,
-  type RemotePositionClock,
-} from './remotePosition'
-import { SeekBar } from './SeekBar'
-import { useLocalAudio } from './useLocalAudio'
-import {
-  commandCycleQueuePlayMode,
-  commandNext,
-  commandPrev,
-  commandSeek,
-  commandToggle,
-  commandToggleMute,
-  commandVolume,
-  queuePlayModeLabel,
-  resolveQueuePlayMode,
-  usePlaybackSync,
-} from './usePlaybackSync'
-import { VolumeControl } from './VolumeControl'
-
-/** mini 模式断点（px）。 */
-const MINI_BREAKPOINT = 480
+  ListMusic,
+  Maximize2,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import { useState } from 'react'
+import { buildSongArtworkUrl } from '../../api/client'
+import { coverFallbackGradient, formatDuration } from '../../lib/format'
+import { usePlayerStore } from './playerStore'
 
 /**
- * 读取是否应进入 mini 布局。
+ * 底部固定 76px 播放控制栏：封面点击切入居中沉浸歌词页、播控、进度拖动、输出通道标识与「播放列表」抽屉开关。
  *
- * @returns 是否 mini
- */
-function useIsMini(): boolean {
-  const [mini, setMini] = useState(() => {
-    if (typeof window === 'undefined') {
-      return false
-    }
-    return window.innerWidth < MINI_BREAKPOINT
-  })
-
-  useEffect(() => {
-    /**
-     * 同步窗口宽度。
-     *
-     * @returns 无
-     */
-    const update = (): void => {
-      setMini(window.innerWidth < MINI_BREAKPOINT)
-    }
-    update()
-    window.addEventListener('resize', update)
-    return () => {
-      window.removeEventListener('resize', update)
-    }
-  }, [])
-
-  return mini
-}
-
-/**
- * remote 模式展示进度：快照锚点 + rAF 插值。
+ * # 参数
+ * - 无
  *
- * @param snapshot 权威快照
- * @param enabled 是否启用
- * @returns 插值后的秒数
- */
-function useRemoteInterpolatedPosition(
-  snapshot: PlayerSnapshot,
-  enabled: boolean,
-): number {
-  const clockRef = useRef<RemotePositionClock>(
-    clockFromSnapshot(snapshot, performance.now()),
-  )
-  const [displaySeconds, setDisplaySeconds] = useState(() =>
-    displayRemotePosition(
-      clockRef.current,
-      performance.now(),
-      getDurationSeconds(snapshot),
-    ),
-  )
-
-  useEffect(() => {
-    clockRef.current = clockFromSnapshot(snapshot, performance.now())
-    setDisplaySeconds(
-      displayRemotePosition(
-        clockRef.current,
-        performance.now(),
-        getDurationSeconds(snapshot),
-      ),
-    )
-  }, [snapshot])
-
-  const durationSeconds = getDurationSeconds(snapshot)
-
-  useEffect(() => {
-    if (!enabled) {
-      return
-    }
-    let frame = 0
-    const tick = (now: number): void => {
-      setDisplaySeconds(
-        displayRemotePosition(clockRef.current, now, durationSeconds),
-      )
-      frame = requestAnimationFrame(tick)
-    }
-    frame = requestAnimationFrame(tick)
-    return () => {
-      cancelAnimationFrame(frame)
-    }
-  }, [enabled, durationSeconds])
-
-  return displaySeconds
-}
-
-/**
- * 底部播放器：浏览器出声 / 服务器出声。
- *
- * @returns PlayerBar 节点
+ * # 返回值
+ * - `JSX.Element`
  */
 export function PlayerBar() {
-  usePlaybackSync()
-  const localAudio = useLocalAudio()
-  const streamError = localAudio.streamError
-  const streamPhase = localAudio.streamPhase
+  const tracks = usePlayerStore((s) => s.tracks)
+  const currentIndex = usePlayerStore((s) => s.currentIndex)
+  const isPlaying = usePlayerStore((s) => s.isPlaying)
+  const positionSeconds = usePlayerStore((s) => s.positionSeconds)
+  const durationSeconds = usePlayerStore((s) => s.durationSeconds)
+  const volume = usePlayerStore((s) => s.volume)
+  const muted = usePlayerStore((s) => s.muted)
+  const repeatMode = usePlayerStore((s) => s.repeatMode)
+  const outputTarget = usePlayerStore((s) => s.outputTarget)
+  const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
+  const togglePlay = usePlayerStore((s) => s.togglePlay)
+  const stepNext = usePlayerStore((s) => s.stepNext)
+  const stepPrev = usePlayerStore((s) => s.stepPrev)
+  const seekTo = usePlayerStore((s) => s.seekTo)
+  const setVolume = usePlayerStore((s) => s.setVolume)
+  const toggleMute = usePlayerStore((s) => s.toggleMute)
+  const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode)
+  const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
+  const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
 
-  const health = useHealth()
-  const online = health.isSuccess && health.data.status.length > 0
-  const mini = useIsMini()
+  const [imgFailedId, setImgFailedId] = useState<number | null>(null)
+  const current =
+    currentIndex >= 0 && currentIndex < tracks.length
+      ? tracks[currentIndex]
+      : null
 
-  const mode = usePlaybackStore((s) => s.mode)
-  const snapshot = usePlaybackStore((s) => s.snapshot)
-  const seekPreviewSeconds = usePlaybackStore((s) => s.seekPreviewSeconds)
-  const queueOpen = usePlaybackStore((s) => s.queueOpen)
-  const setQueueOpen = usePlaybackStore((s) => s.setQueueOpen)
-  const setSeekPreviewSeconds = usePlaybackStore((s) => s.setSeekPreviewSeconds)
-  const lastCommandError = usePlaybackStore((s) => s.lastCommandError)
-  const transport = usePlaybackStore((s) => s.transport)
-  const sessionPhase = usePlaybackStore((s) => s.sessionPhase)
-  const sessionError = usePlaybackStore((s) => s.sessionError)
-  const requestBootstrapRetry = usePlaybackStore((s) => s.requestBootstrapRetry)
-
-  const disabled = !online
-
-  const duration = useMemo(() => getDurationSeconds(snapshot), [snapshot])
-  const remoteInterpolated = useRemoteInterpolatedPosition(
-    snapshot,
-    mode === 'remote',
+  const maxDuration = Math.max(
+    1,
+    durationSeconds || current?.durationSeconds || 0,
   )
-  const positionBase =
-    mode === 'local' ? localAudio.positionSeconds : remoteInterpolated
-  const displayPosition =
-    seekPreviewSeconds !== null ? seekPreviewSeconds : positionBase
-  const isPlaying =
-    mode === 'local'
-      ? localAudio.playing
-      : snapshot.playback_state === 'playing'
-  const transportPlaybackState = isPlaying ? 'playing' : 'paused'
-  const title =
-    snapshot.current_song?.title ??
-    (sessionPhase === 'loading' ? '同步中…' : '未在播放')
-  const modeLabel = mode === 'local' ? '浏览器播放' : '服务器出声'
-  const queuePlayMode = resolveQueuePlayMode(
-    snapshot.repeat_mode,
-    snapshot.shuffle_enabled,
-  )
-  const queuePlayModeText = queuePlayModeLabel(queuePlayMode)
-  const emptySession = isEmptyPlayerSession(snapshot)
-  const meta =
-    sessionPhase === 'loading'
-      ? `正在同步上次会话 · ${modeLabel}`
-      : sessionPhase === 'error'
-        ? `会话同步失败 · ${modeLabel}`
-        : snapshot.queue_len > 0
-          ? `队列 ${snapshot.queue_len} · ${queuePlayModeText} · ${modeLabel}`
-          : emptySession
-            ? `队列为空 · ${modeLabel}`
-            : `队列 ${snapshot.queue_len} · ${queuePlayModeText} · ${modeLabel}`
-
-  /**
-   * 提交 seek 并结束预览。
-   *
-   * @param seconds 目标秒
-   * @returns 无
-   */
-  const commitSeek = useCallback(
-    (seconds: number) => {
-      setSeekPreviewSeconds(null)
-      void commandSeek(seconds)
-    },
-    [setSeekPreviewSeconds],
-  )
-
-  useEffect(() => {
-    /**
-     * Space 播放/暂停。
-     *
-     * @param event 键盘事件
-     * @returns 无
-     */
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (disabled) {
-        return
-      }
-      if (event.code !== 'Space' && event.key !== ' ') {
-        return
-      }
-      const target = event.target
-      if (target instanceof HTMLElement) {
-        const tag = target.tagName
-        if (
-          tag === 'INPUT' ||
-          tag === 'TEXTAREA' ||
-          tag === 'SELECT' ||
-          target.isContentEditable
-        ) {
-          return
-        }
-      }
-      event.preventDefault()
-      localAudioController.prepareFromUserGesture()
-      void commandToggle()
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [disabled])
-
-  const rootClass = [
-    styles.root,
-    mini ? styles.rootMini : '',
-    disabled ? styles.rootDisabled : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
 
   return (
-    <section className={rootClass} data-testid="player-bar" aria-label="播放器">
-      <QueueSheet
-        open={queueOpen}
-        items={snapshot.queue_preview}
-        currentIndex={snapshot.queue_index ?? null}
-        onClose={() => {
-          setQueueOpen(false)
-        }}
-      />
+    <footer
+      className="grid h-[76px] shrink-0 grid-cols-[minmax(200px,1.1fr)_minmax(260px,1.5fr)_minmax(210px,1fr)] items-center gap-4 border-t px-4"
+      style={{
+        background: 'var(--bg-surface)',
+        borderColor: 'var(--border-subtle)',
+      }}
+    >
+      {/* Left: Cover + Track Info */}
+      <div className="flex min-w-0 items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setImmersiveOpen(true)}
+          className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-semibold text-white transition hover:scale-105"
+          style={{
+            background: coverFallbackGradient(current?.title ?? 'Melo'),
+          }}
+          title="点击进入沉浸歌词播放页 (L)"
+          aria-label="打开沉浸歌词播放页"
+        >
+          {current && imgFailedId !== current.id ? (
+            <img
+              src={buildSongArtworkUrl(current.id, 'thumb')}
+              alt={current.title}
+              onError={() => setImgFailedId(current.id)}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <span>{(current?.title ?? 'M').slice(0, 2)}</span>
+          )}
+          <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition group-hover:opacity-100">
+            <Maximize2 className="h-4 w-4 text-white" />
+          </span>
+        </button>
 
-      <div className={styles.metaBlock}>
-        <CoverArt
-          title={title}
-          src={
-            snapshot.current_song?.song_id != null
-              ? songArtworkUrl(snapshot.current_song.song_id)
-              : null
-          }
-          spinning={isPlaying && !disabled}
-          mini={mini}
-        />
-        <div className={styles.metaText}>
-          <div className={styles.title} title={title}>
-            {title}
+        <div className="min-w-0">
+          <div className="truncate font-medium">
+            {current?.title ?? '未在播放 — 点击曲目开始聆听'}
           </div>
-          {!mini ? (
-            <div className={styles.subtitle} title={meta}>
-              {meta}
-            </div>
-          ) : null}
+          <div
+            className="truncate text-[11.5px]"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {current
+              ? `${current.artist || '未知艺人'}${current.album ? ` · ${current.album}` : ''}`
+              : outputTarget === 'browser'
+                ? '当前出声：本机浏览器音频'
+                : '当前出声：Daemon 纯 Rust 引擎'}
+          </div>
         </div>
       </div>
 
-      <div className={styles.centerBlock}>
-        {!mini ? (
-          <Controls
-            playbackState={transportPlaybackState}
-            disabled={disabled}
-            hasPrev={snapshot.has_prev}
-            hasNext={snapshot.has_next}
-            onToggle={() => {
-              localAudioController.prepareFromUserGesture()
-              void commandToggle()
-            }}
-            onPrev={() => {
-              localAudioController.prepareFromUserGesture()
-              void commandPrev()
-            }}
-            onNext={() => {
-              localAudioController.prepareFromUserGesture()
-              void commandNext()
-            }}
-          />
-        ) : (
+      {/* Center: Transport + Seek */}
+      <div className="flex flex-col items-center gap-1.5">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
-            className={styles.playButton}
-            aria-label={isPlaying ? '暂停' : '播放'}
-            disabled={disabled}
-            data-testid="play-pause-button"
-            onClick={() => {
-              localAudioController.prepareFromUserGesture()
-              void commandToggle()
-            }}
+            onClick={cycleRepeatMode}
+            className="rounded-md p-1.5 hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-secondary)' }}
+            title={
+              repeatMode === 'list'
+                ? '列表循环'
+                : repeatMode === 'one'
+                  ? '单曲循环'
+                  : '随机播放'
+            }
+            aria-label="切换循环模式"
           >
-            {isPlaying ? '暂停' : '播放'}
-          </button>
-        )}
-
-        <SeekBar
-          position={displayPosition}
-          duration={duration}
-          disabled={disabled}
-          onPreview={(seconds) => {
-            setSeekPreviewSeconds(seconds)
-          }}
-          onCommit={commitSeek}
-        />
-      </div>
-
-      {!mini ? (
-        <div className={styles.rightBlock}>
-          <button
-            type="button"
-            className={`${styles.iconButton} ${styles.iconButtonActive}`}
-            aria-label={`播放模式：${queuePlayModeText}（点击切换）`}
-            title={queuePlayModeText}
-            disabled={disabled}
-            data-testid="queue-play-mode-button"
-            onClick={() => {
-              void commandCycleQueuePlayMode(
-                snapshot.repeat_mode,
-                snapshot.shuffle_enabled,
-              )
-            }}
-          >
-            {queuePlayMode === 'shuffle' ? (
-              <Shuffle size={16} aria-hidden />
-            ) : queuePlayMode === 'one' ? (
-              <Repeat1 size={16} aria-hidden />
+            {repeatMode === 'one' ? (
+              <Repeat1
+                className="h-3.5 w-3.5"
+                style={{ color: 'var(--accent-primary)' }}
+              />
+            ) : repeatMode === 'shuffle' ? (
+              <Shuffle
+                className="h-3.5 w-3.5"
+                style={{ color: 'var(--accent-primary)' }}
+              />
             ) : (
-              <Repeat size={16} aria-hidden />
+              <Repeat className="h-3.5 w-3.5" />
             )}
           </button>
-          <VolumeControl
-            volume={snapshot.volume_percent}
-            muted={snapshot.muted}
-            disabled={disabled}
-            onVolume={(value) => {
-              void commandVolume(value)
+
+          <button
+            type="button"
+            onClick={stepPrev}
+            className="rounded-md p-1.5 hover:bg-[var(--bg-hover)]"
+            aria-label="上一首"
+          >
+            <SkipBack className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={togglePlay}
+            className="flex h-8 w-8 items-center justify-center rounded-full transition hover:opacity-90"
+            style={{
+              background: 'var(--text-primary)',
+              color: 'var(--bg-surface)',
             }}
-            onToggleMute={() => {
-              void commandToggleMute(snapshot.muted)
-            }}
+            aria-label={isPlaying ? '暂停' : '播放'}
+          >
+            {isPlaying ? (
+              <Pause className="h-4 w-4" />
+            ) : (
+              <Play className="h-4 w-4 translate-x-0.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => stepNext(false)}
+            className="rounded-md p-1.5 hover:bg-[var(--bg-hover)]"
+            aria-label="下一首"
+          >
+            <SkipForward className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex w-full max-w-[500px] items-center gap-2">
+          <span
+            className="font-mono-num text-[11px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {formatDuration(positionSeconds)}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={maxDuration}
+            value={Math.min(positionSeconds, maxDuration)}
+            onChange={(e) => seekTo(Number(e.target.value))}
+            className="h-1 flex-1 cursor-pointer"
+            style={{ accentColor: 'var(--accent-primary)' }}
+            aria-label="播放进度"
           />
+          <span
+            className="font-mono-num text-[11px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {formatDuration(durationSeconds || current?.durationSeconds)}
+          </span>
+        </div>
+      </div>
+
+      {/* Right: Output Badge + Playlist Drawer + Volume */}
+      <div className="flex items-center justify-end gap-2.5">
+        <span
+          className="hidden rounded-full border px-2 py-0.5 text-[10.5px] lg:inline-block"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)',
+            background: 'var(--bg-elevated)',
+          }}
+        >
+          {outputTarget === 'browser' ? '浏览器出声' : 'Daemon 引擎'}
+        </span>
+
+        <button
+          type="button"
+          onClick={() => setPlaylistDrawerOpen(!playlistDrawerOpen)}
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs transition hover:bg-[var(--bg-hover)]"
+          style={{
+            borderColor: playlistDrawerOpen
+              ? 'var(--accent-primary)'
+              : 'var(--border-subtle)',
+            color: playlistDrawerOpen
+              ? 'var(--accent-primary)'
+              : 'var(--text-secondary)',
+          }}
+          aria-label="打开当前播放列表"
+        >
+          <ListMusic className="h-3.5 w-3.5" />
+          <span>播放列表</span>
+          <span className="font-mono-num text-[11px]">({tracks.length})</span>
+        </button>
+
+        <div className="hidden items-center gap-1.5 sm:flex">
           <button
             type="button"
-            className={`${styles.iconButton} ${queueOpen ? styles.iconButtonActive : ''}`}
-            aria-label={queueOpen ? '收起队列' : '展开队列'}
-            aria-expanded={queueOpen}
-            disabled={disabled}
-            data-testid="queue-toggle"
-            onClick={() => {
-              setQueueOpen()
-            }}
+            onClick={toggleMute}
+            className="rounded p-1 hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-secondary)' }}
+            aria-label={muted ? '取消静音' : '静音'}
           >
-            <ListMusic size={18} aria-hidden />
+            {muted || volume === 0 ? (
+              <VolumeX className="h-4 w-4" />
+            ) : (
+              <Volume2 className="h-4 w-4" />
+            )}
           </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={muted ? 0 : volume}
+            onChange={(e) => setVolume(Number(e.target.value))}
+            className="h-1 w-20 cursor-pointer"
+            style={{ accentColor: 'var(--accent-primary)' }}
+            aria-label="音量"
+          />
         </div>
-      ) : null}
-
-      {mode === 'local' && streamError ? (
-        <div
-          className={styles.sessionErrorBanner}
-          role="status"
-          aria-live="polite"
-          data-testid="stream-load-error"
-          data-phase={streamPhase}
-        >
-          <span>{streamError}</span>
-          {streamPhase === 'failed' || streamPhase === 'retrying' ? (
-            <button
-              type="button"
-              className={styles.sessionRetryButton}
-              data-testid="stream-load-retry"
-              onClick={() => {
-                localAudioController.prepareFromUserGesture()
-                localAudio.retryStream()
-              }}
-            >
-              重试
-            </button>
-          ) : null}
-        </div>
-      ) : sessionPhase === 'error' && sessionError ? (
-        <div
-          className={styles.sessionErrorBanner}
-          role="status"
-          aria-live="polite"
-          data-testid="session-sync-error"
-        >
-          <span>{sessionError}</span>
-          <button
-            type="button"
-            className={styles.sessionRetryButton}
-            data-testid="session-sync-retry"
-            onClick={() => {
-              requestBootstrapRetry()
-            }}
-          >
-            重试
-          </button>
-        </div>
-      ) : lastCommandError ? (
-        <div className={styles.errorBanner} role="status" aria-live="polite">
-          {lastCommandError}
-        </div>
-      ) : null}
-
-      <span className={styles.srOnly} data-testid="session-phase">
-        {sessionPhase}
-      </span>
-      <span className={styles.srOnly} data-testid="transport-mode">
-        {transport}
-      </span>
-      <span className={styles.srOnly} data-testid="playback-mode">
-        {mode}
-      </span>
-      <span className={styles.srOnly} data-testid="queue-play-mode">
-        {queuePlayMode}
-      </span>
-    </section>
+      </div>
+    </footer>
   )
 }
