@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-lyrics-animation",
+  "name": "melo-v2-lyrics-animation",
+  "title": "歌词动效优化：逐字卡拉 OK 扫色、轻盈渐变与多动效引擎",
+  "description": "调研并实现真正的逐字高亮覆盖、轻盈颜色渐变过渡、弹性聚焦与多风格歌词动效，兼容逐字格式（ELRC/YRC/QRC/TTML）与存量行级 LRC 平滑降级",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}
