@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-tui-iocraft",
+  "name": "melo-v2-tui-iocraft",
+  "title": "使用 iocraft 重写声明式 TUI 遥控界面",
+  "description": "删除原手写 ratatui 多模块代码，以 iocraft 重写组件化终端遥控界面，CLI 非 TTY 保持纯文本与 JSON 友好",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-api-rmcp"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-2-tui-iocraft"
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "v2-architecture-rewrite",
+  "title": "Melo v2 架构重构与跨平台重写路线图",
+  "description": "",
+  "status": "active",
+  "scope": null,
+  "naming": "version",
+  "checkpoint_policy": "milestone",
+  "createdAt": "2026-12-29",
+  "external_ref": null,
+  "milestones": [
+    {
+      "id": "v2-0-foundation",
+      "title": "v2.0 工程基座、sqlx 数据层与高音质音频引擎",
+      "target_version": "v2.0.0",
+      "acceptance": "全量依赖与门禁全绿，单一 sqlx SQLite+FTS5+migrate 闭环与音频播放后端单测/集成测试通过",
+      "checkpoint": "review",
+      "external_ref": null,
+      "tasks": [
+        "12-29-melo-v2-toolchain-deps",
+        "12-29-melo-v2-sqlx-storage",
+        "12-29-melo-v2-audio-engine"
+      ]
+    },
+    {
+      "id": "v2-1-plugin-and-api",
+      "title": "v2.1 rquickjs 插件平台与 API/MCP 契约面",
+      "target_version": "v2.1.0",
+      "acceptance": "rquickjs 沙盒 5 类扩展点示例跑通，OpenAPI 零漂移，rmcp 工具面验收通过",
+      "checkpoint": "review",
+      "external_ref": null,
+      "tasks": [
+        "12-29-melo-v2-rquickjs-plugins",
+        "12-29-melo-v2-api-rmcp"
+      ]
+    },
+    {
+      "id": "v2-2-tui-iocraft",
+      "title": "v2.2 iocraft 声明式 TUI 重写",
+      "target_version": "v2.2.0",
+      "acceptance": "旧 ratatui 彻底移除，iocraft TUI 遥控与 CLI 管道模式回归通过",
+      "checkpoint": "review",
+      "external_ref": null,
+      "tasks": [
+        "12-29-melo-v2-tui-iocraft"
+      ]
+    },
+    {
+      "id": "v2-3-desktop-web-rewrite",
+      "title": "v2.3 前端彻底重写与 Tauri v2 桌面端",
+      "target_version": "v2.3.0",
+      "acceptance": "新 React SPA + Tauri v2(edition 2024 + tauri-specta) 完成本地高音质播放与远程 Web 控制端到端验收",
+      "checkpoint": "review",
+      "external_ref": null,
+      "tasks": [
+        "12-29-melo-v2-web-rewrite",
+        "12-29-melo-v2-tauri-desktop"
+      ]
+    }
+  ]
+}

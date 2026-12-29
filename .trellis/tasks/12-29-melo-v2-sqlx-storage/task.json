@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-sqlx-storage",
+  "name": "melo-v2-sqlx-storage",
+  "title": "数据层收敛为单一 sqlx（SQLite + Repository Trait）与内嵌标签一等能力",
+  "description": "移除 rusqlite 与 sea-orm 双套并存，统一为 sqlx(SQLite WAL + FTS5) + sqlx::migrate!() + Repository Trait 隔离层（预留 postgres feature 扩展位），做实音频文件内嵌元数据/封面/LRC 歌词读写",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-toolchain-deps"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-0-foundation"
+    }
+  }
+}

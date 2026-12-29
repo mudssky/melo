@@ -5,9 +5,7 @@
   "description": "Songs/Search 多选，批量 queue add 与 playlist add。Wave2。",
   "status": "completed",
   "dev_type": "frontend",
-  "scope": [
-    "apps/web"
-  ],
+  "scope": "apps/web",
   "package": null,
   "priority": "P2",
   "creator": "muddssky",
@@ -33,6 +31,9 @@
   "notes": "2026-07-26: multi-select batch queue/playlist on Songs/Search; 25 library tests green; no merge.",
   "meta": {
     "horizon": "post-web-basic",
-    "wave": "2"
+    "wave": "2",
+    "legacy_trellis_scope": [
+      "apps/web"
+    ]
   }
 }

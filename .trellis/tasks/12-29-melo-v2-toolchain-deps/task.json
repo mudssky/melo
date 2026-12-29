@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-toolchain-deps",
+  "name": "melo-v2-toolchain-deps",
+  "title": "工程工具链、全量依赖升级与门禁对齐",
+  "description": "升级 Rust/TS 全量依赖至最新稳定版，统一 Rust edition 2024、pnpm 12、lefthook、cargo-deny 与 betterleaks 门禁",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-0-foundation"
+    }
+  }
+}

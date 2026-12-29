@@ -5,11 +5,7 @@
   "description": "在现有 Wasm/provider 边界上交付 1-2 个官方能力并文档化。Wave3。",
   "status": "completed",
   "dev_type": "fullstack",
-  "scope": [
-    "src/domain",
-    "docs",
-    "src/core/config"
-  ],
+  "scope": "src/domain,docs,src/core/config",
   "package": null,
   "priority": "P3",
   "creator": "muddssky",
@@ -35,6 +31,11 @@
   "notes": "",
   "meta": {
     "horizon": "post-web-basic",
-    "wave": "3"
+    "wave": "3",
+    "legacy_trellis_scope": [
+      "src/domain",
+      "docs",
+      "src/core/config"
+    ]
   }
 }

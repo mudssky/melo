@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-audio-engine",
+  "name": "melo-v2-audio-engine",
+  "title": "音频播放引擎与队列状态机重构",
+  "description": "重构 PlayerBackend 抽象、队列与会话状态机，支持高解析本地直出/独占音频输出，与 UI 层彻底解耦",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-sqlx-storage"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-0-foundation"
+    }
+  }
+}

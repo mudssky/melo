@@ -5,11 +5,7 @@
   "description": "接 EventBus 已有 Library/Playlist 事件，列表与详情免 F5。Wave1。",
   "status": "completed",
   "dev_type": "fullstack",
-  "scope": [
-    "apps/web",
-    "src/domain",
-    "src/api"
-  ],
+  "scope": "apps/web,src/domain,src/api",
   "package": null,
   "priority": "P1",
   "creator": "muddssky",
@@ -38,6 +34,11 @@
   "notes": "2026-07-26: connectJsonWs + useLibraryPlaylistRealtime 400ms debounce; 83 tests; no merge dev.",
   "meta": {
     "horizon": "post-web-basic",
-    "wave": "1"
+    "wave": "1",
+    "legacy_trellis_scope": [
+      "apps/web",
+      "src/domain",
+      "src/api"
+    ]
   }
 }

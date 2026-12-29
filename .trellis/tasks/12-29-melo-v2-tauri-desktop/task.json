@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-tauri-desktop",
+  "name": "melo-v2-tauri-desktop",
+  "title": "Tauri v2 桌面壳升级与端到端高音质验收",
+  "description": "升级 src-tauri 至 Tauri 2.13+（edition 2024 + tauri-specta 强类型 IPC），完成 Windows/Linux/macOS 桌面本地高音质播歌与远程 Web 控制验收",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-web-rewrite"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

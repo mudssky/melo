@@ -1,0 +1,41 @@
+{
+  "id": "melo-v2-web-rewrite",
+  "name": "melo-v2-web-rewrite",
+  "title": "制定 DESIGN.md 并彻底重写 React SPA 前端",
+  "description": "制定 DESIGN.md，删除旧 apps/web，按 react-spa（Tailwind v4 + shadcn/ui + TanStack Router/Query + openapi-typescript/fetch + cmdk）彻底重写桌面/Web 统一界面",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "checkpoint": "review",
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-api-rmcp"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-api-rmcp",
+  "name": "melo-v2-api-rmcp",
+  "title": "v2 HTTP/WS API 契约与官方 rmcp 工具面重构",
+  "description": "重构 daemon HTTP/WebSocket API 与 utoipa OpenAPI 导出，使用官方 rmcp 替换手写 MCP JSON-RPC 并按 agent-surface-design 收敛工具集",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P0",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-rquickjs-plugins"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-1-plugin-and-api"
+    }
+  }
+}

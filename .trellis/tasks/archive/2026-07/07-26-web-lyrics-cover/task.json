@@ -5,9 +5,7 @@
   "description": "播放页/详情歌词与 artwork URL 真图，失败可降级。Wave2。",
   "status": "completed",
   "dev_type": "frontend",
-  "scope": [
-    "apps/web"
-  ],
+  "scope": "apps/web",
   "package": null,
   "priority": "P2",
   "creator": "muddssky",
@@ -32,6 +30,9 @@
   "notes": "2026-07-26: CoverArt real src+fallback; DetailDrawer lyrics API; PlayerBar wired; coverLyrics tests green; no merge.",
   "meta": {
     "horizon": "post-web-basic",
-    "wave": "2"
+    "wave": "2",
+    "legacy_trellis_scope": [
+      "apps/web"
+    ]
   }
 }
