@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-brand-icon-design",
+  "name": "melo-v2-brand-icon-design",
+  "title": "Melo 品牌图标与多端 App Icon 设计（Web/Tauri/托盘）",
+  "description": "在 Tauri 桌面端打包前，盘点现状、确定 Melo 品牌图标视觉方向与隐喻，产出多端 App Icon（Web favicon / macOS squircle / Windows ICO / Linux PNG / 系统托盘单色图标）方案并经多候选预览评审定稿",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}
