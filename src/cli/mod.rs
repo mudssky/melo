@@ -15,6 +15,7 @@ pub mod playlist;
 pub mod run;
 pub mod tasks_wait;
 pub mod tools_catalog;
+pub mod update;
 pub mod watch;
 
 pub use run::run;

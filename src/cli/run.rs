@@ -659,6 +659,13 @@ async fn run_clap(
             // 流式 NDJSON：不走 emit_success 数组包装。
             crate::cli::watch::run_watch(&events, max_events).await?;
         }
+        Some(Command::Update {
+            check,
+            version,
+            mirror,
+        }) => {
+            crate::cli::update::run_update(check, version.as_deref(), mirror.as_deref()).await?;
+        }
         _ => {}
     }
 

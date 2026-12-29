@@ -12,6 +12,7 @@ use crate::offline_cache::{
     CacheTrackRequest, OfflineCacheManager, OfflineCacheSummary, OfflineFlushResult,
     OfflinePlayEvent, OfflineTrackEntry,
 };
+use crate::updater::{DesktopUpdateInfo, check_desktop_update, install_desktop_update};
 
 /// 返回当前本机 daemon sidecar 的 base URL（供前端本地模式直连）。
 ///
@@ -348,4 +349,36 @@ pub async fn desktop_offline_flush_play_events(
         .find_profile(&profile_id)
         .ok_or_else(|| format!("remote profile not found: {profile_id}"))?;
     cache.flush_play_events(&profile).await
+}
+
+/// 静默检查 Tauri 桌面端新版本（支持可选镜像前缀）。
+///
+/// # 参数
+/// - `mirror_prefix`：可选镜像前缀
+/// - `app`：Tauri 应用句柄
+///
+/// # 返回值
+/// - `Result<DesktopUpdateInfo, String>`：更新检查结果
+#[tauri::command]
+pub async fn desktop_check_update(
+    mirror_prefix: Option<String>,
+    app: AppHandle,
+) -> Result<DesktopUpdateInfo, String> {
+    check_desktop_update(&app, mirror_prefix.as_deref()).await
+}
+
+/// 一键下载、校验 Ed25519 签名、安装桌面端更新并重启应用。
+///
+/// # 参数
+/// - `mirror_prefix`：可选镜像前缀
+/// - `app`：Tauri 应用句柄
+///
+/// # 返回值
+/// - `Result<bool, String>`：触发更新返回 `Ok(true)`，无更新返回 `Ok(false)`
+#[tauri::command]
+pub async fn desktop_install_update(
+    mirror_prefix: Option<String>,
+    app: AppHandle,
+) -> Result<bool, String> {
+    install_desktop_update(&app, mirror_prefix.as_deref()).await
 }

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ConnectionMode } from './bridge'
+import type { ConnectionMode, DesktopUpdateInfo } from './bridge'
 
 export interface DesktopOfflineState {
   /** 当前数据源模式（本机独立 vs 远端服务端）。 */
@@ -12,6 +12,8 @@ export interface DesktopOfflineState {
   offlineMode: boolean
   /** 本地待补报的离线听歌事件条数。 */
   pendingPlayEventsCount: number
+  /** 启动静默检查发现的新版本信息（无更新或未配置时为 `null`）。 */
+  availableUpdate: DesktopUpdateInfo | null
 
   setConnectionContext: (ctx: {
     connectionMode: ConnectionMode
@@ -20,6 +22,7 @@ export interface DesktopOfflineState {
   }) => void
   setOfflineMode: (offline: boolean) => void
   setPendingPlayEventsCount: (count: number) => void
+  setAvailableUpdate: (info: DesktopUpdateInfo | null) => void
 }
 
 /**
@@ -33,6 +36,7 @@ export const useDesktopOfflineStore = create<DesktopOfflineState>((set) => ({
   activeProfileName: null,
   offlineMode: false,
   pendingPlayEventsCount: 0,
+  availableUpdate: null,
 
   setConnectionContext: (ctx) =>
     set({
@@ -44,6 +48,7 @@ export const useDesktopOfflineStore = create<DesktopOfflineState>((set) => ({
   setOfflineMode: (offline) => set({ offlineMode: offline }),
   setPendingPlayEventsCount: (count) =>
     set({ pendingPlayEventsCount: Math.max(0, count) }),
+  setAvailableUpdate: (info) => set({ availableUpdate: info }),
 }))
 
 /**

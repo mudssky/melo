@@ -44,6 +44,7 @@ pub fn dispatch_args(args: &[OsString]) -> Dispatch {
             | "config"
             | "tools"
             | "tasks"
+            | "update"
             | "watch"
             | "-h"
             | "--help"

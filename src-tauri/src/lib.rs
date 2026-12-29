@@ -9,6 +9,7 @@ pub mod media_controls;
 pub mod offline_cache;
 pub mod shortcuts;
 pub mod tray;
+pub mod updater;
 
 #[cfg(test)]
 mod tests;
@@ -51,6 +52,8 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_offline_reveal_track,
             commands::desktop_offline_enqueue_play_event,
             commands::desktop_offline_flush_play_events,
+            commands::desktop_check_update,
+            commands::desktop_install_update,
         ])
         .events(collect_events![
             DesktopMediaActionEvent,
@@ -78,6 +81,7 @@ pub fn run() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(daemon_state)
         .manage(prefs_state)
         .manage(media_controls_state)

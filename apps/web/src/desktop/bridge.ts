@@ -8,6 +8,7 @@ import {
   type DesktopMediaAction,
   type DesktopMediaActionEvent,
   type DesktopPrefs_Serialize,
+  type DesktopUpdateInfo,
   events,
   type MediaMetadataPayload_Deserialize,
   type OfflineCacheFormat,
@@ -26,6 +27,7 @@ export type {
   DesktopFilesDroppedEvent,
   DesktopMediaAction,
   DesktopMediaActionEvent,
+  DesktopUpdateInfo,
   OfflineCacheFormat,
   OfflineCacheQuality,
   OfflineCacheSummary,
@@ -262,6 +264,22 @@ export async function flushDesktopOfflinePlayEvents(
 ): Promise<OfflineFlushResult | null> {
   if (!isTauriDesktop()) return null
   return await commands.desktopOfflineFlushPlayEvents(profileId)
+}
+
+/** 静默检查桌面端新版本（不弹窗打断听歌）。 */
+export async function checkDesktopUpdate(
+  mirrorPrefix?: string | null,
+): Promise<DesktopUpdateInfo | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopCheckUpdate(mirrorPrefix ?? null)
+}
+
+/** 下载、验证 Ed25519 签名、安装桌面端更新并重启应用。 */
+export async function installDesktopUpdate(
+  mirrorPrefix?: string | null,
+): Promise<boolean> {
+  if (!isTauriDesktop()) return false
+  return await commands.desktopInstallUpdate(mirrorPrefix ?? null)
 }
 
 /**

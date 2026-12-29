@@ -133,6 +133,7 @@ export function App() {
   const pendingOfflineEvents = useDesktopOfflineStore(
     (s) => s.pendingPlayEventsCount,
   )
+  const availableUpdate = useDesktopOfflineStore((s) => s.availableUpdate)
 
   const [section, setSection] = useState<NavSection>(readInitialSection)
   const [activePlaylist, setActivePlaylist] = useState<PlaylistTarget | null>(
@@ -576,6 +577,11 @@ export function App() {
                     collapsed={sidebarCollapsed}
                     icon={<Settings className="h-4 w-4 shrink-0" />}
                     label="设置"
+                    badge={
+                      availableUpdate?.available && availableUpdate.version
+                        ? '新版本'
+                        : undefined
+                    }
                     onClick={() => navigateSection('audio')}
                   />
                 </div>

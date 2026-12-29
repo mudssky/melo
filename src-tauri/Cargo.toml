@@ -1,6 +1,6 @@
 [package]
 name = "melo-desktop"
-version = "0.1.0"
+version = "2.0.0"
 description = "Melo desktop shell (Tauri v2 + sidecar daemon)"
 authors = ["mudssky"]
 edition = "2024"
@@ -29,6 +29,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-log = "2.10.2"
 tauri-plugin-shell = "2.6.0"
+tauri-plugin-updater = "2"
 tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
 uuid = { version = "1.24.0", features = ["v4"] }
 

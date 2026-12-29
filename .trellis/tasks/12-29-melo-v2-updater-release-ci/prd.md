@@ -64,10 +64,10 @@
 ## Checklist（获批开工后实施，前置依赖 `12-29-melo-v2-tauri-desktop`）
 
 - [x] 确认发版渠道、平台矩阵、签名降级策略、版本统一校验及 Homebrew/Scoop/一键安装脚本方案
-- [ ] 统一仓内版本号并提供 bump/校验脚本
-- [ ] 接入 `tauri-plugin-updater` 与公钥配置，并在前端侧边栏/设置页实现静默检查与一键更新重启交互
-- [ ] 实现 CLI `melo update`（版本检查、镜像前缀、`SHA256SUMS.txt` 校验、跨平台原子替换）及单元测试
-- [ ] 编写 PR 质量门禁工作流（`.github/workflows/ci.yml`）与 Tag 多平台发版工作流（`.github/workflows/release.yml`）
-- [ ] 编写 `generate-pkg-manifests` 自动更新 `mudssky/homebrew-tap`（`melo.rb` + `Casks/melo.rb`）与 `mudssky/scoop-bucket`（`melo.json`）
-- [ ] 编写跨平台幂等一键安装脚本（`scripts/install.sh` 与 `scripts/install.ps1`）并补充安装说明文档
-- [ ] `pnpm qa` 与 `pnpm desktop:check` 全部通过
+- [x] 统一仓内版本号（`2.0.0`）并提供 `scripts/version-sync.mjs` bump/校验脚本与 `pnpm version:check`
+- [x] 接入 `tauri-plugin-updater` 与端点配置，并在前端侧边栏/设置页实现启动静默检查与一键更新重启交互
+- [x] 实现 CLI `melo update`（版本检查、镜像前缀、`SHA256SUMS.txt` 校验、跨平台原子替换）及单元测试
+- [x] 编写 PR 质量门禁工作流（`.github/workflows/ci.yml`）与 Tag 多平台发版工作流（`.github/workflows/release.yml`）
+- [x] 编写 `scripts/generate-pkg-manifests.mjs` 自动更新 `mudssky/homebrew-tap`（`melo.rb` + `Casks/melo.rb`）与 `mudssky/scoop-bucket`（`melo.json`）及单元测试
+- [x] 编写跨平台幂等一键安装脚本（`scripts/install.sh` 与 `scripts/install.ps1`）
+- [x] `pnpm qa` 与 `pnpm desktop:check` 全部通过

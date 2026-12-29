@@ -225,6 +225,28 @@ export const commands = {
 	 * - `Result<OfflineFlushResult, String>`：补报汇总结果
 	 */
 	desktopOfflineFlushPlayEvents: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<OfflineFlushResult>("desktop_offline_flush_play_events", { profileId }, options),
+	/**
+	 * 静默检查 Tauri 桌面端新版本（支持可选镜像前缀）。
+	 * 
+	 * # 参数
+	 * - `mirror_prefix`：可选镜像前缀
+	 * - `app`：Tauri 应用句柄
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopUpdateInfo, String>`：更新检查结果
+	 */
+	desktopCheckUpdate: (mirrorPrefix: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DesktopUpdateInfo_Serialize>("desktop_check_update", { mirrorPrefix }, options),
+	/**
+	 * 一键下载、校验 Ed25519 签名、安装桌面端更新并重启应用。
+	 * 
+	 * # 参数
+	 * - `mirror_prefix`：可选镜像前缀
+	 * - `app`：Tauri 应用句柄
+	 * 
+	 * # 返回值
+	 * - `Result<bool, String>`：触发更新返回 `Ok(true)`，无更新返回 `Ok(false)`
+	 */
+	desktopInstallUpdate: (mirrorPrefix: string | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("desktop_install_update", { mirrorPrefix }, options),
 };
 
 /** Events */
@@ -376,6 +398,41 @@ export type DesktopPrefs_Serialize = {
 	active_profile_id: string | null,
 	/**  已保存的远端 Melo 服务端 Profile 列表。 */
 	remote_profiles: RemoteServerProfile_Serialize[],
+};
+
+/**  返回给前端的桌面端更新检查结果。 */
+export type DesktopUpdateInfo = DesktopUpdateInfo_Serialize | DesktopUpdateInfo_Deserialize;
+
+/**  返回给前端的桌面端更新检查结果。 */
+export type DesktopUpdateInfo_Deserialize = {
+	/**  当前运行版本。 */
+	current_version: string,
+	/**  是否发现可安装的新版本。 */
+	available: boolean,
+	/**  目标新版本号（无更新时为 `None`）。 */
+	version?: string | null,
+	/**  发布说明（Release Notes）。 */
+	notes?: string | null,
+	/**  发布日期文本。 */
+	pub_date?: string | null,
+	/**  是否已配置有效的 Ed25519 更新公钥（未配置时提示仅展示占位，不打断正常使用）。 */
+	configured: boolean,
+};
+
+/**  返回给前端的桌面端更新检查结果。 */
+export type DesktopUpdateInfo_Serialize = {
+	/**  当前运行版本。 */
+	current_version: string,
+	/**  是否发现可安装的新版本。 */
+	available: boolean,
+	/**  目标新版本号（无更新时为 `None`）。 */
+	version: string | null,
+	/**  发布说明（Release Notes）。 */
+	notes: string | null,
+	/**  发布日期文本。 */
+	pub_date: string | null,
+	/**  是否已配置有效的 Ed25519 更新公钥（未配置时提示仅展示占位，不打断正常使用）。 */
+	configured: boolean,
 };
 
 /**  前端同步至 OS 媒体中心的当前曲目与播放状态。 */

@@ -7,6 +7,7 @@
     "core:default",
     "dialog:default",
     "global-shortcut:default",
+    "updater:default",
     "shell:allow-kill",
     {
       "identifier": "shell:allow-spawn",

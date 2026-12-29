@@ -429,6 +429,22 @@ pub enum Command {
         #[arg(long = "max-events")]
         max_events: Option<u64>,
     },
+    #[command(
+        about = "Check or self-update melo (and melo-mcp) from GitHub Releases",
+        long_about = "Verify SHA256SUMS.txt and atomically replace melo / melo-mcp from GitHub Releases. Supports --check, --version, and --mirror without killing externally managed daemons.",
+        after_help = "Examples:\n  melo update --check\n  melo update\n  melo update --version v2.0.1 --mirror https://gh-proxy.org/"
+    )]
+    Update {
+        /// 仅检查是否有新版本，不执行下载替换。
+        #[arg(long)]
+        check: bool,
+        /// 指定目标版本号或 Tag（留空自动获取最新 Release）。
+        #[arg(long)]
+        version: Option<String>,
+        /// 可选下载镜像/代理前缀（也可通过 MELO_UPDATE_MIRROR 环境变量配置）。
+        #[arg(long)]
+        mirror: Option<String>,
+    },
 }
 
 /// 配置维护子命令。

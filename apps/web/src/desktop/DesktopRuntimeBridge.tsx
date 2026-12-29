@@ -11,6 +11,7 @@ import {
 } from '../api/client'
 import { usePlayerStore } from '../features/player/playerStore'
 import {
+  checkDesktopUpdate,
   dispatchDesktopMediaAction,
   flushDesktopOfflinePlayEvents,
   getDesktopDaemonBaseUrl,
@@ -144,6 +145,16 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
         unlistenDrop()
       } else {
         cleanups.push(unlistenDrop)
+      }
+
+      // 启动后静默检查一次更新（绝不弹窗打断听歌，仅在发现新版本时亮起侧栏/设置温和红点）
+      try {
+        const updateInfo = await checkDesktopUpdate()
+        if (!disposed && updateInfo?.available) {
+          useDesktopOfflineStore.getState().setAvailableUpdate(updateInfo)
+        }
+      } catch {
+        // 离线或无更新源时静默忽略
       }
     })()
 

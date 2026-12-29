@@ -1,6 +1,6 @@
 {
   "name": "melo",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "bin": {
@@ -36,6 +36,8 @@
     "docs:api": "cargo run --quiet --bin export_openapi -- docs/openapi/melo.openapi.json",
     "docs:api:check": "node ./scripts/api-docs/check-openapi.cjs",
     "docs:api:serve": "node ./scripts/api-docs/check-openapi.cjs --print-url",
+    "version:check": "node ./scripts/version-sync.mjs --check",
+    "version:sync": "node ./scripts/version-sync.mjs --set",
     "install:dev": "cargo install --path . --force",
     "install:dev:safe": "node ./scripts/dev-cli/install-dev.cjs",
     "link:dev": "node ./scripts/dev-cli/link-dev.cjs",
