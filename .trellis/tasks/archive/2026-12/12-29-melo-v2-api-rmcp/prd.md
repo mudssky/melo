@@ -12,8 +12,8 @@
 
 ## Checklist
 
-- [ ] 清理已移除模块的废弃 API 路由，收口 v2 HTTP/WS 契约（含音频输出设备/独占模式、内嵌标签编辑、插件搜歌与一键入库接口）
-- [ ] 更新 `utoipa` 注解并重新导出 `docs/openapi/melo.openapi.json`，保证 `pnpm docs:api:check` 零漂移
-- [ ] 使用官方 `rmcp` 替换手写 MCP JSON-RPC，交付 ~10 个高内聚工具并补齐 smoke/契约测试
-- [ ] 校验本机免登与远端单 Bearer Token 鉴权边界（HTTP + WS）
-- [ ] `pnpm qa` 全部通过
+- [x] 清理已移除模块的废弃 API 路由，收口 v2 HTTP/WS 契约（含音频输出设备/独占模式、内嵌标签编辑、插件搜歌与一键入库接口）
+- [x] 更新 `utoipa` 注解并重新导出 `docs/openapi/melo.openapi.json`，保证 `pnpm docs:api:check` 零漂移
+- [x] 使用官方 `rmcp` 替换手写 MCP JSON-RPC，交付 ~10 个高内聚工具并补齐 smoke/契约测试
+- [x] 校验本机免登与远端单 Bearer Token 鉴权边界（HTTP + WS）
+- [x] `pnpm qa` 全部通过
