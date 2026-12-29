@@ -13,6 +13,7 @@ import {
 import {
   ensureLocalDeviceRegistered,
   reportPlayEvent,
+  shouldSyncListeningHeartbeat,
 } from '../stats/deviceIdentity'
 import { registerAudioElementForSpectrum } from './audioAnalyser'
 import {
@@ -116,6 +117,9 @@ export function AudioPlaybackBridge() {
     contextLabel: string
     outputTarget: string
     streamQuality: string
+    eventId: number | null
+    lastSyncedSeconds: number
+    inFlightPromise: Promise<number | null> | null
   } | null>(null)
 
   const outputTarget = usePlayerStore((s) => s.outputTarget)
@@ -142,8 +146,21 @@ export function AudioPlaybackBridge() {
       ? tracks[currentIndex]
       : null
 
-  const flushListeningSession = useCallback(
-    (naturallyEnded: boolean, keepalive = false) => {
+  const invalidateStatsQueries = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['song-stats'] })
+    void queryClient.invalidateQueries({ queryKey: ['context-stats'] })
+    void queryClient.invalidateQueries({
+      queryKey: ['listening-overview'],
+    })
+    void queryClient.invalidateQueries({ queryKey: ['client-devices'] })
+  }, [queryClient])
+
+  const syncListeningSession = useCallback(
+    (
+      reason: 'tick' | 'pause' | 'finalize',
+      naturallyEnded = false,
+      keepalive = false,
+    ) => {
       const session = telemetryRef.current
       if (!session) return
       const nowMs = Date.now()
@@ -153,11 +170,20 @@ export function AudioPlaybackBridge() {
           ? Math.max(0, nowMs - session.playingSinceMs)
           : 0)
       const listenedSeconds = Math.round((totalMs / 1000) * 10) / 10
-      telemetryRef.current = null
-      if (listenedSeconds < 1.5 && !naturallyEnded) return
 
-      void reportPlayEvent(
-        {
+      const shouldSync = shouldSyncListeningHeartbeat({
+        listenedSeconds,
+        hasEventId: session.eventId != null,
+        lastSyncedSeconds: session.lastSyncedSeconds,
+        reason,
+        naturallyEnded,
+      })
+
+      if (reason === 'finalize') {
+        telemetryRef.current = null
+        if (!shouldSync) return
+
+        const basePayload = {
           song_id: session.songId,
           context_kind: session.contextKind,
           context_key: session.contextKey,
@@ -169,20 +195,80 @@ export function AudioPlaybackBridge() {
           listened_seconds: listenedSeconds,
           track_duration_seconds: session.trackDurationSeconds,
           naturally_ended: naturallyEnded,
+        }
+
+        if (keepalive) {
+          void reportPlayEvent(
+            {
+              ...basePayload,
+              event_id: session.eventId ?? undefined,
+            },
+            true,
+          )
+          return
+        }
+
+        void (async () => {
+          // 若首次心跳建记录仍在飞行中，先等它拿到 event_id 再原地更新最终时长，杜绝重复计次
+          let resolvedEventId = session.eventId
+          if (resolvedEventId == null && session.inFlightPromise) {
+            resolvedEventId = await session.inFlightPromise
+          }
+          const res = await reportPlayEvent(
+            {
+              ...basePayload,
+              event_id: resolvedEventId ?? undefined,
+            },
+            false,
+          )
+          if (res.ok) {
+            invalidateStatsQueries()
+          }
+        })()
+        return
+      }
+
+      if (!shouldSync || session.inFlightPromise != null) return
+
+      const pending = reportPlayEvent(
+        {
+          event_id: session.eventId ?? undefined,
+          song_id: session.songId,
+          context_kind: session.contextKind,
+          context_key: session.contextKey,
+          context_label: session.contextLabel,
+          output_target: session.outputTarget,
+          stream_quality: session.streamQuality,
+          started_at: session.startedAtIso,
+          ended_at: new Date(nowMs).toISOString(),
+          listened_seconds: listenedSeconds,
+          track_duration_seconds: session.trackDurationSeconds,
+          naturally_ended: false,
         },
-        keepalive,
-      ).then((ok) => {
-        if (ok && !keepalive) {
-          void queryClient.invalidateQueries({ queryKey: ['song-stats'] })
-          void queryClient.invalidateQueries({ queryKey: ['context-stats'] })
-          void queryClient.invalidateQueries({
-            queryKey: ['listening-overview'],
-          })
-          void queryClient.invalidateQueries({ queryKey: ['client-devices'] })
+        false,
+      ).then((res) => {
+        if (res.ok) {
+          if (res.eventId != null) {
+            session.eventId = res.eventId
+          }
+          session.lastSyncedSeconds = Math.max(
+            session.lastSyncedSeconds,
+            listenedSeconds,
+          )
+          invalidateStatsQueries()
+          return session.eventId
+        }
+        return session.eventId
+      })
+
+      session.inFlightPromise = pending
+      void pending.finally(() => {
+        if (session.inFlightPromise === pending) {
+          session.inFlightPromise = null
         }
       })
     },
-    [queryClient],
+    [invalidateStatsQueries],
   )
 
   // 0. 启动时静默登记当前设备（幂等，保留已有自定义昵称）
@@ -190,15 +276,15 @@ export function AudioPlaybackBridge() {
     void ensureLocalDeviceRegistered()
   }, [])
 
-  // 0.5 实时累计当前曲目的真实收听秒数，切歌/清空/关闭标签页时精准上报
+  // 0.5 实时累计当前曲目的真实收听秒数，暂停/切歌/清空时自动原地同步
   useEffect(() => {
     const existing = telemetryRef.current
     if (!currentTrack) {
-      if (existing) flushListeningSession(false)
+      if (existing) syncListeningSession('finalize', false)
       return
     }
     if (existing && existing.songId !== currentTrack.id) {
-      flushListeningSession(false)
+      syncListeningSession('finalize', false)
     }
     if (!telemetryRef.current && isPlaying) {
       telemetryRef.current = {
@@ -215,6 +301,9 @@ export function AudioPlaybackBridge() {
         contextLabel: playlistLabel,
         outputTarget,
         streamQuality,
+        eventId: null,
+        lastSyncedSeconds: 0,
+        inFlightPromise: null,
       }
       return
     }
@@ -232,6 +321,7 @@ export function AudioPlaybackBridge() {
     } else if (active.playingSinceMs != null) {
       active.accumulatedMs += Math.max(0, Date.now() - active.playingSinceMs)
       active.playingSinceMs = null
+      syncListeningSession('pause', false)
     }
   }, [
     currentTrack,
@@ -242,19 +332,59 @@ export function AudioPlaybackBridge() {
     playlistLabel,
     outputTarget,
     streamQuality,
-    flushListeningSession,
+    syncListeningSession,
+  ])
+
+  // 0.6 播放中周期心跳巡检（15s 首次落库拿回 event_id，之后每 30s 原地更新；同时兜底单曲循环新一轮会话）
+  useEffect(() => {
+    if (!isPlaying || !currentTrack) return
+    const timer = window.setInterval(() => {
+      if (!telemetryRef.current) {
+        telemetryRef.current = {
+          songId: currentTrack.id,
+          startedAtIso: new Date().toISOString(),
+          accumulatedMs: 0,
+          playingSinceMs: Date.now(),
+          trackDurationSeconds:
+            durationSeconds > 0
+              ? durationSeconds
+              : (currentTrack.durationSeconds ?? null),
+          contextKind: playlistContext.kind,
+          contextKey: playlistContext.key,
+          contextLabel: playlistLabel,
+          outputTarget,
+          streamQuality,
+          eventId: null,
+          lastSyncedSeconds: 0,
+          inFlightPromise: null,
+        }
+        return
+      }
+      syncListeningSession('tick', false)
+    }, 2000)
+    return () => window.clearInterval(timer)
+  }, [
+    isPlaying,
+    currentTrack,
+    durationSeconds,
+    playlistContext.kind,
+    playlistContext.key,
+    playlistLabel,
+    outputTarget,
+    streamQuality,
+    syncListeningSession,
   ])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const onLeave = () => {
-      flushListeningSession(false, true)
+      syncListeningSession('finalize', false, true)
     }
     window.addEventListener('pagehide', onLeave)
     return () => {
       window.removeEventListener('pagehide', onLeave)
     }
-  }, [flushListeningSession])
+  }, [syncListeningSession])
 
   // 1. 浏览器原生 <audio> 切歌与播停同步
   useEffect(() => {
@@ -628,7 +758,7 @@ export function AudioPlaybackBridge() {
       }}
       onEnded={() => {
         if (outputTarget === 'browser') {
-          flushListeningSession(true)
+          syncListeningSession('finalize', true)
           stepNext(true)
         }
       }}

@@ -101,6 +101,7 @@ async fn song_stats_tracks_plays_completed_device_nickname_and_audio_hash_contin
     // 1. 一次 8 秒快速跳过（不计入有效播放，但计入 skip_count 与总收听秒数）
     service
         .record_play_event(RecordPlayEventInput {
+            event_id: None,
             song_id: song_v1,
             context_kind: Some("playlist".to_string()),
             context_key: Some("playlist:通勤歌单".to_string()),
@@ -124,6 +125,7 @@ async fn song_stats_tracks_plays_completed_device_nickname_and_audio_hash_contin
     // 2. 一次 45 秒有效播放（非完整听完）
     service
         .record_play_event(RecordPlayEventInput {
+            event_id: None,
             song_id: song_v1,
             context_kind: Some("playlist".to_string()),
             context_key: Some("playlist:通勤歌单".to_string()),
@@ -144,9 +146,62 @@ async fn song_stats_tracks_plays_completed_device_nickname_and_audio_hash_contin
         .await
         .expect("record effective");
 
-    // 3. 一次完整听完
-    service
+    // 3. 模拟 15 秒首次心跳落库（尚未达有效门槛）→ 45 秒心跳升级为有效播放 → 200 秒自然播完原地更新为完整听完（绝不重复计次）
+    let first_heartbeat = service
         .record_play_event(RecordPlayEventInput {
+            event_id: None,
+            song_id: song_v1,
+            context_kind: Some("album".to_string()),
+            context_key: Some("album:1".to_string()),
+            context_label: Some("专辑 · 叶惠美".to_string()),
+            device_id: Some("dev-win".to_string()),
+            device_default_name: Some("Edge · Windows".to_string()),
+            client_kind: Some("web".to_string()),
+            platform: Some("Windows".to_string()),
+            user_agent: None,
+            output_target: Some("browser".to_string()),
+            stream_quality: Some("high".to_string()),
+            started_at: Some("2026-12-28T10:00:00Z".to_string()),
+            ended_at: Some("2026-12-28T10:00:15Z".to_string()),
+            listened_seconds: 15.0,
+            track_duration_seconds: Some(200.0),
+            naturally_ended: false,
+        })
+        .await
+        .expect("record first heartbeat");
+    assert!(!first_heartbeat.effective_play);
+    assert!(!first_heartbeat.completed);
+    assert!(!first_heartbeat.skipped);
+
+    let mid_heartbeat = service
+        .record_play_event(RecordPlayEventInput {
+            event_id: Some(first_heartbeat.id),
+            song_id: song_v1,
+            context_kind: Some("album".to_string()),
+            context_key: Some("album:1".to_string()),
+            context_label: Some("专辑 · 叶惠美".to_string()),
+            device_id: Some("dev-win".to_string()),
+            device_default_name: Some("Edge · Windows".to_string()),
+            client_kind: Some("web".to_string()),
+            platform: Some("Windows".to_string()),
+            user_agent: None,
+            output_target: Some("browser".to_string()),
+            stream_quality: Some("high".to_string()),
+            started_at: Some("2026-12-28T10:00:00Z".to_string()),
+            ended_at: Some("2026-12-28T10:00:45Z".to_string()),
+            listened_seconds: 45.0,
+            track_duration_seconds: Some(200.0),
+            naturally_ended: false,
+        })
+        .await
+        .expect("record mid heartbeat");
+    assert_eq!(mid_heartbeat.id, first_heartbeat.id);
+    assert!(mid_heartbeat.effective_play);
+    assert!(!mid_heartbeat.completed);
+
+    let finalized = service
+        .record_play_event(RecordPlayEventInput {
+            event_id: Some(first_heartbeat.id),
             song_id: song_v1,
             context_kind: Some("album".to_string()),
             context_key: Some("album:1".to_string()),
@@ -165,7 +220,9 @@ async fn song_stats_tracks_plays_completed_device_nickname_and_audio_hash_contin
             naturally_ended: true,
         })
         .await
-        .expect("record complete");
+        .expect("finalize checkpoint");
+    assert_eq!(finalized.id, first_heartbeat.id);
+    assert!(finalized.completed);
 
     // 给 dev-mac 起昵称，历史记录中的展示名应自动同步为新昵称
     let renamed = service

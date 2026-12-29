@@ -124,6 +124,9 @@ pub fn classify_play_event(
 /// 上报单次播放事件的领域入参。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct RecordPlayEventInput {
+    /// 可选的既有播放事件 ID：用于同一次播放会话在 30 秒达标即时落库后，播完或切歌时原地更新最终收听时长与完播状态，避免重复计次。
+    #[serde(default)]
+    pub event_id: Option<i64>,
     /// 歌曲 ID。
     pub song_id: i64,
     /// 播放来源类型（`library` / `favorites` / `playlist` / `folder` / `album` / `search` / `queue`）。
@@ -559,43 +562,130 @@ impl ListeningStatsService {
             .unwrap_or_else(|| "browser".to_string());
         let stream_quality = sanitize_opt_text(input.stream_quality.as_deref(), 24);
 
-        let result = sqlx::query(
-            "INSERT INTO play_events (
-                song_id, audio_hash, song_title, song_artist, song_album,
-                context_kind, context_key, context_label,
-                device_id, device_name_snapshot, output_target, stream_quality,
-                started_at, ended_at, listened_seconds, track_duration_seconds,
-                completed, skipped, effective_play
-             )
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(input.song_id)
-        .bind(&audio_hash)
-        .bind(&song_title)
-        .bind(&song_artist)
-        .bind(&song_album)
-        .bind(&context_kind)
-        .bind(&context_key)
-        .bind(&context_label)
-        .bind(&device_id)
-        .bind(&device_display)
-        .bind(&output_target)
-        .bind(&stream_quality)
-        .bind(&started_at)
-        .bind(&ended_at)
-        .bind(listened_seconds)
-        .bind(track_duration)
-        .bind(i64::from(classification.completed))
-        .bind(i64::from(classification.skipped))
-        .bind(i64::from(classification.effective_play))
-        .execute(&pool)
-        .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        let mut updated_existing_id: Option<i64> = None;
+        let mut final_started_at = started_at;
+        let mut final_listened_seconds = listened_seconds;
+        let mut final_track_duration = track_duration;
+        let mut final_classification = classification;
+        let mut should_touch_play_history = classification.effective_play;
 
-        let event_id = result.last_insert_rowid();
+        if let Some(existing_id) = input.event_id.filter(|id| *id > 0)
+            && let Some(existing_row) = sqlx::query(
+                "SELECT started_at, listened_seconds, track_duration_seconds, completed, effective_play
+                 FROM play_events
+                 WHERE id = ? AND song_id = ?",
+            )
+            .bind(existing_id)
+            .bind(input.song_id)
+            .fetch_optional(&pool)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?
+        {
+            let prev_started_at: String = existing_row
+                .try_get("started_at")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let prev_listened: f64 = existing_row
+                .try_get("listened_seconds")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let prev_duration: Option<f64> = existing_row
+                .try_get("track_duration_seconds")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let prev_completed = existing_row
+                .try_get::<i64, _>("completed")
+                .map_err(|err| MeloError::Message(err.to_string()))?
+                != 0;
+            let prev_effective = existing_row
+                .try_get::<i64, _>("effective_play")
+                .map_err(|err| MeloError::Message(err.to_string()))?
+                != 0;
 
-        // 有效播放同步刷新兼容的 play_history，让 Web 播放也出现在最近播放接口中
-        if classification.effective_play {
+            final_started_at = prev_started_at;
+            final_listened_seconds = prev_listened.max(listened_seconds);
+            final_track_duration = track_duration.or(prev_duration);
+
+            let mut merged = classify_play_event(
+                final_listened_seconds,
+                final_track_duration,
+                input.naturally_ended || prev_completed,
+            );
+            merged.completed = merged.completed || prev_completed;
+            merged.effective_play = merged.effective_play || prev_effective || merged.completed;
+            if merged.effective_play || merged.completed {
+                merged.skipped = false;
+            }
+            final_classification = merged;
+            // 仅在本次心跳首次跨过有效播放门槛时刷新一次 play_history
+            should_touch_play_history = !prev_effective && merged.effective_play;
+
+            sqlx::query(
+                "UPDATE play_events
+                 SET ended_at = ?,
+                     listened_seconds = ?,
+                     track_duration_seconds = ?,
+                     completed = ?,
+                     skipped = ?,
+                     effective_play = ?,
+                     output_target = ?,
+                     stream_quality = ?
+                 WHERE id = ? AND song_id = ?",
+            )
+            .bind(&ended_at)
+            .bind(final_listened_seconds)
+            .bind(final_track_duration)
+            .bind(i64::from(final_classification.completed))
+            .bind(i64::from(final_classification.skipped))
+            .bind(i64::from(final_classification.effective_play))
+            .bind(&output_target)
+            .bind(&stream_quality)
+            .bind(existing_id)
+            .bind(input.song_id)
+            .execute(&pool)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+
+            updated_existing_id = Some(existing_id);
+        }
+
+        let event_id = if let Some(existing_id) = updated_existing_id {
+            existing_id
+        } else {
+            let result = sqlx::query(
+                "INSERT INTO play_events (
+                    song_id, audio_hash, song_title, song_artist, song_album,
+                    context_kind, context_key, context_label,
+                    device_id, device_name_snapshot, output_target, stream_quality,
+                    started_at, ended_at, listened_seconds, track_duration_seconds,
+                    completed, skipped, effective_play
+                 )
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(input.song_id)
+            .bind(&audio_hash)
+            .bind(&song_title)
+            .bind(&song_artist)
+            .bind(&song_album)
+            .bind(&context_kind)
+            .bind(&context_key)
+            .bind(&context_label)
+            .bind(&device_id)
+            .bind(&device_display)
+            .bind(&output_target)
+            .bind(&stream_quality)
+            .bind(&final_started_at)
+            .bind(&ended_at)
+            .bind(final_listened_seconds)
+            .bind(final_track_duration)
+            .bind(i64::from(final_classification.completed))
+            .bind(i64::from(final_classification.skipped))
+            .bind(i64::from(final_classification.effective_play))
+            .execute(&pool)
+            .await
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+            result.last_insert_rowid()
+        };
+
+        // 有效播放同步刷新兼容的 play_history，让 Web 播放也出现在最近播放接口中（每次会话仅记一次）
+        if should_touch_play_history {
             let _ = PlayHistoryRepository::new(self.settings.clone())
                 .touch_play(input.song_id, Some(&context_kind))
                 .await;
@@ -614,13 +704,13 @@ impl ListeningStatsService {
             device_name: device_display,
             output_target,
             stream_quality,
-            started_at,
+            started_at: final_started_at,
             ended_at,
-            listened_seconds,
-            track_duration_seconds: track_duration,
-            completed: classification.completed,
-            skipped: classification.skipped,
-            effective_play: classification.effective_play,
+            listened_seconds: final_listened_seconds,
+            track_duration_seconds: final_track_duration,
+            completed: final_classification.completed,
+            skipped: final_classification.skipped,
+            effective_play: final_classification.effective_play,
         })
     }
 

@@ -7233,6 +7233,11 @@ export interface components {
             /** @description 结束时间（UTC RFC3339，可选；缺省取当前 UTC 时间）。 */
             ended_at?: string | null;
             /**
+             * Format: int64
+             * @description 可选的既有播放事件 ID：用于同一次播放会话在 30 秒达标即时落库后，播完或切歌时原地更新最终收听时长与完播状态，避免重复计次。
+             */
+            event_id?: number | null;
+            /**
              * Format: double
              * @description 本次实际收听秒数。
              */

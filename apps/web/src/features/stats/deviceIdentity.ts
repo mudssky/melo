@@ -145,15 +145,73 @@ export function ensureLocalDeviceRegistered(): Promise<void> {
   return deviceRegisteredPromise
 }
 
+/** 首次心跳落库阈值（秒）：与后端有效播放口径解耦，用于尽早持久化当前会话防断电/崩溃丢数。 */
+export const LISTENING_HEARTBEAT_INITIAL_SECONDS = 15
+/** 首次落库后的周期心跳同步步进（秒）。 */
+export const LISTENING_HEARTBEAT_INTERVAL_SECONDS = 30
+/** 暂停触发增量同步时的最小新增秒数，避免高频点暂停产生多余写入。 */
+export const LISTENING_SYNC_MIN_DELTA_SECONDS = 2
+
+export interface PlayEventReportResult {
+  ok: boolean
+  eventId: number | null
+}
+
 /**
- * 上报单次听歌播放事件至后端（支持 `keepalive` 以便在关闭标签页/刷新前可靠送达）。
+ * 判断当前播放会话在指定时机是否需要向后端同步收听进度（纯函数，与后端有效播放阈值彻底解耦）。
  *
  * # 参数
- * - `payload`：播放事件详情
+ * - `params.listenedSeconds`：本次会话累计真实收听秒数
+ * - `params.hasEventId`：当前会话是否已经落库拿到 `event_id`
+ * - `params.lastSyncedSeconds`：上一次成功同步时的收听秒数
+ * - `params.reason`：触发原因（`tick` 周期巡检 / `pause` 暂停 / `finalize` 切歌·播完·离页）
+ * - `params.naturallyEnded`：是否自然播完至曲尾
+ *
+ * # 返回值
+ * - `boolean`：`true` 表示应发起新建或原地更新请求
+ */
+export function shouldSyncListeningHeartbeat(params: {
+  listenedSeconds: number
+  hasEventId: boolean
+  lastSyncedSeconds: number
+  reason: 'tick' | 'pause' | 'finalize'
+  naturallyEnded?: boolean
+}): boolean {
+  const {
+    listenedSeconds,
+    hasEventId,
+    lastSyncedSeconds,
+    reason,
+    naturallyEnded,
+  } = params
+  if (reason === 'finalize') {
+    return Boolean(naturallyEnded) || hasEventId || listenedSeconds >= 1.5
+  }
+  if (reason === 'pause') {
+    if (hasEventId) {
+      return (
+        listenedSeconds - lastSyncedSeconds >= LISTENING_SYNC_MIN_DELTA_SECONDS
+      )
+    }
+    return listenedSeconds >= LISTENING_HEARTBEAT_INITIAL_SECONDS
+  }
+  if (!hasEventId) {
+    return listenedSeconds >= LISTENING_HEARTBEAT_INITIAL_SECONDS
+  }
+  return (
+    listenedSeconds - lastSyncedSeconds >= LISTENING_HEARTBEAT_INTERVAL_SECONDS
+  )
+}
+
+/**
+ * 上报单次听歌播放事件至后端（支持 `event_id` 原地更新与离页 `keepalive` 可靠送达）。
+ *
+ * # 参数
+ * - `payload`：播放事件详情（传入 `event_id` 时原地更新对应会话记录）
  * - `keepalive`：是否在页面卸载阶段启用 fetch keepalive
  *
  * # 返回值
- * - `Promise<boolean>`：是否成功送达
+ * - `Promise<PlayEventReportResult>`：是否成功送达及后端事件 ID
  */
 export async function reportPlayEvent(
   payload: Omit<
@@ -165,7 +223,7 @@ export async function reportPlayEvent(
     | 'user_agent'
   >,
   keepalive = false,
-): Promise<boolean> {
+): Promise<PlayEventReportResult> {
   const identity = getLocalDeviceIdentity()
   const body: RecordPlayEventPayload = {
     ...payload,
@@ -191,19 +249,19 @@ export async function reportPlayEvent(
         credentials: 'include',
         keepalive: true,
       })
-      return resp.ok
+      return { ok: resp.ok, eventId: payload.event_id ?? null }
     } catch {
-      return false
+      return { ok: false, eventId: payload.event_id ?? null }
     }
   }
 
   try {
     const api = createApiClient()
     const resp = await api.POST('/api/stats/play-events', { body })
-    unwrapApiData(resp)
-    return true
+    const saved = unwrapApiData(resp)
+    return { ok: true, eventId: saved.id }
   } catch {
-    return false
+    return { ok: false, eventId: payload.event_id ?? null }
   }
 }
 

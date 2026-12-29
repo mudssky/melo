@@ -3,6 +3,7 @@ import {
   detectDeviceMeta,
   formatListenedDuration,
   getLocalDeviceIdentity,
+  shouldSyncListeningHeartbeat,
 } from './deviceIdentity'
 
 describe('deviceIdentity 设备识别与收听时长格式化', () => {
@@ -46,5 +47,87 @@ describe('deviceIdentity 设备识别与收听时长格式化', () => {
     expect(formatListenedDuration(185)).toBe('3 分 5 秒')
     expect(formatListenedDuration(900)).toBe('15 分钟')
     expect(formatListenedDuration(7500)).toBe('2 小时 5 分')
+  })
+
+  it('按 15s 首次落库与 30s 周期心跳规则决策，与有效播放阈值解耦', () => {
+    // 周期巡检：未满 15s 不建记录，满 15s 首次落库
+    expect(
+      shouldSyncListeningHeartbeat({
+        listenedSeconds: 14.9,
+        hasEventId: false,
+        lastSyncedSeconds: 0,
+        reason: 'tick',
+      }),
+    ).toBe(false)
+    expect(
+      shouldSyncListeningHeartbeat({
+        listenedSeconds: 15,
+        hasEventId: false,
+        lastSyncedSeconds: 0,
+        reason: 'tick',
+      }),
+    ).toBe(true)
+
+    // 已落库后按 30s 周期刷新
+    expect(
+      shouldSyncListeningHeartbeat({
+        listenedSeconds: 44,
+        hasEventId: true,
+        lastSyncedSeconds: 15,
+        reason: 'tick',
+      }),
+    ).toBe(false)
+    expect(
+      shouldSyncListeningHeartbeat({
+        listenedSeconds: 45,
+        hasEventId: true,
+        lastSyncedSeconds: 15,
+        reason: 'tick',
+      }),
+    ).toBe(true)
+
+    // 暂停：起播极短按暂停不提前记跳过；已落库且增量 >=2s 立即原地同步
+    expect(
+      shouldSyncListeningHeartbeat({
+        listenedSeconds: 4,
+        hasEventId: false,
+        lastSyncedSeconds: 0,
+        reason: 'pause',
+      }),
+    ).toBe(false)
+    expect(
+      shouldSyncListeningHeartbeat({
+        listenedSeconds: 18,
+        hasEventId: true,
+        lastSyncedSeconds: 15,
+        reason: 'pause',
+      }),
+    ).toBe(true)
+    expect(
+      shouldSyncListeningHeartbeat({
+        listenedSeconds: 16,
+        hasEventId: true,
+        lastSyncedSeconds: 15,
+        reason: 'pause',
+      }),
+    ).toBe(false)
+
+    // 切歌/播完结束：>=1.5s 或已落库或自然播完均必须收尾
+    expect(
+      shouldSyncListeningHeartbeat({
+        listenedSeconds: 1,
+        hasEventId: false,
+        lastSyncedSeconds: 0,
+        reason: 'finalize',
+      }),
+    ).toBe(false)
+    expect(
+      shouldSyncListeningHeartbeat({
+        listenedSeconds: 3,
+        hasEventId: false,
+        lastSyncedSeconds: 0,
+        reason: 'finalize',
+      }),
+    ).toBe(true)
   })
 })
