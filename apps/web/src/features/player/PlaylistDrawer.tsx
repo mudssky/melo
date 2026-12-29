@@ -60,24 +60,25 @@ export function PlaylistDrawer() {
             来自「{playlistLabel}」· 共 {tracks.length} 首
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {tracks.length > 0 && (
             <button
               type="button"
               onClick={clearPlaylist}
-              className="rounded border px-2 py-1 text-xs hover:bg-[var(--bg-hover)]"
+              title="清空当前播放列表"
+              aria-label="清空当前播放列表"
+              className="melo-pressable inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-[var(--bg-hover)] hover:text-red-500"
               style={{
-                borderColor: 'var(--border-subtle)',
                 color: 'var(--text-secondary)',
               }}
             >
-              清空
+              <Trash2 className="h-3.5 w-3.5" />
             </button>
           )}
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="rounded p-1 hover:bg-[var(--bg-hover)]"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
             aria-label="关闭播放列表"
           >
             <X className="h-4 w-4" />
