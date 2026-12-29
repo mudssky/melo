@@ -35,7 +35,10 @@ import {
   type TagEditTarget,
 } from './features/library/TagEditorDrawer'
 import { AudioPlaybackBridge } from './features/player/AudioPlaybackBridge'
-import { AudioStatusPopover } from './features/player/AudioStatusPopover'
+import {
+  type AudioPopoverAnchor,
+  AudioStatusPopover,
+} from './features/player/AudioStatusPopover'
 import { FloatingLyrics } from './features/player/FloatingLyrics'
 import { ImmersivePlayer } from './features/player/ImmersivePlayer'
 import { PlayerBar } from './features/player/PlayerBar'
@@ -138,6 +141,20 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [skinOpen, setSkinOpen] = useState(false)
   const [audioPopoverOpen, setAudioPopoverOpen] = useState(false)
+  const [audioPopoverAnchor, setAudioPopoverAnchor] =
+    useState<AudioPopoverAnchor | null>(null)
+
+  const toggleAudioPopover = useCallback((anchor?: AudioPopoverAnchor) => {
+    setSkinOpen(false)
+    setMobileNavOpen(false)
+    setAudioPopoverOpen((prev) => {
+      const next = !prev
+      if (next && anchor) {
+        setAudioPopoverAnchor(anchor)
+      }
+      return next
+    })
+  }, [])
   const [cmdOpen, setCmdOpen] = useState(false)
   const [editingSong, setEditingSong] = useState<TagEditTarget | null>(null)
   const [inspectingSong, setInspectingSong] =
@@ -735,11 +752,7 @@ export function App() {
         {/* Bottom Fixed Player Bar */}
         <PlayerBar
           audioPopoverOpen={audioPopoverOpen}
-          onToggleAudioPopover={() => {
-            setSkinOpen(false)
-            setMobileNavOpen(false)
-            setAudioPopoverOpen((prev) => !prev)
-          }}
+          onToggleAudioPopover={toggleAudioPopover}
         />
 
         {/* Independent Floating Lyrics Overlay / Document PiP */}
@@ -793,6 +806,7 @@ export function App() {
           open={audioPopoverOpen}
           audioStatus={audioStatus}
           placement={immersiveOpen ? 'immersive' : 'bottom'}
+          anchor={audioPopoverAnchor}
           onClose={() => setAudioPopoverOpen(false)}
           onToggleExclusive={() => toggleExclusiveMutation.mutate()}
           onOpenSettings={() => {
@@ -805,10 +819,7 @@ export function App() {
         <ImmersivePlayer
           audioStatus={audioStatus}
           audioPopoverOpen={audioPopoverOpen}
-          onToggleAudioPopover={() => {
-            setSkinOpen(false)
-            setAudioPopoverOpen((prev) => !prev)
-          }}
+          onToggleAudioPopover={toggleAudioPopover}
           onEditTags={(target) => setEditingSong(target)}
           onInspectSong={(target) => setInspectingSong(target)}
         />

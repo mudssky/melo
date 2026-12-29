@@ -250,7 +250,7 @@ export function TrackTable({
   emptyText = '暂无曲目',
   onNearEnd,
   footerHint = null,
-  className = 'relative flex-1 overflow-y-auto',
+  className = 'relative flex-1 overflow-x-hidden overflow-y-auto',
 }: TrackTableProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const preferenceMutation = useSongPreferenceMutation(onNotify)
@@ -287,8 +287,8 @@ export function TrackTable({
 
   const gridClass =
     variant === 'compact'
-      ? 'grid-cols-[minmax(120px,1fr)_116px_74px_46px]'
-      : 'grid-cols-[36px_minmax(150px,2fr)_136px_52px_88px] xl:grid-cols-[40px_minmax(180px,2fr)_144px_92px_56px_88px]'
+      ? 'grid-cols-[minmax(0,1fr)_96px_44px] sm:grid-cols-[minmax(120px,1fr)_116px_74px_46px]'
+      : 'grid-cols-[minmax(0,1fr)_32px_62px] sm:grid-cols-[minmax(0,1fr)_136px_48px_84px] md:grid-cols-[36px_minmax(150px,2fr)_136px_52px_88px] xl:grid-cols-[40px_minmax(180px,2fr)_144px_92px_56px_88px]'
 
   return (
     <div
@@ -298,15 +298,15 @@ export function TrackTable({
     >
       {/* 粘性可排序表头 */}
       <div
-        className={`sticky top-0 z-10 grid h-8.5 ${gridClass} items-center gap-1 border-b px-4 text-[11px] font-medium backdrop-blur-md`}
+        className={`sticky top-0 z-10 grid h-8.5 ${gridClass} items-center gap-1 border-b px-3 text-[11px] font-medium backdrop-blur-md sm:px-4`}
         style={{
           background: 'color-mix(in srgb, var(--bg-canvas) 93%, transparent)',
           borderColor: 'var(--border-subtle)',
           color: 'var(--text-muted)',
         }}
       >
-        {variant === 'full' && <span>#</span>}
-        <div className="flex items-center gap-2">
+        {variant === 'full' && <span className="hidden md:inline">#</span>}
+        <div className="flex min-w-0 items-center gap-2">
           <SortHeaderButton
             label="曲目"
             column="title"
@@ -324,19 +324,28 @@ export function TrackTable({
           />
         </div>
         <div className="flex items-center">
-          <SortHeaderButton
-            label={variant === 'compact' ? '评分' : '喜欢 / 评分'}
-            column="rating"
-            activeSortBy={sortBy}
-            sortOrder={sortOrder}
-            onToggle={onToggleColumnSort}
-          />
+          <span className={variant === 'full' ? 'sm:hidden' : 'hidden'}>
+            喜欢
+          </span>
+          <span
+            className={
+              variant === 'full' ? 'hidden sm:inline-flex' : 'inline-flex'
+            }
+          >
+            <SortHeaderButton
+              label={variant === 'compact' ? '评分' : '喜欢 / 评分'}
+              column="rating"
+              activeSortBy={sortBy}
+              sortOrder={sortOrder}
+              onToggle={onToggleColumnSort}
+            />
+          </span>
         </div>
         <div
           className={
             variant === 'full'
               ? 'hidden items-center xl:flex'
-              : 'flex items-center'
+              : 'hidden items-center sm:flex'
           }
         >
           <SortHeaderButton
@@ -347,7 +356,13 @@ export function TrackTable({
             onToggle={onToggleColumnSort}
           />
         </div>
-        <div className="flex items-center justify-end">
+        <div
+          className={
+            variant === 'full'
+              ? 'hidden items-center justify-end sm:flex'
+              : 'flex items-center justify-end'
+          }
+        >
           <SortHeaderButton
             label="时长"
             column="duration"
@@ -401,7 +416,7 @@ export function TrackTable({
             return (
               <div
                 key={vRow.key}
-                className={`group absolute left-0 right-0 grid ${gridClass} items-center gap-1 border-b px-4 transition hover:bg-[var(--bg-hover)]`}
+                className={`group absolute left-0 right-0 grid ${gridClass} items-center gap-1 border-b px-3 transition hover:bg-[var(--bg-hover)] sm:px-4`}
                 style={{
                   height: `${rowHeight}px`,
                   transform: `translateY(${vRow.start}px)`,
@@ -413,7 +428,7 @@ export function TrackTable({
                   <button
                     type="button"
                     onClick={() => onPlayRow(vRow.index)}
-                    className="font-mono-num flex h-full items-center text-left text-[11px]"
+                    className="font-mono-num hidden h-full items-center text-left text-[11px] md:flex"
                     style={{
                       color: active
                         ? 'var(--accent-primary)'
@@ -499,21 +514,29 @@ export function TrackTable({
                       })
                     }
                   />
-                  <HalfStarRating
-                    value={rating}
-                    ariaLabel={`${song.title} 评分`}
-                    onChange={(nextRating) =>
-                      preferenceMutation.mutate({
-                        songId: song.id,
-                        rating: nextRating,
-                      })
+                  <span
+                    className={
+                      variant === 'full'
+                        ? 'hidden sm:inline-flex'
+                        : 'inline-flex'
                     }
-                  />
+                  >
+                    <HalfStarRating
+                      value={rating}
+                      ariaLabel={`${song.title} 评分`}
+                      onChange={(nextRating) =>
+                        preferenceMutation.mutate({
+                          songId: song.id,
+                          rating: nextRating,
+                        })
+                      }
+                    />
+                  </span>
                 </div>
 
                 <span
                   className={`font-mono-num truncate text-[11px] ${
-                    variant === 'full' ? 'hidden xl:inline' : ''
+                    variant === 'full' ? 'hidden xl:inline' : 'hidden sm:inline'
                   }`}
                   style={{ color: 'var(--text-muted)' }}
                   title={dateInfo.full}
@@ -522,7 +545,9 @@ export function TrackTable({
                 </span>
 
                 <span
-                  className="font-mono-num text-right text-[11.5px]"
+                  className={`font-mono-num text-right text-[11.5px] ${
+                    variant === 'full' ? 'hidden sm:inline' : ''
+                  }`}
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   {formatDuration(song.duration_seconds)}
@@ -530,8 +555,8 @@ export function TrackTable({
 
                 {variant === 'full' && (
                   <div
-                    className={`flex items-center justify-end gap-1 transition group-hover:opacity-100 ${
-                      active ? 'opacity-90' : 'opacity-25'
+                    className={`flex items-center justify-end gap-1 transition sm:group-hover:opacity-100 ${
+                      active ? 'opacity-90' : 'opacity-75 sm:opacity-25'
                     }`}
                   >
                     <button
@@ -540,7 +565,7 @@ export function TrackTable({
                         insertPlayNext(trackRowToPlayable(song))
                         onNotify(`已设为下一首播放：${song.title}`)
                       }}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded border hover:border-[var(--border-strong)]"
+                      className="hidden h-6 w-6 items-center justify-center rounded border hover:border-[var(--border-strong)] sm:inline-flex"
                       style={{
                         borderColor: 'var(--border-subtle)',
                         color: 'var(--text-secondary)',

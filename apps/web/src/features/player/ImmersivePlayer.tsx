@@ -45,6 +45,7 @@ import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import { SKIN_PRESETS, useSkinStore } from '../theme/skinStore'
 import { AnimatedLyricLine, useLivePlaybackTime } from './AnimatedLyricLine'
 import { AudioSpectrumCanvas } from './AudioSpectrumCanvas'
+import type { AudioPopoverAnchor } from './AudioStatusPopover'
 import {
   type CoverPalette,
   extractCoverPalette,
@@ -57,7 +58,7 @@ import { usePlayerStore } from './playerStore'
 interface ImmersivePlayerProps {
   audioStatus?: AudioEngineStatus
   audioPopoverOpen?: boolean
-  onToggleAudioPopover?: () => void
+  onToggleAudioPopover?: (anchor?: AudioPopoverAnchor) => void
   onEditTags: (target: TagEditTarget) => void
   onInspectSong: (target: SongFootprintTarget) => void
 }
@@ -971,7 +972,7 @@ export function ImmersivePlayer({
         </div>
 
         <div className="flex flex-col items-center gap-2">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={cycleRepeatMode}
@@ -1031,6 +1032,43 @@ export function ImmersivePlayer({
             >
               <SkipForward className="h-[19px] w-[19px]" />
             </button>
+            {/* 窄屏沉浸页内联音质与播放列表入口 */}
+            <button
+              type="button"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect()
+                onToggleAudioPopover?.({
+                  centerX: rect.left + rect.width / 2,
+                  top: rect.top,
+                })
+              }}
+              aria-label="打开音质与出声通道设置"
+              title="音质与出声通道"
+              className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)] md:hidden"
+              style={{
+                color: audioPopoverOpen ? accentColor : fgSecondary,
+                background: audioPopoverOpen ? accentSoftColor : undefined,
+              }}
+            >
+              {outputTarget === 'browser' ? (
+                <Gauge className="h-4 w-4" />
+              ) : (
+                <Speaker className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlaylistDrawerOpen(!playlistDrawerOpen)}
+              aria-label="打开当前播放列表"
+              title={`播放列表（当前 ${tracks.length} 首）`}
+              className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)] md:hidden"
+              style={{
+                color: playlistDrawerOpen ? accentColor : fgSecondary,
+                background: playlistDrawerOpen ? accentSoftColor : undefined,
+              }}
+            >
+              <ListMusic className="h-4 w-4" />
+            </button>
           </div>
 
           <div className="flex w-full max-w-[480px] items-center gap-2">
@@ -1066,7 +1104,13 @@ export function ImmersivePlayer({
         <div className="hidden shrink-0 items-center justify-end gap-2 md:flex">
           <button
             type="button"
-            onClick={onToggleAudioPopover}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect()
+              onToggleAudioPopover?.({
+                centerX: rect.left + rect.width / 2,
+                top: rect.top,
+              })
+            }}
             aria-label="打开音质与出声通道设置"
             aria-expanded={audioPopoverOpen}
             title={

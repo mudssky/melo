@@ -56,10 +56,16 @@ function formatDeliveryLabel(
   }
 }
 
+export interface AudioPopoverAnchor {
+  centerX: number
+  top: number
+}
+
 interface AudioStatusPopoverProps {
   open: boolean
   audioStatus?: AudioEngineStatus
   placement?: 'bottom' | 'immersive'
+  anchor?: AudioPopoverAnchor | null
   onClose: () => void
   onToggleExclusive: () => void
   onOpenSettings: () => void
@@ -68,12 +74,14 @@ interface AudioStatusPopoverProps {
 
 /**
  * 底部播放栏与沉浸播放页共用的轻量「音质与出声通道浮窗」：
- * 向上弹出展示出声通道（浏览器 / Daemon）、四档流媒体音质与码率说明、实时信号链路，并保留入口前往完整音频设置。
+ * 基于触发按钮坐标向上弹出并带精准指向按钮中央的底边尖角，展示出声通道（浏览器 / Daemon）、
+ * 四档流媒体音质与码率说明、实时信号链路，并保留入口前往完整音频设置。
  *
  * # 参数
  * - `open`：是否展示浮层
  * - `audioStatus`：纯 Rust 音频引擎状态
- * - `placement`：弹出锚点位置（主底栏上方或沉浸页底栏上方）
+ * - `placement`：无锚点坐标时的默认兜底锚点位置（主底栏或沉浸页底栏上方）
+ * - `anchor`：触发按钮在视口中的水平中心与顶边坐标（用于精准居中与底部尖角指向）
  * - `onClose`：关闭回调
  * - `onToggleExclusive`：切换 Daemon 独占模式回调
  * - `onOpenSettings`：显式跳转音频设置页回调
@@ -86,6 +94,7 @@ export function AudioStatusPopover({
   open,
   audioStatus,
   placement = 'bottom',
+  anchor = null,
   onClose,
   onToggleExclusive,
   onOpenSettings,
@@ -153,17 +162,50 @@ export function AudioStatusPopover({
     return parts.length > 0 ? parts.join(' · ') : null
   })()
 
+  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280
+  const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800
+  const edgeMargin = 12
+  const popoverWidth = Math.min(320, Math.max(260, viewportW - edgeMargin * 2))
+  const popoverLeft = anchor
+    ? Math.max(
+        edgeMargin,
+        Math.min(
+          viewportW - popoverWidth - edgeMargin,
+          anchor.centerX - popoverWidth / 2,
+        ),
+      )
+    : viewportW - popoverWidth - (placement === 'immersive' ? 24 : 16)
+  const popoverBottom = anchor
+    ? Math.max(16, viewportH - anchor.top + 12)
+    : placement === 'immersive'
+      ? 92
+      : 86
+  const arrowLeft = anchor
+    ? Math.max(18, Math.min(popoverWidth - 18, anchor.centerX - popoverLeft))
+    : popoverWidth - 42
+
   return (
     <PopoverShell
       open={open}
       onClose={onClose}
       ariaLabel="音频与流状态"
-      className={
-        placement === 'immersive'
-          ? 'fixed right-6 bottom-[92px] w-80 max-w-[calc(100vw-2rem)]'
-          : 'fixed right-4 bottom-[86px] w-80 max-w-[calc(100vw-2rem)]'
-      }
+      className="fixed"
+      style={{
+        left: `${popoverLeft}px`,
+        bottom: `${popoverBottom}px`,
+        width: `${popoverWidth}px`,
+      }}
     >
+      {/* 底部尖角：精准指向触发音质/通道按钮的中心 */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-[6px] h-3 w-3 -translate-x-1/2 rotate-45 border-r border-b"
+        style={{
+          left: `${arrowLeft}px`,
+          background: 'var(--bg-surface)',
+          borderColor: 'var(--border-strong)',
+        }}
+      />
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-1.5 font-semibold">
           <Radio

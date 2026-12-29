@@ -29,13 +29,14 @@ import {
   HalfStarRating,
   useSongPreferenceMutation,
 } from '../library/PreferenceControls'
+import type { AudioPopoverAnchor } from './AudioStatusPopover'
 import { usePlayerStore } from './playerStore'
 
 interface PlayerBarProps {
   /** 底部音频/音质浮窗当前是否打开。 */
   audioPopoverOpen?: boolean
-  /** 点击音质/出声通道按钮切换浮窗回调。 */
-  onToggleAudioPopover?: () => void
+  /** 点击音质/出声通道按钮切换浮窗回调（附带按钮锚点坐标以便底边尖角精准居中指向）。 */
+  onToggleAudioPopover?: (anchor?: AudioPopoverAnchor) => void
 }
 
 /**
@@ -104,20 +105,40 @@ export function PlayerBar({
     durationSeconds || current?.durationSeconds || 0,
   )
 
+  const progressPercent = Math.max(
+    0,
+    Math.min(100, (positionSeconds / maxDuration) * 100),
+  )
+
   return (
     <footer
-      className="grid h-[76px] shrink-0 grid-cols-[minmax(180px,1.1fr)_minmax(240px,1.5fr)_minmax(180px,1fr)] items-center gap-4 border-t px-4"
+      className="relative flex h-[68px] shrink-0 items-center justify-between gap-2 border-t px-3 md:grid md:h-[76px] md:grid-cols-[minmax(180px,1.1fr)_minmax(240px,1.5fr)_minmax(180px,1fr)] md:gap-4 md:px-4"
       style={{
         background: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
       }}
     >
+      {/* 窄屏顶部细进度条（完整展示播放进度而不挤占移动端控件空间） */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 right-0 left-0 h-[2px] md:hidden"
+        style={{ background: 'var(--border-subtle)' }}
+      >
+        <div
+          className="h-full transition-[width] duration-200"
+          style={{
+            width: `${progressPercent}%`,
+            background: 'var(--accent-primary)',
+          }}
+        />
+      </div>
+
       {/* Left: Cover + Track Info */}
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-none md:gap-3">
         <button
           type="button"
           onClick={() => setImmersiveOpen(true)}
-          className="group relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-semibold text-white transition hover:scale-105"
+          className="group relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-semibold text-white transition hover:scale-105 md:h-12 md:w-12"
           style={{
             background: coverFallbackGradient(current?.title ?? 'Melo'),
           }}
@@ -186,8 +207,8 @@ export function PlayerBar({
         </div>
       </div>
 
-      {/* Center: Transport + Seek */}
-      <div className="flex flex-col items-center gap-1.5">
+      {/* Center: Transport + Seek（桌面及平板宽屏展示完整三栏播控） */}
+      <div className="hidden flex-col items-center gap-1.5 md:flex">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
@@ -286,11 +307,45 @@ export function PlayerBar({
         </div>
       </div>
 
-      {/* Right: Compact Audio/Quality Popover Trigger + Floating Lyrics + Icon-Only Playlist + Volume */}
+      {/* Right: Mobile Quick Transport + Compact Audio/Quality Popover Trigger + Floating Lyrics + Icon-Only Playlist + Volume */}
       <div className="flex shrink-0 items-center justify-end gap-1.5">
+        {/* 窄屏快捷播控（避免三栏网格在手机屏被右侧裁切） */}
         <button
           type="button"
-          onClick={onToggleAudioPopover}
+          onClick={togglePlay}
+          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full hover:opacity-90 md:hidden"
+          style={{
+            background: 'var(--text-primary)',
+            color: 'var(--bg-surface)',
+          }}
+          aria-label={isPlaying ? '暂停' : '播放'}
+        >
+          {isPlaying ? (
+            <Pause className="h-3.5 w-3.5" />
+          ) : (
+            <Play className="h-3.5 w-3.5 translate-x-0.5" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => stepNext(false)}
+          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-[var(--bg-hover)] md:hidden"
+          style={{ color: 'var(--text-secondary)' }}
+          aria-label="下一首"
+        >
+          <SkipForward className="h-4 w-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect()
+            onToggleAudioPopover?.({
+              centerX: rect.left + rect.width / 2,
+              top: rect.top,
+            })
+          }}
           aria-label="打开音质与出声通道设置"
           aria-expanded={audioPopoverOpen}
           title={
@@ -342,7 +397,7 @@ export function PlayerBar({
           }
           aria-label={floatingLyricsOpen ? '关闭悬浮歌词' : '开启悬浮歌词'}
           aria-pressed={floatingLyricsOpen}
-          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border text-xs font-semibold hover:bg-[var(--bg-hover)]"
+          className="melo-pressable hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border text-xs font-semibold hover:bg-[var(--bg-hover)] sm:inline-flex"
           style={{
             background: floatingLyricsOpen ? 'var(--accent-soft)' : undefined,
             borderColor: floatingLyricsOpen
@@ -376,7 +431,7 @@ export function PlayerBar({
           <ListMusic className="h-4 w-4" />
         </button>
 
-        <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
+        <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
           <button
             type="button"
             onClick={toggleMute}

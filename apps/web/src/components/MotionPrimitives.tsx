@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 
 /**
  * 极薄零依赖进退场挂载 Hook：打开时立刻挂载并在下一帧切入 `visible=true` 触发 CSS 入场过渡，
@@ -98,17 +104,19 @@ interface PopoverShellProps {
   onClose: () => void
   ariaLabel: string
   className?: string
+  style?: CSSProperties
   children: ReactNode
 }
 
 /**
- * 统一顶栏浮层壳（`z-[60]`，带透明外部点击拦截层与微缩放淡入淡出过渡）。
+ * 统一浮层壳（`z-[60]`，带透明外部点击拦截层与微缩放淡入淡出过渡）。
  *
  * # 参数
  * - `open`：是否展示
  * - `onClose`：关闭回调
  * - `ariaLabel`：无障碍标题
  * - `className`：定位与尺寸类名
+ * - `style`：可选附加内联样式（用于按按钮坐标动态锚定位置）
  * - `children`：浮层正文
  *
  * # 返回值
@@ -119,6 +127,7 @@ export function PopoverShell({
   onClose,
   ariaLabel,
   className = 'fixed top-14 right-4 w-80',
+  style,
   children,
 }: PopoverShellProps) {
   const { mounted, visible } = useAnimatedPresence(open, 160)
@@ -140,6 +149,7 @@ export function PopoverShell({
           background: 'var(--bg-surface)',
           borderColor: 'var(--border-strong)',
           boxShadow: 'var(--shadow-overlay)',
+          ...style,
         }}
         role="dialog"
         aria-label={ariaLabel}
