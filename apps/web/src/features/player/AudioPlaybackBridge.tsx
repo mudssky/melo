@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef } from 'react'
 import {
   buildSongArtworkUrl,
   buildSongStreamUrl,
@@ -9,6 +10,10 @@ import {
   prewarmSongStream,
   unwrapApiData,
 } from '../../api/client'
+import {
+  ensureLocalDeviceRegistered,
+  reportPlayEvent,
+} from '../stats/deviceIdentity'
 import { registerAudioElementForSpectrum } from './audioAnalyser'
 import {
   type PlayableTrack,
@@ -93,16 +98,31 @@ export function resolveNextPrewarmTrackId(
  * - `JSX.Element`：隐藏的 `<audio>` 宿主元素
  */
 export function AudioPlaybackBridge() {
+  const queryClient = useQueryClient()
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const loadedSongIdRef = useRef<number | null>(null)
   const loadedQualityRef = useRef<string | null>(null)
   const streamOffsetRef = useRef<number>(0)
   const lastSeekSeqRef = useRef<number>(0)
   const lastPrewarmedKeyRef = useRef<string | null>(null)
+  const telemetryRef = useRef<{
+    songId: number
+    startedAtIso: string
+    accumulatedMs: number
+    playingSinceMs: number | null
+    trackDurationSeconds: number | null
+    contextKind: string
+    contextKey: string
+    contextLabel: string
+    outputTarget: string
+    streamQuality: string
+  } | null>(null)
 
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const streamQuality = usePlayerStore((s) => s.streamQuality)
   const repeatMode = usePlayerStore((s) => s.repeatMode)
+  const playlistLabel = usePlayerStore((s) => s.playlistLabel)
+  const playlistContext = usePlayerStore((s) => s.playlistContext)
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -121,6 +141,120 @@ export function AudioPlaybackBridge() {
     currentIndex >= 0 && currentIndex < tracks.length
       ? tracks[currentIndex]
       : null
+
+  const flushListeningSession = useCallback(
+    (naturallyEnded: boolean, keepalive = false) => {
+      const session = telemetryRef.current
+      if (!session) return
+      const nowMs = Date.now()
+      const totalMs =
+        session.accumulatedMs +
+        (session.playingSinceMs != null
+          ? Math.max(0, nowMs - session.playingSinceMs)
+          : 0)
+      const listenedSeconds = Math.round((totalMs / 1000) * 10) / 10
+      telemetryRef.current = null
+      if (listenedSeconds < 1.5 && !naturallyEnded) return
+
+      void reportPlayEvent(
+        {
+          song_id: session.songId,
+          context_kind: session.contextKind,
+          context_key: session.contextKey,
+          context_label: session.contextLabel,
+          output_target: session.outputTarget,
+          stream_quality: session.streamQuality,
+          started_at: session.startedAtIso,
+          ended_at: new Date(nowMs).toISOString(),
+          listened_seconds: listenedSeconds,
+          track_duration_seconds: session.trackDurationSeconds,
+          naturally_ended: naturallyEnded,
+        },
+        keepalive,
+      ).then((ok) => {
+        if (ok && !keepalive) {
+          void queryClient.invalidateQueries({ queryKey: ['song-stats'] })
+          void queryClient.invalidateQueries({ queryKey: ['context-stats'] })
+          void queryClient.invalidateQueries({
+            queryKey: ['listening-overview'],
+          })
+          void queryClient.invalidateQueries({ queryKey: ['client-devices'] })
+        }
+      })
+    },
+    [queryClient],
+  )
+
+  // 0. 启动时静默登记当前设备（幂等，保留已有自定义昵称）
+  useEffect(() => {
+    void ensureLocalDeviceRegistered()
+  }, [])
+
+  // 0.5 实时累计当前曲目的真实收听秒数，切歌/清空/关闭标签页时精准上报
+  useEffect(() => {
+    const existing = telemetryRef.current
+    if (!currentTrack) {
+      if (existing) flushListeningSession(false)
+      return
+    }
+    if (existing && existing.songId !== currentTrack.id) {
+      flushListeningSession(false)
+    }
+    if (!telemetryRef.current && isPlaying) {
+      telemetryRef.current = {
+        songId: currentTrack.id,
+        startedAtIso: new Date().toISOString(),
+        accumulatedMs: 0,
+        playingSinceMs: Date.now(),
+        trackDurationSeconds:
+          durationSeconds > 0
+            ? durationSeconds
+            : (currentTrack.durationSeconds ?? null),
+        contextKind: playlistContext.kind,
+        contextKey: playlistContext.key,
+        contextLabel: playlistLabel,
+        outputTarget,
+        streamQuality,
+      }
+      return
+    }
+    const active = telemetryRef.current
+    if (!active) return
+    if (durationSeconds > 0) {
+      active.trackDurationSeconds = durationSeconds
+    }
+    active.outputTarget = outputTarget
+    active.streamQuality = streamQuality
+    if (isPlaying) {
+      if (active.playingSinceMs == null) {
+        active.playingSinceMs = Date.now()
+      }
+    } else if (active.playingSinceMs != null) {
+      active.accumulatedMs += Math.max(0, Date.now() - active.playingSinceMs)
+      active.playingSinceMs = null
+    }
+  }, [
+    currentTrack,
+    isPlaying,
+    durationSeconds,
+    playlistContext.kind,
+    playlistContext.key,
+    playlistLabel,
+    outputTarget,
+    streamQuality,
+    flushListeningSession,
+  ])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onLeave = () => {
+      flushListeningSession(false, true)
+    }
+    window.addEventListener('pagehide', onLeave)
+    return () => {
+      window.removeEventListener('pagehide', onLeave)
+    }
+  }, [flushListeningSession])
 
   // 1. 浏览器原生 <audio> 切歌与播停同步
   useEffect(() => {
@@ -494,6 +628,7 @@ export function AudioPlaybackBridge() {
       }}
       onEnded={() => {
         if (outputTarget === 'browser') {
+          flushListeningSession(true)
           stepNext(true)
         }
       }}

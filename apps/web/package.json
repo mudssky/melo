@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "api:gen": "openapi-typescript ../../docs/openapi/melo.openapi.json -o src/api/schema.d.ts"
+    "api:gen": "pnpm dlx --package=typescript@5.9.3 --package=openapi-typescript@7.13.0 openapi-typescript ../../docs/openapi/melo.openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
     "@applemusic-like-lyrics/lyric": "^1.1.0",

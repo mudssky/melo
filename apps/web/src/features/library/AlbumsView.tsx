@@ -8,6 +8,8 @@ import {
   unwrapApiData,
 } from '../../api/client'
 import { usePlayerStore } from '../player/playerStore'
+import { ContextStatsStrip } from '../stats/ContextStatsStrip'
+import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import type { TagEditTarget } from './TagEditorDrawer'
 import { TrackSortBar, TrackTable, trackRowToPlayable } from './TrackTable'
 import { sortTrackItems, useViewSortPreference } from './useViewSortPreference'
@@ -63,6 +65,7 @@ interface AlbumDetailViewProps {
   albumId: number
   onBack: () => void
   onEditTags: (target: TagEditTarget) => void
+  onInspectSong: (target: SongFootprintTarget) => void
   onNotify: (msg: string) => void
 }
 
@@ -70,6 +73,7 @@ function AlbumDetailView({
   albumId,
   onBack,
   onEditTags,
+  onInspectSong,
   onNotify,
 }: AlbumDetailViewProps) {
   const playFromList = usePlayerStore((s) => s.playFromList)
@@ -101,6 +105,7 @@ function AlbumDetailView({
       sortedSongs.map(trackRowToPlayable),
       startIndex,
       `专辑 · ${data.title}`,
+      { kind: 'album', key: `album:${albumId}` },
     )
   }
 
@@ -189,6 +194,24 @@ function AlbumDetailView({
         </div>
       </div>
 
+      {/* 专辑收听统计条 */}
+      {sortedSongs.length > 0 && (
+        <div
+          className="shrink-0 border-b px-4 py-2"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            background: 'var(--bg-canvas)',
+          }}
+        >
+          <ContextStatsStrip
+            contextKind="album"
+            contextKey={`album:${albumId}`}
+            songIds={sortedSongs.map((s) => s.id)}
+            onInspectSong={onInspectSong}
+          />
+        </div>
+      )}
+
       {/* 全宽统一可排序虚拟滚动曲目表 */}
       <TrackTable
         songs={sortedSongs}
@@ -197,6 +220,7 @@ function AlbumDetailView({
         onToggleColumnSort={toggleColumnSort}
         onPlayRow={handlePlayAlbum}
         onEditTags={onEditTags}
+        onInspectSong={onInspectSong}
         onNotify={onNotify}
         isLoading={isLoading}
         loadingText="正在加载专辑曲目…"
@@ -215,6 +239,7 @@ interface AlbumsViewProps {
   selectedAlbumId: number | null
   onSelectAlbum: (albumId: number | null) => void
   onEditTags: (target: TagEditTarget) => void
+  onInspectSong: (target: SongFootprintTarget) => void
   onNotify: (msg: string) => void
 }
 
@@ -234,6 +259,7 @@ export function AlbumsView({
   selectedAlbumId,
   onSelectAlbum,
   onEditTags,
+  onInspectSong,
   onNotify,
 }: AlbumsViewProps) {
   const playFromList = usePlayerStore((s) => s.playFromList)
@@ -289,6 +315,7 @@ export function AlbumsView({
         albumId={selectedAlbumId}
         onBack={() => onSelectAlbum(null)}
         onEditTags={onEditTags}
+        onInspectSong={onInspectSong}
         onNotify={onNotify}
       />
     )
@@ -309,6 +336,7 @@ export function AlbumsView({
         detail.songs.map(trackRowToPlayable),
         0,
         `专辑 · ${album.title}`,
+        { kind: 'album', key: `album:${album.id}` },
       )
       onNotify(`开始播放专辑「${album.title}」（${detail.songs.length} 首）`)
     } catch (err) {

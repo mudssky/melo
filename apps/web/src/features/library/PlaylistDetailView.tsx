@@ -24,6 +24,8 @@ import {
   unwrapApiData,
 } from '../../api/client'
 import { usePlayerStore } from '../player/playerStore'
+import { ContextStatsStrip } from '../stats/ContextStatsStrip'
+import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import type { TagEditTarget } from './TagEditorDrawer'
 import { TrackSortBar, TrackTable, trackRowToPlayable } from './TrackTable'
 import { sortTrackItems, useViewSortPreference } from './useViewSortPreference'
@@ -37,6 +39,7 @@ interface PlaylistDetailViewProps {
   target: PlaylistTarget
   onSelectTarget: (next: PlaylistTarget | null) => void
   onEditTags: (target: TagEditTarget) => void
+  onInspectSong: (target: SongFootprintTarget) => void
   onNotify: (msg: string) => void
 }
 
@@ -57,6 +60,7 @@ export function PlaylistDetailView({
   target,
   onSelectTarget,
   onEditTags,
+  onInspectSong,
   onNotify,
 }: PlaylistDetailViewProps) {
   const queryClient = useQueryClient()
@@ -271,6 +275,10 @@ export function PlaylistDetailView({
       sortedSongs.map(trackRowToPlayable),
       startIndex,
       `歌单 · ${displayTitle}`,
+      {
+        kind: target.type === 'stored' ? 'playlist' : 'folder',
+        key: viewKey,
+      },
     )
   }
 
@@ -720,6 +728,24 @@ export function PlaylistDetailView({
           </div>
         )}
 
+      {/* 歌单收听统计条（播放次数 / 完播 / 探索度 / Top 5） */}
+      {sortedSongs.length > 0 && (
+        <div
+          className="shrink-0 border-b px-4 py-2"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            background: 'var(--bg-canvas)',
+          }}
+        >
+          <ContextStatsStrip
+            contextKind={target.type === 'stored' ? 'playlist' : 'folder'}
+            contextKey={viewKey}
+            songIds={sortedSongs.map((s) => s.id)}
+            onInspectSong={onInspectSong}
+          />
+        </div>
+      )}
+
       {/* 全宽统一可排序虚拟滚动曲目表 */}
       <TrackTable
         songs={sortedSongs}
@@ -728,6 +754,7 @@ export function PlaylistDetailView({
         onToggleColumnSort={toggleColumnSort}
         onPlayRow={handlePlayAll}
         onEditTags={onEditTags}
+        onInspectSong={onInspectSong}
         onNotify={onNotify}
         showRelativePath={isFolderKind}
         isLoading={isLoading}

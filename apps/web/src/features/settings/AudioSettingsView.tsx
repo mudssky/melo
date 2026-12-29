@@ -21,6 +21,7 @@ import {
 } from '../../api/client'
 import { LibraryRootsPanel } from '../library/LibraryRootsPanel'
 import { usePlayerStore } from '../player/playerStore'
+import { DeviceManagementPanel } from '../stats/DeviceManagementPanel'
 
 interface AudioSettingsViewProps {
   onNotify: (msg: string) => void
@@ -446,6 +447,9 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
             )}
           </div>
         </div>
+
+        {/* Listening Device Management */}
+        <DeviceManagementPanel onNotify={onNotify} />
 
         {/* Remote Daemon & Single Bearer Token */}
         <div

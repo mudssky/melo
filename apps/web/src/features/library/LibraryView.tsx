@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
 import type { components } from '../../api/schema.d.ts'
 import { usePlayerStore } from '../player/playerStore'
+import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import { LibraryRootsPanel } from './LibraryRootsPanel'
 import type { TagEditTarget } from './TagEditorDrawer'
 import { TrackSortBar, TrackTable, trackRowToPlayable } from './TrackTable'
@@ -13,6 +14,7 @@ interface LibraryViewProps {
   /** 视图预设：`'all'` 为全部歌曲，`'favorites'` 为「我喜欢的音乐」快捷视图。 */
   preset?: 'all' | 'favorites'
   onEditTags: (target: TagEditTarget) => void
+  onInspectSong: (target: SongFootprintTarget) => void
   onNotify: (msg: string) => void
 }
 
@@ -39,6 +41,7 @@ const MIN_RATING_OPTIONS = [
 export function LibraryView({
   preset = 'all',
   onEditTags,
+  onInspectSong,
   onNotify,
 }: LibraryViewProps) {
   const [searchText, setSearchText] = useState('')
@@ -395,6 +398,7 @@ export function LibraryView({
         }}
         onPlayRow={(idx) => void handlePlayRow(idx)}
         onEditTags={onEditTags}
+        onInspectSong={onInspectSong}
         onNotify={onNotify}
         isLoading={isLoading}
         loadingText="正在加载曲库索引…"

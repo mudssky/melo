@@ -188,6 +188,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出全部已登记听歌终端设备。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<Vec<ClientDeviceItem>>>, ApiError>`：设备列表
+         */
+        get: operations["devices_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 注册终端设备或修改设备自定义昵称。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `device_id`：设备 ID
+         *     - `payload`：昵称与默认识别信息
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ClientDeviceItem>>, ApiError>`：更新后的设备条目
+         */
+        put: operations["devices_upsert"];
+        post?: never;
+        /**
+         * 删除指定设备条目（保留历史播放事件中的设备名快照）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `device_id`：设备 ID
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<DeleteDeviceResponse>>, ApiError>`：删除结果
+         */
+        delete: operations["devices_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums": {
         parameters: {
             query?: never;
@@ -2157,6 +2216,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 聚合指定歌单、文件夹或专辑的收听统计与探索度。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `payload`：上下文与曲目 ID 集合
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ContextStatsResponse>>, ApiError>`：歌单/专辑统计
+         */
+        post: operations["stats_context_summary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询全局听歌画像、排行榜、设备分布与最近播放流水。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `query`：时间窗与明细上限
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ListeningOverviewResponse>>, ApiError>`：全局统计总览
+         */
+        get: operations["stats_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/play-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 上报一次听歌播放事件。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `payload`：单次播放事件详情
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PlayEventItem>>, ApiError>`：落库后的播放事件记录
+         */
+        post: operations["stats_record_play_event"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stats/songs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询单曲听歌足迹与完整播放记录时间轴。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `id`：歌曲 ID
+         *     - `query`：明细条数限制
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<SongStatsResponse>>, ApiError>`：单曲足迹数据
+         */
+        get: operations["stats_song_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/config": {
         parameters: {
             query?: never;
@@ -2916,6 +3076,117 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_ClientDeviceItem: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 客户端设备管理条目。 */
+            data?: {
+                /** @description 客户端类型（`web` / `tauri` / `tui` / `daemon`）。 */
+                client_kind: string;
+                /**
+                 * Format: int64
+                 * @description 该设备累计完整听完次数。
+                 */
+                completed_plays: number;
+                /** @description 自动识别的默认名称（如 `Edge · Windows`）。 */
+                default_name: string;
+                /** @description 设备唯一 ID。 */
+                device_id: string;
+                /** @description 实际对外展示名称（优先昵称）。 */
+                display_name: string;
+                /** @description 首次出现时间。 */
+                first_seen_at: string;
+                /** @description 最近活跃时间。 */
+                last_seen_at: string;
+                /** @description 用户自定义设备昵称（可选）。 */
+                nickname?: string | null;
+                /** @description 操作系统/平台。 */
+                platform?: string | null;
+                /**
+                 * Format: int64
+                 * @description 该设备累计有效播放次数。
+                 */
+                play_count: number;
+                /**
+                 * Format: double
+                 * @description 该设备累计收听秒数。
+                 */
+                total_listened_seconds: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ContextStatsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 歌单 / 文件夹 / 专辑维度的聚合统计响应。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 列表内所有曲目的累计完整听完次数。
+                 */
+                completed_plays: number;
+                /** @description 来源键。 */
+                context_key: string;
+                /** @description 来源类型（`playlist` / `folder` / `album`）。 */
+                context_kind: string;
+                /**
+                 * Format: int64
+                 * @description 直接从本歌单/专辑发起的有效播放次数。
+                 */
+                context_plays: number;
+                /**
+                 * Format: int64
+                 * @description 当前列表内已有至少 1 次有效播放的曲目数（用于计算探索度）。
+                 */
+                heard_tracks: number;
+                /** @description 最近一次收听时间。 */
+                last_played_at?: string | null;
+                /** @description 本列表内最常听 Top 5 曲目。 */
+                top_tracks: components["schemas"]["RankedSongStat"][];
+                /**
+                 * Format: double
+                 * @description 列表内所有曲目的累计收听总秒数。
+                 */
+                total_listened_seconds: number;
+                /**
+                 * Format: int64
+                 * @description 列表内所有曲目的累计有效播放总次数。
+                 */
+                total_plays: number;
+                /**
+                 * Format: int64
+                 * @description 当前列表内曲目总数。
+                 */
+                total_tracks: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_DaemonStatusResponse: {
             /**
              * Format: int32
@@ -2941,6 +3212,31 @@ export interface components {
                 started_at: string;
                 /** @description 当前 Melo 版本。 */
                 version: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_DeleteDeviceResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 删除设备响应。 */
+            data?: {
+                /** @description 是否实际删除了记录。 */
+                deleted: boolean;
+                /** @description 被删除的设备 ID。 */
+                device_id: string;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -3573,6 +3869,73 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_ListeningOverviewResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 全局听歌画像与统计总览响应。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 窗口内活跃听歌天数。
+                 */
+                active_days: number;
+                /**
+                 * Format: int64
+                 * @description 窗口内完整听完次数。
+                 */
+                completed_plays: number;
+                /** @description 各终端设备收听分布。 */
+                devices: components["schemas"]["DeviceUsageStat"][];
+                /** @description 首次听歌时间。 */
+                first_played_at?: string | null;
+                /** @description 最近听歌时间。 */
+                last_played_at?: string | null;
+                /** @description 当前统计时间窗。 */
+                range: components["schemas"]["StatsTimeRange"];
+                /** @description 最近播放流水（倒序）。 */
+                recent_events: components["schemas"]["PlayEventItem"][];
+                /**
+                 * Format: int64
+                 * @description 窗口内快速跳过次数。
+                 */
+                skip_count: number;
+                /** @description 最常听艺人 Top 8。 */
+                top_artists: components["schemas"]["RankedArtistStat"][];
+                /** @description 最常听歌单/来源 Top 8。 */
+                top_contexts: components["schemas"]["RankedContextStat"][];
+                /** @description 最常听单曲 Top 10。 */
+                top_songs: components["schemas"]["RankedSongStat"][];
+                /**
+                 * Format: double
+                 * @description 窗口内累计收听总秒数。
+                 */
+                total_listened_seconds: number;
+                /**
+                 * Format: int64
+                 * @description 窗口内有效播放次数。
+                 */
+                total_plays: number;
+                /**
+                 * Format: int64
+                 * @description 窗口内听过的独立曲目数。
+                 */
+                unique_songs: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_LyricsSearchResponse: {
             /**
              * Format: int32
@@ -3717,6 +4080,77 @@ export interface components {
                 kind: string;
                 /** @description 歌单名。 */
                 name: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_PlayEventItem: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 已落库的一条播放事件记录。 */
+            data?: {
+                /** @description 是否完整听完。 */
+                completed: boolean;
+                /** @description 播放来源键。 */
+                context_key?: string | null;
+                /** @description 播放来源类型。 */
+                context_kind: string;
+                /** @description 播放来源展示文案。 */
+                context_label?: string | null;
+                /** @description 设备 ID。 */
+                device_id?: string | null;
+                /** @description 设备当前展示名（优先用户昵称，其次默认名/快照）。 */
+                device_name: string;
+                /** @description 是否计为有效播放。 */
+                effective_play: boolean;
+                /** @description 结束播放时间（UTC RFC3339）。 */
+                ended_at: string;
+                /**
+                 * Format: int64
+                 * @description 事件自增 ID。
+                 */
+                id: number;
+                /**
+                 * Format: double
+                 * @description 实际收听秒数。
+                 */
+                listened_seconds: number;
+                /** @description 出声目标（`browser` / `daemon`）。 */
+                output_target: string;
+                /** @description 是否快速跳过。 */
+                skipped: boolean;
+                /** @description 专辑快照。 */
+                song_album?: string | null;
+                /** @description 艺人快照。 */
+                song_artist?: string | null;
+                /**
+                 * Format: int64
+                 * @description 歌曲 ID（曲目被清理后可能为 `None`）。
+                 */
+                song_id?: number | null;
+                /** @description 曲目标题快照。 */
+                song_title: string;
+                /** @description 开始播放时间（UTC RFC3339）。 */
+                started_at: string;
+                /** @description 流媒体音质档位。 */
+                stream_quality?: string | null;
+                /**
+                 * Format: double
+                 * @description 曲目总时长（秒）。
+                 */
+                track_duration_seconds?: number | null;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -4316,6 +4750,102 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_SongStatsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 单曲听歌足迹与完整统计响应。 */
+            data?: {
+                /** @description 加入曲库时间。 */
+                added_at?: string | null;
+                /** @description 专辑名。 */
+                album?: string | null;
+                /** @description 艺人名。 */
+                artist?: string | null;
+                /**
+                 * Format: int64
+                 * @description 累计完整听完次数。
+                 */
+                completed_plays: number;
+                /**
+                 * Format: double
+                 * @description 完播率（`0.0..=1.0`；无有效播放时为 `0.0`）。
+                 */
+                completion_rate: number;
+                /**
+                 * Format: int64
+                 * @description 相遇天数（今天距首次收听的天数，首次收听当天计为 `1` 天）。
+                 */
+                days_since_first_play?: number | null;
+                /**
+                 * Format: double
+                 * @description 歌曲时长（秒）。
+                 */
+                duration_seconds?: number | null;
+                /** @description 单曲播放记录时间轴（按时间倒序）。 */
+                events: components["schemas"]["PlayEventItem"][];
+                /** @description 首次播放时间（UTC RFC3339）。 */
+                first_played_at?: string | null;
+                /** @description 首次播放设备名。 */
+                first_played_device?: string | null;
+                /**
+                 * Format: int64
+                 * @description 近 30 天有效播放次数。
+                 */
+                last_30d_plays: number;
+                /** @description 上次收听时间（UTC RFC3339）。 */
+                last_played_at?: string | null;
+                /** @description 上次收听来源（如 `歌单 · 夏日精选`）。 */
+                last_played_context?: string | null;
+                /** @description 上次收听设备名。 */
+                last_played_device?: string | null;
+                /**
+                 * Format: int64
+                 * @description 快速跳过次数。
+                 */
+                skip_count: number;
+                /**
+                 * Format: int64
+                 * @description 歌曲 ID。
+                 */
+                song_id: number;
+                /**
+                 * Format: int64
+                 * @description 今年完整听完次数。
+                 */
+                this_year_completed_plays: number;
+                /**
+                 * Format: int64
+                 * @description 今年有效播放次数。
+                 */
+                this_year_plays: number;
+                /** @description 歌曲标题。 */
+                title: string;
+                /**
+                 * Format: double
+                 * @description 累计收听总秒数（含所有收听记录）。
+                 */
+                total_listened_seconds: number;
+                /**
+                 * Format: int64
+                 * @description 累计有效播放次数。
+                 */
+                total_plays: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_TasksCurrentResponse: {
             /**
              * Format: int32
@@ -4482,6 +5012,57 @@ export interface components {
              */
             code: number;
             data?: unknown;
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_Vec_ClientDeviceItem: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            data?: {
+                /** @description 客户端类型（`web` / `tauri` / `tui` / `daemon`）。 */
+                client_kind: string;
+                /**
+                 * Format: int64
+                 * @description 该设备累计完整听完次数。
+                 */
+                completed_plays: number;
+                /** @description 自动识别的默认名称（如 `Edge · Windows`）。 */
+                default_name: string;
+                /** @description 设备唯一 ID。 */
+                device_id: string;
+                /** @description 实际对外展示名称（优先昵称）。 */
+                display_name: string;
+                /** @description 首次出现时间。 */
+                first_seen_at: string;
+                /** @description 最近活跃时间。 */
+                last_seen_at: string;
+                /** @description 用户自定义设备昵称（可选）。 */
+                nickname?: string | null;
+                /** @description 操作系统/平台。 */
+                platform?: string | null;
+                /**
+                 * Format: int64
+                 * @description 该设备累计有效播放次数。
+                 */
+                play_count: number;
+                /**
+                 * Format: double
+                 * @description 该设备累计收听秒数。
+                 */
+                total_listened_seconds: number;
+            }[];
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
         };
@@ -4929,6 +5510,90 @@ export interface components {
             /** @description 初始化时的播放运行时快照。 */
             runtime: components["schemas"]["PlaybackRuntimeSnapshot"];
         };
+        /** @description 客户端设备管理条目。 */
+        ClientDeviceItem: {
+            /** @description 客户端类型（`web` / `tauri` / `tui` / `daemon`）。 */
+            client_kind: string;
+            /**
+             * Format: int64
+             * @description 该设备累计完整听完次数。
+             */
+            completed_plays: number;
+            /** @description 自动识别的默认名称（如 `Edge · Windows`）。 */
+            default_name: string;
+            /** @description 设备唯一 ID。 */
+            device_id: string;
+            /** @description 实际对外展示名称（优先昵称）。 */
+            display_name: string;
+            /** @description 首次出现时间。 */
+            first_seen_at: string;
+            /** @description 最近活跃时间。 */
+            last_seen_at: string;
+            /** @description 用户自定义设备昵称（可选）。 */
+            nickname?: string | null;
+            /** @description 操作系统/平台。 */
+            platform?: string | null;
+            /**
+             * Format: int64
+             * @description 该设备累计有效播放次数。
+             */
+            play_count: number;
+            /**
+             * Format: double
+             * @description 该设备累计收听秒数。
+             */
+            total_listened_seconds: number;
+        };
+        /** @description 歌单/文件夹/专辑上下文统计请求。 */
+        ContextStatsRequest: {
+            /** @description 来源稳定键（如 `playlist:夏日精选` / `folder:1:Anime` / `album:42`）。 */
+            context_key: string;
+            /** @description 来源类型（`playlist` / `folder` / `album`）。 */
+            context_kind: string;
+            /** @description 该歌单/专辑包含的歌曲 ID 列表。 */
+            song_ids?: number[];
+        };
+        /** @description 歌单 / 文件夹 / 专辑维度的聚合统计响应。 */
+        ContextStatsResponse: {
+            /**
+             * Format: int64
+             * @description 列表内所有曲目的累计完整听完次数。
+             */
+            completed_plays: number;
+            /** @description 来源键。 */
+            context_key: string;
+            /** @description 来源类型（`playlist` / `folder` / `album`）。 */
+            context_kind: string;
+            /**
+             * Format: int64
+             * @description 直接从本歌单/专辑发起的有效播放次数。
+             */
+            context_plays: number;
+            /**
+             * Format: int64
+             * @description 当前列表内已有至少 1 次有效播放的曲目数（用于计算探索度）。
+             */
+            heard_tracks: number;
+            /** @description 最近一次收听时间。 */
+            last_played_at?: string | null;
+            /** @description 本列表内最常听 Top 5 曲目。 */
+            top_tracks: components["schemas"]["RankedSongStat"][];
+            /**
+             * Format: double
+             * @description 列表内所有曲目的累计收听总秒数。
+             */
+            total_listened_seconds: number;
+            /**
+             * Format: int64
+             * @description 列表内所有曲目的累计有效播放总次数。
+             */
+            total_plays: number;
+            /**
+             * Format: int64
+             * @description 当前列表内曲目总数。
+             */
+            total_tracks: number;
+        };
         /** @description 浏览器登录换取 `HttpOnly` Cookie 的请求体。 */
         CreateAuthSessionRequest: {
             /** @description 个人静态访问令牌（对应 `MELO_API_TOKEN` / `[auth].token`）。 */
@@ -4980,6 +5645,13 @@ export interface components {
             /** @description 当前 Melo 版本。 */
             version: string;
         };
+        /** @description 删除设备响应。 */
+        DeleteDeviceResponse: {
+            /** @description 是否实际删除了记录。 */
+            deleted: boolean;
+            /** @description 被删除的设备 ID。 */
+            device_id: string;
+        };
         /** @description 删除曲库根目录响应。 */
         DeleteLibraryRootResponse: {
             /**
@@ -4992,6 +5664,30 @@ export interface components {
              * @description 同步从数据库移除的歌曲索引数。
              */
             pruned_songs: number;
+        };
+        /** @description 设备收听分布项。 */
+        DeviceUsageStat: {
+            /**
+             * Format: int64
+             * @description 完整听完次数。
+             */
+            completed_plays: number;
+            /** @description 设备 ID。 */
+            device_id?: string | null;
+            /** @description 设备展示名。 */
+            device_name: string;
+            /** @description 最近活跃时间。 */
+            last_played_at?: string | null;
+            /**
+             * Format: int64
+             * @description 有效播放次数。
+             */
+            play_count: number;
+            /**
+             * Format: double
+             * @description 累计收听秒数。
+             */
+            total_listened_seconds: number;
         };
         /**
          * @description 导出歌单时的路径写入策略。
@@ -5621,6 +6317,55 @@ export interface components {
              */
             songs: number;
         };
+        /** @description 全局听歌画像与统计总览响应。 */
+        ListeningOverviewResponse: {
+            /**
+             * Format: int64
+             * @description 窗口内活跃听歌天数。
+             */
+            active_days: number;
+            /**
+             * Format: int64
+             * @description 窗口内完整听完次数。
+             */
+            completed_plays: number;
+            /** @description 各终端设备收听分布。 */
+            devices: components["schemas"]["DeviceUsageStat"][];
+            /** @description 首次听歌时间。 */
+            first_played_at?: string | null;
+            /** @description 最近听歌时间。 */
+            last_played_at?: string | null;
+            /** @description 当前统计时间窗。 */
+            range: components["schemas"]["StatsTimeRange"];
+            /** @description 最近播放流水（倒序）。 */
+            recent_events: components["schemas"]["PlayEventItem"][];
+            /**
+             * Format: int64
+             * @description 窗口内快速跳过次数。
+             */
+            skip_count: number;
+            /** @description 最常听艺人 Top 8。 */
+            top_artists: components["schemas"]["RankedArtistStat"][];
+            /** @description 最常听歌单/来源 Top 8。 */
+            top_contexts: components["schemas"]["RankedContextStat"][];
+            /** @description 最常听单曲 Top 10。 */
+            top_songs: components["schemas"]["RankedSongStat"][];
+            /**
+             * Format: double
+             * @description 窗口内累计收听总秒数。
+             */
+            total_listened_seconds: number;
+            /**
+             * Format: int64
+             * @description 窗口内有效播放次数。
+             */
+            total_plays: number;
+            /**
+             * Format: int64
+             * @description 窗口内听过的独立曲目数。
+             */
+            unique_songs: number;
+        };
         /** @description 解析后的单行歌词时间轴。 */
         LyricLine: {
             /** @description 该行歌词文本。 */
@@ -5722,6 +6467,59 @@ export interface components {
             kind: string;
             /** @description 歌单名。 */
             name: string;
+        };
+        /** @description 已落库的一条播放事件记录。 */
+        PlayEventItem: {
+            /** @description 是否完整听完。 */
+            completed: boolean;
+            /** @description 播放来源键。 */
+            context_key?: string | null;
+            /** @description 播放来源类型。 */
+            context_kind: string;
+            /** @description 播放来源展示文案。 */
+            context_label?: string | null;
+            /** @description 设备 ID。 */
+            device_id?: string | null;
+            /** @description 设备当前展示名（优先用户昵称，其次默认名/快照）。 */
+            device_name: string;
+            /** @description 是否计为有效播放。 */
+            effective_play: boolean;
+            /** @description 结束播放时间（UTC RFC3339）。 */
+            ended_at: string;
+            /**
+             * Format: int64
+             * @description 事件自增 ID。
+             */
+            id: number;
+            /**
+             * Format: double
+             * @description 实际收听秒数。
+             */
+            listened_seconds: number;
+            /** @description 出声目标（`browser` / `daemon`）。 */
+            output_target: string;
+            /** @description 是否快速跳过。 */
+            skipped: boolean;
+            /** @description 专辑快照。 */
+            song_album?: string | null;
+            /** @description 艺人快照。 */
+            song_artist?: string | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID（曲目被清理后可能为 `None`）。
+             */
+            song_id?: number | null;
+            /** @description 曲目标题快照。 */
+            song_title: string;
+            /** @description 开始播放时间（UTC RFC3339）。 */
+            started_at: string;
+            /** @description 流媒体音质档位。 */
+            stream_quality?: string | null;
+            /**
+             * Format: double
+             * @description 曲目总时长（秒）。
+             */
+            track_duration_seconds?: number | null;
         };
         /**
          * @description 面向用户的播放模式枚举。
@@ -6346,6 +7144,122 @@ export interface components {
             /** @description 待删除索引。 */
             index: number;
         };
+        /** @description 艺人排行项。 */
+        RankedArtistStat: {
+            /** @description 艺人名。 */
+            artist: string;
+            /**
+             * Format: int64
+             * @description 完整听完次数。
+             */
+            completed_plays: number;
+            /**
+             * Format: int64
+             * @description 有效播放次数。
+             */
+            play_count: number;
+            /**
+             * Format: double
+             * @description 累计收听秒数。
+             */
+            total_listened_seconds: number;
+        };
+        /** @description 来源歌单/专辑排行项。 */
+        RankedContextStat: {
+            /** @description 来源键。 */
+            context_key?: string | null;
+            /** @description 来源类型。 */
+            context_kind: string;
+            /** @description 来源展示文案。 */
+            context_label: string;
+            /** @description 最近收听时间。 */
+            last_played_at?: string | null;
+            /**
+             * Format: int64
+             * @description 有效播放次数。
+             */
+            play_count: number;
+            /**
+             * Format: double
+             * @description 累计收听秒数。
+             */
+            total_listened_seconds: number;
+        };
+        /** @description 歌单/专辑/全局榜单中的曲目排行项。 */
+        RankedSongStat: {
+            /** @description 专辑名。 */
+            album?: string | null;
+            /** @description 艺人名。 */
+            artist?: string | null;
+            /**
+             * Format: int64
+             * @description 完整听完次数。
+             */
+            completed_plays: number;
+            /** @description 最近播放时间。 */
+            last_played_at?: string | null;
+            /**
+             * Format: int64
+             * @description 有效播放次数。
+             */
+            play_count: number;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id?: number | null;
+            /** @description 歌曲标题。 */
+            title: string;
+            /**
+             * Format: double
+             * @description 累计收听秒数。
+             */
+            total_listened_seconds: number;
+        };
+        /** @description 上报单次播放事件的领域入参。 */
+        RecordPlayEventInput: {
+            /** @description 客户端类型（`web` / `tauri` / `tui` / `daemon`）。 */
+            client_kind?: string | null;
+            /** @description 播放来源稳定键（如 `playlist:夏日精选` / `folder:1:Anime` / `album:42`）。 */
+            context_key?: string | null;
+            /** @description 播放来源类型（`library` / `favorites` / `playlist` / `folder` / `album` / `search` / `queue`）。 */
+            context_kind?: string | null;
+            /** @description 播放来源展示文案（如 `歌单 · 夏日精选`）。 */
+            context_label?: string | null;
+            /** @description 客户端自动识别的默认设备名（如 `Chrome · Windows`）。 */
+            device_default_name?: string | null;
+            /** @description 客户端设备唯一 ID。 */
+            device_id?: string | null;
+            /** @description 结束时间（UTC RFC3339，可选；缺省取当前 UTC 时间）。 */
+            ended_at?: string | null;
+            /**
+             * Format: double
+             * @description 本次实际收听秒数。
+             */
+            listened_seconds: number;
+            /** @description 是否自然播完至曲尾。 */
+            naturally_ended?: boolean;
+            /** @description 出声目标（`browser` / `daemon`）。 */
+            output_target?: string | null;
+            /** @description 客户端平台（如 `Windows` / `macOS` / `Linux`）。 */
+            platform?: string | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 开始播放时间（UTC RFC3339，可选；缺省按 `ended_at - listened_seconds` 反推）。 */
+            started_at?: string | null;
+            /** @description 流媒体音质档位（`original` / `high` / `balanced` / `saver`）。 */
+            stream_quality?: string | null;
+            /**
+             * Format: double
+             * @description 歌曲总时长（秒，可选；缺省回查 `songs` 表）。
+             */
+            track_duration_seconds?: number | null;
+            /** @description 浏览器或客户端 User-Agent。 */
+            user_agent?: string | null;
+        };
         /**
          * @description 运行时任务种类。
          * @enum {string}
@@ -6534,6 +7448,84 @@ export interface components {
             /** @description 标题。 */
             title: string;
         };
+        /** @description 单曲听歌足迹与完整统计响应。 */
+        SongStatsResponse: {
+            /** @description 加入曲库时间。 */
+            added_at?: string | null;
+            /** @description 专辑名。 */
+            album?: string | null;
+            /** @description 艺人名。 */
+            artist?: string | null;
+            /**
+             * Format: int64
+             * @description 累计完整听完次数。
+             */
+            completed_plays: number;
+            /**
+             * Format: double
+             * @description 完播率（`0.0..=1.0`；无有效播放时为 `0.0`）。
+             */
+            completion_rate: number;
+            /**
+             * Format: int64
+             * @description 相遇天数（今天距首次收听的天数，首次收听当天计为 `1` 天）。
+             */
+            days_since_first_play?: number | null;
+            /**
+             * Format: double
+             * @description 歌曲时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /** @description 单曲播放记录时间轴（按时间倒序）。 */
+            events: components["schemas"]["PlayEventItem"][];
+            /** @description 首次播放时间（UTC RFC3339）。 */
+            first_played_at?: string | null;
+            /** @description 首次播放设备名。 */
+            first_played_device?: string | null;
+            /**
+             * Format: int64
+             * @description 近 30 天有效播放次数。
+             */
+            last_30d_plays: number;
+            /** @description 上次收听时间（UTC RFC3339）。 */
+            last_played_at?: string | null;
+            /** @description 上次收听来源（如 `歌单 · 夏日精选`）。 */
+            last_played_context?: string | null;
+            /** @description 上次收听设备名。 */
+            last_played_device?: string | null;
+            /**
+             * Format: int64
+             * @description 快速跳过次数。
+             */
+            skip_count: number;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /**
+             * Format: int64
+             * @description 今年完整听完次数。
+             */
+            this_year_completed_plays: number;
+            /**
+             * Format: int64
+             * @description 今年有效播放次数。
+             */
+            this_year_plays: number;
+            /** @description 歌曲标题。 */
+            title: string;
+            /**
+             * Format: double
+             * @description 累计收听总秒数（含所有收听记录）。
+             */
+            total_listened_seconds: number;
+            /**
+             * Format: int64
+             * @description 累计有效播放次数。
+             */
+            total_plays: number;
+        };
         /**
          * @description 排序方向枚举。
          * @enum {string}
@@ -6560,6 +7552,11 @@ export interface components {
              */
             root_id?: number | null;
         };
+        /**
+         * @description 统计时间窗口。
+         * @enum {string}
+         */
+        StatsTimeRange: "7d" | "30d" | "year" | "all";
         /**
          * @description 按需转码输出编码封装格式（对应 `/api/library/songs/{id}/stream?format=`）。
          * @enum {string}
@@ -6637,6 +7634,19 @@ export interface components {
          * @enum {string}
          */
         TuiViewKind: "playlist";
+        /** @description 设备注册/改名请求体（路径提供 `device_id`）。 */
+        UpdateDeviceRequest: {
+            /** @description 客户端类型（`web` / `tauri` / `tui` / `daemon`）。 */
+            client_kind?: string | null;
+            /** @description 自动识别的默认名称（如 `Edge · Windows`）。 */
+            default_name?: string | null;
+            /** @description 自定义设备昵称；传空字符串表示清空昵称、恢复自动识别名。 */
+            nickname?: string | null;
+            /** @description 操作系统/平台。 */
+            platform?: string | null;
+            /** @description User-Agent。 */
+            user_agent?: string | null;
+        };
         /** @description 更新已有文件夹动态歌单配置请求。 */
         UpdateFolderPlaylistRequest: {
             /** @description 是否递归包含子目录。 */
@@ -6937,6 +7947,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    devices_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已登记设备列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Vec_ClientDeviceItem"];
+                };
+            };
+        };
+    };
+    devices_upsert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 设备唯一 ID */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description 设备信息已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ClientDeviceItem"];
+                };
+            };
+        };
+    };
+    devices_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 设备唯一 ID */
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 删除完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeleteDeviceResponse"];
                 };
             };
         };
@@ -9545,6 +10625,112 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Value"];
                 };
+            };
+        };
+    };
+    stats_context_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContextStatsRequest"];
+            };
+        };
+        responses: {
+            /** @description 歌单或专辑收听统计 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ContextStatsResponse"];
+                };
+            };
+        };
+    };
+    stats_overview: {
+        parameters: {
+            query?: {
+                /** @description 时间窗口（`7d` / `30d` / `year` / `all`，默认 `all`）。 */
+                range?: string | null;
+                /** @description 最近播放明细条数上限（默认 `30`，最大 `100`）。 */
+                recent_limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 全局听歌统计总览 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ListeningOverviewResponse"];
+                };
+            };
+        };
+    };
+    stats_record_play_event: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordPlayEventInput"];
+            };
+        };
+        responses: {
+            /** @description 上报成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PlayEventItem"];
+                };
+            };
+        };
+    };
+    stats_song_detail: {
+        parameters: {
+            query?: {
+                /** @description 返回的播放记录明细条数上限（默认 `50`，最大 `200`）。 */
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 单曲听歌足迹 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SongStatsResponse"];
+                };
+            };
+            /** @description 歌曲不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

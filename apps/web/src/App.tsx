@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  BarChart3,
   ChevronDown,
   ChevronRight,
   Disc,
@@ -44,6 +45,11 @@ import { PlaylistDrawer } from './features/player/PlaylistDrawer'
 import { usePlayerStore } from './features/player/playerStore'
 import { PluginsView } from './features/plugins/PluginsView'
 import { AudioSettingsView } from './features/settings/AudioSettingsView'
+import { ListeningStatsView } from './features/stats/ListeningStatsView'
+import {
+  SongFootprintDrawer,
+  type SongFootprintTarget,
+} from './features/stats/SongFootprintDrawer'
 import { SkinCenterPopover } from './features/theme/SkinCenterPopover'
 import { useSkinStore } from './features/theme/skinStore'
 
@@ -56,6 +62,7 @@ const VIEW_TITLES: Record<NavSection, string> = {
   favorites: '我喜欢的音乐',
   albums: '专辑墙',
   playlists: '我的歌单',
+  stats: '听歌足迹',
   plugins: '插件',
   audio: '设置',
 }
@@ -68,6 +75,7 @@ function readInitialSection(): NavSection {
     saved === 'favorites' ||
     saved === 'albums' ||
     saved === 'playlists' ||
+    saved === 'stats' ||
     saved === 'plugins' ||
     saved === 'audio'
   ) {
@@ -135,6 +143,8 @@ export function App() {
   const [audioPopoverOpen, setAudioPopoverOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [editingSong, setEditingSong] = useState<TagEditTarget | null>(null)
+  const [inspectingSong, setInspectingSong] =
+    useState<SongFootprintTarget | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
   const notify = useCallback((msg: string) => {
@@ -211,6 +221,8 @@ export function App() {
           setSkinOpen(false)
         } else if (editingSong != null) {
           setEditingSong(null)
+        } else if (inspectingSong != null) {
+          setInspectingSong(null)
         } else if (playlistDrawerOpen) {
           setPlaylistDrawerOpen(false)
         } else if (immersiveOpen) {
@@ -234,6 +246,7 @@ export function App() {
     audioPopoverOpen,
     skinOpen,
     editingSong,
+    inspectingSong,
     playlistDrawerOpen,
     immersiveOpen,
     togglePlay,
@@ -429,6 +442,13 @@ export function App() {
                         : undefined
                     }
                     onClick={() => navigateSection('playlists')}
+                  />
+                  <NavButton
+                    active={section === 'stats'}
+                    collapsed={sidebarCollapsed}
+                    icon={<BarChart3 className="h-4 w-4 shrink-0" />}
+                    label="听歌足迹"
+                    onClick={() => navigateSection('stats')}
                   />
                 </div>
               </div>
@@ -667,6 +687,10 @@ export function App() {
                     setPlaylistDrawerOpen(false)
                     setEditingSong(target)
                   }}
+                  onInspectSong={(target) => {
+                    setPlaylistDrawerOpen(false)
+                    setInspectingSong(target)
+                  }}
                   onNotify={notify}
                 />
               )}
@@ -676,6 +700,10 @@ export function App() {
                   onEditTags={(target) => {
                     setPlaylistDrawerOpen(false)
                     setEditingSong(target)
+                  }}
+                  onInspectSong={(target) => {
+                    setPlaylistDrawerOpen(false)
+                    setInspectingSong(target)
                   }}
                   onNotify={notify}
                 />
@@ -688,6 +716,10 @@ export function App() {
                     setPlaylistDrawerOpen(false)
                     setEditingSong(target)
                   }}
+                  onInspectSong={(target) => {
+                    setPlaylistDrawerOpen(false)
+                    setInspectingSong(target)
+                  }}
                   onNotify={notify}
                 />
               )}
@@ -699,7 +731,19 @@ export function App() {
                     setPlaylistDrawerOpen(false)
                     setEditingSong(target)
                   }}
+                  onInspectSong={(target) => {
+                    setPlaylistDrawerOpen(false)
+                    setInspectingSong(target)
+                  }}
                   onNotify={notify}
+                />
+              )}
+              {section === 'stats' && (
+                <ListeningStatsView
+                  onInspectSong={(target) => {
+                    setPlaylistDrawerOpen(false)
+                    setInspectingSong(target)
+                  }}
                 />
               )}
               {section === 'plugins' && <PluginsView onNotify={notify} />}
@@ -727,6 +771,7 @@ export function App() {
         <ImmersivePlayer
           audioStatus={audioStatus}
           onEditTags={(target) => setEditingSong(target)}
+          onInspectSong={(target) => setInspectingSong(target)}
           onToggleExclusive={() => toggleExclusiveMutation.mutate()}
         />
         <PlaylistDrawer />
@@ -734,6 +779,10 @@ export function App() {
           target={editingSong}
           onClose={() => setEditingSong(null)}
           onNotify={notify}
+        />
+        <SongFootprintDrawer
+          target={inspectingSong}
+          onClose={() => setInspectingSong(null)}
         />
         <CommandPalette
           open={cmdOpen}

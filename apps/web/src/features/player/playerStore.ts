@@ -4,6 +4,29 @@ import { isTauriDesktop, type StreamQuality } from '../../api/client'
 export type OutputTarget = 'browser' | 'daemon'
 export type RepeatMode = 'list' | 'one' | 'shuffle'
 
+/** 播放来源上下文（用于精确统计歌单、文件夹、专辑与全库收听归属）。 */
+export interface PlayContextMeta {
+  kind: string
+  key: string
+}
+
+function inferPlayContext(label: string): PlayContextMeta {
+  const trimmed = label.trim()
+  if (trimmed === '我喜欢的音乐') {
+    return { kind: 'favorites', key: 'favorites' }
+  }
+  if (trimmed.startsWith('专辑 · ')) {
+    return { kind: 'album', key: `album:${trimmed.slice(5)}` }
+  }
+  if (trimmed.startsWith('歌单 · ')) {
+    return { kind: 'playlist', key: `playlist:${trimmed.slice(5)}` }
+  }
+  if (trimmed.startsWith('文件夹 · ')) {
+    return { kind: 'folder', key: `folder:${trimmed.slice(6)}` }
+  }
+  return { kind: 'library', key: 'library' }
+}
+
 export interface PlayableTrack {
   id: number
   title: string
@@ -24,6 +47,8 @@ interface PlayerStoreState {
   streamQuality: StreamQuality
   /** 当前播放列表来源名称（如「全部歌曲」或「歌单 · 夏日精选」）。 */
   playlistLabel: string
+  /** 当前播放列表结构化来源上下文（供听歌统计精确归属到歌单/专辑/文件夹）。 */
+  playlistContext: PlayContextMeta
   /** 当前播放列表曲目集合（随点击曲库/歌单/专辑自动生成，摒弃抽象队列）。 */
   tracks: PlayableTrack[]
   /** 当前播放曲目在 `tracks` 中的索引。 */
@@ -55,6 +80,7 @@ interface PlayerStoreState {
     tracks: PlayableTrack[],
     startIndex: number,
     label: string,
+    context?: PlayContextMeta,
   ) => void
   insertPlayNext: (track: PlayableTrack) => void
   selectIndex: (index: number) => void
@@ -88,6 +114,7 @@ const FALLBACK_WINDOW_RADIUS = 200
 /** 持久化到 localStorage 的播放现场快照（刷新后不丢当前歌单、曲目、进度、音量、循环模式与沉浸播放页开关）。 */
 export interface PersistedPlayerSession {
   playlistLabel: string
+  playlistContext?: PlayContextMeta
   tracks: PlayableTrack[]
   currentIndex: number
   positionSeconds: number
@@ -100,6 +127,7 @@ export interface PersistedPlayerSession {
 
 const DEFAULT_SESSION: PersistedPlayerSession = {
   playlistLabel: '全部歌曲',
+  playlistContext: { kind: 'library', key: 'library' },
   tracks: [],
   currentIndex: -1,
   positionSeconds: 0,
@@ -192,11 +220,19 @@ export function loadPersistedPlayerSession(): PersistedPlayerSession {
       parsed.repeatMode === 'shuffle'
         ? parsed.repeatMode
         : DEFAULT_SESSION.repeatMode
+    const resolvedLabel =
+      typeof parsed.playlistLabel === 'string' && parsed.playlistLabel.trim()
+        ? parsed.playlistLabel
+        : DEFAULT_SESSION.playlistLabel
+    const resolvedContext =
+      parsed.playlistContext &&
+      typeof parsed.playlistContext.kind === 'string' &&
+      typeof parsed.playlistContext.key === 'string'
+        ? parsed.playlistContext
+        : inferPlayContext(resolvedLabel)
     return {
-      playlistLabel:
-        typeof parsed.playlistLabel === 'string' && parsed.playlistLabel.trim()
-          ? parsed.playlistLabel
-          : DEFAULT_SESSION.playlistLabel,
+      playlistLabel: resolvedLabel,
+      playlistContext: resolvedContext,
       tracks,
       currentIndex,
       positionSeconds: currentIndex >= 0 ? positionSeconds : 0,
@@ -229,6 +265,8 @@ export function savePersistedPlayerSession(
   if (typeof window === 'undefined') return
   const payload: PersistedPlayerSession = {
     playlistLabel: session.playlistLabel,
+    playlistContext:
+      session.playlistContext ?? inferPlayContext(session.playlistLabel),
     tracks: session.tracks,
     currentIndex: session.currentIndex,
     positionSeconds: Math.max(0, Math.round(session.positionSeconds * 10) / 10),
@@ -322,6 +360,7 @@ let lastClockPersistedPosition = initialSession.positionSeconds
 function snapshotFromState(state: PlayerStoreState): PersistedPlayerSession {
   return {
     playlistLabel: state.playlistLabel,
+    playlistContext: state.playlistContext,
     tracks: state.tracks,
     currentIndex: state.currentIndex,
     positionSeconds: state.positionSeconds,
@@ -345,6 +384,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     outputTarget: resolveInitialOutputTarget(),
     streamQuality: resolveInitialStreamQuality(),
     playlistLabel: initialSession.playlistLabel,
+    playlistContext:
+      initialSession.playlistContext ??
+      inferPlayContext(initialSession.playlistLabel),
     tracks: initialSession.tracks,
     currentIndex: initialSession.currentIndex,
     isPlaying: false,
@@ -372,7 +414,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       }
     },
 
-    playFromList: (tracks, startIndex, label) => {
+    playFromList: (tracks, startIndex, label, context) => {
       if (tracks.length === 0) return
       const clamped = Math.max(0, Math.min(startIndex, tracks.length - 1))
       const target = tracks[clamped]
@@ -380,6 +422,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         tracks: [...tracks],
         currentIndex: clamped,
         playlistLabel: label,
+        playlistContext: context ?? inferPlayContext(label),
         isPlaying: true,
         positionSeconds: 0,
         durationSeconds: target?.durationSeconds ?? 0,

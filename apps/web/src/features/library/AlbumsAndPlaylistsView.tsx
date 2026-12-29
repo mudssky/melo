@@ -27,6 +27,7 @@ import {
 } from '../../api/client'
 import { coverFallbackGradient } from '../../lib/format'
 import { usePlayerStore } from '../player/playerStore'
+import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import { PlaylistDetailView, type PlaylistTarget } from './PlaylistDetailView'
 import { PlaylistImportModal } from './PlaylistImportModal'
 import type { TagEditTarget } from './TagEditorDrawer'
@@ -127,6 +128,7 @@ interface PlaylistsViewProps {
   activeTarget: PlaylistTarget | null
   onSelectTarget: (target: PlaylistTarget | null) => void
   onEditTags: (target: TagEditTarget) => void
+  onInspectSong: (target: SongFootprintTarget) => void
   onNotify: (msg: string) => void
 }
 
@@ -149,6 +151,7 @@ export function PlaylistsView({
   activeTarget,
   onSelectTarget,
   onEditTags,
+  onInspectSong,
   onNotify,
 }: PlaylistsViewProps) {
   const queryClient = useQueryClient()
@@ -292,6 +295,7 @@ export function PlaylistsView({
         target={activeTarget}
         onSelectTarget={onSelectTarget}
         onEditTags={onEditTags}
+        onInspectSong={onInspectSong}
         onNotify={onNotify}
       />
     )

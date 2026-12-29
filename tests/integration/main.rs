@@ -36,5 +36,6 @@ mod player_session_recovery;
 mod playlist_api;
 mod playlist_service;
 mod sqlx_repository;
+mod stats_api;
 mod stream_api;
 mod ws_library_playlist;

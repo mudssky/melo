@@ -1,5 +1,6 @@
 import { Command } from 'cmdk'
 import {
+  BarChart3,
   Disc3,
   Globe,
   Heart,
@@ -13,7 +14,13 @@ import { SKIN_PRESETS, useSkinStore } from '../features/theme/skinStore'
 import { useAnimatedPresence } from './MotionPrimitives'
 
 export type NavSection =
-  'library' | 'favorites' | 'albums' | 'playlists' | 'plugins' | 'audio'
+  | 'library'
+  | 'favorites'
+  | 'albums'
+  | 'playlists'
+  | 'stats'
+  | 'plugins'
+  | 'audio'
 
 interface CommandPaletteProps {
   open: boolean
@@ -130,6 +137,13 @@ export function CommandPalette({
               >
                 <Heart className="h-3.5 w-3.5 text-[#e5486d]" />
                 <span>打开我喜欢的音乐</span>
+              </Command.Item>
+              <Command.Item
+                onSelect={() => runAndClose(() => onNavigate('stats'))}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                <span>查看听歌足迹与统计</span>
               </Command.Item>
               <Command.Item
                 onSelect={() => runAndClose(() => onNavigate('playlists'))}

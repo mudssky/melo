@@ -477,6 +477,31 @@ pub fn router(state: AppState) -> Router {
             axum::routing::put(crate::api::library::upsert_view_preference),
         )
         .route(
+            "/api/stats/play-events",
+            axum::routing::post(crate::api::stats::record_play_event),
+        )
+        .route(
+            "/api/stats/overview",
+            axum::routing::get(crate::api::stats::overview),
+        )
+        .route(
+            "/api/stats/songs/{id}",
+            axum::routing::get(crate::api::stats::song_stats),
+        )
+        .route(
+            "/api/stats/context",
+            axum::routing::post(crate::api::stats::context_stats),
+        )
+        .route(
+            "/api/devices",
+            axum::routing::get(crate::api::stats::list_devices),
+        )
+        .route(
+            "/api/devices/{device_id}",
+            axum::routing::put(crate::api::stats::upsert_device)
+                .delete(crate::api::stats::delete_device),
+        )
+        .route(
             "/api/audio/devices",
             axum::routing::get(crate::api::audio::list_devices),
         )

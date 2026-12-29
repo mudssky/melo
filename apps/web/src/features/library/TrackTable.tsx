@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  BarChart3,
   ListPlus,
   Pause,
   Play,
@@ -16,6 +17,7 @@ import {
 } from '../../api/client'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import { type PlayableTrack, usePlayerStore } from '../player/playerStore'
+import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import {
   FavoriteButton,
   HalfStarRating,
@@ -197,6 +199,8 @@ interface TrackTableProps {
   onPlayRow: (index: number) => void
   /** 可选：打开内嵌标签编辑器抽屉回调。 */
   onEditTags?: (target: TagEditTarget) => void
+  /** 可选：打开单曲听歌足迹抽屉回调。 */
+  onInspectSong?: (target: SongFootprintTarget) => void
   /** 轻提示回调。 */
   onNotify: (msg: string) => void
   /** 是否在副标题展示相对路径（适用于文件夹视图）。 */
@@ -236,6 +240,7 @@ export function TrackTable({
   onToggleColumnSort,
   onPlayRow,
   onEditTags,
+  onInspectSong,
   onNotify,
   showRelativePath = false,
   variant = 'full',
@@ -533,6 +538,27 @@ export function TrackTable({
                       <ListPlus className="h-3 w-3" />
                       <span>下一首</span>
                     </button>
+                    {onInspectSong && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onInspectSong({
+                            id: song.id,
+                            title: song.title,
+                            artist: song.artist ?? '',
+                          })
+                        }
+                        className="inline-flex items-center justify-center rounded border p-1 hover:border-[var(--border-strong)]"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-secondary)',
+                        }}
+                        title="查看听歌足迹与播放记录"
+                        aria-label={`查看 ${song.title} 听歌足迹`}
+                      >
+                        <BarChart3 className="h-3 w-3" />
+                      </button>
+                    )}
                     {onEditTags && (
                       <button
                         type="button"
