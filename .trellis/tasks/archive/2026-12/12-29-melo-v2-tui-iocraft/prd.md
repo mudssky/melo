@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] 移除旧 `src/tui/` 的 `ratatui` 多模块实现及 `ratatui` / `inquire` / `viuer` 依赖
-- [ ] 基于 `iocraft` 落地轻量终端遥控器（正在播放 + 实时歌词 + 队列 + 模糊搜歌切歌），对接 v2 daemon HTTP/WS 契约
-- [ ] 保持 CLI 非 TTY 与 `--json` 模式回归通过
-- [ ] `pnpm qa` 全部通过
+- [x] 移除旧 `src/tui/` 的 `ratatui` 多模块实现及 `ratatui` / `inquire` / `viuer` 依赖
+- [x] 基于 `iocraft` 落地轻量终端遥控器（正在播放 + 实时歌词 + 队列 + 模糊搜歌切歌），对接 v2 daemon HTTP/WS 契约
+- [x] 保持 CLI 非 TTY 与 `--json` 模式回归通过
+- [x] `pnpm qa` 全部通过
