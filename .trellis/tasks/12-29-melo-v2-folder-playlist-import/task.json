@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-folder-playlist-import",
+  "name": "melo-v2-folder-playlist-import",
+  "title": "文件夹歌单视图与多格式歌单导入/导出（待讨论）",
+  "description": "支持将曲库文件夹按层级直接视为歌单浏览/播放或一键转为受管歌单，并支持 M3U/M3U8、PLS、XSPF、CSV/JSON 等歌单格式跨平台路径解析导入与导出，排在 Tauri 桌面端之前。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-web-rewrite"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

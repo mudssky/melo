@@ -60,7 +60,9 @@
         "12-29-melo-v2-updater-release-ci",
         "12-29-melo-v2-selfhost-library",
         "12-29-melo-v2-desktop-remote-offline-cache",
-        "12-29-melo-v2-stream-transcode"
+        "12-29-melo-v2-stream-transcode",
+        "12-29-melo-v2-favorites-rating",
+        "12-29-melo-v2-folder-playlist-import"
       ]
     }
   ]

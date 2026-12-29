@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-favorites-rating",
+  "name": "melo-v2-favorites-rating",
+  "title": "曲目喜欢与 5 星评分体系（待讨论）",
+  "description": "为 Melo v2 补齐曲目喜欢（快速收藏）与 5 星评分体系，作为桌面端开发前的下一项 Web/后端核心体验功能，数据默认存于 SQLite 而不破坏只读音频原文件。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-web-rewrite"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}
