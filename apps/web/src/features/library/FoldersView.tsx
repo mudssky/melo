@@ -7,24 +7,18 @@ import {
   Pin,
   PinOff,
   Play,
-  SlidersHorizontal,
   X,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
   createApiClient,
-  type FolderSongSummary,
   type LibraryFolderItem,
   unwrapApiData,
 } from '../../api/client'
-import { formatDuration } from '../../lib/format'
-import { type PlayableTrack, usePlayerStore } from '../player/playerStore'
-import {
-  FavoriteButton,
-  HalfStarRating,
-  useSongPreferenceMutation,
-} from './PreferenceControls'
+import { usePlayerStore } from '../player/playerStore'
 import type { TagEditTarget } from './TagEditorDrawer'
+import { TrackSortBar, TrackTable, trackRowToPlayable } from './TrackTable'
+import { sortTrackItems, useViewSortPreference } from './useViewSortPreference'
 
 /** 批量固定一级目录时默认排除的杂项目录名（大小写不敏感）。 */
 const DEFAULT_BATCH_EXCLUDED = new Set(['others', 'trashsongs', 'trash'])
@@ -35,7 +29,7 @@ interface FoldersViewProps {
 }
 
 /**
- * 文件夹歌单视图：按曲库磁盘目录层级浏览、递归/仅当前层播放，并一键固定为动态文件夹歌单。
+ * 文件夹歌单视图：按曲库磁盘目录层级浏览、递归/仅当前层播放，并接入统一可排序虚拟滚动 `TrackTable` 与后端排序记忆。
  *
  * # 参数
  * - `onEditTags`：打开内嵌标签编辑抽屉回调
@@ -47,11 +41,6 @@ interface FoldersViewProps {
 export function FoldersView({ onEditTags, onNotify }: FoldersViewProps) {
   const queryClient = useQueryClient()
   const playFromList = usePlayerStore((s) => s.playFromList)
-  const currentTrackId = usePlayerStore(
-    (s) => s.tracks[s.currentIndex]?.id ?? null,
-  )
-  const isPlaying = usePlayerStore((s) => s.isPlaying)
-  const prefMutation = useSongPreferenceMutation(onNotify)
 
   const [selectedRootId, setSelectedRootId] = useState<number | undefined>(
     undefined,
@@ -63,6 +52,9 @@ export function FoldersView({ onEditTags, onNotify }: FoldersViewProps) {
     () => new Set(),
   )
   const [batchRecursive, setBatchRecursive] = useState(true)
+
+  const { sortBy, sortOrder, setSort, toggleOrder, toggleColumnSort } =
+    useViewSortPreference('folders', 'added_at', 'desc')
 
   const { data, isLoading, error } = useQuery({
     queryKey: [
@@ -172,18 +164,10 @@ export function FoldersView({ onEditTags, onNotify }: FoldersViewProps) {
     }))
   }, [currentDir])
 
-  const playableTracks: PlayableTrack[] = useMemo(() => {
-    if (!data) return []
-    return data.songs.map((song: FolderSongSummary) => ({
-      id: song.id,
-      title: song.title,
-      artist: song.artist || '未知艺人',
-      durationSeconds: song.duration_seconds ?? null,
-      lyricsSourceKind: song.lyrics_source_kind,
-      isFavorite: song.is_favorite,
-      rating: song.rating,
-    }))
-  }, [data])
+  const sortedSongs = useMemo(() => {
+    if (!data?.songs) return []
+    return sortTrackItems(data.songs, sortBy, sortOrder)
+  }, [data?.songs, sortBy, sortOrder])
 
   const currentFolderLabel = useMemo(() => {
     if (!data) return '文件夹'
@@ -194,11 +178,15 @@ export function FoldersView({ onEditTags, onNotify }: FoldersViewProps) {
   }, [data])
 
   const handlePlayFolder = (startIndex = 0) => {
-    if (playableTracks.length === 0) {
+    if (sortedSongs.length === 0) {
       onNotify('当前文件夹暂无可播放歌曲')
       return
     }
-    playFromList(playableTracks, startIndex, currentFolderLabel)
+    playFromList(
+      sortedSongs.map(trackRowToPlayable),
+      startIndex,
+      currentFolderLabel,
+    )
   }
 
   const openBatchPinDialog = () => {
@@ -248,7 +236,7 @@ export function FoldersView({ onEditTags, onNotify }: FoldersViewProps) {
 
   return (
     <section className="flex flex-1 flex-col overflow-hidden">
-      {/* 顶部工具栏：曲库根切换、面包屑、递归开关与快捷操作 */}
+      {/* 顶部工具栏：曲库根切换、面包屑、递归开关、排序选择器与快捷操作 */}
       <div
         className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
         style={{
@@ -335,6 +323,13 @@ export function FoldersView({ onEditTags, onNotify }: FoldersViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <TrackSortBar
+            sortBy={sortBy}
+            sortOrder={sortOrder}
+            onChangeSort={setSort}
+            onToggleOrder={toggleOrder}
+          />
+
           <button
             type="button"
             onClick={() => setRecursive((prev) => !prev)}
@@ -408,7 +403,7 @@ export function FoldersView({ onEditTags, onNotify }: FoldersViewProps) {
 
           <button
             type="button"
-            disabled={playableTracks.length === 0}
+            disabled={sortedSongs.length === 0}
             onClick={() => handlePlayFolder(0)}
             className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium disabled:opacity-45"
             style={{
@@ -417,276 +412,132 @@ export function FoldersView({ onEditTags, onNotify }: FoldersViewProps) {
             }}
           >
             <Play className="h-3.5 w-3.5 fill-current" />
-            <span>播放全部 ({playableTracks.length})</span>
+            <span>播放全部 ({sortedSongs.length})</span>
           </button>
         </div>
       </div>
 
-      {/* 主体内容区：子文件夹网格 + 当前目录歌曲列表 */}
-      <div className="flex-1 overflow-y-auto p-4">
-        {isLoading ? (
-          <div
-            className="py-16 text-center text-xs"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            正在读取曲库目录结构…
+      {/* 子文件夹网格区（有子文件夹时限高滚动画廊，下方给虚拟滚动表格留足空间） */}
+      {!isLoading && !error && data && data.subfolders.length > 0 && (
+        <div
+          className="max-h-[34%] shrink-0 overflow-y-auto border-b px-4 py-3"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            background: 'var(--bg-canvas)',
+          }}
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <h2
+              className="text-[11px] font-semibold"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              子文件夹（{data.subfolders.length}）
+            </h2>
           </div>
-        ) : error ? (
-          <div
-            className="py-16 text-center text-xs"
-            style={{ color: '#e5486d' }}
-          >
-            加载文件夹失败：
-            {error instanceof Error ? error.message : String(error)}
-          </div>
-        ) : !data?.current_root_id ? (
-          <div
-            className="py-16 text-center text-xs"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            尚未配置曲库根目录，请先前往「设置」添加并扫描曲库目录。
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {/* 子文件夹网格 */}
-            {data.subfolders.length > 0 && (
-              <div>
-                <div className="mb-2.5 flex items-center justify-between">
-                  <h2
-                    className="text-xs font-semibold"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
-                    子文件夹（{data.subfolders.length}）
-                  </h2>
-                </div>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
-                  {data.subfolders.map((folder) => {
-                    const pinned = Boolean(folder.pinned_playlist_name)
-                    return (
-                      <div
-                        key={folder.relative_dir}
-                        className="group flex items-center justify-between gap-2 rounded-[10px] border p-3 transition hover:border-[var(--border-strong)]"
-                        style={{
-                          background: 'var(--bg-surface)',
-                          borderColor: pinned
-                            ? 'var(--accent-primary)'
-                            : 'var(--border-subtle)',
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setCurrentDir(folder.relative_dir)}
-                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                        >
-                          <div
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                            style={{
-                              background: pinned
-                                ? 'var(--accent-soft)'
-                                : 'var(--bg-elevated)',
-                              color: pinned
-                                ? 'var(--accent-primary)'
-                                : 'var(--text-secondary)',
-                            }}
-                          >
-                            <Folder className="h-4 w-4" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-[13px] font-medium">
-                              {folder.name}
-                            </div>
-                            <div
-                              className="font-mono-num mt-0.5 text-[11px]"
-                              style={{ color: 'var(--text-muted)' }}
-                            >
-                              {folder.song_count} 首{pinned ? ' · 已固定' : ''}
-                            </div>
-                          </div>
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={
-                            pinMutation.isPending || unpinMutation.isPending
-                          }
-                          onClick={() => handleTogglePinSubfolder(folder)}
-                          title={
-                            pinned
-                              ? `取消固定歌单「${folder.pinned_playlist_name}」`
-                              : `固定「${folder.name}」为动态文件夹歌单`
-                          }
-                          aria-label={
-                            pinned
-                              ? `取消固定 ${folder.name}`
-                              : `固定 ${folder.name} 为歌单`
-                          }
-                          className="melo-pressable shrink-0 rounded-md p-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                          style={{
-                            color: pinned
-                              ? 'var(--accent-primary)'
-                              : 'var(--text-muted)',
-                          }}
-                        >
-                          {pinned ? (
-                            <PinOff className="h-3.5 w-3.5" />
-                          ) : (
-                            <Pin className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* 当前目录歌曲列表 */}
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h2
-                  className="text-xs font-semibold"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  曲目（{data.songs.length} 首
-                  {recursive ? ' · 含子目录' : ' · 仅当前层'}）
-                </h2>
-              </div>
-
-              {data.songs.length === 0 ? (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2.5">
+            {data.subfolders.map((folder) => {
+              const pinned = Boolean(folder.pinned_playlist_name)
+              return (
                 <div
-                  className="rounded-lg border py-10 text-center text-xs"
+                  key={folder.relative_dir}
+                  className="group flex items-center justify-between gap-2 rounded-[10px] border p-2.5 transition hover:border-[var(--border-strong)]"
                   style={{
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {recursive
-                    ? '该目录下暂无已索引歌曲'
-                    : '当前层没有直接存放的音频文件，可开启「含子目录」查看嵌套曲目'}
-                </div>
-              ) : (
-                <div
-                  className="overflow-hidden rounded-[10px] border"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
                     background: 'var(--bg-surface)',
+                    borderColor: pinned
+                      ? 'var(--accent-primary)'
+                      : 'var(--border-subtle)',
                   }}
                 >
-                  {data.songs.map((song, idx) => {
-                    const active = currentTrackId === song.id
-                    return (
-                      <div
-                        key={song.id}
-                        className="flex items-center gap-3 border-b px-3 py-2 text-xs last:border-b-0 hover:bg-[var(--bg-hover)]"
-                        style={{
-                          borderColor: 'var(--border-subtle)',
-                          background: active ? 'var(--accent-soft)' : undefined,
-                        }}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handlePlayFolder(idx)}
-                          aria-label={`播放 ${song.title}`}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-[var(--bg-elevated)]"
-                          style={{
-                            color: active
-                              ? 'var(--accent-primary)'
-                              : 'var(--text-muted)',
-                          }}
-                        >
-                          {active && isPlaying ? (
-                            <span className="font-mono-num text-[11px] font-bold">
-                              ▶
-                            </span>
-                          ) : (
-                            <Play className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handlePlayFolder(idx)}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <div
-                            className="truncate font-medium"
-                            style={{
-                              color: active
-                                ? 'var(--accent-primary)'
-                                : 'var(--text-primary)',
-                            }}
-                          >
-                            {song.title}
-                          </div>
-                          <div
-                            className="mt-0.5 flex items-center gap-2 truncate text-[11px]"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            <span className="truncate">
-                              {song.artist || '未知艺人'}
-                            </span>
-                            <span className="opacity-50">·</span>
-                            <span className="truncate opacity-80">
-                              {song.relative_path}
-                            </span>
-                          </div>
-                        </button>
-
-                        <div className="hidden items-center gap-1.5 sm:flex">
-                          <FavoriteButton
-                            isFavorite={song.is_favorite}
-                            label={song.title}
-                            onToggle={() =>
-                              prefMutation.mutate({
-                                songId: song.id,
-                                isFavorite: !song.is_favorite,
-                              })
-                            }
-                          />
-                          <HalfStarRating
-                            value={song.rating}
-                            ariaLabel={`${song.title} 评分`}
-                            onChange={(next) =>
-                              prefMutation.mutate({
-                                songId: song.id,
-                                rating: next,
-                              })
-                            }
-                          />
-                        </div>
-
-                        <span
-                          className="font-mono-num w-11 shrink-0 text-right text-[11px]"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {formatDuration(song.duration_seconds ?? 0)}
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onEditTags({
-                              id: song.id,
-                              title: song.title,
-                              artist: song.artist ?? '',
-                            })
-                          }
-                          title="编辑音频内嵌标签"
-                          aria-label={`编辑 ${song.title} 内嵌标签`}
-                          className="rounded p-1 hover:bg-[var(--bg-elevated)]"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          <SlidersHorizontal className="h-3.5 w-3.5" />
-                        </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentDir(folder.relative_dir)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  >
+                    <div
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                      style={{
+                        background: pinned
+                          ? 'var(--accent-soft)'
+                          : 'var(--bg-elevated)',
+                        color: pinned
+                          ? 'var(--accent-primary)'
+                          : 'var(--text-secondary)',
+                      }}
+                    >
+                      <Folder className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13px] font-medium">
+                        {folder.name}
                       </div>
-                    )
-                  })}
+                      <div
+                        className="font-mono-num mt-0.5 text-[11px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {folder.song_count} 首{pinned ? ' · 已固定' : ''}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={pinMutation.isPending || unpinMutation.isPending}
+                    onClick={() => handleTogglePinSubfolder(folder)}
+                    title={
+                      pinned
+                        ? `取消固定歌单「${folder.pinned_playlist_name}」`
+                        : `固定「${folder.name}」为动态文件夹歌单`
+                    }
+                    aria-label={
+                      pinned
+                        ? `取消固定 ${folder.name}`
+                        : `固定 ${folder.name} 为歌单`
+                    }
+                    className="melo-pressable shrink-0 rounded-md p-1.5 hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                    style={{
+                      color: pinned
+                        ? 'var(--accent-primary)'
+                        : 'var(--text-muted)',
+                    }}
+                  >
+                    {pinned ? (
+                      <PinOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <Pin className="h-3.5 w-3.5" />
+                    )}
+                  </button>
                 </div>
-              )}
-            </div>
+              )
+            })}
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* 统一可排序虚拟滚动曲目表格 */}
+      <TrackTable
+        songs={sortedSongs}
+        sortBy={sortBy}
+        sortOrder={sortOrder}
+        onToggleColumnSort={toggleColumnSort}
+        onPlayRow={handlePlayFolder}
+        onEditTags={onEditTags}
+        onNotify={onNotify}
+        showRelativePath
+        isLoading={isLoading}
+        loadingText="正在读取曲库目录结构…"
+        errorText={
+          error
+            ? `加载文件夹失败：${error instanceof Error ? error.message : String(error)}`
+            : null
+        }
+        emptyText={
+          !data?.current_root_id
+            ? '尚未配置曲库根目录，请先前往「设置」添加并扫描曲库目录。'
+            : recursive
+              ? '该目录下暂无已索引歌曲'
+              : '当前层没有直接存放的音频文件，可开启「含子目录」查看嵌套曲目'
+        }
+      />
 
       {/* 一键批量固定一级子目录弹窗 */}
       {batchModalOpen && data?.current_root_id != null && (

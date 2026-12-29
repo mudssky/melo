@@ -577,7 +577,8 @@ impl PlaylistRepository {
         let rows = sqlx::query(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
                     songs.duration_seconds, artists.name AS artist,
-                    songs.is_favorite, songs.rating
+                    songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
+                    songs.relative_path
              FROM playlists
              JOIN playlist_entries ON playlist_entries.playlist_id = playlists.id
              JOIN songs ON songs.id = playlist_entries.song_id
@@ -601,6 +602,9 @@ impl PlaylistRepository {
                     lyrics_source_kind: row.try_get("lyrics_source_kind")?,
                     is_favorite: row.try_get::<i64, _>("is_favorite")? != 0,
                     rating: u8::try_from(row.try_get::<i64, _>("rating")?).unwrap_or(0),
+                    added_at: row.try_get("added_at")?,
+                    file_mtime: row.try_get("file_mtime")?,
+                    relative_path: row.try_get("relative_path")?,
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()

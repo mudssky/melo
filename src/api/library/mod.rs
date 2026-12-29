@@ -14,7 +14,8 @@ use utoipa::{IntoParams, ToSchema};
 use crate::api::error::ApiError;
 use crate::api::response::ApiResponse;
 use crate::daemon::app::AppState;
-use crate::domain::library::repository::LibraryRepository;
+use crate::domain::library::query::{SortOrder, TrackSortBy};
+use crate::domain::library::repository::{LibraryRepository, ViewPreferenceRecord};
 use crate::domain::library::scanner::{ScanMode, ScanOptions};
 use crate::domain::playlist::query::SmartQuery;
 
@@ -50,6 +51,12 @@ pub struct LibraryPageQuery {
     /// 可选最低半星评分筛选（`0..=10`，如 `8` 表示 `>= 4.0★`、`9` 表示 `>= 4.5★`）。
     #[serde(default)]
     pub min_rating: Option<u8>,
+    /// 可选排序字段（`default` / `added_at` / `file_mtime` / `title` / `artist` / `rating` / `duration` / `path`）。
+    #[serde(default)]
+    pub sort_by: Option<TrackSortBy>,
+    /// 可选排序方向（`asc` / `desc`）。
+    #[serde(default)]
+    pub sort_order: Option<SortOrder>,
 }
 
 /// 搜索查询参数。
@@ -67,6 +74,12 @@ pub struct LibrarySearchQuery {
     /// 可选叠加最低半星评分筛选（`0..=10`）。
     #[serde(default)]
     pub min_rating: Option<u8>,
+    /// 可选排序字段。
+    #[serde(default)]
+    pub sort_by: Option<TrackSortBy>,
+    /// 可选排序方向。
+    #[serde(default)]
+    pub sort_order: Option<SortOrder>,
 }
 
 /// 最近播放查询参数。
@@ -123,6 +136,31 @@ pub struct LibrarySongSummary {
     /// 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。
     #[serde(default)]
     pub rating: u8,
+    /// 加入时间（RFC3339；存量老曲库已按文件修改时间回填）。
+    #[serde(default)]
+    pub added_at: String,
+    /// 磁盘文件最后修改时间（Unix 秒时间戳）。
+    #[serde(default)]
+    pub file_mtime: i64,
+    /// 相对曲库根路径（若已归属曲库根）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relative_path: Option<String>,
+}
+
+/// 更新视图排序偏好请求。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct UpdateViewPreferenceRequest {
+    /// 排序维度。
+    pub sort_by: TrackSortBy,
+    /// 排序方向。
+    pub sort_order: SortOrder,
+}
+
+/// 全部已保存视图排序偏好列表响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct ViewPreferencesResponse {
+    /// 已保存的视图排序偏好列表。
+    pub items: Vec<ViewPreferenceRecord>,
 }
 
 /// 歌曲详情。
@@ -324,11 +362,13 @@ async fn song_page(
     query: Option<&SmartQuery>,
     limit: u32,
     offset: u32,
+    sort_by: TrackSortBy,
+    sort_order: SortOrder,
 ) -> Result<Json<ApiResponse<LibrarySongPage>>, ApiError> {
     let (rows, total) = state
         .library
         .repository()
-        .list_songs_page(query, limit, offset)
+        .list_songs_page_sorted(query, limit, offset, sort_by, sort_order)
         .await?;
     let items = rows
         .into_iter()
@@ -340,6 +380,9 @@ async fn song_page(
             lyrics_source_kind: song.lyrics_source_kind,
             is_favorite: song.is_favorite,
             rating: song.rating,
+            added_at: song.added_at,
+            file_mtime: song.file_mtime,
+            relative_path: song.relative_path,
         })
         .collect();
     Ok(Json(ApiResponse::ok(LibrarySongPage {
@@ -426,15 +469,20 @@ pub async fn list_songs(
         return Err(ApiError::invalid_request("invalid_min_rating"));
     }
     let (limit, offset) = normalize_page(query.limit, query.offset);
+    let sort_by = query.sort_by.unwrap_or_default();
+    let sort_order = query.sort_order.unwrap_or(match sort_by {
+        TrackSortBy::AddedAt | TrackSortBy::FileMtime | TrackSortBy::Rating => SortOrder::Desc,
+        _ => SortOrder::Asc,
+    });
     if query.favorite.is_some() || query.min_rating.is_some() {
         let smart = SmartQuery {
             favorite: query.favorite,
             min_rating: query.min_rating,
             ..Default::default()
         };
-        return song_page(&state, Some(&smart), limit, offset).await;
+        return song_page(&state, Some(&smart), limit, offset, sort_by, sort_order).await;
     }
-    song_page(&state, None, limit, offset).await
+    song_page(&state, None, limit, offset, sort_by, sort_order).await
 }
 
 /// 更新单曲红心喜欢或半星评分（纯 SQLite 持久化，不修改音频原文件，只读曲库亦可使用）。
@@ -635,7 +683,77 @@ pub async fn search(
                 .map_or(min_r, |existing| existing.max(min_r)),
         );
     }
-    song_page(&state, Some(&smart), limit, offset).await
+    let sort_by = query.sort_by.unwrap_or_default();
+    let sort_order = query.sort_order.unwrap_or(match sort_by {
+        TrackSortBy::AddedAt | TrackSortBy::FileMtime | TrackSortBy::Rating => SortOrder::Desc,
+        _ => SortOrder::Asc,
+    });
+    song_page(&state, Some(&smart), limit, offset, sort_by, sort_order).await
+}
+
+/// 读取后端保存的全部视图排序偏好（用于跨浏览器与桌面端同步记忆）。
+///
+/// # 参数
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<ViewPreferencesResponse>>, ApiError>`：视图偏好列表
+#[utoipa::path(
+    get,
+    path = "/api/user/view-preferences",
+    responses(
+        (status = 200, description = "所有视图排序偏好", body = crate::api::response::ApiResponse<ViewPreferencesResponse>)
+    )
+)]
+pub async fn list_view_preferences(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<ViewPreferencesResponse>>, ApiError> {
+    let items = state
+        .library
+        .repository()
+        .list_view_preferences()
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(ApiResponse::ok(ViewPreferencesResponse { items })))
+}
+
+/// 保存或更新单个视图的排序偏好（纯 SQLite 持久化，只读曲库亦可使用）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `view_key`：视图标识（如 `library`、`favorites`、`folders`、`playlist:VocaloidCN`）
+/// - `request`：排序维度与方向
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<ViewPreferenceRecord>>, ApiError>`：保存后的偏好记录
+#[utoipa::path(
+    put,
+    path = "/api/user/view-preferences/{view_key}",
+    params(
+        ("view_key" = String, Path, description = "视图标识键")
+    ),
+    request_body = UpdateViewPreferenceRequest,
+    responses(
+        (status = 200, description = "已保存的视图排序偏好", body = crate::api::response::ApiResponse<ViewPreferenceRecord>),
+        (status = 400, description = "视图标识为空或过长")
+    )
+)]
+pub async fn upsert_view_preference(
+    State(state): State<AppState>,
+    Path(view_key): Path<String>,
+    Json(request): Json<UpdateViewPreferenceRequest>,
+) -> Result<Json<ApiResponse<ViewPreferenceRecord>>, ApiError> {
+    let key = view_key.trim();
+    if key.is_empty() || key.chars().count() > 128 {
+        return Err(ApiError::invalid_request("invalid_view_key"));
+    }
+    let saved = state
+        .library
+        .repository()
+        .upsert_view_preference(key, request.sort_by, request.sort_order)
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(ApiResponse::ok(saved)))
 }
 
 /// 文件夹浏览查询参数。

@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-track-table-sorting",
+  "name": "melo-v2-track-table-sorting",
+  "title": "统一曲目表格表头、加入时间与多维度排序",
+  "description": "统一全部歌曲、我喜欢的音乐、文件夹与歌单详情的曲目表格表头，透出加入时间/文件修改时间并支持多维度稳定排序与视图记忆",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-29",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

@@ -12,7 +12,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   createApiClient,
   downloadPlaylistExport,
@@ -22,14 +22,11 @@ import {
   type PlaylistSummary,
   unwrapApiData,
 } from '../../api/client'
-import { coverFallbackGradient, formatDuration } from '../../lib/format'
+import { coverFallbackGradient } from '../../lib/format'
 import { usePlayerStore } from '../player/playerStore'
 import { PlaylistImportModal } from './PlaylistImportModal'
-import {
-  FavoriteButton,
-  HalfStarRating,
-  useSongPreferenceMutation,
-} from './PreferenceControls'
+import { TrackSortBar, TrackTable, trackRowToPlayable } from './TrackTable'
+import { sortTrackItems, useViewSortPreference } from './useViewSortPreference'
 
 /**
  * 专辑墙视图：按本地内嵌专辑标签聚合展示。
@@ -103,7 +100,7 @@ interface PlaylistsViewProps {
 }
 
 /**
- * 歌单管理视图：统一管理静态歌单、文件夹动态歌单与智能歌单，支持 5 格式导入/导出、文件夹递归切换与静态快照。
+ * 歌单管理视图：统一管理静态歌单、文件夹动态歌单与智能歌单，支持 5 格式导入/导出、文件夹递归切换、静态快照与可排序虚拟滚动详情表。
  *
  * # 参数
  * - `onNotify`：通知回调
@@ -114,7 +111,6 @@ interface PlaylistsViewProps {
 export function PlaylistsView({ onNotify }: PlaylistsViewProps) {
   const queryClient = useQueryClient()
   const playFromList = usePlayerStore((s) => s.playFromList)
-  const prefMutation = useSongPreferenceMutation(onNotify)
 
   const [newName, setNewName] = useState('')
   const [newDesc, setNewDesc] = useState('')
@@ -123,6 +119,12 @@ export function PlaylistsView({ onNotify }: PlaylistsViewProps) {
   const [exportMenuFor, setExportMenuFor] = useState<string | null>(null)
   const [exportPathMode, setExportPathMode] =
     useState<ExportPathMode>('relative')
+
+  const detailViewKey = selectedName
+    ? `playlist:${selectedName}`
+    : 'playlist:__default__'
+  const { sortBy, sortOrder, setSort, toggleOrder, toggleColumnSort } =
+    useViewSortPreference(detailViewKey, 'default', 'asc')
 
   const { data: playlists = [], isLoading } = useQuery({
     queryKey: ['playlists'],
@@ -145,6 +147,11 @@ export function PlaylistsView({ onNotify }: PlaylistsViewProps) {
       return unwrapApiData(resp)
     },
   })
+
+  const sortedDetailSongs = useMemo(() => {
+    if (!selectedDetail?.songs) return []
+    return sortTrackItems(selectedDetail.songs, sortBy, sortOrder)
+  }, [selectedDetail?.songs, sortBy, sortOrder])
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -234,19 +241,21 @@ export function PlaylistsView({ onNotify }: PlaylistsViewProps) {
 
   const handlePlayPlaylist = async (name: string, startIndex = 0) => {
     try {
+      if (selectedName === name && sortedDetailSongs.length > 0) {
+        playFromList(
+          sortedDetailSongs.map(trackRowToPlayable),
+          startIndex,
+          `歌单 · ${name}`,
+        )
+        onNotify(`开始播放歌单「${name}」（${sortedDetailSongs.length} 首）`)
+        return
+      }
       const api = createApiClient()
       const resp = await api.GET('/api/playlists/preview', {
         params: { query: { name } },
       })
       const preview = unwrapApiData(resp)
-      const list = preview.songs.map((song) => ({
-        id: song.id,
-        title: song.title,
-        artist: song.artist || '未知艺人',
-        durationSeconds: song.duration_seconds ?? null,
-        isFavorite: Boolean(song.is_favorite),
-        rating: song.rating ?? 0,
-      }))
+      const list = preview.songs.map(trackRowToPlayable)
       if (list.length === 0) {
         onNotify(`歌单「${name}」当前为空`)
         return
@@ -632,18 +641,21 @@ export function PlaylistsView({ onNotify }: PlaylistsViewProps) {
           )}
         </div>
 
-        {/* 右侧可选展开的歌单曲目明细面板 */}
+        {/* 右侧歌单曲目明细（统一可排序虚拟滚动 TrackTable） */}
         {selectedName && (
           <aside
-            className="hidden w-[360px] shrink-0 flex-col border-l lg:flex"
+            className="hidden w-[440px] shrink-0 flex-col border-l lg:flex xl:w-[500px]"
             style={{
               background: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
             }}
           >
             <div
-              className="flex items-center justify-between border-b px-4 py-3"
-              style={{ borderColor: 'var(--border-subtle)' }}
+              className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                background: 'var(--bg-canvas)',
+              }}
             >
               <div className="min-w-0">
                 <div className="truncate text-sm font-semibold">
@@ -656,77 +668,37 @@ export function PlaylistsView({ onNotify }: PlaylistsViewProps) {
                   {selectedDetail ? `${selectedDetail.count} 首` : '加载中…'}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedName(null)}
-                className="rounded border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                收起
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto">
-              {detailLoading ? (
-                <div
-                  className="py-12 text-center text-xs"
-                  style={{ color: 'var(--text-muted)' }}
+              <div className="flex items-center gap-1.5">
+                <TrackSortBar
+                  sortBy={sortBy}
+                  sortOrder={sortOrder}
+                  onChangeSort={setSort}
+                  onToggleOrder={toggleOrder}
+                  compact
+                />
+                <button
+                  type="button"
+                  onClick={() => setSelectedName(null)}
+                  className="h-7 rounded border px-2 text-[11px] hover:bg-[var(--bg-hover)]"
+                  style={{ borderColor: 'var(--border-subtle)' }}
                 >
-                  正在加载曲目…
-                </div>
-              ) : !selectedDetail || selectedDetail.songs.length === 0 ? (
-                <div
-                  className="py-12 text-center text-xs"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  歌单内暂无曲目
-                </div>
-              ) : (
-                selectedDetail.songs.map((song, idx) => (
-                  <div
-                    key={song.id}
-                    className="flex items-center gap-2 border-b px-3 py-2 text-xs last:border-b-0 hover:bg-[var(--bg-hover)]"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => void handlePlayPlaylist(selectedName, idx)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="truncate font-medium">{song.title}</div>
-                      <div
-                        className="truncate text-[11px]"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        {song.artist || '未知艺人'}
-                      </div>
-                    </button>
-                    <FavoriteButton
-                      isFavorite={Boolean(song.is_favorite)}
-                      label={song.title}
-                      onToggle={() =>
-                        prefMutation.mutate({
-                          songId: song.id,
-                          isFavorite: !song.is_favorite,
-                        })
-                      }
-                    />
-                    <HalfStarRating
-                      value={song.rating ?? 0}
-                      ariaLabel={`${song.title} 评分`}
-                      onChange={(next) =>
-                        prefMutation.mutate({ songId: song.id, rating: next })
-                      }
-                    />
-                    <span
-                      className="font-mono-num w-10 shrink-0 text-right text-[11px]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {formatDuration(song.duration_seconds ?? 0)}
-                    </span>
-                  </div>
-                ))
-              )}
+                  收起
+                </button>
+              </div>
             </div>
+
+            <TrackTable
+              songs={sortedDetailSongs}
+              sortBy={sortBy}
+              sortOrder={sortOrder}
+              onToggleColumnSort={toggleColumnSort}
+              onPlayRow={(idx) => void handlePlayPlaylist(selectedName, idx)}
+              onNotify={onNotify}
+              variant="compact"
+              isLoading={detailLoading}
+              loadingText="正在加载歌单曲目…"
+              emptyText="歌单内暂无曲目"
+            />
           </aside>
         )}
       </div>

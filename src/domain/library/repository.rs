@@ -12,7 +12,9 @@ use crate::core::model::player::QueueItem;
 use crate::domain::library::assets::find_cover;
 use crate::domain::library::lyrics::{parse_lyrics_timeline, timed_lines_to_json};
 use crate::domain::library::metadata::SongMetadata;
-use crate::domain::library::query::build_song_search_sql;
+use crate::domain::library::query::{
+    SortOrder, TrackSortBy, build_song_order_sql, build_song_search_sql,
+};
 use crate::domain::playlist::query::SmartQuery;
 
 mod artwork;
@@ -47,6 +49,28 @@ pub struct SongRecord {
     /// 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。
     #[serde(default)]
     pub rating: u8,
+    /// 加入时间（RFC3339；存量老曲库已由 migration 回填为文件修改时间）。
+    #[serde(default)]
+    pub added_at: String,
+    /// 磁盘文件最后修改时间（Unix 秒时间戳）。
+    #[serde(default)]
+    pub file_mtime: i64,
+    /// 相对曲库根路径（若已归属曲库根）。
+    #[serde(default)]
+    pub relative_path: Option<String>,
+}
+
+/// 视图级排序偏好持久化记录（保存在 SQLite `view_preferences` 表）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+pub struct ViewPreferenceRecord {
+    /// 视图标识（如 `library`、`favorites`、`folders`、`playlist:VocaloidCN`）。
+    pub view_key: String,
+    /// 排序维度。
+    pub sort_by: TrackSortBy,
+    /// 排序方向。
+    pub sort_order: SortOrder,
+    /// 最近更新时间（RFC3339）。
+    pub updated_at: String,
 }
 
 /// 单首歌曲的个人偏好状态（红心喜欢 + 半星评分，纯 SQLite 持久化）。
@@ -705,7 +729,8 @@ impl LibraryRepository {
         let rows = sqlx::query(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
                     songs.duration_seconds, artists.name AS artist,
-                    songs.is_favorite, songs.rating
+                    songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
+                    songs.relative_path
              FROM songs
              LEFT JOIN artists ON artists.id = songs.artist_id
              ORDER BY songs.id ASC",
@@ -725,6 +750,9 @@ impl LibraryRepository {
                     lyrics_source_kind: row.try_get("lyrics_source_kind")?,
                     is_favorite: row.try_get::<i64, _>("is_favorite")? != 0,
                     rating: u8::try_from(row.try_get::<i64, _>("rating")?).unwrap_or(0),
+                    added_at: row.try_get("added_at")?,
+                    file_mtime: row.try_get("file_mtime")?,
+                    relative_path: row.try_get("relative_path")?,
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -872,7 +900,8 @@ impl LibraryRepository {
         sqlx::query_as(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
             songs.duration_seconds, artists.name AS artist,
-            songs.is_favorite, songs.rating
+            songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
+            songs.relative_path
             FROM songs LEFT JOIN artists ON artists.id = songs.artist_id WHERE songs.id = ?",
         )
         .bind(song_id)
@@ -1076,14 +1105,40 @@ impl LibraryRepository {
         limit: u32,
         offset: u32,
     ) -> MeloResult<(Vec<SongRecord>, usize)> {
+        self.list_songs_page_sorted(query, limit, offset, TrackSortBy::Default, SortOrder::Asc)
+            .await
+    }
+
+    /// 带显式多维度排序的分页查询；总数与当前页使用同一 SQLite 读快照，不取回歌词正文。
+    ///
+    /// # 参数
+    /// - `query`：可选智能歌单过滤条件
+    /// - `limit`、`offset`：页长及起始偏移
+    /// - `sort_by`：排序维度
+    /// - `sort_order`：排序方向
+    ///
+    /// # 返回值
+    /// - `MeloResult<(Vec<SongRecord>, usize)>`：当前页与总匹配数
+    pub async fn list_songs_page_sorted(
+        &self,
+        query: Option<&SmartQuery>,
+        limit: u32,
+        offset: u32,
+        sort_by: TrackSortBy,
+        sort_order: SortOrder,
+    ) -> MeloResult<(Vec<SongRecord>, usize)> {
         let pool = connect(&self.settings).await?;
         let mut tx = pool.begin().await.map_err(db_error)?;
         let all = SmartQuery::default();
         let query = query.unwrap_or(&all);
         let total = Self::query_count(&mut tx, query).await?;
         let (source, params) = Self::query_source(query);
-        let sql = format!("SELECT songs.id, songs.title, NULL AS lyrics, songs.lyrics_source_kind,
-              songs.duration_seconds, artists.name AS artist, songs.is_favorite, songs.rating{source} ORDER BY songs.id LIMIT ? OFFSET ?");
+        let order_sql = build_song_order_sql(sort_by, sort_order);
+        let sql = format!(
+            "SELECT songs.id, songs.title, NULL AS lyrics, songs.lyrics_source_kind,
+              songs.duration_seconds, artists.name AS artist, songs.is_favorite, songs.rating,
+              songs.added_at, songs.file_mtime, songs.relative_path{source} ORDER BY {order_sql} LIMIT ? OFFSET ?"
+        );
         let mut q = sqlx::query_as(sqlx::AssertSqlSafe(sql));
         for param in params {
             q = q.bind(param);
@@ -1098,13 +1153,83 @@ impl LibraryRepository {
         Ok((page, total))
     }
 
+    /// 列出所有已保存的视图排序偏好（跨浏览器/客户端同步）。
+    pub async fn list_view_preferences(&self) -> MeloResult<Vec<ViewPreferenceRecord>> {
+        let pool = connect(&self.settings).await?;
+        let rows = sqlx::query(
+            "SELECT view_key, sort_by, sort_order, updated_at
+             FROM view_preferences
+             ORDER BY view_key ASC",
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(db_error)?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let view_key: String = row.try_get("view_key").map_err(db_error)?;
+            let sort_by_raw: String = row.try_get("sort_by").map_err(db_error)?;
+            let sort_order_raw: String = row.try_get("sort_order").map_err(db_error)?;
+            let updated_at: String = row.try_get("updated_at").map_err(db_error)?;
+            out.push(ViewPreferenceRecord {
+                view_key,
+                sort_by: TrackSortBy::parse_str(&sort_by_raw).unwrap_or_default(),
+                sort_order: SortOrder::parse_str(&sort_order_raw).unwrap_or(SortOrder::Desc),
+                updated_at,
+            });
+        }
+        Ok(out)
+    }
+
+    /// 保存或更新指定视图的排序偏好（纯 SQLite 持久化，不受 `library.read_only` 限制）。
+    ///
+    /// # 参数
+    /// - `view_key`：视图标识（如 `library`、`favorites`、`folders`、`playlist:VocaloidCN`）
+    /// - `sort_by`：排序维度
+    /// - `sort_order`：排序方向
+    ///
+    /// # 返回值
+    /// - `MeloResult<ViewPreferenceRecord>`：保存后的偏好记录
+    pub async fn upsert_view_preference(
+        &self,
+        view_key: &str,
+        sort_by: TrackSortBy,
+        sort_order: SortOrder,
+    ) -> MeloResult<ViewPreferenceRecord> {
+        let pool = connect(&self.settings).await?;
+        let now = crate::core::db::now_text();
+        sqlx::query(
+            "INSERT INTO view_preferences (view_key, sort_by, sort_order, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(view_key) DO UPDATE SET
+                 sort_by = excluded.sort_by,
+                 sort_order = excluded.sort_order,
+                 updated_at = excluded.updated_at",
+        )
+        .bind(view_key)
+        .bind(sort_by.as_str())
+        .bind(sort_order.as_str())
+        .bind(&now)
+        .execute(&pool)
+        .await
+        .map_err(db_error)?;
+
+        Ok(ViewPreferenceRecord {
+            view_key: view_key.to_string(),
+            sort_by,
+            sort_order,
+            updated_at: now,
+        })
+    }
+
     /// 列出智能歌单的歌曲，不限页长。
     pub async fn list_by_query(&self, query: &SmartQuery) -> MeloResult<Vec<SongRecord>> {
         let pool = connect(&self.settings).await?;
         let (source, params) = Self::query_source(query);
         let sql = format!(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
-              songs.duration_seconds, artists.name AS artist, songs.is_favorite, songs.rating{source} ORDER BY songs.id"
+              songs.duration_seconds, artists.name AS artist, songs.is_favorite, songs.rating,
+              songs.added_at, songs.file_mtime, songs.relative_path{source} ORDER BY songs.id"
         );
         let mut q = sqlx::query_as(sqlx::AssertSqlSafe(sql));
         for param in params {
@@ -1155,7 +1280,8 @@ impl LibraryRepository {
         if term.chars().count() < 3 {
             let pattern = format!("%{term}%");
             return sqlx::query_as("SELECT s.id, s.title, s.lyrics, s.lyrics_source_kind,
-                s.duration_seconds, a.name AS artist, s.is_favorite, s.rating FROM songs s LEFT JOIN artists a ON s.artist_id=a.id
+                s.duration_seconds, a.name AS artist, s.is_favorite, s.rating,
+                s.added_at, s.file_mtime, s.relative_path FROM songs s LEFT JOIN artists a ON s.artist_id=a.id
                 WHERE s.title LIKE ? OR s.lyrics LIKE ? OR s.genre LIKE ? ORDER BY s.id LIMIT ?")
                 .bind(&pattern).bind(&pattern).bind(&pattern).bind(limit.clamp(1,500) as i64)
                 .fetch_all(&pool).await.map_err(db_error);
@@ -1164,7 +1290,8 @@ impl LibraryRepository {
         let escaped = format!("\"{}\"", term.replace('"', "\"\""));
         let rows = sqlx::query(
             "SELECT s.id, s.title, s.lyrics, s.lyrics_source_kind,
-                    s.duration_seconds, a.name AS artist, s.is_favorite, s.rating
+                    s.duration_seconds, a.name AS artist, s.is_favorite, s.rating,
+                    s.added_at, s.file_mtime, s.relative_path
              FROM songs_fts f
              JOIN songs s ON s.id = f.rowid
              LEFT JOIN artists a ON a.id = s.artist_id
@@ -1189,6 +1316,9 @@ impl LibraryRepository {
                     lyrics_source_kind: row.try_get("lyrics_source_kind")?,
                     is_favorite: row.try_get::<i64, _>("is_favorite")? != 0,
                     rating: u8::try_from(row.try_get::<i64, _>("rating")?).unwrap_or(0),
+                    added_at: row.try_get("added_at")?,
+                    file_mtime: row.try_get("file_mtime")?,
+                    relative_path: row.try_get("relative_path")?,
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()

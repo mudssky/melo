@@ -341,3 +341,113 @@ async fn library_api_supports_independent_favorites_half_star_rating_and_filteri
     let stats_data = data_from_body(&to_bytes(stats_resp.into_body(), usize::MAX).await.unwrap());
     assert_eq!(stats_data["favorites"], 1);
 }
+
+#[tokio::test]
+async fn library_songs_sorting_and_view_preferences_persist_on_read_only_library() {
+    let harness = melo::test_support::TestHarness::new().await;
+    harness.seed_song("Zeta", "B-Artist", "Album", 2020).await;
+    harness.seed_song("Alpha", "A-Artist", "Album", 2024).await;
+    let id_old: i64 = 1;
+    let id_new: i64 = 2;
+
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE songs SET added_at = '2021-01-01T00:00:00Z', file_mtime = 1609459200, rating = 10, duration_seconds = 300.0 WHERE id = ?",
+    )
+    .bind(id_old)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE songs SET added_at = '2025-06-15T12:00:00Z', file_mtime = 1750000000, rating = 6, duration_seconds = 180.0 WHERE id = ?",
+    )
+    .bind(id_new)
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let mut settings = harness.settings.clone();
+    settings.library.read_only = true;
+    let app = melo::daemon::app::test_router_with_settings(settings).await;
+
+    // 1. 按 added_at 倒序：新歌在前
+    let by_added = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/songs?sort_by=added_at&sort_order=desc&limit=10&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(by_added.status(), StatusCode::OK);
+    let added_page = data_from_body(&to_bytes(by_added.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(added_page["items"][0]["id"], id_new);
+    assert_eq!(added_page["items"][0]["added_at"], "2025-06-15T12:00:00Z");
+    assert_eq!(added_page["items"][1]["id"], id_old);
+
+    // 2. 按 rating 倒序：高分老歌在前
+    let by_rating = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/songs?sort_by=rating&sort_order=desc&limit=10&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let rating_page = data_from_body(&to_bytes(by_rating.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(rating_page["items"][0]["id"], id_old);
+
+    // 3. 按 title 升序：Alpha 在前
+    let by_title = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/songs?sort_by=title&sort_order=asc&limit=10&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let title_page = data_from_body(&to_bytes(by_title.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(title_page["items"][0]["id"], id_new);
+
+    // 4. 在 read_only 曲库下保存并回读后端视图排序偏好
+    let put_pref = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/user/view-preferences/folders")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"sort_by":"added_at","sort_order":"desc"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_pref.status(), StatusCode::OK);
+    let saved_pref = data_from_body(&to_bytes(put_pref.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(saved_pref["view_key"], "folders");
+    assert_eq!(saved_pref["sort_by"], "added_at");
+    assert_eq!(saved_pref["sort_order"], "desc");
+
+    let list_prefs = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/user/view-preferences")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_prefs.status(), StatusCode::OK);
+    let prefs_data = data_from_body(&to_bytes(list_prefs.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(prefs_data["items"].as_array().unwrap().len(), 1);
+    assert_eq!(prefs_data["items"][0]["view_key"], "folders");
+}

@@ -44,6 +44,9 @@ export type ServerPlaylistFileEntry =
   components['schemas']['ServerPlaylistFileEntry']
 export type BatchImportServerDirResponse =
   components['schemas']['BatchImportServerDirResponse']
+export type TrackSortBy = components['schemas']['TrackSortBy']
+export type SortOrder = components['schemas']['SortOrder']
+export type ViewPreferenceRecord = components['schemas']['ViewPreferenceRecord']
 
 /** 支持导出/导入的 5 种歌单格式元数据。 */
 export const PLAYLIST_EXPORT_FORMATS: {

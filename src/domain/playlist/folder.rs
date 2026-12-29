@@ -131,6 +131,12 @@ pub struct FolderSongSummary {
     pub is_favorite: bool,
     /// 半星评分（`0..=10`）。
     pub rating: u8,
+    /// 加入时间（RFC3339）。
+    #[serde(default)]
+    pub added_at: String,
+    /// 磁盘文件最后修改时间（Unix 秒时间戳）。
+    #[serde(default)]
+    pub file_mtime: i64,
     /// 相对根目录路径。
     pub relative_path: String,
 }
@@ -171,7 +177,8 @@ async fn fetch_root_songs(
     let root_obj = Path::new(root_path);
     let rows = sqlx::query(
         "SELECT s.id, s.path, s.relative_path, s.title, a.name AS artist,
-                s.duration_seconds, s.lyrics_source_kind, s.is_favorite, s.rating
+                s.duration_seconds, s.lyrics_source_kind, s.is_favorite, s.rating,
+                s.added_at, s.file_mtime
          FROM songs s
          LEFT JOIN artists a ON a.id = s.artist_id
          WHERE s.root_id = ?
@@ -203,6 +210,8 @@ async fn fetch_root_songs(
             lyrics_source_kind: row.try_get("lyrics_source_kind").map_err(db_error)?,
             is_favorite: row.try_get::<i64, _>("is_favorite").map_err(db_error)? != 0,
             rating: u8::try_from(row.try_get::<i64, _>("rating").map_err(db_error)?).unwrap_or(0),
+            added_at: row.try_get("added_at").map_err(db_error)?,
+            file_mtime: row.try_get("file_mtime").map_err(db_error)?,
             relative_path: rel.clone(),
         };
         out.push((summary, abs_path));
@@ -377,6 +386,9 @@ pub async fn list_songs_for_folder(
             lyrics_source_kind: s.lyrics_source_kind,
             is_favorite: s.is_favorite,
             rating: s.rating,
+            added_at: s.added_at,
+            file_mtime: s.file_mtime,
+            relative_path: Some(s.relative_path),
         })
         .collect())
 }

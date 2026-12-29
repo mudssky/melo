@@ -46,6 +46,18 @@ pub struct PlaylistPreviewSong {
     /// 半星评分（`0..=10`）。
     #[serde(default)]
     pub rating: u8,
+    /// 加入时间（RFC3339）。
+    #[serde(default)]
+    pub added_at: String,
+    /// 磁盘文件最后修改时间（Unix 秒时间戳）。
+    #[serde(default)]
+    pub file_mtime: i64,
+    /// 相对曲库根路径（若已归属曲库根）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relative_path: Option<String>,
+    /// 歌词来源类型。
+    #[serde(default)]
+    pub lyrics_source_kind: String,
 }
 
 /// 歌单预览响应。
@@ -334,6 +346,10 @@ pub async fn show(
             duration_seconds: song.duration_seconds,
             is_favorite: song.is_favorite,
             rating: song.rating,
+            added_at: song.added_at,
+            file_mtime: song.file_mtime,
+            relative_path: song.relative_path,
+            lyrics_source_kind: song.lyrics_source_kind,
         })
         .collect::<Vec<_>>();
 
@@ -664,6 +680,10 @@ pub async fn preview(
             duration_seconds: song.duration_seconds,
             is_favorite: song.is_favorite,
             rating: song.rating,
+            added_at: song.added_at,
+            file_mtime: song.file_mtime,
+            relative_path: song.relative_path,
+            lyrics_source_kind: song.lyrics_source_kind,
         })
         .collect::<Vec<_>>();
 

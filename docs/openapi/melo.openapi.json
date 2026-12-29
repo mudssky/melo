@@ -762,6 +762,38 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "description": "可选排序字段。",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TrackSortBy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "description": "可选排序方向。",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SortOrder"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -839,6 +871,38 @@
               ],
               "format": "int32",
               "minimum": 0
+            }
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "description": "可选排序字段（`default` / `added_at` / `file_mtime` / `title` / `artist` / `rating` / `duration` / `path`）。",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TrackSortBy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "description": "可选排序方向（`asc` / `desc`）。",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SortOrder"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           }
         ],
@@ -3898,6 +3962,74 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/user/view-preferences": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "读取后端保存的全部视图排序偏好（用于跨浏览器与桌面端同步记忆）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<ViewPreferencesResponse>>, ApiError>`：视图偏好列表",
+        "operationId": "list_view_preferences",
+        "responses": {
+          "200": {
+            "description": "所有视图排序偏好",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ViewPreferencesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/user/view-preferences/{view_key}": {
+      "put": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "保存或更新单个视图的排序偏好（纯 SQLite 持久化，只读曲库亦可使用）。",
+        "description": "# 参数\n- `state`：应用状态\n- `view_key`：视图标识（如 `library`、`favorites`、`folders`、`playlist:VocaloidCN`）\n- `request`：排序维度与方向\n\n# 返回值\n- `Result<Json<ApiResponse<ViewPreferenceRecord>>, ApiError>`：保存后的偏好记录",
+        "operationId": "upsert_view_preference",
+        "parameters": [
+          {
+            "name": "view_key",
+            "in": "path",
+            "description": "视图标识键",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateViewPreferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已保存的视图排序偏好",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ViewPreferenceRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "视图标识为空或过长"
           }
         }
       }
@@ -7437,6 +7569,88 @@
           }
         }
       },
+      "ApiResponse_ViewPreferenceRecord": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "视图级排序偏好持久化记录（保存在 SQLite `view_preferences` 表）。",
+            "required": [
+              "view_key",
+              "sort_by",
+              "sort_order",
+              "updated_at"
+            ],
+            "properties": {
+              "sort_by": {
+                "$ref": "#/components/schemas/TrackSortBy",
+                "description": "排序维度。"
+              },
+              "sort_order": {
+                "$ref": "#/components/schemas/SortOrder",
+                "description": "排序方向。"
+              },
+              "updated_at": {
+                "type": "string",
+                "description": "最近更新时间（RFC3339）。"
+              },
+              "view_key": {
+                "type": "string",
+                "description": "视图标识（如 `library`、`favorites`、`folders`、`playlist:VocaloidCN`）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ViewPreferencesResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "全部已保存视图排序偏好列表响应。",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ViewPreferenceRecord"
+                },
+                "description": "已保存的视图排序偏好列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ArtworkRefSnapshot": {
         "type": "object",
         "description": "当前曲目封面引用快照。",
@@ -8193,6 +8407,10 @@
           "relative_path"
         ],
         "properties": {
+          "added_at": {
+            "type": "string",
+            "description": "加入时间（RFC3339）。"
+          },
           "artist": {
             "type": [
               "string",
@@ -8207,6 +8425,11 @@
             ],
             "format": "double",
             "description": "时长（秒）。"
+          },
+          "file_mtime": {
+            "type": "integer",
+            "format": "int64",
+            "description": "磁盘文件最后修改时间（Unix 秒时间戳）。"
           },
           "id": {
             "type": "integer",
@@ -8888,6 +9111,28 @@
             "format": "int32",
             "description": "跳过条数。",
             "minimum": 0
+          },
+          "sort_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrackSortBy",
+                "description": "可选排序字段（`default` / `added_at` / `file_mtime` / `title` / `artist` / `rating` / `duration` / `path`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sort_order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SortOrder",
+                "description": "可选排序方向（`asc` / `desc`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -9211,6 +9456,28 @@
           "query": {
             "type": "string",
             "description": "SmartQuery 自由文本 / 字段过滤。"
+          },
+          "sort_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrackSortBy",
+                "description": "可选排序字段。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sort_order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SortOrder",
+                "description": "可选排序方向。"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -9345,6 +9612,10 @@
           "lyrics_source_kind"
         ],
         "properties": {
+          "added_at": {
+            "type": "string",
+            "description": "加入时间（RFC3339；存量老曲库已按文件修改时间回填）。"
+          },
           "artist": {
             "type": [
               "string",
@@ -9359,6 +9630,11 @@
             ],
             "format": "double",
             "description": "时长（秒）。"
+          },
+          "file_mtime": {
+            "type": "integer",
+            "format": "int64",
+            "description": "磁盘文件最后修改时间（Unix 秒时间戳）。"
           },
           "id": {
             "type": "integer",
@@ -9378,6 +9654,13 @@
             "format": "int32",
             "description": "半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。",
             "minimum": 0
+          },
+          "relative_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "相对曲库根路径（若已归属曲库根）。"
           },
           "title": {
             "type": "string",
@@ -10444,6 +10727,10 @@
           "title"
         ],
         "properties": {
+          "added_at": {
+            "type": "string",
+            "description": "加入时间（RFC3339）。"
+          },
           "artist": {
             "type": [
               "string",
@@ -10459,6 +10746,11 @@
             "format": "double",
             "description": "时长（秒）。"
           },
+          "file_mtime": {
+            "type": "integer",
+            "format": "int64",
+            "description": "磁盘文件最后修改时间（Unix 秒时间戳）。"
+          },
           "id": {
             "type": "integer",
             "format": "int64",
@@ -10468,11 +10760,22 @@
             "type": "boolean",
             "description": "是否加入「我喜欢的音乐」。"
           },
+          "lyrics_source_kind": {
+            "type": "string",
+            "description": "歌词来源类型。"
+          },
           "rating": {
             "type": "integer",
             "format": "int32",
             "description": "半星评分（`0..=10`）。",
             "minimum": 0
+          },
+          "relative_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "相对曲库根路径（若已归属曲库根）。"
           },
           "title": {
             "type": "string",
@@ -11728,6 +12031,10 @@
           "lyrics_source_kind"
         ],
         "properties": {
+          "added_at": {
+            "type": "string",
+            "description": "加入时间（RFC3339；存量老曲库已由 migration 回填为文件修改时间）。"
+          },
           "artist": {
             "type": [
               "string",
@@ -11742,6 +12049,11 @@
             ],
             "format": "double",
             "description": "时长（秒）。"
+          },
+          "file_mtime": {
+            "type": "integer",
+            "format": "int64",
+            "description": "磁盘文件最后修改时间（Unix 秒时间戳）。"
           },
           "id": {
             "type": "integer",
@@ -11769,11 +12081,26 @@
             "description": "半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。",
             "minimum": 0
           },
+          "relative_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "相对曲库根路径（若已归属曲库根）。"
+          },
           "title": {
             "type": "string",
             "description": "标题。"
           }
         }
+      },
+      "SortOrder": {
+        "type": "string",
+        "description": "排序方向枚举。",
+        "enum": [
+          "asc",
+          "desc"
+        ]
       },
       "SourceTracksQuery": {
         "type": "object",
@@ -11953,6 +12280,20 @@
             "description": "命中的曲目列表。"
           }
         }
+      },
+      "TrackSortBy": {
+        "type": "string",
+        "description": "曲目列表统一排序维度（供曲库分页、文件夹与歌单详情及后端视图偏好共用）。",
+        "enum": [
+          "default",
+          "added_at",
+          "file_mtime",
+          "title",
+          "artist",
+          "rating",
+          "duration",
+          "path"
+        ]
       },
       "TuiSnapshot": {
         "type": "object",
@@ -12188,6 +12529,68 @@
             "format": "int32",
             "description": "回读校验后的曲目号。",
             "minimum": 0
+          }
+        }
+      },
+      "UpdateViewPreferenceRequest": {
+        "type": "object",
+        "description": "更新视图排序偏好请求。",
+        "required": [
+          "sort_by",
+          "sort_order"
+        ],
+        "properties": {
+          "sort_by": {
+            "$ref": "#/components/schemas/TrackSortBy",
+            "description": "排序维度。"
+          },
+          "sort_order": {
+            "$ref": "#/components/schemas/SortOrder",
+            "description": "排序方向。"
+          }
+        }
+      },
+      "ViewPreferenceRecord": {
+        "type": "object",
+        "description": "视图级排序偏好持久化记录（保存在 SQLite `view_preferences` 表）。",
+        "required": [
+          "view_key",
+          "sort_by",
+          "sort_order",
+          "updated_at"
+        ],
+        "properties": {
+          "sort_by": {
+            "$ref": "#/components/schemas/TrackSortBy",
+            "description": "排序维度。"
+          },
+          "sort_order": {
+            "$ref": "#/components/schemas/SortOrder",
+            "description": "排序方向。"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "最近更新时间（RFC3339）。"
+          },
+          "view_key": {
+            "type": "string",
+            "description": "视图标识（如 `library`、`favorites`、`folders`、`playlist:VocaloidCN`）。"
+          }
+        }
+      },
+      "ViewPreferencesResponse": {
+        "type": "object",
+        "description": "全部已保存视图排序偏好列表响应。",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ViewPreferenceRecord"
+            },
+            "description": "已保存的视图排序偏好列表。"
           }
         }
       }

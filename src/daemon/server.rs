@@ -469,6 +469,14 @@ pub fn router(state: AppState) -> Router {
             axum::routing::patch(crate::api::library::update_song_preference),
         )
         .route(
+            "/api/user/view-preferences",
+            axum::routing::get(crate::api::library::list_view_preferences),
+        )
+        .route(
+            "/api/user/view-preferences/{view_key}",
+            axum::routing::put(crate::api::library::upsert_view_preference),
+        )
+        .route(
             "/api/audio/devices",
             axum::routing::get(crate::api::audio::list_devices),
         )

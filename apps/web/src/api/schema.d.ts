@@ -2381,6 +2381,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/user/view-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取后端保存的全部视图排序偏好（用于跨浏览器与桌面端同步记忆）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ViewPreferencesResponse>>, ApiError>`：视图偏好列表
+         */
+        get: operations["list_view_preferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/user/view-preferences/{view_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 保存或更新单个视图的排序偏好（纯 SQLite 持久化，只读曲库亦可使用）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `view_key`：视图标识（如 `library`、`favorites`、`folders`、`playlist:VocaloidCN`）
+         *     - `request`：排序维度与方向
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ViewPreferenceRecord>>, ApiError>`：保存后的偏好记录
+         */
+        put: operations["upsert_view_preference"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ws/audio/meter": {
         parameters: {
             query?: never;
@@ -4513,6 +4563,58 @@ export interface components {
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
         };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ViewPreferenceRecord: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 视图级排序偏好持久化记录（保存在 SQLite `view_preferences` 表）。 */
+            data?: {
+                /** @description 排序维度。 */
+                sort_by: components["schemas"]["TrackSortBy"];
+                /** @description 排序方向。 */
+                sort_order: components["schemas"]["SortOrder"];
+                /** @description 最近更新时间（RFC3339）。 */
+                updated_at: string;
+                /** @description 视图标识（如 `library`、`favorites`、`folders`、`playlist:VocaloidCN`）。 */
+                view_key: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ViewPreferencesResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 全部已保存视图排序偏好列表响应。 */
+            data?: {
+                /** @description 已保存的视图排序偏好列表。 */
+                items: components["schemas"]["ViewPreferenceRecord"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
         /** @description 当前曲目封面引用快照。 */
         ArtworkRefSnapshot: {
             /** @description 封面来源类型。 */
@@ -4822,6 +4924,8 @@ export interface components {
         };
         /** @description 文件夹浏览曲目摘要（附带 `relative_path`）。 */
         FolderSongSummary: {
+            /** @description 加入时间（RFC3339）。 */
+            added_at?: string;
             /** @description 艺人名。 */
             artist?: string | null;
             /**
@@ -4829,6 +4933,11 @@ export interface components {
              * @description 时长（秒）。
              */
             duration_seconds?: number | null;
+            /**
+             * Format: int64
+             * @description 磁盘文件最后修改时间（Unix 秒时间戳）。
+             */
+            file_mtime?: number;
             /**
              * Format: int64
              * @description 歌曲 ID。
@@ -5113,6 +5222,8 @@ export interface components {
              * @description 跳过条数。
              */
             offset?: number | null;
+            sort_by?: components["schemas"]["TrackSortBy"] | null;
+            sort_order?: components["schemas"]["SortOrder"] | null;
         };
         /** @description 最近播放单项。 */
         LibraryRecentItem: {
@@ -5257,6 +5368,8 @@ export interface components {
             offset?: number | null;
             /** @description SmartQuery 自由文本 / 字段过滤。 */
             query: string;
+            sort_by?: components["schemas"]["TrackSortBy"] | null;
+            sort_order?: components["schemas"]["SortOrder"] | null;
         };
         /** @description 歌曲详情。 */
         LibrarySongDetail: {
@@ -5319,6 +5432,8 @@ export interface components {
         };
         /** @description 歌曲摘要。 */
         LibrarySongSummary: {
+            /** @description 加入时间（RFC3339；存量老曲库已按文件修改时间回填）。 */
+            added_at?: string;
             /** @description 艺术家名（可能为空）。 */
             artist?: string | null;
             /**
@@ -5326,6 +5441,11 @@ export interface components {
              * @description 时长（秒）。
              */
             duration_seconds?: number | null;
+            /**
+             * Format: int64
+             * @description 磁盘文件最后修改时间（Unix 秒时间戳）。
+             */
+            file_mtime?: number;
             /**
              * Format: int64
              * @description 歌曲 ID。
@@ -5340,6 +5460,8 @@ export interface components {
              * @description 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。
              */
             rating?: number;
+            /** @description 相对曲库根路径（若已归属曲库根）。 */
+            relative_path?: string | null;
             /** @description 标题。 */
             title: string;
         };
@@ -5758,6 +5880,8 @@ export interface components {
         };
         /** @description 预览歌曲摘要。 */
         PlaylistPreviewSong: {
+            /** @description 加入时间（RFC3339）。 */
+            added_at?: string;
             /** @description 艺人名。 */
             artist?: string | null;
             /**
@@ -5767,16 +5891,25 @@ export interface components {
             duration_seconds?: number | null;
             /**
              * Format: int64
+             * @description 磁盘文件最后修改时间（Unix 秒时间戳）。
+             */
+            file_mtime?: number;
+            /**
+             * Format: int64
              * @description 歌曲 ID。
              */
             id: number;
             /** @description 是否加入「我喜欢的音乐」。 */
             is_favorite?: boolean;
+            /** @description 歌词来源类型。 */
+            lyrics_source_kind?: string;
             /**
              * Format: int32
              * @description 半星评分（`0..=10`）。
              */
             rating?: number;
+            /** @description 相对曲库根路径（若已归属曲库根）。 */
+            relative_path?: string | null;
             /** @description 歌曲标题。 */
             title: string;
         };
@@ -6233,6 +6366,8 @@ export interface components {
         };
         /** @description 扫描后返回给调用方的歌曲摘要。 */
         SongRecord: {
+            /** @description 加入时间（RFC3339；存量老曲库已由 migration 回填为文件修改时间）。 */
+            added_at?: string;
             /** @description 艺术家名（可能为空）。 */
             artist?: string | null;
             /**
@@ -6240,6 +6375,11 @@ export interface components {
              * @description 时长（秒）。
              */
             duration_seconds?: number | null;
+            /**
+             * Format: int64
+             * @description 磁盘文件最后修改时间（Unix 秒时间戳）。
+             */
+            file_mtime?: number;
             /**
              * Format: int64
              * @description 歌曲 ID。
@@ -6256,9 +6396,16 @@ export interface components {
              * @description 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。
              */
             rating?: number;
+            /** @description 相对曲库根路径（若已归属曲库根）。 */
+            relative_path?: string | null;
             /** @description 标题。 */
             title: string;
         };
+        /**
+         * @description 排序方向枚举。
+         * @enum {string}
+         */
+        SortOrder: "asc" | "desc";
         /** @description 来源曲目列表查询参数。 */
         SourceTracksQuery: {
             /** @description 来源名称。 */
@@ -6337,6 +6484,11 @@ export interface components {
             /** @description 命中的曲目列表。 */
             tracks?: components["schemas"]["PluginTrack"][];
         };
+        /**
+         * @description 曲目列表统一排序维度（供曲库分页、文件夹与歌单详情及后端视图偏好共用）。
+         * @enum {string}
+         */
+        TrackSortBy: "default" | "added_at" | "file_mtime" | "title" | "artist" | "rating" | "duration" | "path";
         /** @description 提供给 TUI 的聚合快照。 */
         TuiSnapshot: {
             active_task?: components["schemas"]["RuntimeTaskSnapshot"] | null;
@@ -6430,6 +6582,29 @@ export interface components {
              * @description 回读校验后的曲目号。
              */
             track_no?: number | null;
+        };
+        /** @description 更新视图排序偏好请求。 */
+        UpdateViewPreferenceRequest: {
+            /** @description 排序维度。 */
+            sort_by: components["schemas"]["TrackSortBy"];
+            /** @description 排序方向。 */
+            sort_order: components["schemas"]["SortOrder"];
+        };
+        /** @description 视图级排序偏好持久化记录（保存在 SQLite `view_preferences` 表）。 */
+        ViewPreferenceRecord: {
+            /** @description 排序维度。 */
+            sort_by: components["schemas"]["TrackSortBy"];
+            /** @description 排序方向。 */
+            sort_order: components["schemas"]["SortOrder"];
+            /** @description 最近更新时间（RFC3339）。 */
+            updated_at: string;
+            /** @description 视图标识（如 `library`、`favorites`、`folders`、`playlist:VocaloidCN`）。 */
+            view_key: string;
+        };
+        /** @description 全部已保存视图排序偏好列表响应。 */
+        ViewPreferencesResponse: {
+            /** @description 已保存的视图排序偏好列表。 */
+            items: components["schemas"]["ViewPreferenceRecord"][];
         };
     };
     responses: never;
@@ -7002,6 +7177,10 @@ export interface operations {
                 favorite?: boolean | null;
                 /** @description 可选叠加最低半星评分筛选（`0..=10`）。 */
                 min_rating?: number | null;
+                /** @description 可选排序字段。 */
+                sort_by?: components["schemas"]["TrackSortBy"] | null;
+                /** @description 可选排序方向。 */
+                sort_order?: components["schemas"]["SortOrder"] | null;
             };
             header?: never;
             path?: never;
@@ -7031,6 +7210,10 @@ export interface operations {
                 favorite?: boolean | null;
                 /** @description 可选最低半星评分筛选（`0..=10`，如 `8` 表示 `>= 4.0★`、`9` 表示 `>= 4.5★`）。 */
                 min_rating?: number | null;
+                /** @description 可选排序字段（`default` / `added_at` / `file_mtime` / `title` / `artist` / `rating` / `duration` / `path`）。 */
+                sort_by?: components["schemas"]["TrackSortBy"] | null;
+                /** @description 可选排序方向（`asc` / `desc`）。 */
+                sort_order?: components["schemas"]["SortOrder"] | null;
             };
             header?: never;
             path?: never;
@@ -9492,6 +9675,60 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Value"];
                 };
+            };
+        };
+    };
+    list_view_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 所有视图排序偏好 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ViewPreferencesResponse"];
+                };
+            };
+        };
+    };
+    upsert_view_preference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 视图标识键 */
+                view_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateViewPreferenceRequest"];
+            };
+        };
+        responses: {
+            /** @description 已保存的视图排序偏好 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ViewPreferenceRecord"];
+                };
+            };
+            /** @description 视图标识为空或过长 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
