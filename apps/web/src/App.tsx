@@ -22,6 +22,7 @@ import { createApiClient, unwrapApiData } from './api/client'
 import { BrandMark } from './components/BrandMark'
 import { CommandPalette, type NavSection } from './components/CommandPalette'
 import { PopoverShell } from './components/MotionPrimitives'
+import { DesktopRuntimeBridge } from './desktop/DesktopRuntimeBridge'
 import { AuthGate } from './features/auth/AuthGate'
 import {
   buildUnifiedPlaylists,
@@ -358,6 +359,7 @@ export function App() {
     <AuthGate onAuthenticated={() => notify('✓ 已解锁 Melo 会话')}>
       <div className="flex h-dvh w-screen flex-col overflow-hidden">
         <AudioPlaybackBridge />
+        <DesktopRuntimeBridge onNotify={notify} />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {/* Sidebar（支持展开/图标收起平滑过渡 + 可折叠歌单直达区） */}

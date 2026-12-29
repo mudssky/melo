@@ -23,6 +23,7 @@ import { LibraryRootsPanel } from '../library/LibraryRootsPanel'
 import { SidecarPackPanel } from '../library/SidecarPackPanel'
 import { usePlayerStore } from '../player/playerStore'
 import { DeviceManagementPanel } from '../stats/DeviceManagementPanel'
+import { DesktopSettingsPanel } from './DesktopSettingsPanel'
 import { StorageCachePanel } from './StorageCachePanel'
 
 interface AudioSettingsViewProps {
@@ -132,6 +133,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
   return (
     <section className="flex-1 overflow-y-auto p-4 md:p-5">
       <div className="mx-auto w-full max-w-[1040px] space-y-4">
+        <DesktopSettingsPanel onNotify={onNotify} />
         <LibraryRootsPanel onNotify={onNotify} />
         <SidecarPackPanel onNotify={onNotify} />
         <StorageCachePanel onNotify={onNotify} />

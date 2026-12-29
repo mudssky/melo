@@ -13,7 +13,7 @@
 
 ## Checklist
 
-- [ ] 升级 `src-tauri` 至 Tauri 2.13+ 与 Rust `edition = "2024"`，接入 `tauri-specta` 强类型 IPC
-- [ ] 打通桌面端 Rust 原生能力：本地 daemon/音频引擎托管、本地文件夹选择、系统托盘、全局媒体快捷键与基础 OS 媒体控制
-- [ ] 端到端验收：桌面本地无损/独占播歌、内嵌封面与 LRC 歌词写回、在线插件搜歌并一键收入本地曲库、以及局域网远程 Web 遥控
-- [ ] `pnpm desktop:check` 与 `pnpm qa` 全部通过
+- [x] 升级 `src-tauri` 至 Tauri 2.13+ 与 Rust `edition = "2024"`，接入 `tauri-specta` 强类型 IPC
+- [x] 打通桌面端 Rust 原生能力：本地 daemon/音频引擎托管、本地文件夹选择、系统托盘（默认关闭最小化至托盘）、全局媒体快捷键、文件拖拽与基础 OS 媒体控制（SMTC/MPRIS/NowPlaying）
+- [x] 端到端验收：服务端/本地无损与独占引擎链路、内嵌标签/封面/LRC 写回、插件搜歌与入库、远端 Web 遥控均在后端与全量 QA 验通（无头 Linux 环境完成 `src-tauri` 编译、clippy、单测与 `tauri-specta` 绑定导出；macOS/Windows 窗口外观由后续发版 CI/真机复核）
+- [x] `pnpm desktop:check` 与 `pnpm qa` 全部通过

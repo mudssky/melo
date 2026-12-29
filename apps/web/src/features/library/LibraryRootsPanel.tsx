@@ -13,9 +13,11 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import {
   createApiClient,
+  isTauriDesktop,
   type LibraryRootRecord,
   unwrapApiData,
 } from '../../api/client'
+import { pickDesktopMusicFolder } from '../../desktop/bridge'
 import { formatScanDuration, ScanProgressBanner } from './ScanProgressBanner'
 import { ServerDirBrowser } from './ServerDirBrowser'
 
@@ -469,6 +471,34 @@ export function LibraryRootsPanel({
           <ShieldCheck className="h-3.5 w-3.5" />
           <span>只读</span>
         </label>
+        {isTauriDesktop() && (
+          <button
+            type="button"
+            onClick={() => {
+              void pickDesktopMusicFolder()
+                .then((picked) => {
+                  if (picked) {
+                    setNewPath(picked)
+                    onNotify(`已选择本机目录：${picked}`)
+                  }
+                })
+                .catch((err) => {
+                  onNotify(
+                    `选择目录失败：${err instanceof Error ? err.message : String(err)}`,
+                  )
+                })
+            }}
+            className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>选择本机目录</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setBrowserOpen((prev) => !prev)}

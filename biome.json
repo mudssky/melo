@@ -31,6 +31,7 @@
       "!**/dist",
       "!**/apps/web/dist",
       "!**/apps/web/src/api/schema.d.ts",
+      "!**/apps/web/src/desktop/bindings.ts",
       "!**/*.md"
     ]
   },
