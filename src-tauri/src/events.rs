@@ -16,7 +16,7 @@ pub enum DesktopMediaAction {
     Stop,
 }
 
-/// 桌面端播控事件（来源：系统托盘菜单 / 全局媒体快捷键 / OS 媒体控制中心）。
+/// 桌面端播控事件（来源：系统托盘菜单 / 全局媒体快捷键 / OS 媒体控制中心 / 桌面歌词窗）。
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct DesktopMediaActionEvent {
     /// 目标播控动作。
@@ -28,4 +28,37 @@ pub struct DesktopMediaActionEvent {
 pub struct DesktopFilesDroppedEvent {
     /// 用户拖入窗口的本地绝对路径列表。
     pub paths: Vec<String>,
+}
+
+/// 主窗口 ↔ 迷你胶囊模式切换事件（驱动单 WebView 原地切换 `<MiniPlayer />` 与主界面）。
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct DesktopWindowModeEvent {
+    /// 当前是否处于迷你胶囊模式。
+    pub mini_mode: bool,
+    /// 迷你模式下当前是否展开播放列表。
+    pub playlist_expanded: bool,
+}
+
+/// 独立桌面悬浮歌词窗口的实时歌词快照同步事件。
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct DesktopLyricsSyncEvent {
+    /// 当前曲目标题。
+    pub title: Option<String>,
+    /// 当前艺人名。
+    pub artist: Option<String>,
+    /// 主高亮歌词行。
+    pub primary_line: String,
+    /// 下一句预览行（双行模式用）。
+    pub secondary_line: Option<String>,
+    /// 是否命中时间轴同步歌词。
+    pub synced: bool,
+    /// 是否播放中。
+    pub is_playing: bool,
+}
+
+/// 独立桌面悬浮歌词窗口的鼠标穿透锁定状态变化事件（主窗/托盘/歌词窗三端同步）。
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct DesktopLyricsLockEvent {
+    /// `true` 表示开启鼠标穿透锁定；`false` 表示解锁可拖拽调节。
+    pub locked: bool,
 }

@@ -7,7 +7,9 @@ import {
   Folder,
   Heart,
   ListMusic,
+  Lock,
   Menu,
+  Minimize2,
   Music2,
   Palette,
   PanelLeftClose,
@@ -16,12 +18,19 @@ import {
   Search,
   Settings,
   Sparkles,
+  Subtitles,
+  Unlock,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { createApiClient, unwrapApiData } from './api/client'
+import { createApiClient, isTauriDesktop, unwrapApiData } from './api/client'
 import { BrandMark } from './components/BrandMark'
 import { CommandPalette, type NavSection } from './components/CommandPalette'
 import { PopoverShell } from './components/MotionPrimitives'
+import {
+  enterDesktopMiniMode,
+  setDesktopLyricsLocked,
+  setDesktopLyricsOpen,
+} from './desktop/bridge'
 import { DesktopRuntimeBridge } from './desktop/DesktopRuntimeBridge'
 import { useDesktopOfflineStore } from './desktop/offlineStore'
 import { AuthGate } from './features/auth/AuthGate'
@@ -43,6 +52,7 @@ import {
 } from './features/player/AudioStatusPopover'
 import { FloatingLyrics } from './features/player/FloatingLyrics'
 import { ImmersivePlayer } from './features/player/ImmersivePlayer'
+import { MiniPlayer } from './features/player/MiniPlayer'
 import { PlayerBar } from './features/player/PlayerBar'
 import { PlaylistDrawer } from './features/player/PlaylistDrawer'
 import { usePlayerStore } from './features/player/playerStore'
@@ -134,6 +144,15 @@ export function App() {
     (s) => s.pendingPlayEventsCount,
   )
   const availableUpdate = useDesktopOfflineStore((s) => s.availableUpdate)
+  const miniMode = useDesktopOfflineStore((s) => s.miniMode)
+  const desktopLyricsOpen = useDesktopOfflineStore((s) => s.desktopLyricsOpen)
+  const desktopLyricsLocked = useDesktopOfflineStore(
+    (s) => s.desktopLyricsLocked,
+  )
+  const setMiniModeState = useDesktopOfflineStore((s) => s.setMiniModeState)
+  const setDesktopLyricsState = useDesktopOfflineStore(
+    (s) => s.setDesktopLyricsState,
+  )
 
   const [section, setSection] = useState<NavSection>(readInitialSection)
   const [activePlaylist, setActivePlaylist] = useState<PlaylistTarget | null>(
@@ -368,524 +387,625 @@ export function App() {
         <AudioPlaybackBridge />
         <DesktopRuntimeBridge onNotify={notify} />
 
-        {offlineMode && (
-          <div
-            className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 text-[11px]"
-            style={{
-              background: 'rgba(245, 158, 11, 0.14)',
-              borderColor: 'rgba(245, 158, 11, 0.35)',
-              color: 'var(--text-primary)',
-            }}
-            role="status"
-          >
-            <span className="truncate">
-              离线只读听歌模式 · 远端服务端
-              {activeProfileName ? `（${activeProfileName}）` : ''}
-              暂不可达，写操作已暂停；本机缓存曲目仍可播放
-              {pendingOfflineEvents > 0
-                ? ` · 待补报听歌记录 ${pendingOfflineEvents} 条`
-                : ''}
-            </span>
-          </div>
-        )}
-
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          {/* Sidebar（支持展开/图标收起平滑过渡 + 可折叠歌单直达区） */}
-          <aside
-            className={`hidden shrink-0 flex-col gap-3 border-r py-3.5 transition-[width] duration-200 ease-out md:flex ${
-              sidebarCollapsed ? 'w-[64px] px-2' : 'w-[220px] px-2.5'
-            }`}
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <div
-              className={`flex shrink-0 items-center pb-1 ${
-                sidebarCollapsed
-                  ? 'justify-center px-0'
-                  : 'justify-between px-2'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <BrandMark size={24} className="shrink-0" />
-                {!sidebarCollapsed && (
-                  <span className="text-sm font-semibold">Melo</span>
-                )}
-              </div>
-              {!sidebarCollapsed && (
-                <span
-                  className="font-mono-num rounded border px-1.5 py-0.5 text-[10px]"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  v2.0
+        {miniMode ? (
+          <MiniPlayer />
+        ) : (
+          <>
+            {offlineMode && (
+              <div
+                className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-1.5 text-[11px]"
+                style={{
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  borderColor: 'rgba(245, 158, 11, 0.35)',
+                  color: 'var(--text-primary)',
+                }}
+                role="status"
+              >
+                <span className="truncate">
+                  离线只读听歌模式 · 远端服务端
+                  {activeProfileName ? `（${activeProfileName}）` : ''}
+                  暂不可达，写操作已暂停；本机缓存曲目仍可播放
+                  {pendingOfflineEvents > 0
+                    ? ` · 待补报听歌记录 ${pendingOfflineEvents} 条`
+                    : ''}
                 </span>
-              )}
-            </div>
-
-            <nav className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-              <div className="shrink-0">
-                {!sidebarCollapsed && (
-                  <div
-                    className="px-2.5 pb-1 text-[11px] font-medium"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    曲库
-                  </div>
-                )}
-                <div className="space-y-0.5">
-                  <NavButton
-                    active={section === 'library'}
-                    collapsed={sidebarCollapsed}
-                    icon={<Music2 className="h-4 w-4 shrink-0" />}
-                    label="全部歌曲"
-                    badge={stats ? String(stats.songs) : undefined}
-                    onClick={() => navigateSection('library')}
-                  />
-                  <NavButton
-                    active={section === 'favorites'}
-                    collapsed={sidebarCollapsed}
-                    icon={
-                      <Heart
-                        className="h-4 w-4 shrink-0"
-                        style={{
-                          color:
-                            section === 'favorites' ? '#e5486d' : undefined,
-                        }}
-                        fill={section === 'favorites' ? 'currentColor' : 'none'}
-                      />
-                    }
-                    label="我喜欢的音乐"
-                    badge={stats ? String(stats.favorites ?? 0) : undefined}
-                    onClick={() => navigateSection('favorites')}
-                  />
-                  <NavButton
-                    active={section === 'albums'}
-                    collapsed={sidebarCollapsed}
-                    icon={<Disc className="h-4 w-4 shrink-0" />}
-                    label="专辑墙"
-                    badge={stats ? String(stats.albums) : undefined}
-                    onClick={() => navigateSection('albums')}
-                  />
-                  <NavButton
-                    active={section === 'playlists' && activePlaylist === null}
-                    collapsed={sidebarCollapsed}
-                    icon={<ListMusic className="h-4 w-4 shrink-0" />}
-                    label="我的歌单"
-                    badge={
-                      sidebarPlaylists.length > 0
-                        ? String(sidebarPlaylists.length)
-                        : undefined
-                    }
-                    onClick={() => navigateSection('playlists')}
-                  />
-                  <NavButton
-                    active={section === 'stats'}
-                    collapsed={sidebarCollapsed}
-                    icon={<BarChart3 className="h-4 w-4 shrink-0" />}
-                    label="听歌足迹"
-                    onClick={() => navigateSection('stats')}
-                  />
-                </div>
               </div>
+            )}
 
-              {/* 侧栏直达歌单列表（单列表合并自建/导入/智能/文件夹歌单，1 次点击直达全宽详情） */}
-              {!sidebarCollapsed && sidebarPlaylists.length > 0 && (
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={toggleSidebarPlaylistsOpen}
-                    className="flex shrink-0 items-center justify-between px-2.5 pb-1 text-[11px] font-medium hover:text-[var(--text-primary)]"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    <span>歌单直达 ({sidebarPlaylists.length})</span>
-                    {sidebarPlaylistsOpen ? (
-                      <ChevronDown className="h-3 w-3" />
-                    ) : (
-                      <ChevronRight className="h-3 w-3" />
-                    )}
-                  </button>
-                  {sidebarPlaylistsOpen && (
-                    <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-0.5">
-                      {sidebarPlaylists.map((pl) => {
-                        const isActive =
-                          section === 'playlists' &&
-                          isSamePlaylistTarget(activePlaylist, pl.target)
-                        return (
-                          <button
-                            key={pl.key}
-                            type="button"
-                            onClick={() => openPlaylistDirect(pl.target)}
-                            title={`${pl.name} (${pl.count} 首)`}
-                            className="melo-pressable flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[var(--bg-hover)]"
-                            style={{
-                              background: isActive
-                                ? 'var(--accent-soft)'
-                                : undefined,
-                              color: isActive
-                                ? 'var(--accent-primary)'
-                                : 'var(--text-secondary)',
-                              fontWeight: isActive ? 600 : 400,
-                            }}
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              {pl.kind === 'folder' ? (
-                                <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                              ) : pl.kind === 'smart' ? (
-                                <Sparkles className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                              ) : (
-                                <ListMusic className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                              )}
-                              <span className="truncate">{pl.name}</span>
-                            </span>
-                            <span
-                              className="font-mono-num ml-1.5 shrink-0 text-[10.5px]"
-                              style={{ color: 'var(--text-muted)' }}
-                            >
-                              {pl.count}
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="shrink-0">
-                {!sidebarCollapsed && (
-                  <div
-                    className="px-2.5 pb-1 text-[11px] font-medium"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    扩展
-                  </div>
-                )}
-                <div className="space-y-0.5">
-                  <NavButton
-                    active={section === 'plugins'}
-                    collapsed={sidebarCollapsed}
-                    icon={<Puzzle className="h-4 w-4 shrink-0" />}
-                    label="插件"
-                    onClick={() => navigateSection('plugins')}
-                  />
-                  <NavButton
-                    active={section === 'audio'}
-                    collapsed={sidebarCollapsed}
-                    icon={<Settings className="h-4 w-4 shrink-0" />}
-                    label="设置"
-                    badge={
-                      availableUpdate?.available && availableUpdate.version
-                        ? '新版本'
-                        : undefined
-                    }
-                    onClick={() => navigateSection('audio')}
-                  />
-                </div>
-              </div>
-            </nav>
-
-            <div className="shrink-0">
-              <button
-                type="button"
-                onClick={toggleSidebarCollapsed}
-                title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
-                className={`melo-pressable flex w-full items-center rounded-md border py-1.5 text-xs hover:bg-[var(--bg-hover)] ${
-                  sidebarCollapsed
-                    ? 'justify-center px-0'
-                    : 'justify-between px-2.5'
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+              {/* Sidebar（支持展开/图标收起平滑过渡 + 可折叠歌单直达区） */}
+              <aside
+                className={`hidden shrink-0 flex-col gap-3 border-r py-3.5 transition-[width] duration-200 ease-out md:flex ${
+                  sidebarCollapsed ? 'w-[64px] px-2' : 'w-[220px] px-2.5'
                 }`}
                 style={{
+                  background: 'var(--bg-surface)',
                   borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
                 }}
               >
-                {sidebarCollapsed ? (
-                  <PanelLeftOpen className="h-4 w-4" />
-                ) : (
-                  <>
-                    <span>收起侧栏</span>
-                    <PanelLeftClose className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-            </div>
-          </aside>
-
-          {/* Right Main Area */}
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            {/* TopBar */}
-            <header
-              className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b px-4"
-              style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSkinOpen(false)
-                    setAudioPopoverOpen(false)
-                    setMobileNavOpen((prev) => !prev)
-                  }}
-                  aria-label="打开页面导航菜单"
-                  aria-expanded={mobileNavOpen}
-                  className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)] md:hidden"
-                  style={{
-                    borderColor: mobileNavOpen
-                      ? 'var(--accent-primary)'
-                      : 'var(--border-subtle)',
-                    color: mobileNavOpen
-                      ? 'var(--accent-primary)'
-                      : 'var(--text-secondary)',
-                  }}
+                <div
+                  className={`flex shrink-0 items-center pb-1 ${
+                    sidebarCollapsed
+                      ? 'justify-center px-0'
+                      : 'justify-between px-2'
+                  }`}
                 >
-                  <Menu className="h-4 w-4" />
-                </button>
-                <h1 className="truncate text-[15px] font-semibold">
-                  {topbarTitle}
-                </h1>
-              </div>
+                  <div className="flex items-center gap-2">
+                    <BrandMark size={24} className="shrink-0" />
+                    {!sidebarCollapsed && (
+                      <span className="text-sm font-semibold">Melo</span>
+                    )}
+                  </div>
+                  {!sidebarCollapsed && (
+                    <span
+                      className="font-mono-num rounded border px-1.5 py-0.5 text-[10px]"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      v2.0
+                    </span>
+                  )}
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setCmdOpen(true)}
-                className="melo-pressable hidden h-8 w-52 items-center justify-between rounded-md border px-2.5 text-xs hover:border-[var(--border-strong)] sm:flex lg:w-72"
-                style={{
-                  background: 'var(--bg-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-muted)',
-                }}
-              >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Search className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">命令面板：切皮肤、搜功能…</span>
-                </span>
-                <kbd
-                  className="font-mono-num shrink-0 rounded border px-1.5 py-0.5 text-[10px]"
+                <nav className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+                  <div className="shrink-0">
+                    {!sidebarCollapsed && (
+                      <div
+                        className="px-2.5 pb-1 text-[11px] font-medium"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        曲库
+                      </div>
+                    )}
+                    <div className="space-y-0.5">
+                      <NavButton
+                        active={section === 'library'}
+                        collapsed={sidebarCollapsed}
+                        icon={<Music2 className="h-4 w-4 shrink-0" />}
+                        label="全部歌曲"
+                        badge={stats ? String(stats.songs) : undefined}
+                        onClick={() => navigateSection('library')}
+                      />
+                      <NavButton
+                        active={section === 'favorites'}
+                        collapsed={sidebarCollapsed}
+                        icon={
+                          <Heart
+                            className="h-4 w-4 shrink-0"
+                            style={{
+                              color:
+                                section === 'favorites' ? '#e5486d' : undefined,
+                            }}
+                            fill={
+                              section === 'favorites' ? 'currentColor' : 'none'
+                            }
+                          />
+                        }
+                        label="我喜欢的音乐"
+                        badge={stats ? String(stats.favorites ?? 0) : undefined}
+                        onClick={() => navigateSection('favorites')}
+                      />
+                      <NavButton
+                        active={section === 'albums'}
+                        collapsed={sidebarCollapsed}
+                        icon={<Disc className="h-4 w-4 shrink-0" />}
+                        label="专辑墙"
+                        badge={stats ? String(stats.albums) : undefined}
+                        onClick={() => navigateSection('albums')}
+                      />
+                      <NavButton
+                        active={
+                          section === 'playlists' && activePlaylist === null
+                        }
+                        collapsed={sidebarCollapsed}
+                        icon={<ListMusic className="h-4 w-4 shrink-0" />}
+                        label="我的歌单"
+                        badge={
+                          sidebarPlaylists.length > 0
+                            ? String(sidebarPlaylists.length)
+                            : undefined
+                        }
+                        onClick={() => navigateSection('playlists')}
+                      />
+                      <NavButton
+                        active={section === 'stats'}
+                        collapsed={sidebarCollapsed}
+                        icon={<BarChart3 className="h-4 w-4 shrink-0" />}
+                        label="听歌足迹"
+                        onClick={() => navigateSection('stats')}
+                      />
+                    </div>
+                  </div>
+
+                  {/* 侧栏直达歌单列表（单列表合并自建/导入/智能/文件夹歌单，1 次点击直达全宽详情） */}
+                  {!sidebarCollapsed && sidebarPlaylists.length > 0 && (
+                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={toggleSidebarPlaylistsOpen}
+                        className="flex shrink-0 items-center justify-between px-2.5 pb-1 text-[11px] font-medium hover:text-[var(--text-primary)]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <span>歌单直达 ({sidebarPlaylists.length})</span>
+                        {sidebarPlaylistsOpen ? (
+                          <ChevronDown className="h-3 w-3" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3" />
+                        )}
+                      </button>
+                      {sidebarPlaylistsOpen && (
+                        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+                          {sidebarPlaylists.map((pl) => {
+                            const isActive =
+                              section === 'playlists' &&
+                              isSamePlaylistTarget(activePlaylist, pl.target)
+                            return (
+                              <button
+                                key={pl.key}
+                                type="button"
+                                onClick={() => openPlaylistDirect(pl.target)}
+                                title={`${pl.name} (${pl.count} 首)`}
+                                className="melo-pressable flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[var(--bg-hover)]"
+                                style={{
+                                  background: isActive
+                                    ? 'var(--accent-soft)'
+                                    : undefined,
+                                  color: isActive
+                                    ? 'var(--accent-primary)'
+                                    : 'var(--text-secondary)',
+                                  fontWeight: isActive ? 600 : 400,
+                                }}
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  {pl.kind === 'folder' ? (
+                                    <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                                  ) : pl.kind === 'smart' ? (
+                                    <Sparkles className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                                  ) : (
+                                    <ListMusic className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                                  )}
+                                  <span className="truncate">{pl.name}</span>
+                                </span>
+                                <span
+                                  className="font-mono-num ml-1.5 shrink-0 text-[10.5px]"
+                                  style={{ color: 'var(--text-muted)' }}
+                                >
+                                  {pl.count}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="shrink-0">
+                    {!sidebarCollapsed && (
+                      <div
+                        className="px-2.5 pb-1 text-[11px] font-medium"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        扩展
+                      </div>
+                    )}
+                    <div className="space-y-0.5">
+                      <NavButton
+                        active={section === 'plugins'}
+                        collapsed={sidebarCollapsed}
+                        icon={<Puzzle className="h-4 w-4 shrink-0" />}
+                        label="插件"
+                        onClick={() => navigateSection('plugins')}
+                      />
+                      <NavButton
+                        active={section === 'audio'}
+                        collapsed={sidebarCollapsed}
+                        icon={<Settings className="h-4 w-4 shrink-0" />}
+                        label="设置"
+                        badge={
+                          availableUpdate?.available && availableUpdate.version
+                            ? '新版本'
+                            : undefined
+                        }
+                        onClick={() => navigateSection('audio')}
+                      />
+                    </div>
+                  </div>
+                </nav>
+
+                <div className="shrink-0">
+                  <button
+                    type="button"
+                    onClick={toggleSidebarCollapsed}
+                    title={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                    aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+                    className={`melo-pressable flex w-full items-center rounded-md border py-1.5 text-xs hover:bg-[var(--bg-hover)] ${
+                      sidebarCollapsed
+                        ? 'justify-center px-0'
+                        : 'justify-between px-2.5'
+                    }`}
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {sidebarCollapsed ? (
+                      <PanelLeftOpen className="h-4 w-4" />
+                    ) : (
+                      <>
+                        <span>收起侧栏</span>
+                        <PanelLeftClose className="h-4 w-4" />
+                      </>
+                    )}
+                  </button>
+                </div>
+              </aside>
+
+              {/* Right Main Area */}
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                {/* TopBar */}
+                <header
+                  className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b px-4"
                   style={{
                     background: 'var(--bg-surface)',
                     borderColor: 'var(--border-subtle)',
                   }}
                 >
-                  ⌘K
-                </kbd>
-              </button>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSkinOpen(false)
+                        setAudioPopoverOpen(false)
+                        setMobileNavOpen((prev) => !prev)
+                      }}
+                      aria-label="打开页面导航菜单"
+                      aria-expanded={mobileNavOpen}
+                      className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)] md:hidden"
+                      style={{
+                        borderColor: mobileNavOpen
+                          ? 'var(--accent-primary)'
+                          : 'var(--border-subtle)',
+                        color: mobileNavOpen
+                          ? 'var(--accent-primary)'
+                          : 'var(--text-secondary)',
+                      }}
+                    >
+                      <Menu className="h-4 w-4" />
+                    </button>
+                    <h1 className="truncate text-[15px] font-semibold">
+                      {topbarTitle}
+                    </h1>
+                  </div>
 
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAudioPopoverOpen(false)
-                    setMobileNavOpen(false)
-                    setSkinOpen((prev) => !prev)
-                  }}
-                  className="melo-pressable inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
-                  style={{
-                    borderColor: skinOpen
-                      ? 'var(--accent-primary)'
-                      : 'var(--border-subtle)',
-                    color: skinOpen
-                      ? 'var(--accent-primary)'
-                      : 'var(--text-secondary)',
-                  }}
-                  aria-label="打开换肤中心"
+                  <button
+                    type="button"
+                    onClick={() => setCmdOpen(true)}
+                    className="melo-pressable hidden h-8 w-52 items-center justify-between rounded-md border px-2.5 text-xs hover:border-[var(--border-strong)] sm:flex lg:w-72"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Search className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        命令面板：切皮肤、搜功能…
+                      </span>
+                    </span>
+                    <kbd
+                      className="font-mono-num shrink-0 rounded border px-1.5 py-0.5 text-[10px]"
+                      style={{
+                        background: 'var(--bg-surface)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      ⌘K
+                    </kbd>
+                  </button>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    {isTauriDesktop() && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextOpen = !desktopLyricsOpen
+                            setDesktopLyricsState(nextOpen, false)
+                            void setDesktopLyricsOpen(nextOpen)
+                          }}
+                          title={
+                            desktopLyricsOpen
+                              ? '关闭桌面悬浮歌词'
+                              : '开启桌面悬浮歌词'
+                          }
+                          aria-label={
+                            desktopLyricsOpen
+                              ? '关闭桌面悬浮歌词'
+                              : '开启桌面悬浮歌词'
+                          }
+                          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)]"
+                          style={{
+                            borderColor: desktopLyricsOpen
+                              ? 'var(--accent-primary)'
+                              : 'var(--border-subtle)',
+                            color: desktopLyricsOpen
+                              ? 'var(--accent-primary)'
+                              : 'var(--text-secondary)',
+                          }}
+                        >
+                          <Subtitles className="h-3.5 w-3.5" />
+                        </button>
+                        {desktopLyricsOpen && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextLocked = !desktopLyricsLocked
+                              setDesktopLyricsState(true, nextLocked)
+                              void setDesktopLyricsLocked(nextLocked)
+                            }}
+                            title={
+                              desktopLyricsLocked
+                                ? '解锁桌面歌词（恢复拖拽）'
+                                : '锁定桌面歌词（开启鼠标穿透）'
+                            }
+                            aria-label={
+                              desktopLyricsLocked
+                                ? '解锁桌面歌词'
+                                : '锁定桌面歌词'
+                            }
+                            className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)]"
+                            style={{
+                              borderColor: desktopLyricsLocked
+                                ? '#f59e0b'
+                                : 'var(--border-subtle)',
+                              color: desktopLyricsLocked
+                                ? '#f59e0b'
+                                : 'var(--text-secondary)',
+                            }}
+                          >
+                            {desktopLyricsLocked ? (
+                              <Unlock className="h-3.5 w-3.5" />
+                            ) : (
+                              <Lock className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMiniModeState(true, false)
+                            void enterDesktopMiniMode()
+                          }}
+                          title="切换悬浮迷你胶囊模式"
+                          aria-label="切换迷你模式"
+                          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)]"
+                          style={{
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          <Minimize2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAudioPopoverOpen(false)
+                        setMobileNavOpen(false)
+                        setSkinOpen((prev) => !prev)
+                      }}
+                      className="melo-pressable inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
+                      style={{
+                        borderColor: skinOpen
+                          ? 'var(--accent-primary)'
+                          : 'var(--border-subtle)',
+                        color: skinOpen
+                          ? 'var(--accent-primary)'
+                          : 'var(--text-secondary)',
+                      }}
+                      aria-label="打开换肤中心"
+                    >
+                      <Palette className="h-3.5 w-3.5" />
+                      <span>换肤</span>
+                    </button>
+                  </div>
+                </header>
+
+                {/* Active View */}
+                <div
+                  key={
+                    section === 'playlists' && activePlaylist
+                      ? `pl:${activePlaylist.type === 'stored' ? activePlaylist.name : activePlaylist.relativeDir}`
+                      : section
+                  }
+                  className="melo-view-enter flex min-h-0 flex-1 flex-col overflow-hidden"
                 >
-                  <Palette className="h-3.5 w-3.5" />
-                  <span>换肤</span>
-                </button>
+                  {section === 'library' && (
+                    <LibraryView
+                      preset="all"
+                      onEditTags={(target) => {
+                        setPlaylistDrawerOpen(false)
+                        setEditingSong(target)
+                      }}
+                      onInspectSong={(target) => {
+                        setPlaylistDrawerOpen(false)
+                        setInspectingSong(target)
+                      }}
+                      onNotify={notify}
+                    />
+                  )}
+                  {section === 'favorites' && (
+                    <LibraryView
+                      preset="favorites"
+                      onEditTags={(target) => {
+                        setPlaylistDrawerOpen(false)
+                        setEditingSong(target)
+                      }}
+                      onInspectSong={(target) => {
+                        setPlaylistDrawerOpen(false)
+                        setInspectingSong(target)
+                      }}
+                      onNotify={notify}
+                    />
+                  )}
+                  {section === 'albums' && (
+                    <AlbumsView
+                      selectedAlbumId={activeAlbumId}
+                      onSelectAlbum={setActiveAlbumId}
+                      onEditTags={(target) => {
+                        setPlaylistDrawerOpen(false)
+                        setEditingSong(target)
+                      }}
+                      onInspectSong={(target) => {
+                        setPlaylistDrawerOpen(false)
+                        setInspectingSong(target)
+                      }}
+                      onNotify={notify}
+                    />
+                  )}
+                  {section === 'playlists' && (
+                    <PlaylistsView
+                      activeTarget={activePlaylist}
+                      onSelectTarget={setActivePlaylist}
+                      onEditTags={(target) => {
+                        setPlaylistDrawerOpen(false)
+                        setEditingSong(target)
+                      }}
+                      onInspectSong={(target) => {
+                        setPlaylistDrawerOpen(false)
+                        setInspectingSong(target)
+                      }}
+                      onNotify={notify}
+                    />
+                  )}
+                  {section === 'stats' && (
+                    <ListeningStatsView
+                      onInspectSong={(target) => {
+                        setPlaylistDrawerOpen(false)
+                        setInspectingSong(target)
+                      }}
+                    />
+                  )}
+                  {section === 'plugins' && <PluginsView onNotify={notify} />}
+                  {section === 'audio' && (
+                    <AudioSettingsView onNotify={notify} />
+                  )}
+                </div>
               </div>
-            </header>
-
-            {/* Active View */}
-            <div
-              key={
-                section === 'playlists' && activePlaylist
-                  ? `pl:${activePlaylist.type === 'stored' ? activePlaylist.name : activePlaylist.relativeDir}`
-                  : section
-              }
-              className="melo-view-enter flex min-h-0 flex-1 flex-col overflow-hidden"
-            >
-              {section === 'library' && (
-                <LibraryView
-                  preset="all"
-                  onEditTags={(target) => {
-                    setPlaylistDrawerOpen(false)
-                    setEditingSong(target)
-                  }}
-                  onInspectSong={(target) => {
-                    setPlaylistDrawerOpen(false)
-                    setInspectingSong(target)
-                  }}
-                  onNotify={notify}
-                />
-              )}
-              {section === 'favorites' && (
-                <LibraryView
-                  preset="favorites"
-                  onEditTags={(target) => {
-                    setPlaylistDrawerOpen(false)
-                    setEditingSong(target)
-                  }}
-                  onInspectSong={(target) => {
-                    setPlaylistDrawerOpen(false)
-                    setInspectingSong(target)
-                  }}
-                  onNotify={notify}
-                />
-              )}
-              {section === 'albums' && (
-                <AlbumsView
-                  selectedAlbumId={activeAlbumId}
-                  onSelectAlbum={setActiveAlbumId}
-                  onEditTags={(target) => {
-                    setPlaylistDrawerOpen(false)
-                    setEditingSong(target)
-                  }}
-                  onInspectSong={(target) => {
-                    setPlaylistDrawerOpen(false)
-                    setInspectingSong(target)
-                  }}
-                  onNotify={notify}
-                />
-              )}
-              {section === 'playlists' && (
-                <PlaylistsView
-                  activeTarget={activePlaylist}
-                  onSelectTarget={setActivePlaylist}
-                  onEditTags={(target) => {
-                    setPlaylistDrawerOpen(false)
-                    setEditingSong(target)
-                  }}
-                  onInspectSong={(target) => {
-                    setPlaylistDrawerOpen(false)
-                    setInspectingSong(target)
-                  }}
-                  onNotify={notify}
-                />
-              )}
-              {section === 'stats' && (
-                <ListeningStatsView
-                  onInspectSong={(target) => {
-                    setPlaylistDrawerOpen(false)
-                    setInspectingSong(target)
-                  }}
-                />
-              )}
-              {section === 'plugins' && <PluginsView onNotify={notify} />}
-              {section === 'audio' && <AudioSettingsView onNotify={notify} />}
             </div>
-          </div>
-        </div>
 
-        {/* Bottom Fixed Player Bar */}
-        <PlayerBar
-          audioPopoverOpen={audioPopoverOpen}
-          onToggleAudioPopover={toggleAudioPopover}
-        />
+            {/* Bottom Fixed Player Bar */}
+            <PlayerBar
+              audioPopoverOpen={audioPopoverOpen}
+              onToggleAudioPopover={toggleAudioPopover}
+            />
 
-        {/* Independent Floating Lyrics Overlay / Document PiP */}
-        <FloatingLyrics onNotify={notify} />
+            {/* Independent Floating Lyrics Overlay / Document PiP */}
+            <FloatingLyrics onNotify={notify} />
 
-        {/* Overlays & Drawers */}
-        <PopoverShell
-          open={mobileNavOpen}
-          onClose={() => setMobileNavOpen(false)}
-          ariaLabel="页面导航"
-          className="fixed top-14 left-4 w-56"
-        >
-          <div className="space-y-0.5">
-            {(
-              [
-                ['library', '全部歌曲', Music2],
-                ['favorites', '我喜欢的音乐', Heart],
-                ['albums', '专辑墙', Disc],
-                ['playlists', '我的歌单', ListMusic],
-                ['stats', '听歌足迹', BarChart3],
-                ['plugins', '插件', Puzzle],
-                ['audio', '设置', Settings],
-              ] as const
-            ).map(([id, label, Icon]) => {
-              const active = section === id
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => {
-                    navigateSection(id)
-                    setMobileNavOpen(false)
-                  }}
-                  className="melo-pressable flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)]"
-                  style={{
-                    background: active ? 'var(--accent-soft)' : undefined,
-                    color: active
-                      ? 'var(--accent-primary)'
-                      : 'var(--text-secondary)',
-                    fontWeight: active ? 600 : 400,
-                  }}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{label}</span>
-                </button>
-              )
-            })}
-          </div>
-        </PopoverShell>
-        <AudioStatusPopover
-          open={audioPopoverOpen}
-          audioStatus={audioStatus}
-          placement={immersiveOpen ? 'immersive' : 'bottom'}
-          anchor={audioPopoverAnchor}
-          onClose={() => setAudioPopoverOpen(false)}
-          onToggleExclusive={() => toggleExclusiveMutation.mutate()}
-          onOpenSettings={() => {
-            setImmersiveOpen(false)
-            navigateSection('audio')
-          }}
-          onNotify={notify}
-        />
-        <SkinCenterPopover open={skinOpen} onClose={() => setSkinOpen(false)} />
-        <ImmersivePlayer
-          audioStatus={audioStatus}
-          audioPopoverOpen={audioPopoverOpen}
-          onToggleAudioPopover={toggleAudioPopover}
-          onEditTags={(target) => setEditingSong(target)}
-          onInspectSong={(target) => setInspectingSong(target)}
-        />
-        <PlaylistDrawer />
-        <TagEditorDrawer
-          target={editingSong}
-          onClose={() => setEditingSong(null)}
-          onNotify={notify}
-        />
-        <SongFootprintDrawer
-          target={inspectingSong}
-          onClose={() => setInspectingSong(null)}
-        />
-        <CommandPalette
-          open={cmdOpen}
-          onClose={() => setCmdOpen(false)}
-          onNavigate={navigateSection}
-          onToggleExclusive={() => toggleExclusiveMutation.mutate()}
-        />
+            {/* Overlays & Drawers */}
+            <PopoverShell
+              open={mobileNavOpen}
+              onClose={() => setMobileNavOpen(false)}
+              ariaLabel="页面导航"
+              className="fixed top-14 left-4 w-56"
+            >
+              <div className="space-y-0.5">
+                {(
+                  [
+                    ['library', '全部歌曲', Music2],
+                    ['favorites', '我喜欢的音乐', Heart],
+                    ['albums', '专辑墙', Disc],
+                    ['playlists', '我的歌单', ListMusic],
+                    ['stats', '听歌足迹', BarChart3],
+                    ['plugins', '插件', Puzzle],
+                    ['audio', '设置', Settings],
+                  ] as const
+                ).map(([id, label, Icon]) => {
+                  const active = section === id
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => {
+                        navigateSection(id)
+                        setMobileNavOpen(false)
+                      }}
+                      className="melo-pressable flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-hover)]"
+                      style={{
+                        background: active ? 'var(--accent-soft)' : undefined,
+                        color: active
+                          ? 'var(--accent-primary)'
+                          : 'var(--text-secondary)',
+                        fontWeight: active ? 600 : 400,
+                      }}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </PopoverShell>
+            <AudioStatusPopover
+              open={audioPopoverOpen}
+              audioStatus={audioStatus}
+              placement={immersiveOpen ? 'immersive' : 'bottom'}
+              anchor={audioPopoverAnchor}
+              onClose={() => setAudioPopoverOpen(false)}
+              onToggleExclusive={() => toggleExclusiveMutation.mutate()}
+              onOpenSettings={() => {
+                setImmersiveOpen(false)
+                navigateSection('audio')
+              }}
+              onNotify={notify}
+            />
+            <SkinCenterPopover
+              open={skinOpen}
+              onClose={() => setSkinOpen(false)}
+            />
+            <ImmersivePlayer
+              audioStatus={audioStatus}
+              audioPopoverOpen={audioPopoverOpen}
+              onToggleAudioPopover={toggleAudioPopover}
+              onEditTags={(target) => setEditingSong(target)}
+              onInspectSong={(target) => setInspectingSong(target)}
+            />
+            <PlaylistDrawer />
+            <TagEditorDrawer
+              target={editingSong}
+              onClose={() => setEditingSong(null)}
+              onNotify={notify}
+            />
+            <SongFootprintDrawer
+              target={inspectingSong}
+              onClose={() => setInspectingSong(null)}
+            />
+            <CommandPalette
+              open={cmdOpen}
+              onClose={() => setCmdOpen(false)}
+              onNavigate={navigateSection}
+              onToggleExclusive={() => toggleExclusiveMutation.mutate()}
+            />
 
-        {toast && (
-          <div
-            className="melo-toast-enter fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-full px-4 py-2 text-xs shadow-lg"
-            style={{
-              background: 'var(--text-primary)',
-              color: 'var(--bg-surface)',
-            }}
-            role="status"
-          >
-            {toast}
-          </div>
+            {toast && (
+              <div
+                className="melo-toast-enter fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-full px-4 py-2 text-xs shadow-lg"
+                style={{
+                  background: 'var(--text-primary)',
+                  color: 'var(--bg-surface)',
+                }}
+                role="status"
+              >
+                {toast}
+              </div>
+            )}
+          </>
         )}
       </div>
     </AuthGate>

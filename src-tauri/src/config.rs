@@ -102,6 +102,22 @@ pub const fn device_default_cache_policy() -> (OfflineCacheQuality, OfflineCache
     }
 }
 
+/// 桌面窗口坐标快照（逻辑/物理屏幕位置，用于多屏安全恢复）。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Type)]
+pub struct WindowPosition {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// 桌面主窗口几何信息快照（尺寸 + 坐标）。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Type)]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 /// 桌面端壳体持久化偏好。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Type)]
 #[serde(default)]
@@ -114,6 +130,12 @@ pub struct DesktopPrefs {
     pub active_profile_id: Option<String>,
     /// 已保存的远端 Melo 服务端 Profile 列表。
     pub remote_profiles: Vec<RemoteServerProfile>,
+    /// 进入迷你模式前记忆的主窗口尺寸与坐标。
+    pub main_bounds: Option<WindowBounds>,
+    /// 上一次迷你胶囊窗口的屏幕坐标。
+    pub mini_position: Option<WindowPosition>,
+    /// 上一次独立桌面悬浮歌词窗口的屏幕坐标。
+    pub lyrics_position: Option<WindowPosition>,
 }
 
 impl Default for DesktopPrefs {
@@ -123,6 +145,9 @@ impl Default for DesktopPrefs {
             connection_mode: ConnectionMode::Local,
             active_profile_id: None,
             remote_profiles: Vec::new(),
+            main_bounds: None,
+            mini_position: None,
+            lyrics_position: None,
         }
     }
 }
@@ -300,6 +325,51 @@ impl DesktopPrefsState {
             .remote_profiles
             .into_iter()
             .find(|p| p.id == profile_id)
+    }
+
+    /// 保存主窗口几何尺寸与坐标。
+    ///
+    /// # 参数
+    /// - `bounds`：主窗口尺寸与坐标
+    ///
+    /// # 返回值
+    /// - `Result<(), String>`：原子落盘结果
+    pub fn save_main_bounds(&self, bounds: WindowBounds) -> Result<(), String> {
+        let _ = self.mutate_and_save(|prefs| {
+            prefs.main_bounds = Some(bounds);
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// 保存迷你模式胶囊窗口坐标。
+    ///
+    /// # 参数
+    /// - `pos`：迷你窗口左上角坐标
+    ///
+    /// # 返回值
+    /// - `Result<(), String>`：原子落盘结果
+    pub fn save_mini_position(&self, pos: WindowPosition) -> Result<(), String> {
+        let _ = self.mutate_and_save(|prefs| {
+            prefs.mini_position = Some(pos);
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// 保存独立桌面悬浮歌词窗口坐标。
+    ///
+    /// # 参数
+    /// - `pos`：歌词窗口左上角坐标
+    ///
+    /// # 返回值
+    /// - `Result<(), String>`：原子落盘结果
+    pub fn save_lyrics_position(&self, pos: WindowPosition) -> Result<(), String> {
+        let _ = self.mutate_and_save(|prefs| {
+            prefs.lyrics_position = Some(pos);
+            Ok(())
+        })?;
+        Ok(())
     }
 
     /// 标记应用正在执行真正的进程退出（托盘「退出」或前端显式调用退出）。

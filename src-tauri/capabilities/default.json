@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Melo desktop default capabilities: core UI + sidecar shell",
-  "windows": ["main"],
+  "windows": ["main", "desktop-lyrics"],
   "permissions": [
     "core:default",
     "dialog:default",

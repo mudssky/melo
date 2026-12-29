@@ -7,8 +7,13 @@ use tauri_specta::Event;
 
 use crate::config::DesktopPrefsState;
 use crate::events::{DesktopMediaAction, DesktopMediaActionEvent};
+use crate::window_mode::{
+    DesktopWindowState, enter_mini_mode, exit_mini_mode, set_desktop_lyrics_locked,
+};
 
 const MENU_SHOW: &str = "tray_show_main";
+const MENU_TOGGLE_MINI: &str = "tray_toggle_mini";
+const MENU_TOGGLE_LYRICS_LOCK: &str = "tray_toggle_lyrics_lock";
 const MENU_PLAY_PAUSE: &str = "tray_play_pause";
 const MENU_PREV: &str = "tray_prev";
 const MENU_NEXT: &str = "tray_next";
@@ -60,6 +65,17 @@ pub fn toggle_main_window(app: &AppHandle) {
 pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
     let show_item = MenuItem::with_id(app, MENU_SHOW, "显示主窗口", true, None::<&str>)
         .map_err(|err| err.to_string())?;
+    let toggle_mini_item =
+        MenuItem::with_id(app, MENU_TOGGLE_MINI, "切换迷你模式", true, None::<&str>)
+            .map_err(|err| err.to_string())?;
+    let toggle_lyrics_lock_item = MenuItem::with_id(
+        app,
+        MENU_TOGGLE_LYRICS_LOCK,
+        "锁定 / 解锁桌面歌词",
+        true,
+        None::<&str>,
+    )
+    .map_err(|err| err.to_string())?;
     let sep1 = PredefinedMenuItem::separator(app).map_err(|err| err.to_string())?;
     let play_pause_item =
         MenuItem::with_id(app, MENU_PLAY_PAUSE, "播放 / 暂停", true, None::<&str>)
@@ -76,6 +92,8 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
         app,
         &[
             &show_item,
+            &toggle_mini_item,
+            &toggle_lyrics_lock_item,
             &sep1,
             &play_pause_item,
             &prev_item,
@@ -92,6 +110,24 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_SHOW => show_main_window(app),
+            MENU_TOGGLE_MINI => {
+                if let (Some(prefs), Some(win_state)) = (
+                    app.try_state::<DesktopPrefsState>(),
+                    app.try_state::<DesktopWindowState>(),
+                ) {
+                    if win_state.snapshot().mini_mode {
+                        let _ = exit_mini_mode(app, prefs.inner(), win_state.inner());
+                    } else {
+                        let _ = enter_mini_mode(app, prefs.inner(), win_state.inner());
+                    }
+                }
+            }
+            MENU_TOGGLE_LYRICS_LOCK => {
+                if let Some(win_state) = app.try_state::<DesktopWindowState>() {
+                    let next_locked = !win_state.snapshot().desktop_lyrics_locked;
+                    let _ = set_desktop_lyrics_locked(app, win_state.inner(), next_locked);
+                }
+            }
             MENU_PLAY_PAUSE => {
                 let _ = DesktopMediaActionEvent {
                     action: DesktopMediaAction::PlayPause,

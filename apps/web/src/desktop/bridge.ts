@@ -5,10 +5,14 @@ import {
   commands,
   type DaemonSidecarStatus,
   type DesktopFilesDroppedEvent,
+  type DesktopLyricsLockEvent,
+  type DesktopLyricsSyncEvent,
   type DesktopMediaAction,
   type DesktopMediaActionEvent,
   type DesktopPrefs_Serialize,
   type DesktopUpdateInfo,
+  type DesktopWindowModeEvent,
+  type DesktopWindowStateSnapshot,
   events,
   type MediaMetadataPayload_Deserialize,
   type OfflineCacheFormat,
@@ -25,9 +29,13 @@ export type {
   ConnectionMode,
   DaemonSidecarStatus,
   DesktopFilesDroppedEvent,
+  DesktopLyricsLockEvent,
+  DesktopLyricsSyncEvent,
   DesktopMediaAction,
   DesktopMediaActionEvent,
   DesktopUpdateInfo,
+  DesktopWindowModeEvent,
+  DesktopWindowStateSnapshot,
   OfflineCacheFormat,
   OfflineCacheQuality,
   OfflineCacheSummary,
@@ -280,6 +288,108 @@ export async function installDesktopUpdate(
 ): Promise<boolean> {
   if (!isTauriDesktop()) return false
   return await commands.desktopInstallUpdate(mirrorPrefix ?? null)
+}
+
+/** 读取桌面端迷你模式与独立桌面歌词窗口当前状态。 */
+export async function getDesktopWindowState(): Promise<DesktopWindowStateSnapshot | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopWindowState()
+}
+
+/** 主窗口单 WebView 原地切换为 `340×68` 无边框置顶迷你胶囊。 */
+export async function enterDesktopMiniMode(): Promise<DesktopWindowStateSnapshot | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopEnterMiniMode()
+}
+
+/** 从迷你胶囊一键还原完整主窗口。 */
+export async function exitDesktopMiniMode(): Promise<DesktopWindowStateSnapshot | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopExitMiniMode()
+}
+
+/** 迷你模式下原地纵向撑高或收起播放列表。 */
+export async function setDesktopMiniPlaylistExpanded(
+  expanded: boolean,
+): Promise<DesktopWindowStateSnapshot | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopSetMiniPlaylistExpanded(expanded)
+}
+
+/** 迷你胶囊拖拽结束后触发边缘磁吸对齐并保存坐标。 */
+export async function snapDesktopMiniWindow(): Promise<void> {
+  if (!isTauriDesktop()) return
+  try {
+    await commands.desktopSnapMiniWindow()
+  } catch {
+    // 忽略无头或窗口不可用异常
+  }
+}
+
+/** 按需打开或关闭独立透明桌面悬浮歌词窗口（关闭即销毁）。 */
+export async function setDesktopLyricsOpen(
+  open: boolean,
+): Promise<DesktopWindowStateSnapshot | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopSetDesktopLyricsOpen(open)
+}
+
+/** 切换独立桌面悬浮歌词的鼠标穿透锁定状态（Click-through）。 */
+export async function setDesktopLyricsLocked(
+  locked: boolean,
+): Promise<DesktopWindowStateSnapshot | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopSetDesktopLyricsLocked(locked)
+}
+
+/** 由主窗口向独立桌面歌词窗口推送实时歌词快照。 */
+export async function syncDesktopLyricsOverlay(
+  payload: DesktopLyricsSyncEvent,
+): Promise<void> {
+  if (!isTauriDesktop()) return
+  try {
+    await commands.desktopSyncLyricsOverlay(payload)
+  } catch {
+    // 静默忽略
+  }
+}
+
+/** 从桌面歌词窗口向主窗口派发播控动作。 */
+export async function emitDesktopMediaAction(
+  action: DesktopMediaAction,
+): Promise<void> {
+  if (!isTauriDesktop()) return
+  await commands.desktopEmitMediaAction(action)
+}
+
+/** 订阅主窗 ↔ 迷你模式切换事件。 */
+export async function subscribeDesktopWindowMode(
+  handler: (payload: DesktopWindowModeEvent) => void,
+): Promise<() => void> {
+  if (!isTauriDesktop()) return () => {}
+  return await events.desktopWindowModeEvent.listen((event) => {
+    handler(event.payload)
+  })
+}
+
+/** 订阅独立桌面歌词窗口的实时歌词同步事件。 */
+export async function subscribeDesktopLyricsSync(
+  handler: (payload: DesktopLyricsSyncEvent) => void,
+): Promise<() => void> {
+  if (!isTauriDesktop()) return () => {}
+  return await events.desktopLyricsSyncEvent.listen((event) => {
+    handler(event.payload)
+  })
+}
+
+/** 订阅独立桌面歌词窗口的鼠标穿透锁定状态同步事件。 */
+export async function subscribeDesktopLyricsLock(
+  handler: (locked: boolean) => void,
+): Promise<() => void> {
+  if (!isTauriDesktop()) return () => {}
+  return await events.desktopLyricsLockEvent.listen((event) => {
+    handler(event.payload.locked)
+  })
 }
 
 /**

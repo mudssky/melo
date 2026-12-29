@@ -1,5 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef } from 'react'
 import {
   buildSongArtworkUrl,
   createApiClient,
@@ -9,7 +9,9 @@ import {
   setApiToken,
   unwrapApiData,
 } from '../api/client'
+import { resolveFloatingLyricPair } from '../features/player/FloatingLyricsSurface'
 import { usePlayerStore } from '../features/player/playerStore'
+import { parseRichLyrics } from '../lib/lyrics'
 import {
   checkDesktopUpdate,
   dispatchDesktopMediaAction,
@@ -18,7 +20,10 @@ import {
   getDesktopOfflineCacheSummary,
   getDesktopPrefs,
   subscribeDesktopFilesDropped,
+  subscribeDesktopLyricsLock,
   subscribeDesktopMediaActions,
+  subscribeDesktopWindowMode,
+  syncDesktopLyricsOverlay,
   syncDesktopMediaMetadata,
 } from './bridge'
 import { useDesktopOfflineStore } from './offlineStore'
@@ -54,6 +59,7 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
 
   const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
   const activeProfileId = useDesktopOfflineStore((s) => s.activeProfileId)
+  const desktopLyricsOpen = useDesktopOfflineStore((s) => s.desktopLyricsOpen)
 
   const currentTrack =
     currentIndex >= 0 && currentIndex < tracks.length
@@ -146,6 +152,21 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
       } else {
         cleanups.push(unlistenDrop)
       }
+
+      const unlistenWinMode = await subscribeDesktopWindowMode((mode) => {
+        useDesktopOfflineStore
+          .getState()
+          .setMiniModeState(mode.mini_mode, mode.playlist_expanded)
+      })
+      if (disposed) unlistenWinMode()
+      else cleanups.push(unlistenWinMode)
+
+      const unlistenLyricsLock = await subscribeDesktopLyricsLock((locked) => {
+        const cur = useDesktopOfflineStore.getState()
+        cur.setDesktopLyricsState(cur.desktopLyricsOpen, locked)
+      })
+      if (disposed) unlistenLyricsLock()
+      else cleanups.push(unlistenLyricsLock)
 
       // 启动后静默检查一次更新（绝不弹窗打断听歌，仅在发现新版本时亮起侧栏/设置温和红点）
       try {
@@ -258,6 +279,64 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
           : (currentTrack?.durationSeconds ?? null),
     })
   }, [currentTrack, durationSeconds, isPlaying, positionBucket])
+
+  // 4. 独立桌面悬浮歌词窗开启时，实时同步当前主/副歌词行
+  const currentSongId = currentTrack?.id ?? null
+  const { data: overlayLyricsData } = useQuery({
+    queryKey: ['song-lyrics', currentSongId],
+    queryFn: async () => {
+      if (currentSongId == null) return null
+      const api = createApiClient()
+      const resp = await api.GET('/api/library/songs/{id}/lyrics', {
+        params: { path: { id: currentSongId } },
+      })
+      return unwrapApiData(resp)
+    },
+    enabled: isTauriDesktop() && desktopLyricsOpen && currentSongId != null,
+    staleTime: 60_000,
+  })
+
+  const overlayLines = useMemo(
+    () => parseRichLyrics(overlayLyricsData?.raw ?? ''),
+    [overlayLyricsData?.raw],
+  )
+  const overlayPair = useMemo(
+    () =>
+      resolveFloatingLyricPair(
+        overlayLines,
+        overlayLyricsData?.raw,
+        positionSeconds,
+        currentTrack?.title,
+        currentTrack?.artist,
+      ),
+    [
+      currentTrack?.artist,
+      currentTrack?.title,
+      overlayLines,
+      overlayLyricsData?.raw,
+      positionSeconds,
+    ],
+  )
+
+  useEffect(() => {
+    if (!isTauriDesktop() || !desktopLyricsOpen) return
+    void syncDesktopLyricsOverlay({
+      title: currentTrack?.title ?? null,
+      artist: currentTrack?.artist ?? null,
+      primary_line: overlayPair.primary,
+      secondary_line: overlayPair.secondary,
+      synced: overlayPair.synced,
+      is_playing: isPlaying,
+    })
+  }, [
+    currentTrack?.artist,
+    currentTrack?.title,
+    desktopLyricsOpen,
+    isPlaying,
+    overlayPair.primary,
+    overlayPair.secondary,
+    overlayPair.synced,
+  ])
 
   return null
 }

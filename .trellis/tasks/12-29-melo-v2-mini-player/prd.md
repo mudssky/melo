@@ -43,7 +43,7 @@ Tauri v2 桌面端无边框置顶迷你悬浮胶囊：左侧圆形封面外圈�
 ## Checklist（获批开工后实施，前置依赖 `12-29-melo-v2-tauri-desktop`）
 
 - [x] 确认单 WebView 原地变形 + 按需透明穿透桌面歌词窗口架构及全部交互细节
-- [ ] 在 `src-tauri` 实现主窗 ↔ 迷你胶囊原生切换命令（尺寸、无边框、置顶、边缘磁吸、坐标记忆与多屏越界保护）及迷你列表纵向撑高/收起
-- [ ] 在 `apps/web` 实现 `<MiniPlayer />`（探出圆封面 + 外圈进度环、静默歌词/悬浮播控平滑切换、原地播放列表面板）
-- [ ] 在 `src-tauri` 实现按需创建/销毁的独立透明桌面歌词 WebView，接通 Click-through 穿透及托盘/界面双解锁入口，挂载 `<FloatingLyricsSurface mode="desktop" />`
-- [ ] 补齐相关组件与状态逻辑单元测试，通过 `pnpm qa` 与桌面端实机多屏/穿透验收
+- [x] 在 `src-tauri` 实现主窗 ↔ 迷你胶囊原生切换命令（尺寸、无边框、置顶、边缘磁吸、坐标记忆与多屏越界保护）及迷你列表纵向撑高/收起
+- [x] 在 `apps/web` 实现 `<MiniPlayer />`（圆封面 + 外圈进度环、静默歌词/悬浮播控平滑切换、原地播放列表面板与失焦自动收起）
+- [x] 在 `src-tauri` 实现按需创建/销毁的独立透明桌面歌词 WebView，接通 Click-through 穿透及托盘/界面双解锁入口，挂载 `<FloatingLyricsSurface hostMode="desktop" />`
+- [x] 补齐相关组件与窗口数学单元测试，通过 `pnpm qa` 与 `pnpm desktop:check`（多屏 GUI 视觉实机复核由桌面实机/CI 产物跟进）

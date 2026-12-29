@@ -247,12 +247,120 @@ export const commands = {
 	 * - `Result<bool, String>`：触发更新返回 `Ok(true)`，无更新返回 `Ok(false)`
 	 */
 	desktopInstallUpdate: (mirrorPrefix: string | null, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("desktop_install_update", { mirrorPrefix }, options),
+	/**
+	 * 读取桌面主窗迷你态与独立桌面歌词窗口当前状态快照。
+	 * 
+	 * # 参数
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `DesktopWindowStateSnapshot`：当前窗口状态
+	 */
+	desktopWindowState: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_window_state", undefined, options),
+	/**
+	 * 将主窗口单 WebView 原地切换为 `340×68` 无边框置顶迷你胶囊。
+	 * 
+	 * # 参数
+	 * - `app`：Tauri 应用句柄
+	 * - `prefs`：偏好状态容器
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopWindowStateSnapshot, String>`：切换后的状态
+	 */
+	desktopEnterMiniMode: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_enter_mini_mode", undefined, options),
+	/**
+	 * 从迷你胶囊一键还原完整主窗口。
+	 * 
+	 * # 参数
+	 * - `app`：Tauri 应用句柄
+	 * - `prefs`：偏好状态容器
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopWindowStateSnapshot, String>`：还原后的状态
+	 */
+	desktopExitMiniMode: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_exit_mini_mode", undefined, options),
+	/**
+	 * 迷你模式下原地向下撑高（`340×360`）或收起（`340×68`）播放列表。
+	 * 
+	 * # 参数
+	 * - `expanded`：是否展开播放列表
+	 * - `app`：Tauri 应用句柄
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
+	 */
+	desktopSetMiniPlaylistExpanded: (expanded: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_set_mini_playlist_expanded", { expanded }, options),
+	/**
+	 * 迷你胶囊拖拽结束后触发边缘磁吸对齐并持久化坐标。
+	 * 
+	 * # 参数
+	 * - `app`：Tauri 应用句柄
+	 * - `prefs`：偏好状态容器
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<WindowPosition, String>`：对齐后的最终坐标
+	 */
+	desktopSnapMiniWindow: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPosition>("desktop_snap_mini_window", undefined, options),
+	/**
+	 * 按需打开或关闭独立透明桌面悬浮歌词 WebView 窗口（关闭即销毁释放内存）。
+	 * 
+	 * # 参数
+	 * - `open`：是否开启
+	 * - `app`：Tauri 应用句柄
+	 * - `prefs`：偏好状态容器
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
+	 */
+	desktopSetDesktopLyricsOpen: (open: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_set_desktop_lyrics_open", { open }, options),
+	/**
+	 * 切换独立桌面悬浮歌词窗口的鼠标穿透锁定状态（Click-through）。
+	 * 
+	 * # 参数
+	 * - `locked`：是否锁定穿透
+	 * - `app`：Tauri 应用句柄
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
+	 */
+	desktopSetDesktopLyricsLocked: (locked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_set_desktop_lyrics_locked", { locked }, options),
+	/**
+	 * 由主窗口向独立桌面歌词窗口广播实时歌词行与播放状态。
+	 * 
+	 * # 参数
+	 * - `payload`：当前实时歌词快照
+	 * - `app`：Tauri 应用句柄
+	 * 
+	 * # 返回值
+	 * - `Result<(), String>`：广播结果
+	 */
+	desktopSyncLyricsOverlay: (payload: DesktopLyricsSyncEvent_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_sync_lyrics_overlay", { payload }, options),
+	/**
+	 * 从桌面歌词窗口等次级视图向主窗口派发播控动作（播停/切歌）。
+	 * 
+	 * # 参数
+	 * - `action`：目标播控动作
+	 * - `app`：Tauri 应用句柄
+	 * 
+	 * # 返回值
+	 * - `Result<(), String>`：派发结果
+	 */
+	desktopEmitMediaAction: (action: DesktopMediaAction, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_emit_media_action", { action }, options),
 };
 
 /** Events */
 export const events = {
 	desktopFilesDroppedEvent: makeEvent<DesktopFilesDroppedEvent, DesktopFilesDroppedEvent>("desktop-files-dropped-event"),
+	desktopLyricsLockEvent: makeEvent<DesktopLyricsLockEvent, DesktopLyricsLockEvent>("desktop-lyrics-lock-event"),
+	desktopLyricsSyncEvent: makeEvent<DesktopLyricsSyncEvent_Serialize, DesktopLyricsSyncEvent_Deserialize>("desktop-lyrics-sync-event"),
 	desktopMediaActionEvent: makeEvent<DesktopMediaActionEvent, DesktopMediaActionEvent>("desktop-media-action-event"),
+	desktopWindowModeEvent: makeEvent<DesktopWindowModeEvent, DesktopWindowModeEvent>("desktop-window-mode-event"),
 };
 
 /** Built-in Tauri events */
@@ -364,10 +472,51 @@ export type DesktopFilesDroppedEvent = {
 	paths: string[],
 };
 
+/**  独立桌面悬浮歌词窗口的鼠标穿透锁定状态变化事件（主窗/托盘/歌词窗三端同步）。 */
+export type DesktopLyricsLockEvent = {
+	/**  `true` 表示开启鼠标穿透锁定；`false` 表示解锁可拖拽调节。 */
+	locked: boolean,
+};
+
+/**  独立桌面悬浮歌词窗口的实时歌词快照同步事件。 */
+export type DesktopLyricsSyncEvent = DesktopLyricsSyncEvent_Serialize | DesktopLyricsSyncEvent_Deserialize;
+
+/**  独立桌面悬浮歌词窗口的实时歌词快照同步事件。 */
+export type DesktopLyricsSyncEvent_Deserialize = {
+	/**  当前曲目标题。 */
+	title?: string | null,
+	/**  当前艺人名。 */
+	artist?: string | null,
+	/**  主高亮歌词行。 */
+	primary_line: string,
+	/**  下一句预览行（双行模式用）。 */
+	secondary_line?: string | null,
+	/**  是否命中时间轴同步歌词。 */
+	synced: boolean,
+	/**  是否播放中。 */
+	is_playing: boolean,
+};
+
+/**  独立桌面悬浮歌词窗口的实时歌词快照同步事件。 */
+export type DesktopLyricsSyncEvent_Serialize = {
+	/**  当前曲目标题。 */
+	title: string | null,
+	/**  当前艺人名。 */
+	artist: string | null,
+	/**  主高亮歌词行。 */
+	primary_line: string,
+	/**  下一句预览行（双行模式用）。 */
+	secondary_line: string | null,
+	/**  是否命中时间轴同步歌词。 */
+	synced: boolean,
+	/**  是否播放中。 */
+	is_playing: boolean,
+};
+
 /**  系统托盘、全局媒体键与 OS 媒体控制统一映射后的播控动作。 */
 export type DesktopMediaAction = "play_pause" | "play" | "pause" | "next" | "previous" | "stop";
 
-/**  桌面端播控事件（来源：系统托盘菜单 / 全局媒体快捷键 / OS 媒体控制中心）。 */
+/**  桌面端播控事件（来源：系统托盘菜单 / 全局媒体快捷键 / OS 媒体控制中心 / 桌面歌词窗）。 */
 export type DesktopMediaActionEvent = {
 	/**  目标播控动作。 */
 	action: DesktopMediaAction,
@@ -386,6 +535,12 @@ export type DesktopPrefs_Deserialize = {
 	active_profile_id?: string | null,
 	/**  已保存的远端 Melo 服务端 Profile 列表。 */
 	remote_profiles?: RemoteServerProfile_Deserialize[],
+	/**  进入迷你模式前记忆的主窗口尺寸与坐标。 */
+	main_bounds?: WindowBounds | null,
+	/**  上一次迷你胶囊窗口的屏幕坐标。 */
+	mini_position?: WindowPosition | null,
+	/**  上一次独立桌面悬浮歌词窗口的屏幕坐标。 */
+	lyrics_position?: WindowPosition | null,
 };
 
 /**  桌面端壳体持久化偏好。 */
@@ -398,6 +553,12 @@ export type DesktopPrefs_Serialize = {
 	active_profile_id: string | null,
 	/**  已保存的远端 Melo 服务端 Profile 列表。 */
 	remote_profiles: RemoteServerProfile_Serialize[],
+	/**  进入迷你模式前记忆的主窗口尺寸与坐标。 */
+	main_bounds: WindowBounds | null,
+	/**  上一次迷你胶囊窗口的屏幕坐标。 */
+	mini_position: WindowPosition | null,
+	/**  上一次独立桌面悬浮歌词窗口的屏幕坐标。 */
+	lyrics_position: WindowPosition | null,
 };
 
 /**  返回给前端的桌面端更新检查结果。 */
@@ -433,6 +594,26 @@ export type DesktopUpdateInfo_Serialize = {
 	pub_date: string | null,
 	/**  是否已配置有效的 Ed25519 更新公钥（未配置时提示仅展示占位，不打断正常使用）。 */
 	configured: boolean,
+};
+
+/**  主窗口 ↔ 迷你胶囊模式切换事件（驱动单 WebView 原地切换 `<MiniPlayer />` 与主界面）。 */
+export type DesktopWindowModeEvent = {
+	/**  当前是否处于迷你胶囊模式。 */
+	mini_mode: boolean,
+	/**  迷你模式下当前是否展开播放列表。 */
+	playlist_expanded: boolean,
+};
+
+/**  暴露给前端的桌面窗口模式与桌面歌词状态快照。 */
+export type DesktopWindowStateSnapshot = {
+	/**  主窗口当前是否处于迷你胶囊形态。 */
+	mini_mode: boolean,
+	/**  迷你模式下是否展开了原地播放列表。 */
+	mini_playlist_expanded: boolean,
+	/**  独立桌面悬浮歌词窗口是否已创建打开。 */
+	desktop_lyrics_open: boolean,
+	/**  独立桌面悬浮歌词是否处于鼠标穿透锁定态。 */
+	desktop_lyrics_locked: boolean,
 };
 
 /**  前端同步至 OS 媒体中心的当前曲目与播放状态。 */
@@ -705,6 +886,20 @@ export type RemoteServerProfile_Serialize = {
 	cache_format: OfflineCacheFormat,
 	/**  自动边听边缓存池（Auto LRU）字节上限；固定离线区不受此上限淘汰。 */
 	max_auto_cache_bytes: number,
+};
+
+/**  桌面主窗口几何信息快照（尺寸 + 坐标）。 */
+export type WindowBounds = {
+	x: number,
+	y: number,
+	width: number,
+	height: number,
+};
+
+/**  桌面窗口坐标快照（逻辑/物理屏幕位置，用于多屏安全恢复）。 */
+export type WindowPosition = {
+	x: number,
+	y: number,
 };
 
 /* Tauri Specta runtime */

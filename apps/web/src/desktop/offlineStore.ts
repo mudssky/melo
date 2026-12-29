@@ -14,6 +14,14 @@ export interface DesktopOfflineState {
   pendingPlayEventsCount: number
   /** 启动静默检查发现的新版本信息（无更新或未配置时为 `null`）。 */
   availableUpdate: DesktopUpdateInfo | null
+  /** 主窗口当前是否处于单 WebView 迷你胶囊模式。 */
+  miniMode: boolean
+  /** 迷你模式下是否原地展开了播放列表。 */
+  miniPlaylistExpanded: boolean
+  /** 独立透明桌面悬浮歌词窗口是否开启。 */
+  desktopLyricsOpen: boolean
+  /** 独立透明桌面悬浮歌词是否处于鼠标穿透锁定态。 */
+  desktopLyricsLocked: boolean
 
   setConnectionContext: (ctx: {
     connectionMode: ConnectionMode
@@ -23,6 +31,8 @@ export interface DesktopOfflineState {
   setOfflineMode: (offline: boolean) => void
   setPendingPlayEventsCount: (count: number) => void
   setAvailableUpdate: (info: DesktopUpdateInfo | null) => void
+  setMiniModeState: (miniMode: boolean, playlistExpanded?: boolean) => void
+  setDesktopLyricsState: (open: boolean, locked?: boolean) => void
 }
 
 /**
@@ -37,6 +47,10 @@ export const useDesktopOfflineStore = create<DesktopOfflineState>((set) => ({
   offlineMode: false,
   pendingPlayEventsCount: 0,
   availableUpdate: null,
+  miniMode: false,
+  miniPlaylistExpanded: false,
+  desktopLyricsOpen: false,
+  desktopLyricsLocked: false,
 
   setConnectionContext: (ctx) =>
     set({
@@ -49,6 +63,22 @@ export const useDesktopOfflineStore = create<DesktopOfflineState>((set) => ({
   setPendingPlayEventsCount: (count) =>
     set({ pendingPlayEventsCount: Math.max(0, count) }),
   setAvailableUpdate: (info) => set({ availableUpdate: info }),
+  setMiniModeState: (miniMode, playlistExpanded) =>
+    set((prev) => ({
+      miniMode,
+      miniPlaylistExpanded:
+        playlistExpanded !== undefined
+          ? playlistExpanded
+          : miniMode
+            ? prev.miniPlaylistExpanded
+            : false,
+    })),
+  setDesktopLyricsState: (open, locked) =>
+    set((prev) => ({
+      desktopLyricsOpen: open,
+      desktopLyricsLocked:
+        locked !== undefined ? locked : open ? prev.desktopLyricsLocked : false,
+    })),
 }))
 
 /**

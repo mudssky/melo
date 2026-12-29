@@ -10,6 +10,7 @@ pub mod offline_cache;
 pub mod shortcuts;
 pub mod tray;
 pub mod updater;
+pub mod window_mode;
 
 #[cfg(test)]
 mod tests;
@@ -19,9 +20,13 @@ use tauri_specta::{Builder as SpectaBuilder, Event, collect_commands, collect_ev
 
 use crate::config::DesktopPrefsState;
 use crate::daemon::{DaemonState, start_daemon_sidecar, stop_daemon_sidecar};
-use crate::events::{DesktopFilesDroppedEvent, DesktopMediaActionEvent};
+use crate::events::{
+    DesktopFilesDroppedEvent, DesktopLyricsLockEvent, DesktopLyricsSyncEvent,
+    DesktopMediaActionEvent, DesktopWindowModeEvent,
+};
 use crate::media_controls::OsMediaControlsState;
 use crate::offline_cache::OfflineCacheManager;
+use crate::window_mode::DesktopWindowState;
 
 /// 构造 `tauri-specta` 强类型命令与事件注册器（运行期与 TypeScript 绑定导出共用同一真源）。
 ///
@@ -54,10 +59,22 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_offline_flush_play_events,
             commands::desktop_check_update,
             commands::desktop_install_update,
+            commands::desktop_window_state,
+            commands::desktop_enter_mini_mode,
+            commands::desktop_exit_mini_mode,
+            commands::desktop_set_mini_playlist_expanded,
+            commands::desktop_snap_mini_window,
+            commands::desktop_set_desktop_lyrics_open,
+            commands::desktop_set_desktop_lyrics_locked,
+            commands::desktop_sync_lyrics_overlay,
+            commands::desktop_emit_media_action,
         ])
         .events(collect_events![
             DesktopMediaActionEvent,
             DesktopFilesDroppedEvent,
+            DesktopWindowModeEvent,
+            DesktopLyricsSyncEvent,
+            DesktopLyricsLockEvent,
         ])
 }
 
@@ -76,6 +93,7 @@ pub fn run() {
     let prefs_state = DesktopPrefsState::load_default();
     let media_controls_state = OsMediaControlsState::new();
     let offline_cache_state = OfflineCacheManager::new_default();
+    let window_state = DesktopWindowState::new();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -86,6 +104,7 @@ pub fn run() {
         .manage(prefs_state)
         .manage(media_controls_state)
         .manage(offline_cache_state)
+        .manage(window_state)
         .invoke_handler(specta_builder.invoke_handler())
         .setup(move |app| {
             specta_builder

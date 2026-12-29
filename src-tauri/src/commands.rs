@@ -4,15 +4,24 @@ use std::path::PathBuf;
 
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_specta::Event;
 
-use crate::config::{ConnectionMode, DesktopPrefs, DesktopPrefsState, RemoteServerProfile};
+use crate::config::{
+    ConnectionMode, DesktopPrefs, DesktopPrefsState, RemoteServerProfile, WindowPosition,
+};
 use crate::daemon::{DaemonSidecarStatus, DaemonState};
+use crate::events::{DesktopLyricsSyncEvent, DesktopMediaAction, DesktopMediaActionEvent};
 use crate::media_controls::{MediaMetadataPayload, OsMediaControlsState};
 use crate::offline_cache::{
     CacheTrackRequest, OfflineCacheManager, OfflineCacheSummary, OfflineFlushResult,
     OfflinePlayEvent, OfflineTrackEntry,
 };
 use crate::updater::{DesktopUpdateInfo, check_desktop_update, install_desktop_update};
+use crate::window_mode::{
+    DesktopWindowState, DesktopWindowStateSnapshot, enter_mini_mode, exit_mini_mode,
+    set_desktop_lyrics_locked, set_desktop_lyrics_open, set_mini_playlist_expanded,
+    snap_mini_window,
+};
 
 /// 返回当前本机 daemon sidecar 的 base URL（供前端本地模式直连）。
 ///
@@ -381,4 +390,161 @@ pub async fn desktop_install_update(
     app: AppHandle,
 ) -> Result<bool, String> {
     install_desktop_update(&app, mirror_prefix.as_deref()).await
+}
+
+/// 读取桌面主窗迷你态与独立桌面歌词窗口当前状态快照。
+///
+/// # 参数
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `DesktopWindowStateSnapshot`：当前窗口状态
+#[tauri::command]
+pub fn desktop_window_state(
+    window_state: State<'_, DesktopWindowState>,
+) -> DesktopWindowStateSnapshot {
+    window_state.snapshot()
+}
+
+/// 将主窗口单 WebView 原地切换为 `340×68` 无边框置顶迷你胶囊。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopWindowStateSnapshot, String>`：切换后的状态
+#[tauri::command]
+pub fn desktop_enter_mini_mode(
+    app: AppHandle,
+    prefs: State<'_, DesktopPrefsState>,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<DesktopWindowStateSnapshot, String> {
+    enter_mini_mode(&app, prefs.inner(), window_state.inner())
+}
+
+/// 从迷你胶囊一键还原完整主窗口。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopWindowStateSnapshot, String>`：还原后的状态
+#[tauri::command]
+pub fn desktop_exit_mini_mode(
+    app: AppHandle,
+    prefs: State<'_, DesktopPrefsState>,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<DesktopWindowStateSnapshot, String> {
+    exit_mini_mode(&app, prefs.inner(), window_state.inner())
+}
+
+/// 迷你模式下原地向下撑高（`340×360`）或收起（`340×68`）播放列表。
+///
+/// # 参数
+/// - `expanded`：是否展开播放列表
+/// - `app`：Tauri 应用句柄
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
+#[tauri::command]
+pub fn desktop_set_mini_playlist_expanded(
+    expanded: bool,
+    app: AppHandle,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<DesktopWindowStateSnapshot, String> {
+    set_mini_playlist_expanded(&app, window_state.inner(), expanded)
+}
+
+/// 迷你胶囊拖拽结束后触发边缘磁吸对齐并持久化坐标。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<WindowPosition, String>`：对齐后的最终坐标
+#[tauri::command]
+pub fn desktop_snap_mini_window(
+    app: AppHandle,
+    prefs: State<'_, DesktopPrefsState>,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<WindowPosition, String> {
+    snap_mini_window(&app, prefs.inner(), window_state.inner())
+}
+
+/// 按需打开或关闭独立透明桌面悬浮歌词 WebView 窗口（关闭即销毁释放内存）。
+///
+/// # 参数
+/// - `open`：是否开启
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
+#[tauri::command]
+pub fn desktop_set_desktop_lyrics_open(
+    open: bool,
+    app: AppHandle,
+    prefs: State<'_, DesktopPrefsState>,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<DesktopWindowStateSnapshot, String> {
+    set_desktop_lyrics_open(&app, prefs.inner(), window_state.inner(), open)
+}
+
+/// 切换独立桌面悬浮歌词窗口的鼠标穿透锁定状态（Click-through）。
+///
+/// # 参数
+/// - `locked`：是否锁定穿透
+/// - `app`：Tauri 应用句柄
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
+#[tauri::command]
+pub fn desktop_set_desktop_lyrics_locked(
+    locked: bool,
+    app: AppHandle,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<DesktopWindowStateSnapshot, String> {
+    set_desktop_lyrics_locked(&app, window_state.inner(), locked)
+}
+
+/// 由主窗口向独立桌面歌词窗口广播实时歌词行与播放状态。
+///
+/// # 参数
+/// - `payload`：当前实时歌词快照
+/// - `app`：Tauri 应用句柄
+///
+/// # 返回值
+/// - `Result<(), String>`：广播结果
+#[tauri::command]
+pub fn desktop_sync_lyrics_overlay(
+    payload: DesktopLyricsSyncEvent,
+    app: AppHandle,
+) -> Result<(), String> {
+    payload
+        .emit(&app)
+        .map_err(|err| format!("emit lyrics sync event failed: {err}"))
+}
+
+/// 从桌面歌词窗口等次级视图向主窗口派发播控动作（播停/切歌）。
+///
+/// # 参数
+/// - `action`：目标播控动作
+/// - `app`：Tauri 应用句柄
+///
+/// # 返回值
+/// - `Result<(), String>`：派发结果
+#[tauri::command]
+pub fn desktop_emit_media_action(action: DesktopMediaAction, app: AppHandle) -> Result<(), String> {
+    DesktopMediaActionEvent { action }
+        .emit(&app)
+        .map_err(|err| format!("emit media action failed: {err}"))
 }

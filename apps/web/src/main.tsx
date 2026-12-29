@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { DesktopLyricsWindow } from './features/player/DesktopLyricsWindow'
 import './styles/tokens.css'
 
 const queryClient = new QueryClient({
@@ -13,13 +14,19 @@ const queryClient = new QueryClient({
   },
 })
 
+const windowKind = new URLSearchParams(window.location.search).get('window')
+
 const rootEl = document.getElementById('root')
 if (rootEl) {
   createRoot(rootEl).render(
     <StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <App />
-      </QueryClientProvider>
+      {windowKind === 'desktop-lyrics' ? (
+        <DesktopLyricsWindow />
+      ) : (
+        <QueryClientProvider client={queryClient}>
+          <App />
+        </QueryClientProvider>
+      )}
     </StrictMode>,
   )
 }
