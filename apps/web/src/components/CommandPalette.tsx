@@ -13,12 +13,7 @@ import { SKIN_PRESETS, useSkinStore } from '../features/theme/skinStore'
 import { useAnimatedPresence } from './MotionPrimitives'
 
 export type NavSection =
-  | 'library'
-  | 'favorites'
-  | 'albums'
-  | 'playlists'
-  | 'plugins'
-  | 'audio'
+  'library' | 'favorites' | 'albums' | 'playlists' | 'plugins' | 'audio'
 
 interface CommandPaletteProps {
   open: boolean

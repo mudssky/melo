@@ -13,11 +13,7 @@
  */
 
 export type PluginCapability =
-  | 'source'
-  | 'lyrics'
-  | 'metadata'
-  | 'scrobbler'
-  | 'playlist_import'
+  'source' | 'lyrics' | 'metadata' | 'scrobbler' | 'playlist_import'
 
 export interface PluginManifest {
   /** 插件唯一 ID，匹配 `[a-z0-9][a-z0-9_-]{0,63}` */

@@ -30,7 +30,8 @@
       "!**/patched-crates",
       "!**/dist",
       "!**/apps/web/dist",
-      "!**/apps/web/src/api/schema.d.ts"
+      "!**/apps/web/src/api/schema.d.ts",
+      "!**/*.md"
     ]
   },
   "formatter": {
@@ -54,7 +55,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true
+      "preset": "recommended"
     }
   },
   "javascript": {

@@ -2,10 +2,7 @@ import { create } from 'zustand'
 
 /** 沉浸播放页内置皮肤 ID（后续支持平滑扩展新皮肤）。 */
 export type PlayerSkinId =
-  | 'classic-vinyl'
-  | 'album-aurora'
-  | 'lyric-cinema'
-  | 'retro-tape'
+  'classic-vinyl' | 'album-aurora' | 'lyric-cinema' | 'retro-tape'
 
 /** 播放页封面取色背景基调。 */
 export type PlayerBgTone = 'light' | 'dark'
