@@ -26,6 +26,8 @@ impl MetadataReader for SelectiveFaultReader {
             title: name.to_string(),
             artist: Some("Test Artist".to_string()),
             album: Some("Test Album".to_string()),
+            album_artist: None,
+            year: None,
             track_no: None,
             disc_no: None,
             duration_seconds: Some(180.0),
@@ -160,4 +162,44 @@ async fn incremental_scan_skips_unchanged_isolates_errors_and_prunes_deleted() {
             .await
             .unwrap()
     );
+}
+
+#[tokio::test]
+async fn missing_submount_and_non_audio_root_do_not_prune() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("library");
+    let child = root.join("disk");
+    std::fs::create_dir_all(&child).unwrap();
+    let settings = Settings::for_test(tmp.path().join("db"));
+    DatabaseBootstrap::new(&settings).init().await.unwrap();
+    let service = LibraryService::new(settings, Arc::new(SelectiveFaultReader));
+    for name in [
+        "disk/a.mp3",
+        "b.mp3",
+        "c.mp3",
+        ".x.melo-tmp-abc.mp3",
+        ".melo-import-x.mp3",
+    ] {
+        std::fs::write(root.join(name), b"x").unwrap();
+    }
+    let manager = LibraryScanManager::new();
+    let scan = || {
+        manager.run_scan_and_wait(
+            service.clone(),
+            None,
+            vec![root.clone()],
+            ScanOptions::default(),
+        )
+    };
+    assert_eq!(scan().await.unwrap().added_count, 3);
+    std::fs::remove_file(child.join("a.mp3")).unwrap();
+    let lost = scan().await.unwrap();
+    assert_eq!(lost.pruned_count, 0);
+    assert!(!lost.warnings.is_empty());
+    for name in ["b.mp3", "c.mp3"] {
+        std::fs::remove_file(root.join(name)).unwrap();
+    }
+    std::fs::write(root.join("readme.txt"), b"unmounted").unwrap();
+    assert_eq!(scan().await.unwrap().pruned_count, 0);
+    assert_eq!(service.list_songs().await.unwrap().len(), 3);
 }

@@ -1,4 +1,10 @@
-use std::sync::Arc;
+use std::hash::{Hash, Hasher};
+use std::path::Path;
+use std::sync::{Arc, LazyLock};
+
+// 固定数量的分片锁，不随曲库规模增长；同一路径的扫描提交和标签替换必须串行。
+static PATH_LOCKS: LazyLock<[Arc<tokio::sync::Mutex<()>>; 256]> =
+    LazyLock::new(|| std::array::from_fn(|_| Arc::new(tokio::sync::Mutex::new(()))));
 
 use crate::core::config::settings::Settings;
 use crate::core::error::{MeloError, MeloResult};
@@ -10,7 +16,7 @@ use crate::domain::library::lyrics::provider::fetch_from_enabled_providers;
 use crate::domain::library::lyrics::{
     plain_lyrics_from_raw, resolve_timed_lines, timed_lines_to_json,
 };
-use crate::domain::library::metadata::{LyricsSourceKind, MetadataReader, NullMetadataReader};
+use crate::domain::library::metadata::{MetadataReader, NullMetadataReader};
 use crate::domain::library::repository::{
     ArtworkRefRecord, LibraryRepository, SongRecord, TrackContentRecord,
 };
@@ -32,6 +38,7 @@ pub struct SongLyricsView {
 /// 媒体库服务，负责目录扫描与数据查询。
 #[derive(Clone)]
 pub struct LibraryService {
+    scanner: super::scanner::LibraryScanManager,
     settings: Settings,
     reader: Arc<dyn MetadataReader>,
     repository: LibraryRepository,
@@ -42,6 +49,35 @@ pub struct LibraryService {
 }
 
 impl LibraryService {
+    /// 锁住同一文件的索引提交及原子写回。
+    pub(crate) async fn lock_path(
+        &self,
+        path: &Path,
+    ) -> MeloResult<tokio::sync::OwnedMutexGuard<()>> {
+        let canonical = tokio::fs::canonicalize(path)
+            .await
+            .map_err(|_| MeloError::AudioFileMissing)?;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        canonical.hash(&mut hasher);
+        Ok(PATH_LOCKS[hasher.finish() as usize % PATH_LOCKS.len()]
+            .clone()
+            .lock_owned()
+            .await)
+    }
+
+    /// 校验全局、声明式与数据库中的只读根。允许尚未创建的导入目录，但不得向上穿越。
+    pub async fn check_writable(&self, path: &Path) -> MeloResult<()> {
+        if self.settings.library.read_only
+            || path
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+            || self.repository.is_path_under_read_only_root(path).await?
+        {
+            return Err(MeloError::LibraryReadOnly);
+        }
+        Ok(())
+    }
+
     /// 创建新的媒体库服务。
     ///
     /// # 参数
@@ -54,11 +90,17 @@ impl LibraryService {
         let repository = LibraryRepository::new(settings.clone());
         Self {
             settings,
+            scanner: Default::default(),
             reader,
             repository,
             events: None,
             plugins: None,
         }
+    }
+
+    /// 所有扫描入口共享同一任务槽。
+    pub fn scanner(&self) -> &super::scanner::LibraryScanManager {
+        &self.scanner
     }
 
     /// 挂载领域事件总线，使关键写操作可广播。
@@ -172,31 +214,35 @@ impl LibraryService {
     /// # 返回值
     /// - `MeloResult<()>`：扫描结果
     pub async fn scan_paths(&self, roots: &[std::path::PathBuf]) -> MeloResult<()> {
-        let _ = &self.settings;
-
+        // 兼容显式文件列表；目录扫描复用后台扫描器的完整性检查，不做隐式清理。
+        let mut directories = Vec::new();
         for root in roots {
-            let mut queued_count = 0usize;
-            for entry in walkdir::WalkDir::new(root)
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|entry| entry.file_type().is_file())
-            {
-                let path = entry.path();
-                if !crate::domain::open::formats::is_supported_audio_path(path) {
-                    continue;
+            if root.is_file() {
+                if crate::domain::open::formats::is_supported_audio_path(root)
+                    && !super::assets::is_staging(root)
+                {
+                    self.ensure_song_id_for_path(root).await?;
                 }
-
-                self.ensure_song_id_for_path(path).await?;
-                queued_count += 1;
+            } else {
+                directories.push(root.clone());
             }
-
-            // 按 root 广播扫描完成，便于订阅方按来源刷新。
-            self.publish(LibraryEvent::ScanCompleted {
-                queued_count,
-                source_label: root.to_string_lossy().into_owned(),
-            });
         }
-
+        if !directories.is_empty() {
+            let result = self
+                .scanner
+                .run_scan_and_wait(
+                    self.clone(),
+                    None,
+                    directories,
+                    super::scanner::ScanOptions {
+                        mode: super::scanner::ScanMode::Full,
+                        prune_missing: false,
+                        concurrency: self.settings.library.scan_concurrency,
+                    },
+                )
+                .await?;
+            result.ensure_success()?;
+        }
         Ok(())
     }
 
@@ -235,35 +281,31 @@ impl LibraryService {
     /// # 返回值
     /// - `MeloResult<i64>`：对应歌曲 ID
     pub async fn ensure_song_id_for_path(&self, path: &std::path::Path) -> MeloResult<i64> {
+        let _guard = self.lock_path(path).await?;
+        self.reindex_locked(path).await
+    }
+
+    async fn reindex_locked(&self, path: &Path) -> MeloResult<i64> {
         let path_buf = path.to_path_buf();
         let reader = Arc::clone(&self.reader);
-        let mut metadata = tokio::task::spawn_blocking(move || reader.read(&path_buf))
-            .await
-            .map_err(|err| {
-                MeloError::Message(format!("metadata reader task join failed: {err}"))
-            })??;
-
-        let mut lyrics_source_path = None;
-        if let Some(resolved_lyrics) =
-            crate::domain::library::assets::resolve_lyrics(path, &metadata)
-        {
-            metadata.lyrics = Some(resolved_lyrics.text);
-            metadata.lyrics_source_kind = resolved_lyrics.source_kind;
-            metadata.lyrics_format = Some(resolved_lyrics.format);
-            lyrics_source_path = resolved_lyrics.source_path;
-        } else {
-            metadata.lyrics = None;
-            metadata.lyrics_source_kind = LyricsSourceKind::None;
-            metadata.lyrics_format = None;
-        }
-
-        let cover_path = crate::domain::library::assets::find_cover(path);
+        let (metadata, lyrics, cover, fingerprint) = tokio::task::spawn_blocking(move || {
+            crate::domain::library::assets::safe_file(&path_buf)?;
+            let fingerprint = LibraryRepository::file_stats(&path_buf)?;
+            let (metadata, lyrics, cover) =
+                super::scanner::read_assets(reader.as_ref(), &path_buf)?;
+            Ok::<_, MeloError>((metadata, lyrics, cover, fingerprint))
+        })
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))??;
+        let pool = crate::core::db::connection::connect(&self.settings).await?;
         self.repository
-            .upsert_song(
+            .upsert_song_with_fingerprint(
+                &pool,
                 path,
                 &metadata,
-                lyrics_source_path.as_deref(),
-                cover_path.as_deref(),
+                lyrics.as_deref(),
+                cover.as_deref(),
+                fingerprint,
             )
             .await
     }
@@ -329,7 +371,7 @@ impl LibraryService {
             .repository
             .track_content(song_id)
             .await?
-            .ok_or_else(|| MeloError::Message(format!("未找到歌曲: {song_id}")))?;
+            .ok_or(MeloError::SongNotFound(song_id))?;
         self.build_track_content_snapshot(record).await
     }
 
@@ -345,7 +387,7 @@ impl LibraryService {
             .repository
             .track_content(song_id)
             .await?
-            .ok_or_else(|| MeloError::Message(format!("song_not_found:{song_id}")))?;
+            .ok_or(MeloError::SongNotFound(song_id))?;
 
         let has_local = record
             .lyrics
@@ -417,7 +459,7 @@ impl LibraryService {
             .repository
             .track_content(song_id)
             .await?
-            .ok_or_else(|| MeloError::Message(format!("未找到歌曲: {song_id}")))?;
+            .ok_or(MeloError::SongNotFound(song_id))?;
         self.ensure_song_id_for_path(std::path::Path::new(&record.path))
             .await?;
         self.track_content(song_id).await
@@ -440,26 +482,20 @@ impl LibraryService {
             .repository
             .track_content(song_id)
             .await?
-            .ok_or_else(|| MeloError::Message(format!("song_not_found:{song_id}")))?;
+            .ok_or(MeloError::SongNotFound(song_id))?;
         let path = std::path::PathBuf::from(&record.path);
-        let read_only = self.settings.library.read_only
-            || self.repository.is_path_under_read_only_root(&path).await?;
-        let patch_owned = patch.clone();
-        let path_for_write = path.clone();
-
-        let verified = tokio::task::spawn_blocking(move || {
-            crate::domain::library::tag_writer::write_embedded_tags_atomic(
-                &path_for_write,
-                &patch_owned,
-                read_only,
-            )
+        let guard = self.lock_path(&path).await?;
+        self.check_writable(&path).await?;
+        let patch = patch.clone();
+        let target = path.clone();
+        // 即使 HTTP 请求被取消，阻塞线程也必须持锁到替换完成。
+        let (verified, _guard) = tokio::task::spawn_blocking(move || {
+            let metadata = super::tag_writer::write_embedded_tags_atomic(&target, &patch, false)?;
+            Ok::<_, MeloError>((metadata, guard))
         })
         .await
         .map_err(|err| MeloError::Message(format!("tag_write_join_failed: {err}")))??;
-
-        self.repository
-            .upsert_song(&path, &verified, None, None)
-            .await?;
+        self.reindex_locked(&path).await?;
         self.publish(LibraryEvent::SongUpdated { song_id });
         Ok(verified)
     }

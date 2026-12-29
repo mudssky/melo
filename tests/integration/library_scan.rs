@@ -141,3 +141,53 @@ async fn track_content_reports_embedded_artwork_without_sidecar_cover() {
         Some("封面来自音频元数据")
     );
 }
+
+#[tokio::test]
+async fn concurrent_patches_preserve_both_fields_sidecar_and_read_only() {
+    use melo::domain::library::tag_writer::EmbeddedTagPatch;
+    let temp = tempdir().unwrap();
+    let song = temp.path().join("fixture.mp3");
+    prepare_tagged_fixture(&song).unwrap();
+    std::fs::write(song.with_extension("lrc"), "sidecar").unwrap();
+    let settings = Settings::for_test(temp.path().join("library.db"));
+    DatabaseBootstrap::new(&settings).init().await.unwrap();
+    let service = LibraryService::with_lofty(settings);
+    let id = service.ensure_song_id_for_path(&song).await.unwrap();
+    let title = EmbeddedTagPatch {
+        title: Some("title A".into()),
+        ..Default::default()
+    };
+    let artist = EmbeddedTagPatch {
+        artist: Some("artist B".into()),
+        ..Default::default()
+    };
+    let (a, b) = tokio::join!(
+        service.update_embedded_tags(id, &title),
+        service.update_embedded_tags(id, &artist)
+    );
+    a.unwrap();
+    b.unwrap();
+    let row = service
+        .repository()
+        .track_content(id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.title, "title A");
+    assert_eq!(row.artist.as_deref(), Some("artist B"));
+    assert_eq!(row.lyrics.as_deref(), Some("sidecar"));
+    let before = std::fs::read(&song).unwrap();
+    let path = temp.path().to_str().unwrap();
+    service
+        .repository()
+        .upsert_library_root(path, None, true, true, false)
+        .await
+        .unwrap();
+    service
+        .repository()
+        .register_library_root_if_absent(path)
+        .await
+        .unwrap();
+    assert!(service.update_embedded_tags(id, &title).await.is_err());
+    assert_eq!(before, std::fs::read(song).unwrap());
+}

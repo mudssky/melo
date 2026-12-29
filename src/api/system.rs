@@ -309,7 +309,7 @@ fn list_child_directories(dir: &Path) -> Vec<FsBrowseEntry> {
             continue;
         };
         let path = entry.path();
-        let is_dir = file_type.is_dir() || (file_type.is_symlink() && path.is_dir());
+        let is_dir = file_type.is_dir();
         if !is_dir {
             continue;
         }
@@ -336,7 +336,9 @@ fn directory_has_audio_hint(dir: &Path) -> bool {
     };
     for entry in read_dir.take(32).flatten() {
         let path = entry.path();
-        if path.is_file() && crate::domain::open::formats::is_supported_audio_path(&path) {
+        if entry.file_type().is_ok_and(|t| t.is_file())
+            && crate::domain::open::formats::is_supported_audio_path(&path)
+        {
             return true;
         }
     }

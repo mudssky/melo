@@ -7,6 +7,7 @@ use crate::core::config::settings::Settings;
 use crate::core::db::connection::connect;
 use crate::core::db::traits::PlaylistStore;
 use crate::core::error::{MeloError, MeloResult};
+use crate::core::model::player::QueueItem;
 
 /// 静态歌单摘要。
 #[derive(Debug, Clone)]
@@ -96,9 +97,13 @@ impl PlaylistRepository {
     /// 向静态歌单添加歌曲。
     pub async fn add_songs(&self, name: &str, song_ids: &[i64]) -> MeloResult<()> {
         let pool = connect(&self.settings).await?;
+        let mut tx = pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|e| MeloError::Message(e.to_string()))?;
         let row = sqlx::query("SELECT id, kind FROM playlists WHERE name = ? LIMIT 1")
             .bind(name)
-            .fetch_optional(&pool)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?
             .ok_or_else(|| MeloError::Message(format!("未找到歌单: {name}")))?;
@@ -113,32 +118,7 @@ impl PlaylistRepository {
             return Err(MeloError::Message("playlist_is_smart".to_string()));
         }
 
-        let current_count = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM playlist_entries WHERE playlist_id = ?",
-        )
-        .bind(playlist_id)
-        .fetch_one(&pool)
-        .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
-
-        let now = crate::core::db::now_text();
-        let mut tx = pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        for (offset, song_id) in song_ids.iter().enumerate() {
-            sqlx::query(
-                "INSERT INTO playlist_entries (playlist_id, song_id, position, added_at)
-                 VALUES (?, ?, ?, ?)",
-            )
-            .bind(playlist_id)
-            .bind(*song_id)
-            .bind(current_count + offset as i64)
-            .bind(&now)
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        }
+        Self::append_entries(&mut tx, playlist_id, song_ids).await?;
         tx.commit()
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
@@ -357,6 +337,90 @@ impl PlaylistRepository {
             .map_err(|err| MeloError::Message(err.to_string()))
     }
 
+    /// 在同一写事务里取下一位置，避免并发附加和级联删除后的位置冲突。
+    async fn append_entries(
+        conn: &mut sqlx::SqliteConnection,
+        playlist_id: i64,
+        song_ids: &[i64],
+    ) -> MeloResult<()> {
+        let mut position = sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(MAX(position)+1,0) FROM playlist_entries WHERE playlist_id = ?",
+        )
+        .bind(playlist_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| MeloError::Message(e.to_string()))?;
+        let now = crate::core::db::now_text();
+        for chunk in song_ids.chunks(200) {
+            let mut query = QueryBuilder::<sqlx::Sqlite>::new(
+                "INSERT INTO playlist_entries (playlist_id,song_id,position,added_at) ",
+            );
+            query.push_values(chunk, |mut row, id| {
+                row.push_bind(playlist_id)
+                    .push_bind(*id)
+                    .push_bind(position)
+                    .push_bind(&now);
+                position += 1;
+            });
+            query
+                .build()
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| MeloError::Message(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// 只追加仍属于临时歌单的任务结果，禁止触及已转成静态的歌单。
+    pub(crate) async fn append_ephemeral(
+        &self,
+        playlist_id: i64,
+        song_ids: &[i64],
+    ) -> MeloResult<()> {
+        let pool = connect(&self.settings).await?;
+        let mut tx = pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(|e| MeloError::Message(e.to_string()))?;
+        let result =
+            sqlx::query("UPDATE playlists SET updated_at = ? WHERE id = ? AND kind = 'ephemeral'")
+                .bind(crate::core::db::now_text())
+                .bind(playlist_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| MeloError::Message(e.to_string()))?;
+        if result.rows_affected() != 1 {
+            return Err(MeloError::Message("playlist_not_found".into()));
+        }
+        Self::append_entries(&mut tx, playlist_id, song_ids).await?;
+        tx.commit()
+            .await
+            .map_err(|e| MeloError::Message(e.to_string()))
+    }
+
+    /// 从歌单成员直接生成有序队列，不经过带歌词的预览模型。
+    pub(crate) async fn queue_items(&self, name: &str) -> MeloResult<Vec<QueueItem>> {
+        let pool = connect(&self.settings).await?;
+        let rows = sqlx::query_as::<_, (i64, String, String, Option<f64>)>(
+            "SELECT s.id, s.path, s.title, s.duration_seconds FROM playlists p
+             JOIN playlist_entries e ON e.playlist_id=p.id JOIN songs s ON s.id=e.song_id
+             WHERE p.name=? ORDER BY e.position, e.id",
+        )
+        .bind(name)
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| MeloError::Message(e.to_string()))?;
+        Ok(rows
+            .into_iter()
+            .map(|(song_id, path, title, duration_seconds)| QueueItem {
+                song_id,
+                path,
+                title,
+                duration_seconds,
+            })
+            .collect())
+    }
+
     /// 复用或创建临时歌单，并在单个事务中重建其成员关系。
     pub async fn upsert_ephemeral(
         &self,
@@ -428,20 +492,7 @@ impl PlaylistRepository {
             .last_insert_rowid()
         };
 
-        for (position, song_id) in song_ids.iter().enumerate() {
-            sqlx::query(
-                "INSERT INTO playlist_entries (playlist_id, song_id, position, added_at)
-                 VALUES (?, ?, ?, ?)",
-            )
-            .bind(playlist_id)
-            .bind(*song_id)
-            .bind(position as i64)
-            .bind(&now)
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        }
-
+        Self::append_entries(&mut tx, playlist_id, song_ids).await?;
         tx.commit()
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
@@ -604,20 +655,7 @@ impl PlaylistRepository {
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
-        for (position, song_id) in song_ids.iter().enumerate() {
-            sqlx::query(
-                "INSERT INTO playlist_entries (playlist_id, song_id, position, added_at)
-                 VALUES (?, ?, ?, ?)",
-            )
-            .bind(playlist_id)
-            .bind(*song_id)
-            .bind(position as i64)
-            .bind(&now)
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        }
-
+        Self::append_entries(&mut tx, playlist_id, song_ids).await?;
         tx.commit()
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;

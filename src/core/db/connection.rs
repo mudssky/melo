@@ -1,5 +1,9 @@
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Duration;
+use tokio::runtime::{Handle, Id};
+use tokio::sync::OnceCell;
 
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
@@ -22,7 +26,11 @@ pub fn database_url(settings: &Settings) -> String {
     format!("sqlite://{path}?mode=rwc")
 }
 
-/// 打开可读写 `sqlx::SqlitePool`（启用外键与 15s `busy_timeout`；WAL 模式在 bootstrap 阶段持久化开启）。
+type PoolCell = OnceCell<DbPool>;
+type PoolKey = (Id, PathBuf);
+static POOLS: LazyLock<Mutex<HashMap<PoolKey, Weak<PoolCell>>>> = LazyLock::new(Mutex::default);
+
+/// 在同一 runtime 内按数据库路径共享可读写 `sqlx::SqlitePool`（启用外键与 15s `busy_timeout`；WAL 模式在 bootstrap 阶段持久化开启）。
 ///
 /// # 参数
 /// - `settings`：全局配置
@@ -30,7 +38,37 @@ pub fn database_url(settings: &Settings) -> String {
 /// # 返回值
 /// - `MeloResult<DbPool>`：异步 SQLite 连接池
 pub async fn connect(settings: &Settings) -> MeloResult<DbPool> {
-    connect_path(settings.database.path.as_std_path()).await
+    let path = std::path::absolute(settings.database.path.as_std_path())
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+    let key = (Handle::current().id(), path.clone());
+    // 锁仅保护索引；同库的首次并发连接交给 OnceCell，数据库操作不持有全局锁。
+    let cell = {
+        let mut pools = POOLS.lock().unwrap_or_else(|e| e.into_inner());
+        pools.retain(|_, weak| weak.strong_count() > 0);
+        let entry = pools.entry(key).or_default();
+        match entry.upgrade() {
+            Some(cell) if !cell.get().is_some_and(DbPool::is_closed) => cell,
+            _ => {
+                let cell = Arc::new(PoolCell::new());
+                *entry = Arc::downgrade(&cell);
+                cell
+            }
+        }
+    };
+    let pool = cell
+        .get_or_try_init(|| async {
+            let pool = connect_path(&path).await?;
+            // 由所属 runtime 保活；显式 close 或 runtime 停止时释放，静态索引不持有连接。
+            let owner = Arc::clone(&cell);
+            let closed = pool.close_event();
+            tokio::spawn(async move {
+                closed.await;
+                drop(owner);
+            });
+            Ok::<_, MeloError>(pool)
+        })
+        .await?;
+    Ok(pool.clone())
 }
 
 /// 按给定文件路径打开可读写 SQLite 连接池。

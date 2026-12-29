@@ -12,6 +12,7 @@ use tempfile::tempdir;
 ///
 /// 在 CI 或无该目录的环境中自动跳过；绝不修改 `/mnt/data/MusicLibrary` 内任何原文件。
 #[tokio::test]
+#[ignore = "真实曲库仅允许显式手动验收"]
 async fn real_music_library_readonly_scan_and_temp_copy_tag_writeback() {
     let real_root = Path::new("/mnt/data/MusicLibrary");
     if !real_root.is_dir() {

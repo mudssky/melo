@@ -207,3 +207,24 @@ async fn stream_rejects_path_traversal_in_stored_path() {
     assert_eq!(err.code, 1403);
     assert_eq!(err.msg, "stream_path_traversal");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stream_refuses_replaced_symlink() {
+    let (harness, app, id) = scan_song_fixture(b"fixture").await;
+    let song = harness.root.path().join("music/stream-demo.mp3");
+    let other = harness.root.path().join("other.txt");
+    std::fs::write(&other, b"unrelated").unwrap();
+    std::fs::remove_file(&song).unwrap();
+    std::os::unix::fs::symlink(other, song).unwrap();
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/songs/{id}/stream"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}

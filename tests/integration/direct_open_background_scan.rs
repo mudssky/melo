@@ -32,6 +32,8 @@ impl MetadataReader for SlowReader {
             title: path.file_stem().unwrap().to_string_lossy().to_string(),
             artist: Some("Aimer".to_string()),
             album: Some("Singles".to_string()),
+            album_artist: None,
+            year: None,
             track_no: None,
             disc_no: None,
             duration_seconds: Some(180.0),

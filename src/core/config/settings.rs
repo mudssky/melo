@@ -655,6 +655,13 @@ impl Settings {
             .extract()
             .map_err(|err| MeloError::Message(err.to_string()))?;
 
+        if let Some(path) = &settings.library.covers.path {
+            let absolute = paths::resolve_from_config_dir(&config_path, path.as_std_path());
+            settings.library.covers.path = Some(
+                Utf8PathBuf::from_path_buf(absolute)
+                    .map_err(|_| MeloError::Message("cover path must be utf-8".into()))?,
+            );
+        }
         let resolved_db = std::env::var("MELO_DB_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(|_| {

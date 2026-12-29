@@ -27,6 +27,8 @@ async fn library_repository_updates_existing_song_and_playlist_entries() {
         title: "Blue Bird".to_string(),
         artist: Some("Ikimono-gakari".to_string()),
         album: Some("Blue Bird".to_string()),
+        album_artist: None,
+        year: None,
         track_no: Some(1),
         disc_no: Some(1),
         duration_seconds: Some(212.0),

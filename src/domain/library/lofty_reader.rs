@@ -51,7 +51,9 @@ impl MetadataReader for LoftyMetadataReader {
     /// # 返回值
     /// - `MeloResult<SongMetadata>`：解析后的歌曲元数据
     fn read(&self, path: &std::path::Path) -> MeloResult<SongMetadata> {
-        let tagged_file = Probe::open(path)
+        let file = crate::domain::library::assets::safe_file(path)?;
+        let tagged_file = Probe::new(std::io::BufReader::new(file))
+            .guess_file_type()
             .map_err(|err| MeloError::Message(err.to_string()))?
             .read()
             .map_err(|err| MeloError::Message(err.to_string()))?;
@@ -84,6 +86,12 @@ impl MetadataReader for LoftyMetadataReader {
             title,
             artist: tag.and_then(|tag| tag.artist().map(|value| value.to_string())),
             album: tag.and_then(|tag| tag.album().map(|value| value.to_string())),
+            album_artist: tag
+                .and_then(|tag| tag.get_string(ItemKey::AlbumArtist))
+                .map(str::to_owned),
+            year: tag
+                .and_then(|tag| tag.date())
+                .map(|date| i32::from(date.year)),
             track_no: tag.and_then(|tag| tag.track()),
             disc_no: tag.and_then(|tag| tag.disk()),
             duration_seconds: {

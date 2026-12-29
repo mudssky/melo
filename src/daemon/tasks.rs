@@ -95,14 +95,14 @@ impl RuntimeTaskStore {
     /// # 返回值
     /// - 无
     fn clear_if_current(&self, task_id: &str) {
-        let should_clear = self
-            .snapshot_tx
-            .borrow()
-            .as_ref()
-            .is_some_and(|snapshot| snapshot.task_id == task_id);
-        if should_clear {
-            self.snapshot_tx.send_replace(None);
-        }
+        self.snapshot_tx.send_if_modified(|slot| {
+            if slot.as_ref().is_some_and(|s| s.task_id == task_id) {
+                *slot = None;
+                true
+            } else {
+                false
+            }
+        });
     }
 }
 
@@ -209,7 +209,14 @@ impl RuntimeTaskHandle {
             .lock()
             .expect("运行时任务快照锁不应在正常流程中中毒");
         updater(&mut snapshot);
-        self.store.snapshot_tx.send_replace(Some(snapshot.clone()));
+        self.store.snapshot_tx.send_if_modified(|slot| {
+            if slot.as_ref().is_some_and(|s| s.task_id == snapshot.task_id) {
+                *slot = Some(snapshot.clone());
+                true
+            } else {
+                false
+            }
+        });
     }
 
     /// 为当前任务安排延时清理。

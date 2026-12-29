@@ -48,6 +48,10 @@ pub struct SongMetadata {
     pub artist: Option<String>,
     /// 专辑名。
     pub album: Option<String>,
+    /// 专辑艺术家（合辑可与单曲艺术家不同）。
+    pub album_artist: Option<String>,
+    /// 发行年份。
+    pub year: Option<i32>,
     /// 曲目序号。
     pub track_no: Option<u32>,
     /// 碟片序号。

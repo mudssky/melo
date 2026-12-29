@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Notify;
+use tokio::sync::oneshot;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ use crate::core::error::{MeloError, MeloResult};
 use crate::daemon::tasks::RuntimeTaskStore;
 use crate::domain::events::LibraryEvent;
 use crate::domain::library::metadata::{LyricsSourceKind, MetadataReader};
-use crate::domain::library::repository::{LibraryRepository, RootScanStatsUpdate};
+use crate::domain::library::repository::{FileStats, LibraryRepository, RootScanStatsUpdate};
 use crate::domain::library::service::LibraryService;
 
 #[cfg(test)]
@@ -28,7 +28,7 @@ const MAX_RECORDED_SCAN_ERRORS: usize = 100;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ScanMode {
-    /// 增量扫描：按 `(file_size, file_mtime)` 跳过未变更文件。
+    /// 增量扫描：按音频与附属资源复合指纹跳过未变更文件。
     #[default]
     Incremental,
     /// 全量重扫：忽略文件指纹缓存，强制重新解析所有音频元数据与封面/歌词。
@@ -108,6 +108,28 @@ pub struct ScanOptions {
     pub concurrency: usize,
 }
 
+impl ScanProgressSnapshot {
+    /// 旧同步接口必须向调用方报告中断和错误，而不能返回局部结果冒充成功。
+    pub(crate) fn ensure_success(&self) -> MeloResult<()> {
+        if self.status == ScanJobStatus::Cancelled {
+            return Err(MeloError::Message("scan_cancelled".into()));
+        }
+        if self.status != ScanJobStatus::Completed
+            || self.error_count > 0
+            || !self.warnings.is_empty()
+        {
+            return Err(MeloError::Message(
+                self.warnings
+                    .first()
+                    .cloned()
+                    .or_else(|| self.errors.first().map(|e| e.error.clone()))
+                    .unwrap_or_else(|| "scan_failed".into()),
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl Default for ScanOptions {
     fn default() -> Self {
         Self {
@@ -122,8 +144,7 @@ impl Default for ScanOptions {
 struct DiscoveredAudioFile {
     path: PathBuf,
     path_text: String,
-    file_size: i64,
-    file_mtime: i64,
+    stats: FileStats,
 }
 
 /// 根目录预检与发现结果。
@@ -140,6 +161,7 @@ enum RootDiscovery {
 struct ReadTrackOutcome {
     path: PathBuf,
     is_new: bool,
+    fingerprint: FileStats,
     result: MeloResult<(
         crate::domain::library::metadata::SongMetadata,
         Option<String>,
@@ -151,13 +173,13 @@ struct ReadTrackOutcome {
 #[derive(Clone)]
 pub struct LibraryScanManager {
     inner: Arc<Mutex<ScanManagerState>>,
-    done_notify: Arc<Notify>,
 }
 
 struct ScanManagerState {
     running: bool,
     cancel_flag: Option<Arc<AtomicBool>>,
     latest: Option<ScanProgressSnapshot>,
+    completion: Option<tokio::sync::watch::Receiver<bool>>,
 }
 
 impl Default for LibraryScanManager {
@@ -180,8 +202,8 @@ impl LibraryScanManager {
                 running: false,
                 cancel_flag: None,
                 latest: None,
+                completion: None,
             })),
-            done_notify: Arc::new(Notify::new()),
         }
     }
 
@@ -193,10 +215,7 @@ impl LibraryScanManager {
     /// # 返回值
     /// - `bool`：正在扫描时返回 `true`
     pub fn is_running(&self) -> bool {
-        self.inner
-            .lock()
-            .expect("scan manager mutex poisoned")
-            .running
+        self.inner.lock().unwrap_or_else(|p| p.into_inner()).running
     }
 
     /// 返回当前或最近一次扫描任务的快照。
@@ -209,7 +228,7 @@ impl LibraryScanManager {
     pub fn snapshot(&self) -> Option<ScanProgressSnapshot> {
         self.inner
             .lock()
-            .expect("scan manager mutex poisoned")
+            .unwrap_or_else(|p| p.into_inner())
             .latest
             .clone()
     }
@@ -222,7 +241,7 @@ impl LibraryScanManager {
     /// # 返回值
     /// - `bool`：存在运行中任务并成功下发取消信号时返回 `true`
     pub fn cancel(&self) -> bool {
-        let guard = self.inner.lock().expect("scan manager mutex poisoned");
+        let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         if guard.running
             && let Some(flag) = &guard.cancel_flag
         {
@@ -240,16 +259,16 @@ impl LibraryScanManager {
     /// # 返回值
     /// - 无
     pub async fn cancel_and_wait(&self, timeout: Duration) {
-        if !self.cancel() {
-            return;
-        }
-        let deadline = Instant::now() + timeout;
-        while self.is_running() {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                break;
-            }
-            let _ = tokio::time::timeout(remaining, self.done_notify.notified()).await;
+        let mut completion = {
+            let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(flag) = &guard.cancel_flag else {
+                return;
+            };
+            flag.store(true, Ordering::Release);
+            guard.completion.clone()
+        };
+        if let Some(rx) = &mut completion {
+            let _ = tokio::time::timeout(timeout, rx.changed()).await;
         }
     }
 
@@ -272,10 +291,22 @@ impl LibraryScanManager {
         roots: Vec<PathBuf>,
         options: ScanOptions,
     ) -> MeloResult<ScanProgressSnapshot> {
+        self.start(library, runtime_tasks, roots, options, None)
+    }
+
+    fn start(
+        &self,
+        library: LibraryService,
+        runtime_tasks: Option<Arc<RuntimeTaskStore>>,
+        roots: Vec<PathBuf>,
+        options: ScanOptions,
+        result_tx: Option<oneshot::Sender<ScanProgressSnapshot>>,
+    ) -> MeloResult<ScanProgressSnapshot> {
         if roots.is_empty() {
             return Err(MeloError::Message("scan_roots_empty".to_string()));
         }
 
+        let (done_tx, done_rx) = tokio::sync::watch::channel(false);
         let job_id = Uuid::new_v4().to_string();
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let root_labels: Vec<String> = roots
@@ -303,12 +334,13 @@ impl LibraryScanManager {
         };
 
         {
-            let mut guard = self.inner.lock().expect("scan manager mutex poisoned");
+            let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
             if guard.running {
                 return Err(MeloError::Message(
                     "library_scan_already_running".to_string(),
                 ));
             }
+            guard.completion = Some(done_rx);
             guard.running = true;
             guard.cancel_flag = Some(Arc::clone(&cancel_flag));
             guard.latest = Some(initial.clone());
@@ -339,11 +371,15 @@ impl LibraryScanManager {
             }
 
             {
-                let mut guard = manager.inner.lock().expect("scan manager mutex poisoned");
+                let mut guard = manager.inner.lock().unwrap_or_else(|p| p.into_inner());
                 guard.running = false;
                 guard.cancel_flag = None;
+                guard.completion = None;
+                if let (Some(tx), Some(snap)) = (result_tx, guard.latest.as_ref()) {
+                    let _ = tx.send(snap.clone());
+                }
+                done_tx.send_replace(true);
             }
-            manager.done_notify.notify_waiters();
         });
 
         Ok(initial)
@@ -366,17 +402,15 @@ impl LibraryScanManager {
         roots: Vec<PathBuf>,
         options: ScanOptions,
     ) -> MeloResult<ScanProgressSnapshot> {
-        let _ = self.start_background_scan(library, runtime_tasks, roots, options)?;
-        while self.is_running() {
-            self.done_notify.notified().await;
-        }
-        self.snapshot()
-            .ok_or_else(|| MeloError::Message("scan_snapshot_missing".to_string()))
+        let (tx, rx) = oneshot::channel();
+        self.start(library, runtime_tasks, roots, options, Some(tx))?;
+        rx.await
+            .map_err(|_| MeloError::Message("scan_snapshot_missing".to_string()))
     }
 
     /// 原地原子更新当前快照。
     fn update_snapshot(&self, updater: impl FnOnce(&mut ScanProgressSnapshot)) {
-        let mut guard = self.inner.lock().expect("scan manager mutex poisoned");
+        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(snap) = guard.latest.as_mut() {
             updater(snap);
         }
@@ -398,88 +432,92 @@ fn discover_root_files(root: &Path, cancel_flag: &AtomicBool) -> RootDiscovery {
         ));
     }
 
-    let mut has_any_entry = false;
-    match std::fs::read_dir(root) {
-        Ok(mut iter) => {
-            if iter.next().is_some() {
-                has_any_entry = true;
-            }
-        }
-        Err(err) => {
-            return RootDiscovery::Unavailable(format!(
-                "root_unreadable_prune_skipped: {}: {err}",
-                root.display()
-            ));
-        }
-    }
-    if !has_any_entry {
-        return RootDiscovery::EmptyDirectory;
-    }
-
+    let incomplete =
+        || RootDiscovery::Unavailable(format!("root_incomplete_prune_skipped: {}", root.display()));
     let mut files = Vec::new();
-    for entry in walkdir::WalkDir::new(root)
+    // 任何路径未能完整枚举都不能证明缺失，包括挂载子树或权限错误。
+    for result in walkdir::WalkDir::new(root)
         .follow_links(false)
-        .into_iter()
-        .filter_map(Result::ok)
+        .follow_root_links(false)
     {
         if cancel_flag.load(Ordering::Relaxed) {
             break;
+        }
+        let Ok(entry) = result else {
+            return incomplete();
+        };
+        if entry.file_type().is_symlink() {
+            if entry.depth() == 0 {
+                return incomplete();
+            }
+            continue;
         }
         if !entry.file_type().is_file() {
             continue;
         }
         let path = entry.path();
-        if !crate::domain::open::formats::is_supported_audio_path(path) {
+        if !crate::domain::open::formats::is_supported_audio_path(path)
+            || crate::domain::library::assets::is_staging(path)
+        {
             continue;
         }
-        let Ok(meta) = entry.metadata() else {
-            continue;
+        let Some(path_text) = path.to_str() else {
+            return incomplete();
         };
-        let file_size = i64::try_from(meta.len()).unwrap_or(0);
-        let file_mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or_default();
+        let Ok(stats) = LibraryRepository::file_stats(path) else {
+            return incomplete();
+        };
         files.push(DiscoveredAudioFile {
             path: path.to_path_buf(),
-            path_text: path.to_string_lossy().into_owned(),
-            file_size,
-            file_mtime,
+            path_text: path_text.to_owned(),
+            stats,
         });
     }
 
-    RootDiscovery::Files(files)
+    if files.is_empty() {
+        RootDiscovery::EmptyDirectory
+    } else {
+        RootDiscovery::Files(files)
+    }
 }
 
 /// 在阻塞线程池中读取单首歌曲的音频标签、歌词与封面路径（互不影响，异常由调用方隔离记录）。
+pub(super) fn read_assets(
+    reader: &dyn MetadataReader,
+    path: &Path,
+) -> MeloResult<(
+    crate::domain::library::metadata::SongMetadata,
+    Option<String>,
+    Option<PathBuf>,
+)> {
+    let mut metadata = reader.read(path)?;
+    let mut lyrics_source_path = None;
+    if let Some(resolved_lyrics) = crate::domain::library::assets::resolve_lyrics(path, &metadata) {
+        metadata.lyrics = Some(resolved_lyrics.text);
+        metadata.lyrics_source_kind = resolved_lyrics.source_kind;
+        metadata.lyrics_format = Some(resolved_lyrics.format);
+        lyrics_source_path = resolved_lyrics.source_path;
+    } else {
+        metadata.lyrics = None;
+        metadata.lyrics_source_kind = LyricsSourceKind::None;
+        metadata.lyrics_format = None;
+    }
+    let cover_path = crate::domain::library::assets::find_cover(path);
+    Ok((metadata, lyrics_source_path, cover_path))
+}
+
 fn read_single_track(
     reader: Arc<dyn MetadataReader>,
     path: PathBuf,
     is_new: bool,
+    fingerprint: FileStats,
 ) -> ReadTrackOutcome {
-    let outcome = (|| {
-        let mut metadata = reader.read(&path)?;
-        let mut lyrics_source_path = None;
-        if let Some(resolved_lyrics) =
-            crate::domain::library::assets::resolve_lyrics(&path, &metadata)
-        {
-            metadata.lyrics = Some(resolved_lyrics.text);
-            metadata.lyrics_source_kind = resolved_lyrics.source_kind;
-            metadata.lyrics_format = Some(resolved_lyrics.format);
-            lyrics_source_path = resolved_lyrics.source_path;
-        } else {
-            metadata.lyrics = None;
-            metadata.lyrics_source_kind = LyricsSourceKind::None;
-            metadata.lyrics_format = None;
-        }
-        let cover_path = crate::domain::library::assets::find_cover(&path);
-        Ok((metadata, lyrics_source_path, cover_path))
-    })();
+    let outcome = crate::domain::library::assets::safe_file(&path)
+        .and_then(|_| read_assets(reader.as_ref(), &path));
     ReadTrackOutcome {
         path,
         is_new,
+        fingerprint,
         result: outcome,
     }
 }
@@ -588,7 +626,7 @@ async fn execute_scan_job(
         });
 
         let mut seen_paths = HashSet::with_capacity(files.len());
-        let mut to_index: Vec<(PathBuf, bool)> = Vec::new();
+        let mut to_index: Vec<(PathBuf, bool, FileStats)> = Vec::new();
         let mut root_skipped = 0usize;
 
         for file in files {
@@ -596,16 +634,17 @@ async fn execute_scan_job(
             match existing_fps.get(&file.path_text) {
                 Some(fp)
                     if options.mode == ScanMode::Incremental
-                        && fp.file_size == file.file_size
-                        && fp.file_mtime == file.file_mtime =>
+                        && fp.file_size == file.stats.size
+                        && fp.file_mtime == file.stats.mtime
+                        && fp.scan_fingerprint == Some(file.stats.fingerprint) =>
                 {
                     root_skipped += 1;
                 }
                 Some(_) => {
-                    to_index.push((file.path, false));
+                    to_index.push((file.path, false, file.stats));
                 }
                 None => {
-                    to_index.push((file.path, true));
+                    to_index.push((file.path, true, file.stats));
                 }
             }
         }
@@ -629,18 +668,24 @@ async fn execute_scan_job(
 
         // 并发解析元数据，再串行复用单一 SQLite 连接池落库，避免 SQLite 锁争用同时打满 I/O。
         let mut read_stream = stream::iter(to_index)
-            .map(|(path, is_new)| {
+            .map(|(path, is_new, fingerprint)| {
                 let reader = Arc::clone(&reader);
                 let cancel = Arc::clone(cancel_flag);
                 async move {
                     if cancel.load(Ordering::Relaxed) {
                         return None;
                     }
+                    let target = path.clone();
                     let outcome = tokio::task::spawn_blocking(move || {
-                        read_single_track(reader, path, is_new)
+                        read_single_track(reader, target, is_new, fingerprint)
                     })
                     .await
-                    .ok()?;
+                    .unwrap_or_else(|e| ReadTrackOutcome {
+                        path,
+                        is_new,
+                        fingerprint,
+                        result: Err(MeloError::Message(format!("metadata_task_failed: {e}"))),
+                    });
                     Some(outcome)
                 }
             })
@@ -661,80 +706,48 @@ async fn execute_scan_job(
                 .and_then(|n| n.to_str())
                 .map(str::to_string);
 
-            match outcome.result {
-                Ok((metadata, lyrics_source_path, cover_path)) => {
-                    match repo
-                        .upsert_song_with_pool(
-                            &pool,
-                            &outcome.path,
-                            &metadata,
-                            lyrics_source_path.as_deref(),
-                            cover_path.as_deref(),
-                        )
-                        .await
-                    {
-                        Ok(_) => {
-                            if outcome.is_new {
-                                root_added += 1;
-                            } else {
-                                root_updated += 1;
-                            }
-                            total_processed += 1;
-                            manager.update_snapshot(|snap| {
-                                if outcome.is_new {
-                                    snap.added_count += 1;
-                                } else {
-                                    snap.updated_count += 1;
-                                }
-                                snap.processed_count += 1;
-                                snap.current_path = Some(path_display);
-                                snap.duration_ms = started.elapsed().as_millis() as u64;
-                            });
-                        }
-                        Err(err) => {
-                            root_errors += 1;
-                            total_processed += 1;
-                            let msg = err.to_string();
-                            if first_root_error.is_none() {
-                                first_root_error = Some(format!("{path_display}: {msg}"));
-                            }
-                            manager.update_snapshot(|snap| {
-                                snap.error_count += 1;
-                                snap.processed_count += 1;
-                                snap.current_path = Some(path_display.clone());
-                                if snap.errors.len() < MAX_RECORDED_SCAN_ERRORS {
-                                    snap.errors.push(ScanErrorItem {
-                                        path: path_display,
-                                        error: msg,
-                                    });
-                                }
-                                snap.duration_ms = started.elapsed().as_millis() as u64;
-                            });
-                        }
+            let result = async {
+                let (metadata, lyrics_source_path, cover_path) = outcome.result?;
+                let _guard = library.lock_path(&outcome.path).await?;
+                repo.upsert_song_with_fingerprint(
+                    &pool,
+                    &outcome.path,
+                    &metadata,
+                    lyrics_source_path.as_deref(),
+                    cover_path.as_deref(),
+                    outcome.fingerprint,
+                )
+                .await
+            }
+            .await;
+            total_processed += 1;
+            manager.update_snapshot(|snap| {
+                snap.processed_count += 1;
+                snap.current_path = Some(path_display.clone());
+                snap.duration_ms = started.elapsed().as_millis() as u64;
+                match result {
+                    Ok(_) if outcome.is_new => {
+                        root_added += 1;
+                        snap.added_count += 1;
                     }
-                }
-                Err(err) => {
-                    // 单曲容错：记录失败条目但绝不中断整库扫描。
-                    root_errors += 1;
-                    total_processed += 1;
-                    let msg = err.to_string();
-                    if first_root_error.is_none() {
-                        first_root_error = Some(format!("{path_display}: {msg}"));
+                    Ok(_) => {
+                        root_updated += 1;
+                        snap.updated_count += 1;
                     }
-                    manager.update_snapshot(|snap| {
+                    Err(err) => {
+                        root_errors += 1;
                         snap.error_count += 1;
-                        snap.processed_count += 1;
-                        snap.current_path = Some(path_display.clone());
+                        let msg = err.to_string();
+                        first_root_error.get_or_insert_with(|| format!("{path_display}: {msg}"));
                         if snap.errors.len() < MAX_RECORDED_SCAN_ERRORS {
                             snap.errors.push(ScanErrorItem {
                                 path: path_display,
                                 error: msg,
                             });
                         }
-                        snap.duration_ms = started.elapsed().as_millis() as u64;
-                    });
+                    }
                 }
-            }
+            });
 
             if let Some(handle) = &task_handle
                 && (total_processed == 1 || total_processed.is_multiple_of(25))
@@ -750,12 +763,35 @@ async fn execute_scan_job(
         // 失效文件清理（仅在未取消且通过掉盘预检时执行）。
         let mut root_pruned = 0usize;
         if options.prune_missing && !existing_fps.is_empty() {
-            let missing_ids: Vec<i64> = existing_fps
+            let missing: Vec<_> = existing_fps
                 .iter()
                 .filter(|(path, _)| !seen_paths.contains(*path))
-                .map(|(_, fp)| fp.song_id)
+                .map(|(path, fp)| (PathBuf::from(path), fp.song_id))
                 .collect();
-            if !missing_ids.is_empty() {
+            let missing_ids: Vec<_> = missing.iter().map(|(_, id)| *id).collect();
+            // 子挂载卸载后父目录仍可能存在，故要求同一目录中至少还有一首成功枚举的歌曲。
+            // 整个目录消失和大批缺失一律留待人工确认，不能让外键级联清掉历史记录。
+            let uncertain = if missing.is_empty() {
+                false
+            } else if missing.len() > existing_fps.len() / 2 {
+                true
+            } else {
+                tokio::task::spawn_blocking(move ||{
+                    let live_dirs:HashSet<_>=seen_paths.iter().filter_map(|p|Path::new(p).parent()).collect();
+                    missing.iter().any(|(path,_)|{
+                        path.parent().is_none_or(|p| !live_dirs.contains(p) || !p.is_dir())
+                        || !matches!(path.symlink_metadata(), Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+                    })
+                }).await.unwrap_or(true)
+            };
+            if !missing_ids.is_empty() && (uncertain || root_errors != 0) {
+                let warning = format!(
+                    "root_suspicious_prune_skipped: {norm_root} ({})",
+                    missing_ids.len()
+                );
+                manager.update_snapshot(|snap| snap.warnings.push(warning.clone()));
+                first_root_error.get_or_insert(warning);
+            } else if !missing_ids.is_empty() && !cancel_flag.load(Ordering::Acquire) {
                 let deleted = repo.delete_songs_by_ids(&missing_ids).await?;
                 root_pruned = deleted as usize;
                 manager.update_snapshot(|snap| {

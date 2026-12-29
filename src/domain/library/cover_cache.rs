@@ -1,4 +1,8 @@
+use std::collections::HashMap;
 use std::fs;
+use std::io::Write;
+use std::sync::{LazyLock, Mutex};
+
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -7,9 +11,30 @@ use sha1::{Digest, Sha1};
 use crate::core::config::paths;
 use crate::core::config::settings::Settings;
 use crate::core::error::{MeloError, MeloResult};
+use crate::domain::library::assets::read_asset;
 
 /// 缩略图最长边像素。
 const THUMB_MAX_EDGE: u32 = 256;
+const MAX_COVER_BYTES: u64 = 16 * 1024 * 1024;
+const MARKER: &str = ".melo-cover-cache-v1";
+static USAGE: LazyLock<Mutex<HashMap<PathBuf, u64>>> = LazyLock::new(Mutex::default);
+
+fn cache_error(err: std::io::Error) -> MeloError {
+    MeloError::Message(err.to_string())
+}
+
+// 目录下可能混有用户文件；只处理本程序生成的完整内容地址和缩略图名称。
+fn cache_hash(name: &str) -> Option<&str> {
+    let stem = name.strip_suffix("_thumb.webp").or_else(|| {
+        let (stem, ext) = name.rsplit_once('.')?;
+        matches!(ext, "jpg" | "png" | "webp" | "gif" | "bmp" | "bin").then_some(stem)
+    })?;
+    (stem.len() == 40
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+    .then_some(stem)
+}
 
 /// 写入缓存后的封面定位信息。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +78,7 @@ pub struct CoverCache {
     root: PathBuf,
     /// 体积上限。
     max_bytes: u64,
+    writable: bool,
 }
 
 impl CoverCache {
@@ -65,7 +91,11 @@ impl CoverCache {
     /// # 返回值
     /// - `Self`：缓存对象
     pub fn new(root: PathBuf, max_bytes: u64) -> Self {
-        Self { root, max_bytes }
+        Self {
+            root,
+            max_bytes,
+            writable: true,
+        }
     }
 
     /// 根据配置构造封面缓存。
@@ -81,12 +111,19 @@ impl CoverCache {
             .covers
             .path
             .as_ref()
-            .map(|path| path.as_std_path().to_path_buf())
+            // 自定义路径可能与其他资源共用，不能直接接管整个目录。
+            .map(|path| path.as_std_path().join("melo-covers-v1"))
             .unwrap_or_else(|| paths::default_covers_dir(settings.database.path.as_std_path()));
         Self {
             root,
             max_bytes: settings.library.covers.max_bytes,
+            writable: true,
         }
+    }
+
+    /// 路径落在只读保护区时仍可生成缩略图，但不落盘。
+    pub(crate) fn disable_writes(&mut self) {
+        self.writable = false;
     }
 
     /// 返回缓存根目录。
@@ -108,7 +145,86 @@ impl CoverCache {
     /// # 返回值
     /// - `MeloResult<()>`：创建结果
     pub fn ensure_dir(&self) -> MeloResult<()> {
-        fs::create_dir_all(&self.root).map_err(|err| MeloError::Message(err.to_string()))
+        self.validate_root()?;
+        fs::create_dir_all(&self.root).map_err(cache_error)?;
+        let marker = self.root.join(MARKER);
+        match fs::File::create_new(&marker) {
+            Ok(_) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && self.owned() => Ok(()),
+            Err(e) => Err(cache_error(e)),
+        }
+    }
+
+    fn validate_root(&self) -> MeloResult<()> {
+        if self
+            .root
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+        {
+            return Err(MeloError::Message("unsafe_cover_root".into()));
+        }
+        for parent in self
+            .root
+            .ancestors()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            match parent.symlink_metadata() {
+                Ok(metadata) if metadata.is_dir() => (),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                _ => return Err(MeloError::Message("unsafe_cover_root".into())),
+            }
+        }
+        Ok(())
+    }
+
+    fn owned(&self) -> bool {
+        self.writable
+            && self.validate_root().is_ok()
+            && self
+                .root
+                .join(MARKER)
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.is_file())
+    }
+
+    fn persist(&self, name: &str, bytes: &[u8]) -> MeloResult<()> {
+        if cache_hash(name).is_none() || bytes.len() as u64 > MAX_COVER_BYTES {
+            return Err(MeloError::Message("invalid_cover_cache_entry".into()));
+        }
+        if !self.writable {
+            return Ok(());
+        }
+        let dest = self.root.join(name);
+        if dest.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            return Ok(());
+        }
+        self.ensure_dir()?;
+        let mut tmp = tempfile::NamedTempFile::new_in(&self.root).map_err(cache_error)?;
+        tmp.write_all(bytes).map_err(cache_error)?;
+        if let Err(err) = tmp.persist_noclobber(&dest) {
+            if err.error.kind() == std::io::ErrorKind::AlreadyExists
+                && dest.symlink_metadata().is_ok_and(|meta| meta.is_file())
+            {
+                return Ok(());
+            }
+            return Err(cache_error(err.error));
+        }
+        // 冷启动或确实可能超限时才重扫；回收到 90% 后再累加，避免每写入一张都遍历全目录。
+        if self.max_bytes != 0 {
+            let rescan = {
+                let mut usage = USAGE.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(size) = usage.get_mut(&self.root) {
+                    *size = size.saturating_add(bytes.len() as u64);
+                    *size > self.max_bytes
+                } else {
+                    true
+                }
+            };
+            if rescan {
+                self.enforce_limit()?;
+            }
+        }
+        Ok(())
     }
 
     /// 将原始封面字节写入缓存（内容寻址，已存在则复用）。
@@ -119,24 +235,18 @@ impl CoverCache {
     ///
     /// # 返回值
     /// - `MeloResult<StoredCover>`：写入后的定位信息
-    pub fn store_bytes(&self, bytes: &[u8], mime_hint: Option<&str>) -> MeloResult<StoredCover> {
+    pub fn store_bytes(&self, bytes: &[u8], _mime_hint: Option<&str>) -> MeloResult<StoredCover> {
         if bytes.is_empty() {
             return Err(MeloError::Message("cover_bytes_empty".to_string()));
         }
-        self.ensure_dir()?;
-
         let hash = sha1_hex(bytes);
-        let mime = normalize_mime(mime_hint.or_else(|| sniff_mime(bytes)));
+        // 不可信音频可以声明任意 MIME。未知格式只记录为二进制，绝不作为活动文档返回。
+        let mime = sniff_mime(bytes)
+            .unwrap_or("application/octet-stream")
+            .to_owned();
         let ext = extension_for_mime(&mime);
         let relative_path = format!("{hash}.{ext}");
-        let abs_path = self.root.join(&relative_path);
-
-        if !abs_path.exists() {
-            fs::write(&abs_path, bytes).map_err(|err| MeloError::Message(err.to_string()))?;
-            // 新写入后按 mtime LRU 回收，避免无限膨胀。
-            self.enforce_limit()?;
-        }
-
+        self.persist(&relative_path, bytes)?;
         Ok(StoredCover {
             hash,
             relative_path,
@@ -166,19 +276,18 @@ impl CoverCache {
     pub fn read_full(
         &self,
         relative_path: &str,
-        mime_hint: Option<&str>,
+        _mime_hint: Option<&str>,
     ) -> MeloResult<CoverBytes> {
-        let abs = self.absolute_path(relative_path);
-        let bytes = fs::read(&abs).map_err(|err| MeloError::Message(err.to_string()))?;
-        let mime = normalize_mime(
-            mime_hint
-                .or_else(|| sniff_mime(&bytes))
-                .or_else(|| mime_from_extension(Path::new(relative_path))),
-        );
-        let hash = Path::new(relative_path)
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .map(str::to_string);
+        let hash = cache_hash(relative_path)
+            .ok_or_else(|| MeloError::Message("invalid_cover_cache_path".into()))?;
+        let bytes = read_asset(&self.absolute_path(relative_path), MAX_COVER_BYTES)?;
+        if sha1_hex(&bytes) != hash {
+            return Err(MeloError::Message("cover_cache_hash_mismatch".into()));
+        }
+        let mime = sniff_mime(&bytes)
+            .unwrap_or("application/octet-stream")
+            .to_owned();
+        let hash = Some(hash.to_owned());
         Ok(CoverBytes { bytes, mime, hash })
     }
 
@@ -195,27 +304,35 @@ impl CoverCache {
         hash: &str,
         full_relative_path: &str,
     ) -> MeloResult<CoverBytes> {
+        if cache_hash(full_relative_path) != Some(hash) {
+            return Err(MeloError::Message("invalid_cover_cache_hash".into()));
+        }
         let thumb_name = format!("{hash}_thumb.webp");
         let thumb_path = self.root.join(&thumb_name);
         if !thumb_path.exists() {
             let full = self.read_full(full_relative_path, None)?;
-            let thumb_bytes = generate_thumb_webp(&full.bytes)?;
-            self.ensure_dir()?;
-            fs::write(&thumb_path, &thumb_bytes)
-                .map_err(|err| MeloError::Message(err.to_string()))?;
-            self.enforce_limit()?;
-            return Ok(CoverBytes {
-                bytes: thumb_bytes,
-                mime: "image/webp".to_string(),
-                hash: Some(hash.to_string()),
-            });
+            return self.thumb_from_bytes(hash, &full.bytes);
         }
 
-        let bytes = fs::read(&thumb_path).map_err(|err| MeloError::Message(err.to_string()))?;
+        let bytes = read_asset(&thumb_path, MAX_COVER_BYTES)?;
+        if sniff_mime(&bytes) != Some("image/webp") {
+            return Err(MeloError::Message("invalid_thumb_format".into()));
+        }
         Ok(CoverBytes {
             bytes,
             mime: "image/webp".to_string(),
             hash: Some(hash.to_string()),
+        })
+    }
+
+    /// 在缓存被淘汰或禁止落盘时，直接从内存中的原图生成缩略图。
+    pub(crate) fn thumb_from_bytes(&self, hash: &str, source: &[u8]) -> MeloResult<CoverBytes> {
+        let bytes = generate_thumb_webp(source)?;
+        self.persist(&format!("{hash}_thumb.webp"), &bytes)?;
+        Ok(CoverBytes {
+            bytes,
+            mime: "image/webp".to_owned(),
+            hash: Some(hash.to_owned()),
         })
     }
 
@@ -231,7 +348,8 @@ impl CoverCache {
         let mut total_bytes = 0u64;
         if let Ok(entries) = fs::read_dir(&self.root) {
             for entry in entries.flatten() {
-                if let Ok(metadata) = entry.metadata()
+                if entry.file_name().to_str().and_then(cache_hash).is_some()
+                    && let Ok(metadata) = entry.metadata()
                     && metadata.is_file()
                 {
                     file_count += 1;
@@ -255,27 +373,29 @@ impl CoverCache {
     /// # 返回值
     /// - `MeloResult<u64>`：删除的文件数
     pub fn enforce_limit(&self) -> MeloResult<u64> {
-        if self.max_bytes == 0 {
+        if self.max_bytes == 0 || !self.owned() {
             return Ok(0);
         }
-
+        let mut usage = USAGE.lock().unwrap_or_else(|e| e.into_inner());
         let mut files = list_cache_files(&self.root)?;
         let mut total: u64 = files.iter().map(|file| file.size).sum();
-        if total <= self.max_bytes {
-            return Ok(0);
-        }
-
-        files.sort_by_key(|file| file.modified);
         let mut removed = 0u64;
-        for file in files {
-            if total <= self.max_bytes {
-                break;
-            }
-            if fs::remove_file(&file.path).is_ok() {
-                total = total.saturating_sub(file.size);
-                removed += 1;
+        if total > self.max_bytes {
+            files.sort_by_key(|file| file.modified);
+            for file in files {
+                if total <= self.max_bytes - self.max_bytes / 10 {
+                    break;
+                }
+                if file.remove_if_owned() {
+                    total = total.saturating_sub(file.size);
+                    removed += 1;
+                }
             }
         }
+        if usage.len() >= 32 {
+            usage.clear();
+        }
+        usage.insert(self.root.clone(), total);
         Ok(removed)
     }
 
@@ -287,32 +407,28 @@ impl CoverCache {
     /// # 返回值
     /// - `MeloResult<u64>`：删除文件数
     pub fn cleanup_orphans(&self, live_hashes: &[String]) -> MeloResult<u64> {
-        if !self.root.exists() {
+        if !self.owned() {
             return Ok(0);
         }
         let live: std::collections::HashSet<&str> =
             live_hashes.iter().map(String::as_str).collect();
         let mut removed = 0u64;
-        for entry in fs::read_dir(&self.root).map_err(|err| MeloError::Message(err.to_string()))? {
-            let entry = entry.map_err(|err| MeloError::Message(err.to_string()))?;
-            let path = entry.path();
-            if !path.is_file() {
-                continue;
-            }
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            let stem = name
-                .strip_suffix("_thumb.webp")
-                .or_else(|| Path::new(name).file_stem().and_then(|stem| stem.to_str()))
-                .unwrap_or(name);
-            if live.contains(stem) {
-                continue;
-            }
-            if fs::remove_file(&path).is_ok() {
+        for file in list_cache_files(&self.root)? {
+            if let Some(hash) = file
+                .path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(cache_hash)
+                && !live.contains(hash)
+                && file.remove_if_owned()
+            {
                 removed += 1;
             }
         }
+        USAGE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.root);
         Ok(removed)
     }
 }
@@ -322,6 +438,24 @@ struct CacheFile {
     path: PathBuf,
     size: u64,
     modified: SystemTime,
+}
+
+impl CacheFile {
+    // 即使目录中已有恰好同名的非缓存文件，也不能因清理把用户资源删掉。
+    fn remove_if_owned(&self) -> bool {
+        let Some(name) = self.path.file_name().and_then(|v| v.to_str()) else {
+            return false;
+        };
+        let Ok(bytes) = read_asset(&self.path, MAX_COVER_BYTES) else {
+            return false;
+        };
+        let verified = if name.ends_with("_thumb.webp") {
+            sniff_mime(&bytes) == Some("image/webp")
+        } else {
+            cache_hash(name) == Some(sha1_hex(&bytes).as_str())
+        };
+        verified && fs::remove_file(&self.path).is_ok()
+    }
 }
 
 /// 列出缓存目录下的普通文件。
@@ -339,6 +473,9 @@ fn list_cache_files(root: &Path) -> MeloResult<Vec<CacheFile>> {
     for entry in fs::read_dir(root).map_err(|err| MeloError::Message(err.to_string()))? {
         let entry = entry.map_err(|err| MeloError::Message(err.to_string()))?;
         let path = entry.path();
+        if entry.file_name().to_str().and_then(cache_hash).is_none() {
+            continue;
+        }
         let metadata = entry
             .metadata()
             .map_err(|err| MeloError::Message(err.to_string()))?;
@@ -371,20 +508,6 @@ pub fn sha1_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// 规范化 MIME 字符串。
-///
-/// # 参数
-/// - `mime`：可选 MIME
-///
-/// # 返回值
-/// - `String`：规范化后的 MIME
-fn normalize_mime(mime: Option<&str>) -> String {
-    match mime.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(value) => value.to_ascii_lowercase(),
-        None => "application/octet-stream".to_string(),
-    }
-}
-
 /// 根据 MIME 选择文件扩展名。
 ///
 /// # 参数
@@ -400,29 +523,6 @@ fn extension_for_mime(mime: &str) -> &'static str {
         "image/gif" => "gif",
         "image/bmp" => "bmp",
         _ => "bin",
-    }
-}
-
-/// 根据扩展名猜测 MIME。
-///
-/// # 参数
-/// - `path`：文件路径
-///
-/// # 返回值
-/// - `Option<&'static str>`：MIME
-fn mime_from_extension(path: &Path) -> Option<&'static str> {
-    match path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| ext.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("jpg") | Some("jpeg") => Some("image/jpeg"),
-        Some("png") => Some("image/png"),
-        Some("webp") => Some("image/webp"),
-        Some("gif") => Some("image/gif"),
-        Some("bmp") => Some("image/bmp"),
-        _ => None,
     }
 }
 

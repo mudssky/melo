@@ -39,13 +39,13 @@ impl ByteRange {
 /// 规则：
 /// - 拒绝空路径
 /// - 拒绝包含 `..` 组件的路径
-/// - 必须能 canonicalize 且是普通文件
+/// - 普通文件和符号链接检查由随后打开的同一文件句柄完成
 ///
 /// # 参数
 /// - `stored_path`：数据库中的歌曲路径
 ///
 /// # 返回值
-/// - `Ok(PathBuf)`：可安全读取的绝对路径
+/// - `Ok(PathBuf)`：通过词法检查的路径，必须使用 safe_file 打开
 /// - `Err(ApiError)`：非法路径或文件不存在
 pub fn resolve_safe_audio_path(stored_path: &str) -> Result<PathBuf, ApiError> {
     let trimmed = stored_path.trim();
@@ -53,7 +53,7 @@ pub fn resolve_safe_audio_path(stored_path: &str) -> Result<PathBuf, ApiError> {
         return Err(ApiError::invalid_request("stream_path_empty"));
     }
 
-    let path = Path::new(trimmed);
+    let path = Path::new(stored_path);
     if path
         .components()
         .any(|component| matches!(component, Component::ParentDir))
@@ -66,36 +66,23 @@ pub fn resolve_safe_audio_path(stored_path: &str) -> Result<PathBuf, ApiError> {
         });
     }
 
-    let canonical = std::fs::canonicalize(path).map_err(|_| ApiError {
-        status: StatusCode::NOT_FOUND,
-        code: 1404,
-        msg: "stream_file_missing".to_string(),
-        data: None,
-    })?;
-
-    // canonicalize 后再次防御：确保解析结果仍不包含 `..`
-    if canonical
-        .components()
-        .any(|component| matches!(component, Component::ParentDir))
-    {
+    if path.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
         return Err(ApiError {
             status: StatusCode::FORBIDDEN,
             code: 1403,
-            msg: "stream_path_traversal".to_string(),
+            msg: "stream_path_forbidden".into(),
             data: None,
         });
     }
-
-    if !canonical.is_file() {
+    if !path.exists() {
         return Err(ApiError {
             status: StatusCode::NOT_FOUND,
             code: 1404,
-            msg: "stream_file_missing".to_string(),
+            msg: "stream_file_missing".into(),
             data: None,
         });
     }
-
-    Ok(canonical)
+    Ok(path.to_owned())
 }
 
 /// 解析 `Range: bytes=...` 请求头。
@@ -234,10 +221,11 @@ fn guess_content_type(path: &Path) -> String {
 /// # 返回值
 /// - `Ok(Body)`：流式响应体
 /// - `Err(ApiError)`：IO 失败
-async fn open_range_body(path: &Path, start: u64, len: u64) -> Result<Body, ApiError> {
-    let mut file = tokio::fs::File::open(path)
-        .await
-        .map_err(|err| ApiError::internal(format!("stream_open_failed:{err}")))?;
+async fn open_range_body(
+    mut file: tokio::fs::File,
+    start: u64,
+    len: u64,
+) -> Result<Body, ApiError> {
     file.seek(SeekFrom::Start(start))
         .await
         .map_err(|err| ApiError::internal(format!("stream_seek_failed:{err}")))?;
@@ -259,6 +247,7 @@ async fn open_range_body(path: &Path, start: u64, len: u64) -> Result<Body, ApiE
 #[utoipa::path(
     get,
     path = "/api/library/songs/{id}/stream",
+    security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
     params(
         ("id" = i64, Path, description = "歌曲 ID")
     ),
@@ -292,13 +281,23 @@ pub async fn stream_song(
             data: None,
         })?;
 
-    let path = resolve_safe_audio_path(&record.path)?;
-    let metadata = tokio::fs::metadata(&path).await.map_err(|_| ApiError {
-        status: StatusCode::NOT_FOUND,
-        code: 1404,
-        msg: "stream_file_missing".to_string(),
-        data: None,
-    })?;
+    let (path, file) = tokio::task::spawn_blocking(move || {
+        let path = resolve_safe_audio_path(&record.path)?;
+        let file = crate::domain::library::assets::safe_file(&path).map_err(|_| ApiError {
+            status: StatusCode::FORBIDDEN,
+            code: 1403,
+            msg: "stream_path_forbidden".into(),
+            data: None,
+        })?;
+        Ok::<_, ApiError>((path, file))
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
+    let file = tokio::fs::File::from_std(file);
+    let metadata = file
+        .metadata()
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
     let file_size = metadata.len();
     let mtime_secs = metadata
         .modified()
@@ -342,7 +341,7 @@ pub async fn stream_song(
     let body = if method == Method::HEAD {
         Body::empty()
     } else {
-        open_range_body(&path, start, len).await?
+        open_range_body(file, start, len).await?
     };
 
     let mut response = Response::builder()

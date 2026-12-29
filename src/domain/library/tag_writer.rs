@@ -92,10 +92,23 @@ pub fn write_embedded_tags_atomic(
         )));
     }
 
+    let mut source = super::assets::safe_file(path)?;
+    let before = super::repository::LibraryRepository::file_stats(path)?;
     let tmp_path = build_sibling_temp_path(path);
-    std::fs::copy(path, &tmp_path)
-        .map_err(|err| MeloError::Message(format!("copy_to_temp_failed: {err}")))?;
+    let mut temp = std::fs::File::create_new(&tmp_path)
+        .map_err(|e| MeloError::Message(format!("create_temp_failed: {e}")))?;
     let mut guard = TempFileGuard::new(tmp_path.clone());
+    std::io::copy(&mut source, &mut temp)
+        .map_err(|e| MeloError::Message(format!("copy_to_temp_failed: {e}")))?;
+    temp.set_permissions(
+        source
+            .metadata()
+            .map_err(|e| MeloError::Message(e.to_string()))?
+            .permissions(),
+    )
+    .map_err(|e| MeloError::Message(e.to_string()))?;
+    drop(temp);
+    drop(source);
 
     let mut tagged_file = Probe::open(&tmp_path)
         .map_err(|err| MeloError::Message(format!("probe_open_failed: {err}")))?
@@ -136,6 +149,9 @@ pub fn write_embedded_tags_atomic(
         ));
     }
 
+    if super::repository::LibraryRepository::file_stats(path)? != before {
+        return Err(MeloError::Message("audio_changed_during_write".into()));
+    }
     std::fs::rename(&tmp_path, path)
         .map_err(|err| MeloError::Message(format!("atomic_replace_failed: {err}")))?;
     guard.disarm();

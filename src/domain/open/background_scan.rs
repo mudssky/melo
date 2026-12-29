@@ -1,11 +1,10 @@
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::stream::{self, StreamExt};
 
 use crate::core::config::settings::Settings;
-use crate::core::error::{MeloError, MeloResult};
+use crate::core::error::MeloResult;
 use crate::daemon::tasks::RuntimeTaskHandle;
 use crate::domain::library::service::LibraryService;
 use crate::domain::player::service::PlayerService;
@@ -25,12 +24,9 @@ pub(crate) struct BackgroundScanCoordinator {
 
 /// 后台补扫任务所需的静态上下文。
 pub(crate) struct BackgroundScanRequest {
-    pub(crate) source_name: String,
-    pub(crate) source_kind: String,
-    pub(crate) source_key: String,
-    pub(crate) visible: bool,
-    pub(crate) expires_at: Option<String>,
-    pub(crate) initial_song_ids: Vec<i64>,
+    pub(crate) playlist_id: i64,
+    pub(crate) generation: u64,
+    pub(crate) initial_count: usize,
     pub(crate) remaining_paths: Vec<PathBuf>,
 }
 
@@ -67,13 +63,17 @@ impl BackgroundScanCoordinator {
     ///
     /// # 返回值
     /// - 无
-    pub(crate) fn spawn(&self, task: RuntimeTaskHandle, request: BackgroundScanRequest) {
+    pub(crate) fn spawn(
+        &self,
+        task: RuntimeTaskHandle,
+        request: BackgroundScanRequest,
+    ) -> tokio::task::JoinHandle<()> {
         let this = self.clone();
         tokio::spawn(async move {
             if let Err(err) = this.run(task.clone(), request).await {
                 task.mark_failed(err.to_string());
             }
-        });
+        })
     }
 
     /// 执行后台补扫主流程。
@@ -86,66 +86,30 @@ impl BackgroundScanCoordinator {
     /// - `MeloResult<()>`：执行结果
     async fn run(&self, task: RuntimeTaskHandle, request: BackgroundScanRequest) -> MeloResult<()> {
         let BackgroundScanRequest {
-            source_name,
-            source_kind,
-            source_key,
-            visible,
-            expires_at,
-            initial_song_ids,
+            playlist_id,
+            generation,
+            initial_count,
             remaining_paths,
         } = request;
-        let mut all_song_ids = initial_song_ids;
-        let mut next_index = 0usize;
-        let mut ready = BTreeMap::new();
-
-        let mut stream = stream::iter(remaining_paths.into_iter().enumerate())
-            .map(|(index, path)| {
-                let library = self.library.clone();
-                async move {
-                    let song_id = library.ensure_song_id_for_path(&path).await?;
-                    Ok::<_, crate::core::error::MeloError>((index, path, song_id))
-                }
-            })
-            .buffer_unordered(self.settings.open.background_jobs.max(1));
-
-        while let Some(result) = stream.next().await {
-            let (index, path, song_id) = result?;
-            ready.insert(index, (path, song_id));
-
-            while let Some((path, song_id)) = ready.remove(&next_index) {
-                all_song_ids.push(song_id);
-                let current_item_name = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .map(ToString::to_string);
-
-                self.playlists
-                    .upsert_ephemeral(
-                        &source_name,
-                        &source_kind,
-                        &source_key,
-                        visible,
-                        expires_at.as_deref(),
-                        &all_song_ids,
-                    )
-                    .await?;
-
-                let queue_item = self
-                    .library
-                    .queue_items_for_song_ids(&[song_id])
-                    .await?
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| {
-                        MeloError::Message(format!("后台补扫未能为歌曲生成队列项: {song_id}"))
-                    })?;
-                self.player.append(queue_item).await?;
-                task.mark_indexing(all_song_ids.len(), all_song_ids.len(), current_item_name);
-                next_index += 1;
+        let mut indexed = initial_count;
+        // 按批次并发读取、按发现顺序提交，避免每新增一首就改写完整歌单。
+        let mut batches = stream::iter(remaining_paths)
+            .map(|path| async move { self.library.ensure_song_id_for_path(&path).await })
+            .buffered(self.settings.open.background_jobs.clamp(1, 16))
+            .chunks(64);
+        while let Some(batch) = batches.next().await {
+            let ids = batch.into_iter().collect::<MeloResult<Vec<_>>>()?;
+            let items = self.library.queue_items_for_song_ids(&ids).await?;
+            let name = items.last().map(|item| item.title.clone());
+            if !self.player.append_if_generation(generation, items).await? {
+                task.mark_failed("open_superseded".into());
+                return Ok(());
             }
+            self.playlists.append_ephemeral(playlist_id, &ids).await?;
+            indexed += ids.len();
+            task.mark_indexing(indexed, indexed, name);
         }
-
-        task.mark_completed(all_song_ids.len());
+        task.mark_completed(indexed);
         Ok(())
     }
 }

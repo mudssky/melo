@@ -197,6 +197,30 @@ impl From<MeloError> for ApiError {
                 msg: "queue_no_prev".to_string(),
                 data: None,
             },
+            err @ (MeloError::SongNotFound(_) | MeloError::AudioFileMissing) => Self {
+                status: StatusCode::NOT_FOUND,
+                code: 1404,
+                msg: err.to_string(),
+                data: None,
+            },
+            MeloError::LibraryReadOnly => Self {
+                status: StatusCode::FORBIDDEN,
+                code: 1403,
+                msg: value.to_string(),
+                data: None,
+            },
+            MeloError::Message(message)
+                if message == "scan_cancelled"
+                    || message == "library_scan_already_running"
+                    || message == "audio_changed_during_write" =>
+            {
+                Self {
+                    status: StatusCode::CONFLICT,
+                    code: 1409,
+                    msg: message,
+                    data: None,
+                }
+            }
             MeloError::Message(message) => Self::internal(message),
         }
     }

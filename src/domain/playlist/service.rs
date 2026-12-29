@@ -231,20 +231,10 @@ impl PlaylistService {
         }
 
         let count = items.len();
-        match mode {
-            LoadMode::Replace => {
-                // clear + append 保证不强制起播；play=true 时再显式 play_index(0)。
-                player.clear().await?;
-                for item in items {
-                    player.append(item).await?;
-                }
-            }
-            LoadMode::Append => {
-                for item in items {
-                    player.append(item).await?;
-                }
-            }
+        if matches!(mode, LoadMode::Replace) {
+            player.clear().await?;
         }
+        player.append_batch(items).await?;
 
         if play {
             // Replace 从 0 起播；Append 也按设计统一从队首起播。
@@ -302,6 +292,13 @@ impl PlaylistService {
     ) -> MeloResult<StoredPlaylist> {
         self.repository
             .upsert_ephemeral(name, source_kind, source_key, visible, expires_at, song_ids)
+            .await
+    }
+
+    /// 按歌单 ID 批量追加补扫结果，不重建之前已经就绪的成员。
+    pub async fn append_ephemeral(&self, playlist_id: i64, song_ids: &[i64]) -> MeloResult<()> {
+        self.repository
+            .append_ephemeral(playlist_id, song_ids)
             .await
     }
 
@@ -410,12 +407,7 @@ impl PlaylistService {
     /// # 返回
     /// - `MeloResult<Option<SongRecord>>`：命中的歌曲记录
     pub async fn song_record(&self, song_id: i64) -> MeloResult<Option<SongRecord>> {
-        Ok(self
-            .library_repository
-            .list_songs()
-            .await?
-            .into_iter()
-            .find(|song| song.id == song_id))
+        self.library_repository.song_by_id(song_id).await
     }
 
     /// 按歌曲 ID 读取封面引用。
@@ -438,26 +430,12 @@ impl PlaylistService {
     /// - `MeloResult<Vec<QueueItem>>`：播放器队列项列表
     pub async fn queue_items(&self, name: &str) -> MeloResult<Vec<QueueItem>> {
         let settings = self.current_settings()?;
-        let song_ids = if let Some(definition) = settings.playlists.smart.get(name) {
+        if let Some(definition) = settings.playlists.smart.get(name) {
             let query = SmartQuery::parse(&definition.query)?;
-            self.library_repository
-                .list_by_query(&query)
-                .await?
-                .into_iter()
-                .map(|song| song.id)
-                .collect::<Vec<_>>()
+            self.library_repository.queue_for_query(&query).await
         } else {
-            self.repository
-                .preview_static(name)
-                .await?
-                .into_iter()
-                .map(|song| song.id)
-                .collect::<Vec<_>>()
-        };
-
-        self.library_repository
-            .queue_items_by_song_ids(&song_ids)
-            .await
+            self.repository.queue_items(name).await
+        }
     }
 
     /// 按稳定顺序返回指定来源中的曲目列表。

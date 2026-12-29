@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   FolderPlus,
@@ -9,13 +9,14 @@ import {
   Sparkles,
   Tag,
 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildSongArtworkUrl,
   createApiClient,
   type SongSummary,
   unwrapApiData,
 } from '../../api/client'
+import type { components } from '../../api/schema.d.ts'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import { type PlayableTrack, usePlayerStore } from '../player/playerStore'
 import { LibraryRootsPanel } from './LibraryRootsPanel'
@@ -75,34 +76,49 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
   const trimmedQuery = searchText.trim()
 
   const {
-    data: songPage,
+    data: songPages,
+    fetchNextPage,
+    hasNextPage,
+    isFetching,
     isLoading,
     isError,
     error,
-  } = useQuery({
+  } = useInfiniteQuery({
     queryKey: ['library-songs', trimmedQuery],
-    queryFn: async () => {
+    initialPageParam: 0,
+    getNextPageParam: (page: components['schemas']['LibrarySongPage']) => {
+      const next = page.offset + page.items.length
+      return page.items.length && next < page.total ? next : undefined
+    },
+    queryFn: async ({
+      pageParam,
+      signal,
+    }): Promise<components['schemas']['LibrarySongPage']> => {
       const api = createApiClient()
       if (trimmedQuery) {
         const resp = await api.GET('/api/library/search', {
-          params: { query: { query: trimmedQuery, limit: 500, offset: 0 } },
+          signal,
+          params: {
+            query: { query: trimmedQuery, limit: 500, offset: pageParam },
+          },
         })
         return unwrapApiData(resp)
       }
       const resp = await api.GET('/api/library/songs', {
-        params: { query: { limit: 500, offset: 0 } },
+        signal,
+        params: { query: { limit: 500, offset: pageParam } },
       })
       return unwrapApiData(resp)
     },
   })
 
   const visibleSongs = useMemo(() => {
-    const items = songPage?.items ?? []
+    const items = songPages?.pages.flatMap((page) => page.items) ?? []
     if (!lyricsOnly) return items
     return items.filter(
       (song) => song.lyrics_source_kind && song.lyrics_source_kind !== 'none',
     )
-  }, [songPage, lyricsOnly])
+  }, [songPages, lyricsOnly])
 
   const rowVirtualizer = useVirtualizer({
     count: visibleSongs.length,
@@ -111,10 +127,64 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
     overscan: 10,
   })
 
-  const handlePlayRow = (index: number) => {
-    const playable = visibleSongs.map(toPlayableTrack)
+  const rows = rowVirtualizer.getVirtualItems()
+  const lastRow = rows.at(-1)?.index ?? -1
+  const playSeq = useRef(0)
+  useEffect(() => {
+    if (
+      hasNextPage &&
+      !isFetching &&
+      !isError &&
+      lastRow >= visibleSongs.length - 12
+    ) {
+      void fetchNextPage()
+    }
+  }, [
+    hasNextPage,
+    isFetching,
+    isError,
+    lastRow,
+    visibleSongs.length,
+    fetchNextPage,
+  ])
+  useEffect(() => {
+    return () => {
+      playSeq.current++
+    }
+  }, [])
+
+  // 只有明确从「全部/搜索」播放时才补齐尚未滚动到的页面，避免截短播放队列。
+  const handlePlayRow = async (index: number) => {
+    const seq = ++playSeq.current
+    const target = visibleSongs[index]?.id
+    let pages = songPages
+    let more = hasNextPage
+    while (more) {
+      const result = await fetchNextPage({ cancelRefetch: false })
+      if (seq !== playSeq.current) return
+      if (
+        result.isError ||
+        !result.data ||
+        result.data.pages.length <= (pages?.pages.length ?? 0)
+      ) {
+        onNotify('未能加载完整播放队列，请重试')
+        return
+      }
+      pages = result.data
+      more = result.hasNextPage
+    }
+    const songs = pages?.pages.flatMap((page) => page.items) ?? []
+    const playable = songs
+      .filter(
+        (song) =>
+          !lyricsOnly ||
+          (song.lyrics_source_kind && song.lyrics_source_kind !== 'none'),
+      )
+      .map(toPlayableTrack)
+    const start = playable.findIndex((track) => track.id === target)
+    if (start < 0) return
     const label = trimmedQuery ? `搜索「${trimmedQuery}」` : '全部歌曲'
-    playFromList(playable, index, label)
+    playFromList(playable, start, label)
   }
 
   return (
@@ -130,7 +200,10 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setLyricsOnly(false)}
+            onClick={() => {
+              playSeq.current++
+              setLyricsOnly(false)
+            }}
             className="rounded-full border px-3 py-1 text-xs transition"
             style={{
               background: !lyricsOnly ? 'var(--bg-surface)' : 'transparent',
@@ -143,11 +216,14 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
               fontWeight: !lyricsOnly ? 500 : 400,
             }}
           >
-            全部 ({songPage?.total ?? visibleSongs.length})
+            全部 ({songPages?.pages[0]?.total ?? visibleSongs.length})
           </button>
           <button
             type="button"
-            onClick={() => setLyricsOnly(true)}
+            onClick={() => {
+              playSeq.current++
+              setLyricsOnly(true)
+            }}
             className="rounded-full border px-3 py-1 text-xs transition"
             style={{
               background: lyricsOnly ? 'var(--bg-surface)' : 'transparent',
@@ -185,7 +261,10 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
             <input
               type="search"
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
+              onChange={(e) => {
+                playSeq.current++
+                setSearchText(e.target.value)
+              }}
               placeholder="FTS5 实时过滤曲目 / 艺人…"
               className="h-8 w-56 rounded-md border pr-3 pl-8 text-xs outline-none focus:border-[var(--accent-primary)]"
               style={{
@@ -268,7 +347,7 @@ export function LibraryView({ onEditTags, onNotify }: LibraryViewProps) {
             className="relative w-full"
             style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
           >
-            {rowVirtualizer.getVirtualItems().map((vRow) => {
+            {rows.map((vRow) => {
               const song = visibleSongs[vRow.index]
               if (!song) return null
               const active = song.id === currentSongId

@@ -41,6 +41,7 @@ pub struct OpenResponse {
 
 /// 直接打开领域服务，负责把路径目标转成真实的播放上下文。
 pub struct OpenService {
+    background: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
     settings: Settings,
     library: LibraryService,
     playlists: PlaylistService,
@@ -50,6 +51,19 @@ pub struct OpenService {
 }
 
 impl OpenService {
+    async fn stop_previous(background: &mut Option<tokio::task::JoinHandle<()>>) {
+        if let Some(task) = background.take() {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+
+    /// 停止目录补扫，确保停机写入屏障后没有残留的歌单写入任务。
+    pub async fn shutdown(&self) {
+        let mut background = self.background.lock().await;
+        Self::stop_previous(&mut background).await;
+    }
+
     /// 创建新的直接打开服务。
     ///
     /// # 参数
@@ -71,6 +85,7 @@ impl OpenService {
         playback_context: Arc<crate::daemon::playback_context::PlayingPlaylistStore>,
     ) -> Self {
         Self {
+            background: tokio::sync::Mutex::new(None),
             settings,
             library,
             playlists,
@@ -88,9 +103,15 @@ impl OpenService {
     /// # 返回值
     /// - `MeloResult<OpenResponse>`：打开结果
     pub async fn open(&self, request: OpenRequest) -> MeloResult<OpenResponse> {
-        match classify_target(Path::new(&request.target))? {
+        let target = classify_target(Path::new(&request.target))?;
+        let mut background = self.background.lock().await;
+        Self::stop_previous(&mut background).await;
+        match target {
             OpenTarget::AudioFile(path) => self.open_audio_file_target(request, path).await,
-            OpenTarget::Directory(path) => self.open_directory_target(&request, path).await,
+            OpenTarget::Directory(path) => {
+                self.open_directory_target(&request, path, &mut background)
+                    .await
+            }
         }
     }
 
@@ -183,8 +204,12 @@ impl OpenService {
         &self,
         request: &OpenRequest,
         path: PathBuf,
+        background: &mut Option<tokio::task::JoinHandle<()>>,
     ) -> MeloResult<OpenResponse> {
-        let audio_paths = discover_audio_paths(&path, self.settings.open.max_depth)?;
+        let depth = self.settings.open.max_depth;
+        let audio_paths = tokio::task::spawn_blocking(move || discover_audio_paths(&path, depth))
+            .await
+            .map_err(|e| MeloError::Message(e.to_string()))??;
         if audio_paths.is_empty() {
             return Err(MeloError::Message("open_target_empty".to_string()));
         }
@@ -223,7 +248,10 @@ impl OpenService {
             .await?;
 
         let queue_items = self.library.queue_items_for_song_ids(&song_ids).await?;
-        let snapshot = self.player.replace_queue(queue_items, 0).await?;
+        let (snapshot, generation) = self
+            .player
+            .replace_queue_with_generation(queue_items, 0)
+            .await?;
         self.playback_context
             .set(crate::daemon::playback_context::PlayingPlaylistContext {
                 name: playlist.name.clone(),
@@ -234,23 +262,22 @@ impl OpenService {
         if remaining_paths.is_empty() {
             task.mark_completed(song_ids.len());
         } else {
-            crate::domain::open::background_scan::BackgroundScanCoordinator::new(
-                self.settings.clone(),
-                self.library.clone(),
-                self.playlists.clone(),
-                Arc::clone(&self.player),
-            )
-            .spawn(
-                task,
-                crate::domain::open::background_scan::BackgroundScanRequest {
-                    source_name: request.target.clone(),
-                    source_kind: request.mode.clone(),
-                    source_key: request.target.clone(),
-                    visible: self.playlist_visibility(&request.mode),
-                    expires_at,
-                    initial_song_ids: song_ids.clone(),
-                    remaining_paths,
-                },
+            *background = Some(
+                crate::domain::open::background_scan::BackgroundScanCoordinator::new(
+                    self.settings.clone(),
+                    self.library.clone(),
+                    self.playlists.clone(),
+                    Arc::clone(&self.player),
+                )
+                .spawn(
+                    task,
+                    crate::domain::open::background_scan::BackgroundScanRequest {
+                        generation,
+                        playlist_id: playlist.id,
+                        initial_count: song_ids.len(),
+                        remaining_paths,
+                    },
+                ),
             );
         }
 
@@ -296,7 +323,10 @@ pub fn discover_audio_paths(root: &Path, max_depth: usize) -> MeloResult<Vec<Pat
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_file())
         .map(|entry| entry.into_path())
-        .filter(|path| crate::domain::open::formats::is_supported_audio_path(path))
+        .filter(|path| {
+            crate::domain::open::formats::is_supported_audio_path(path)
+                && !crate::domain::library::assets::is_staging(path)
+        })
         .collect::<Vec<_>>();
     paths.sort();
     Ok(paths)

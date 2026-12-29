@@ -1,4 +1,7 @@
+use crate::core::error::{MeloError, MeloResult};
 use crate::domain::library::metadata::{LyricsSourceKind, SongMetadata};
+use std::io::Read;
+use std::path::{Component, Path};
 
 /// 解析完成后的歌词选择结果。
 #[derive(Debug, Clone)]
@@ -51,7 +54,7 @@ pub fn find_sidecar_lyrics_with_extension(
         return None;
     }
 
-    let raw = std::fs::read_to_string(&candidate).ok()?;
+    let raw = String::from_utf8(read_asset(&candidate, 2 * 1024 * 1024).ok()?).ok()?;
     // LRC 保留原始时间戳，供时间轴解析与入库；plain 由 API 层再剥离。
     let lyrics = raw.trim().to_string();
     if lyrics.is_empty() {
@@ -132,7 +135,7 @@ pub fn find_cover(path: &std::path::Path) -> Option<std::path::PathBuf> {
     for name in ["cover", "folder", "front", "album", "art"] {
         for ext in ["jpg", "jpeg", "png", "webp"] {
             let candidate = dir.join(format!("{name}.{ext}"));
-            if candidate.exists() {
+            if candidate.symlink_metadata().is_ok_and(|m| m.is_file()) {
                 return Some(candidate);
             }
         }
@@ -140,3 +143,73 @@ pub fn find_cover(path: &std::path::Path) -> Option<std::path::PathBuf> {
 
     None
 }
+
+/// 只读打开曲库普通文件。Unix 逐级相对已打开的目录解析，拒绝中间链接和末端链接。
+pub fn safe_file(path: &Path) -> MeloResult<std::fs::File> {
+    let denied = || MeloError::Message("unsafe_media_path".into());
+    if path.components().any(|c| c == Component::ParentDir) {
+        return Err(denied());
+    }
+    #[cfg(unix)]
+    let file = {
+        use rustix::fs::{Mode, OFlags, openat};
+        let mut dir = std::fs::File::open(if path.is_absolute() { "/" } else { "." })
+            .map_err(|_| denied())?;
+        let mut parts = path
+            .components()
+            .filter_map(|c| match c {
+                Component::Normal(part) => Some(part),
+                _ => None,
+            })
+            .peekable();
+        while let Some(part) = parts.next() {
+            let mut flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+            if parts.peek().is_some() {
+                flags |= OFlags::DIRECTORY;
+            }
+            dir = openat(&dir, part, flags, Mode::empty())
+                .map_err(|_| denied())?
+                .into();
+        }
+        dir
+    };
+    #[cfg(not(unix))]
+    let file = {
+        for part in path.ancestors().filter(|p| !p.as_os_str().is_empty()) {
+            if part.symlink_metadata().map_err(|_| denied())?.is_symlink() {
+                return Err(denied());
+            }
+        }
+        std::fs::File::open(path).map_err(|_| denied())?
+    };
+    if !file.metadata().map_err(|_| denied())?.is_file() {
+        return Err(denied());
+    }
+    Ok(file)
+}
+
+/// 在已验证的句柄上限量读取附属资源，防止读取期间文件增长。
+pub fn read_asset(path: &Path, limit: u64) -> MeloResult<Vec<u8>> {
+    let mut bytes = Vec::new();
+    safe_file(path)?
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+    if bytes.len() as u64 > limit {
+        return Err(MeloError::Message("asset_too_large".into()));
+    }
+    Ok(bytes)
+}
+
+/// 跳过未完成的原子写回和插件导入，避免临时文件进入索引。
+pub(crate) fn is_staging(path: &Path) -> bool {
+    path.file_name().and_then(|s| s.to_str()).is_some_and(|s| {
+        s.starts_with('.')
+            && (s.starts_with(".melo-import-")
+                || s.contains(".melo-tmp-")
+                || s.contains(".import."))
+    })
+}
+
+#[cfg(test)]
+mod tests;

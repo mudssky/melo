@@ -14,7 +14,6 @@ use crate::api::response::ApiResponse;
 use crate::daemon::app::AppState;
 use crate::domain::library::repository::{LibraryRepository, LibraryRootRecord};
 use crate::domain::library::scanner::{ScanMode, ScanOptions, ScanProgressSnapshot};
-use crate::domain::library::service::LibraryService;
 use crate::domain::playlist::query::SmartQuery;
 
 /// 默认分页大小。
@@ -220,30 +219,39 @@ pub struct LibrarySongArtworkQuery {
 /// # 返回值
 /// - `(u32, u32)`：规范化后的 (limit, offset)
 fn normalize_page(limit: Option<u32>, offset: Option<u32>) -> (u32, u32) {
-    let limit = limit.unwrap_or(DEFAULT_LIMIT).max(1);
+    let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, 500);
     let offset = offset.unwrap_or(0);
     (limit, offset)
 }
 
-/// 将歌曲摘要列表裁剪为分页结果。
-///
-/// # 参数
-/// - `items`：完整摘要列表
-/// - `limit`：页大小
-/// - `offset`：偏移
-///
-/// # 返回值
-/// - `LibrarySongPage`：分页响应
-fn page_songs(items: Vec<LibrarySongSummary>, limit: u32, offset: u32) -> LibrarySongPage {
-    let total = items.len();
-    let start = (offset as usize).min(total);
-    let end = (start + limit as usize).min(total);
-    LibrarySongPage {
-        items: items[start..end].to_vec(),
+/// 列表和搜索共享同一个 SQL 分页入口，摘要不装载歌词。
+async fn song_page(
+    state: &AppState,
+    query: Option<&SmartQuery>,
+    limit: u32,
+    offset: u32,
+) -> Result<Json<ApiResponse<LibrarySongPage>>, ApiError> {
+    let (rows, total) = state
+        .library
+        .repository()
+        .list_songs_page(query, limit, offset)
+        .await?;
+    let items = rows
+        .into_iter()
+        .map(|song| LibrarySongSummary {
+            id: song.id,
+            title: song.title,
+            artist: song.artist,
+            duration_seconds: song.duration_seconds,
+            lyrics_source_kind: song.lyrics_source_kind,
+        })
+        .collect();
+    Ok(Json(ApiResponse::ok(LibrarySongPage {
+        items,
         total,
         limit,
         offset,
-    }
+    })))
 }
 
 /// 触发媒体库扫描。
@@ -259,6 +267,8 @@ fn page_songs(items: Vec<LibrarySongSummary>, limit: u32, offset: u32) -> Librar
     path = "/api/library/scan",
     request_body = LibraryScanRequest,
     responses(
+        (status = 400, description = "扫描目录无效"),
+        (status = 409, description = "扫描冲突"),
         (status = 200, description = "扫描完成", body = crate::api::response::ApiResponse<LibraryScanResponse>)
     )
 )]
@@ -272,19 +282,24 @@ pub async fn scan(
     }
 
     let root = std::path::PathBuf::from(path);
-    state
-        .library
-        .scan_paths(std::slice::from_ref(&root))
-        .await
-        .map_err(ApiError::from)?;
-
-    let song_count = state
-        .library
-        .list_songs()
-        .await
-        .map_err(ApiError::from)?
-        .len();
-
+    if !root.is_dir() {
+        return Err(ApiError::invalid_request("scan_path_not_directory"));
+    }
+    let job = state
+        .scan_manager
+        .run_scan_and_wait(
+            state.library.clone(),
+            Some(state.runtime_tasks_store()),
+            vec![root.clone()],
+            ScanOptions {
+                mode: ScanMode::Full,
+                prune_missing: false,
+                concurrency: state.settings.library.scan_concurrency,
+            },
+        )
+        .await?;
+    job.ensure_success()?;
+    let song_count = state.library.repository().library_stats().await?.songs as usize;
     Ok(Json(ApiResponse::ok(LibraryScanResponse {
         path: root.to_string_lossy().into_owned(),
         song_count,
@@ -312,22 +327,7 @@ pub async fn list_songs(
     Query(query): Query<LibraryPageQuery>,
 ) -> Result<Json<ApiResponse<LibrarySongPage>>, ApiError> {
     let (limit, offset) = normalize_page(query.limit, query.offset);
-    let items = state
-        .library
-        .list_songs()
-        .await
-        .map_err(ApiError::from)?
-        .into_iter()
-        .map(|song| LibrarySongSummary {
-            id: song.id,
-            title: song.title,
-            artist: song.artist,
-            duration_seconds: song.duration_seconds,
-            lyrics_source_kind: song.lyrics_source_kind,
-        })
-        .collect::<Vec<_>>();
-
-    Ok(Json(ApiResponse::ok(page_songs(items, limit, offset))))
+    song_page(&state, None, limit, offset).await
 }
 
 /// 查询单曲详情。
@@ -458,23 +458,9 @@ pub async fn search(
     Query(query): Query<LibrarySearchQuery>,
 ) -> Result<Json<ApiResponse<LibrarySongPage>>, ApiError> {
     let (limit, offset) = normalize_page(query.limit, query.offset);
-    let smart = SmartQuery::parse(&query.query).map_err(ApiError::from)?;
-    let repo = LibraryRepository::new(state.settings.clone());
-    let items = repo
-        .list_by_query(&smart)
-        .await
-        .map_err(ApiError::from)?
-        .into_iter()
-        .map(|song| LibrarySongSummary {
-            id: song.id,
-            title: song.title,
-            artist: song.artist,
-            duration_seconds: song.duration_seconds,
-            lyrics_source_kind: song.lyrics_source_kind,
-        })
-        .collect::<Vec<_>>();
-
-    Ok(Json(ApiResponse::ok(page_songs(items, limit, offset))))
+    let smart = SmartQuery::parse(&query.query)
+        .map_err(|_| ApiError::invalid_request("invalid_search_query"))?;
+    song_page(&state, Some(&smart), limit, offset).await
 }
 
 /// 返回库统计。
@@ -561,6 +547,7 @@ pub async fn list_recent(
         ("id" = i64, Path, description = "歌曲 ID")
     ),
     responses(
+        (status = 404, description = "歌曲不存在"),
         (status = 200, description = "歌曲歌词", body = crate::api::response::ApiResponse<LibraryLyricsResponse>)
     )
 )]
@@ -568,20 +555,7 @@ pub async fn song_lyrics(
     State(state): State<AppState>,
     Path(song_id): Path<i64>,
 ) -> Result<Json<ApiResponse<LibraryLyricsResponse>>, ApiError> {
-    let service = LibraryService::with_lofty(state.settings.clone());
-    let view = service.song_lyrics(song_id).await.map_err(|err| {
-        let msg = err.to_string();
-        if msg.starts_with("song_not_found:") {
-            ApiError {
-                status: axum::http::StatusCode::NOT_FOUND,
-                code: 1404,
-                msg,
-                data: None,
-            }
-        } else {
-            ApiError::from(err)
-        }
-    })?;
+    let view = state.library.song_lyrics(song_id).await?;
 
     Ok(Json(ApiResponse::ok(LibraryLyricsResponse {
         song_id: view.song_id,
@@ -665,6 +639,9 @@ pub struct UpdateSongTagsResponse {
     ),
     request_body = UpdateSongTagsRequest,
     responses(
+        (status = 403, description = "曲库只读"),
+        (status = 404, description = "歌曲或文件不存在"),
+        (status = 409, description = "写入期间文件发生变化"),
         (status = 200, description = "原子写回并回读校验后的最新标签摘要", body = crate::api::response::ApiResponse<UpdateSongTagsResponse>)
     )
 )]
@@ -684,30 +661,7 @@ pub async fn update_song_tags(
         cover: None,
     };
 
-    let verified = state
-        .library
-        .update_embedded_tags(song_id, &patch)
-        .await
-        .map_err(|err| {
-            let msg = err.to_string();
-            if msg.contains("library_read_only") {
-                ApiError {
-                    status: StatusCode::FORBIDDEN,
-                    code: 1403,
-                    msg,
-                    data: None,
-                }
-            } else if msg.contains("song_not_found") {
-                ApiError {
-                    status: StatusCode::NOT_FOUND,
-                    code: 1404,
-                    msg,
-                    data: None,
-                }
-            } else {
-                ApiError::from(err)
-            }
-        })?;
+    let verified = state.library.update_embedded_tags(song_id, &patch).await?;
 
     Ok(Json(ApiResponse::ok(UpdateSongTagsResponse {
         song_id,
@@ -784,6 +738,7 @@ pub async fn artwork(
 #[utoipa::path(
     get,
     path = "/api/library/songs/{id}/artwork",
+    security(("bearerAuth"=[]),("sessionCookie"=[]),("mediaTicket"=[])),
     params(
         ("id" = i64, Path, description = "歌曲 ID"),
         LibrarySongArtworkQuery
@@ -791,6 +746,7 @@ pub async fn artwork(
     responses(
         (status = 200, description = "封面图片字节"),
         (status = 206, description = "封面图片字节（Range）"),
+        (status = 416, description = "Range 无法满足"),
         (status = 404, description = "无封面")
     )
 )]
@@ -895,22 +851,25 @@ fn image_bytes_response(
     let etag_header = HeaderValue::from_str(etag).unwrap_or_else(|_| HeaderValue::from_static(""));
     let cache_header = HeaderValue::from_static(cache_control);
 
-    if let Some(range) = range_header.and_then(parse_bytes_range) {
-        let (start, end_inclusive) = clamp_range(range, total);
-        if start >= total {
+    if let Some(raw) = range_header {
+        let Ok(Some(range)) = crate::api::library_stream::parse_byte_range_str(raw, total) else {
             return (
                 StatusCode::RANGE_NOT_SATISFIABLE,
                 [(header::CONTENT_RANGE, format!("bytes */{total}"))],
             )
                 .into_response();
-        }
-        let end = end_inclusive.min(total.saturating_sub(1));
+        };
+        let (start, end) = (range.start, range.end);
         let slice = bytes[start as usize..=end as usize].to_vec();
         let content_range = format!("bytes {start}-{end}/{total}");
         return (
             StatusCode::PARTIAL_CONTENT,
             [
                 (header::CONTENT_TYPE, content_type),
+                (
+                    header::X_CONTENT_TYPE_OPTIONS,
+                    HeaderValue::from_static("nosniff"),
+                ),
                 (
                     header::CONTENT_RANGE,
                     HeaderValue::from_str(&content_range)
@@ -934,6 +893,10 @@ fn image_bytes_response(
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, content_type),
+            (
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ),
             (header::ACCEPT_RANGES, HeaderValue::from_static("bytes")),
             (header::ETAG, etag_header),
             (header::CACHE_CONTROL, cache_header),
@@ -946,49 +909,6 @@ fn image_bytes_response(
         Body::from(bytes),
     )
         .into_response()
-}
-
-/// 解析 `bytes=start-end` Range（仅支持单段）。
-///
-/// # 参数
-/// - `header`：Range 头值
-///
-/// # 返回值
-/// - `Option<(u64, Option<u64>)>`：start 与可选 end
-fn parse_bytes_range(header: &str) -> Option<(u64, Option<u64>)> {
-    let header = header.trim();
-    let rest = header.strip_prefix("bytes=")?;
-    // 多段 Range 暂不支持
-    if rest.contains(',') {
-        return None;
-    }
-    let (start_text, end_text) = rest.split_once('-')?;
-    if start_text.is_empty() {
-        // suffix form bytes=-N：取末尾 N 字节，这里简化为从 0 开始
-        let suffix: u64 = end_text.parse().ok()?;
-        return Some((0, Some(suffix.saturating_sub(1))));
-    }
-    let start: u64 = start_text.parse().ok()?;
-    let end = if end_text.is_empty() {
-        None
-    } else {
-        Some(end_text.parse().ok()?)
-    };
-    Some((start, end))
-}
-
-/// 将 Range 夹紧到文件长度。
-///
-/// # 参数
-/// - `range`：解析后的 start/end
-/// - `total`：总字节数
-///
-/// # 返回值
-/// - `(u64, u64)`：夹紧后的 inclusive 区间
-fn clamp_range(range: (u64, Option<u64>), total: u64) -> (u64, u64) {
-    let (start, end) = range;
-    let end = end.unwrap_or_else(|| total.saturating_sub(1));
-    (start, end)
 }
 
 /// 曲库根目录列表响应。
@@ -1295,11 +1215,14 @@ pub async fn start_scan_job(
         .filter(|s| !s.is_empty())
     {
         if request.register_root {
-            let _ = state
+            if !std::path::Path::new(path).is_dir() {
+                return Err(ApiError::invalid_request("library_root_path_not_directory"));
+            }
+            state
                 .library
                 .repository()
-                .upsert_library_root(path, None, false, true, false)
-                .await;
+                .register_library_root_if_absent(path)
+                .await?;
         }
         vec![std::path::PathBuf::from(path)]
     } else {

@@ -86,3 +86,47 @@ fn thumb_webp_can_be_generated_from_jpeg() {
             .exists()
     );
 }
+
+#[test]
+fn no_cache_operation_removes_foreign_files_or_trusts_declared_mime() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = CoverCache::new(dir.path().to_owned(), 40);
+    let song = dir.path().join("song.mp3");
+    let unrelated = dir.path().join(format!("{}.mp3", "0".repeat(40)));
+    for path in [&song, &unrelated] {
+        std::fs::write(path, [42; 128]).unwrap();
+    }
+    let old = dir.path().join(format!("{}.jpg", "0".repeat(40)));
+    std::fs::write(&old, b"foreign").unwrap();
+    assert_eq!(cache.cleanup_orphans(&[]).unwrap(), 0);
+    assert!(old.exists());
+    let stored = cache.store_bytes(b"plain", Some("text/html")).unwrap();
+    assert_eq!(stored.mime, "application/octet-stream");
+    assert_eq!(
+        cache
+            .read_full(&stored.relative_path, Some("text/html"))
+            .unwrap()
+            .mime,
+        "application/octet-stream"
+    );
+    assert!(cache.read_full("../song.mp3", None).is_err());
+    cache.enforce_limit().unwrap();
+    cache.cleanup_orphans(&[]).unwrap();
+    assert!(old.exists());
+    for path in [&song, &unrelated] {
+        assert_eq!(std::fs::read(path).unwrap(), vec![42; 128]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn reject_symlinked_cache_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("media");
+    std::fs::create_dir(&target).unwrap();
+    let root = dir.path().join("cache");
+    std::os::unix::fs::symlink(&target, &root).unwrap();
+    let cache = CoverCache::new(root, 10);
+    assert!(cache.store_bytes(&tiny_jpeg(), None).is_err());
+    assert_eq!(std::fs::read_dir(target).unwrap().count(), 0);
+}
