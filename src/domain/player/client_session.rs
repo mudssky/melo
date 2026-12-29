@@ -182,29 +182,6 @@ impl ClientSessionRegistry {
         }
     }
 
-    /// 清理过期会话并在超限时淘汰最旧项。
-    ///
-    /// # 参数
-    /// - `sessions`：可变会话表
-    ///
-    /// # 返回值
-    /// - 无
-    fn maintain_locked(&self, sessions: &mut HashMap<String, ClientPlaybackSession>) {
-        let now = Instant::now();
-        sessions.retain(|_, session| now.duration_since(session.updated_at) <= self.ttl);
-        while sessions.len() >= self.max_sessions {
-            let oldest = sessions
-                .iter()
-                .min_by_key(|(_, session)| session.updated_at)
-                .map(|(id, _)| id.clone());
-            if let Some(id) = oldest {
-                sessions.remove(&id);
-            } else {
-                break;
-            }
-        }
-    }
-
     /// 获取或创建客户端会话（内部持锁）。
     ///
     /// # 参数
@@ -221,25 +198,24 @@ impl ClientSessionRegistry {
             .sessions
             .lock()
             .map_err(|_| MeloError::Message("client_session_lock_poisoned".to_string()))?;
-        self.maintain_locked(&mut sessions);
+        let now = Instant::now();
+        sessions.retain(|_, session| now.duration_since(session.updated_at) <= self.ttl);
+        // 已有客户端读写不会占用新名额；新客户端先验证操作成功，再淘汰旧会话。
         if !sessions.contains_key(client_id) {
-            // 新建前再确保容量。
-            self.maintain_locked(&mut sessions);
-            while sessions.len() >= self.max_sessions {
-                let oldest = sessions
+            let mut session = ClientPlaybackSession::new(client_id.to_string());
+            f(&mut session)?;
+            session.touch();
+            let snapshot = session.snapshot();
+            if sessions.len() >= self.max_sessions
+                && let Some(oldest) = sessions
                     .iter()
                     .min_by_key(|(_, session)| session.updated_at)
-                    .map(|(id, _)| id.clone());
-                if let Some(id) = oldest {
-                    sessions.remove(&id);
-                } else {
-                    break;
-                }
+                    .map(|(id, _)| id.clone())
+            {
+                sessions.remove(&oldest);
             }
-            sessions.insert(
-                client_id.to_string(),
-                ClientPlaybackSession::new(client_id.to_string()),
-            );
+            sessions.insert(client_id.to_string(), session);
+            return Ok(snapshot);
         }
         let session = sessions
             .get_mut(client_id)
@@ -269,8 +245,19 @@ impl ClientSessionRegistry {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub fn append(&self, client_id: &str, item: QueueItem) -> MeloResult<PlayerSnapshot> {
+        self.append_batch(client_id, vec![item])
+    }
+
+    /// 给指定客户端队列批量追加，整批只生成一份快照。
+    pub fn append_batch(
+        &self,
+        client_id: &str,
+        items: Vec<QueueItem>,
+    ) -> MeloResult<PlayerSnapshot> {
         self.with_session_mut(client_id, |session| {
-            session.queue.append(item);
+            for item in items {
+                session.queue.append(item);
+            }
             Ok(())
         })
     }
@@ -290,7 +277,19 @@ impl ClientSessionRegistry {
         index: usize,
         item: QueueItem,
     ) -> MeloResult<PlayerSnapshot> {
-        self.with_session_mut(client_id, |session| session.queue.insert(index, item))
+        self.insert_batch(client_id, index, vec![item])
+    }
+
+    /// 给指定客户端队列批量插入，保持输入顺序及重复项。
+    pub fn insert_batch(
+        &self,
+        client_id: &str,
+        index: usize,
+        items: Vec<QueueItem>,
+    ) -> MeloResult<PlayerSnapshot> {
+        self.with_session_mut(client_id, |session| {
+            session.queue.insert_batch(index, items)
+        })
     }
 
     /// 清空私人队列。

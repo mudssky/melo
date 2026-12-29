@@ -417,16 +417,29 @@ pub async fn seek(
     Json(request): Json<SeekRequest>,
 ) -> Result<Json<ApiResponse<crate::core::model::player::PlayerSnapshot>>, ApiError> {
     ensure_server_output_control(&state, &headers)?;
-    let snapshot = state.player.snapshot().await;
-    let current = snapshot.position_seconds.unwrap_or(0.0);
-    let absolute = parse_seek_target(&request.target, current).map_err(ApiError::from)?;
     state
         .player
-        .seek(absolute)
+        .seek_with(|current| parse_seek_target(&request.target, current))
         .await
         .map(ApiResponse::ok)
         .map(Json)
-        .map_err(ApiError::from)
+        .map_err(|err| {
+            let msg = err.to_string();
+            if msg == "cannot seek when no track is current" {
+                ApiError {
+                    status: axum::http::StatusCode::CONFLICT,
+                    code: 1201,
+                    msg,
+                    data: None,
+                }
+            } else if msg.starts_with("invalid seek target")
+                || msg == "seek target must not be empty"
+            {
+                ApiError::invalid_request(msg)
+            } else {
+                ApiError::from(err)
+            }
+        })
 }
 
 /// client 域拒绝服务器出声；server 域且带 client_id 时校验出声锁。

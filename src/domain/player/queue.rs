@@ -100,17 +100,21 @@ impl PlayerQueue {
     /// # 返回值
     /// - `MeloResult<()>`：插入结果
     pub fn insert(&mut self, index: usize, item: QueueItem) -> MeloResult<()> {
+        self.insert_batch(index, vec![item])
+    }
+
+    /// 按输入顺序插入队列，越界时不修改任何状态，并保持原当前歌曲不变。
+    pub fn insert_batch(&mut self, index: usize, items: Vec<QueueItem>) -> MeloResult<()> {
         if index > self.items.len() {
             return Err(MeloError::Message("queue index out of range".to_string()));
         }
-
-        self.items.insert(index, item);
-        if let Some(current_index) = self.current_index
-            && index <= current_index
+        let count = items.len();
+        self.items.splice(index..index, items);
+        if let Some(current) = self.current_index.as_mut()
+            && index <= *current
         {
-            self.current_index = Some(current_index + 1);
+            *current += count;
         }
-
         Ok(())
     }
 

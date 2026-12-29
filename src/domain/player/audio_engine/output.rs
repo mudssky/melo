@@ -45,6 +45,8 @@ pub struct AudioCallbackState {
     pub played_frames: AtomicU64,
     pub decoder_finished: AtomicBool,
     pub playback_drained: AtomicBool,
+    pub(super) flush_requested: AtomicBool,
+    pub(super) device_failed: AtomicBool,
 }
 
 impl AudioCallbackState {
@@ -57,6 +59,8 @@ impl AudioCallbackState {
             played_frames: AtomicU64::new(0),
             decoder_finished: AtomicBool::new(false),
             playback_drained: AtomicBool::new(false),
+            flush_requested: AtomicBool::new(false),
+            device_failed: AtomicBool::new(false),
         }
     }
 
@@ -69,11 +73,24 @@ impl AudioCallbackState {
     /// 读取当前有效增益系数。
     #[inline]
     pub fn effective_gain(&self) -> f32 {
-        if self.exclusive_bypass_volume.load(Ordering::Relaxed) {
+        let gain = f32::from_bits(self.volume_bits.load(Ordering::Relaxed));
+        if gain > 0.0 && self.exclusive_bypass_volume.load(Ordering::Relaxed) {
             1.0
         } else {
-            f32::from_bits(self.volume_bits.load(Ordering::Relaxed))
+            gain
         }
+    }
+
+    // 只有消费者能推进读指针。确认前生产者不得写新位置的样本；暂停期间也必须响应。
+    pub(super) fn flush_if_requested(&self, consumer: &mut HeapCons<f32>) -> bool {
+        if !self.flush_requested.load(Ordering::Acquire) {
+            return false;
+        }
+        consumer.clear();
+        self.played_frames.store(0, Ordering::Relaxed);
+        self.playback_drained.store(false, Ordering::Relaxed);
+        self.flush_requested.store(false, Ordering::Release);
+        true
     }
 }
 
@@ -158,7 +175,16 @@ fn negotiate_stream_config(
     if let Ok(configs) = device.supported_output_configs() {
         let mut candidates: Vec<SupportedStreamConfig> = Vec::new();
         for range in configs {
-            if range.channels() != desired_channels {
+            if range.channels() != desired_channels
+                || !matches!(
+                    range.sample_format(),
+                    SampleFormat::F32
+                        | SampleFormat::I24
+                        | SampleFormat::I32
+                        | SampleFormat::I16
+                        | SampleFormat::U16
+                )
+            {
                 continue;
             }
             if let Some(exact) = range.try_with_sample_rate(desired_rate) {
@@ -201,13 +227,24 @@ pub fn open_cpal_output(
     let sample_rate = supported.sample_rate();
     let channels = supported.channels();
     let config: StreamConfig = supported.into();
-    let exclusive_active = exclusive_mode && sample_rate == desired_rate;
+    // 该 CPAL 建流路径未申请平台独占权限；同采样率不等价于设备独占。
+    let exclusive_active = false;
     cb_state
         .exclusive_bypass_volume
         .store(exclusive_active, Ordering::Relaxed);
 
-    let err_fn = |err| {
-        tracing::error!(target: "melo::player::audio_engine", error = %err, "cpal output stream error");
+    let error_state = Arc::clone(&cb_state);
+    let err_fn = move |err: cpal::Error| {
+        // CPAL 将自动切换、调度降级和短暂 underrun 也作为事件上报，流仍可继续使用。
+        // 回调不写日志或获取锁，只有不可继续的错误才通知解码线程结束会话。
+        if !matches!(
+            err.kind(),
+            cpal::ErrorKind::DeviceChanged
+                | cpal::ErrorKind::RealtimeDenied
+                | cpal::ErrorKind::Xrun
+        ) {
+            error_state.device_failed.store(true, Ordering::Release);
+        }
     };
 
     let stream = match sample_format {
@@ -216,6 +253,9 @@ pub fn open_cpal_output(
         }
         SampleFormat::I16 => {
             build_typed_stream::<i16>(&device, &config, consumer, cb_state, channels, err_fn)?
+        }
+        SampleFormat::I24 => {
+            build_typed_stream::<cpal::I24>(&device, &config, consumer, cb_state, channels, err_fn)?
         }
         SampleFormat::I32 => {
             build_typed_stream::<i32>(&device, &config, consumer, cb_state, channels, err_fn)?
@@ -260,7 +300,9 @@ where
         .build_output_stream(
             *config,
             move |output: &mut [T], _: &cpal::OutputCallbackInfo| {
-                if cb_state.paused.load(Ordering::Relaxed) {
+                if cb_state.flush_if_requested(&mut consumer)
+                    || cb_state.paused.load(Ordering::Relaxed)
+                {
                     for sample in output.iter_mut() {
                         *sample = T::EQUILIBRIUM;
                     }

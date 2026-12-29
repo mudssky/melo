@@ -33,6 +33,7 @@ struct PlayerSession {
     last_error: Option<PlayerErrorInfo>,
     version: u64,
     playback_generation: u64,
+    queue_generation: u64,
     position_seconds: Option<f64>,
     volume_percent: u8,
     muted: bool,
@@ -58,6 +59,7 @@ impl Default for PlayerSession {
             last_error: None,
             version: 0,
             playback_generation: 0,
+            queue_generation: 0,
             position_seconds: None,
             volume_percent: 100,
             muted: false,
@@ -79,6 +81,8 @@ pub struct PlayerService {
     runtime_binding_tx: mpsc::UnboundedSender<Option<PlaybackRuntimeReceiver>>,
     runtime_binding_rx: StdMutex<Option<mpsc::UnboundedReceiver<Option<PlaybackRuntimeReceiver>>>>,
     runtime_events_started: AtomicBool,
+    shutdown_tx: watch::Sender<bool>,
+    tasks: StdMutex<Vec<tokio::task::JoinHandle<()>>>,
     /// 可选播放历史仓储；未安装时不写库。
     play_history:
         StdMutex<Option<Arc<crate::domain::library::play_history::PlayHistoryRepository>>>,
@@ -124,6 +128,8 @@ impl PlayerService {
             runtime_binding_tx,
             runtime_binding_rx: StdMutex::new(Some(runtime_binding_rx)),
             runtime_events_started: AtomicBool::new(false),
+            shutdown_tx: watch::channel(false).0,
+            tasks: StdMutex::new(Vec::new()),
             play_history: StdMutex::new(None),
         }
     }
@@ -162,7 +168,7 @@ impl PlayerService {
         let Some(repo) = repo else {
             return;
         };
-        tokio::spawn(async move {
+        self.spawn_task(async move {
             if let Err(err) = repo.touch_play(song_id, Some("player")).await {
                 tracing::warn!(error = %err, song_id, "play_history_record_failed");
             }
@@ -200,58 +206,91 @@ impl PlayerService {
         else {
             return;
         };
-        let service = Arc::clone(self);
-        tokio::spawn(async move {
-            let mut active_listener: Option<tokio::task::JoinHandle<()>> = None;
-            while let Some(binding) = binding_rx.recv().await {
-                if let Some(task) = active_listener.take() {
-                    task.abort();
-                }
-
-                if let Some(mut runtime_rx) = binding {
-                    let listener_service = Arc::clone(&service);
-                    active_listener = Some(tokio::spawn(async move {
-                        while let Ok(event) = runtime_rx.recv().await {
-                            listener_service.handle_runtime_event(event).await;
-                        }
-                    }));
-                }
-            }
-
-            if let Some(task) = active_listener.take() {
-                task.abort();
-            }
-        });
-
-        let service = Arc::clone(self);
-        tokio::spawn(async move {
-            let receiver = {
+        // 在同一个任务内切换订阅，避免 EOF 续播时用新绑定取消正在切歌的旧监听任务。
+        let service = Arc::downgrade(self);
+        let mut shutdown = self.shutdown_tx.subscribe();
+        self.spawn_task(async move {
+            let mut receiver = {
+                let Some(service) = service.upgrade() else {
+                    return;
+                };
                 let session = service.session.lock().await;
                 session
                     .active_session
                     .as_ref()
-                    .map(|active| active.handle.subscribe_runtime_events())
+                    .map(|s| s.handle.subscribe_runtime_events())
             };
-            service.bind_runtime_receiver(receiver);
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = shutdown.changed() => break,
+                    binding = binding_rx.recv() => {
+                        let Some(new_rx) = binding else { break };
+                        receiver = new_rx;
+                    }
+                    event = async {
+                        match &mut receiver {
+                            Some(rx) => rx.recv().await,
+                            None => std::future::pending().await,
+                        }
+                    } => match event {
+                        Ok(event) => {
+                            let Some(service) = service.upgrade() else { break };
+                            service.handle_runtime_event(event).await;
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => receiver = None,
+                    },
+                }
+            }
         });
     }
 
-    /// 启动播放进度轮询循环。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回值
-    /// - 无
+    /// 启动播放进度轮询；宿主被释放或关停时退出。
     pub fn start_progress_loop(self: &Arc<Self>) {
         let mut ticker = tokio::time::interval(std::time::Duration::from_millis(500));
-        let service = Arc::clone(self);
-        tokio::spawn(async move {
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let service = Arc::downgrade(self);
+        let mut shutdown = self.shutdown_tx.subscribe();
+        self.spawn_task(async move {
             loop {
-                ticker.tick().await;
-                let _ = service.refresh_progress_once().await;
+                tokio::select! {
+                    _ = shutdown.changed() => break,
+                    _ = ticker.tick() => {
+                        let Some(service) = service.upgrade() else { break };
+                        let _ = service.refresh_progress_once().await;
+                    }
+                }
             }
         });
+    }
+
+    fn spawn_task(&self, future: impl Future<Output = ()> + Send + 'static) {
+        let mut tasks = self.tasks.lock().unwrap_or_else(|err| err.into_inner());
+        if !*self.shutdown_tx.borrow() {
+            tasks.retain(|task| !task.is_finished());
+            tasks.push(tokio::spawn(future));
+        }
+    }
+
+    /// 关停进度和事件任务，等待播放历史写入；保留最后一次会话状态供退出落盘。
+    pub async fn shutdown(&self) {
+        self.shutdown_tx.send_replace(true);
+        {
+            let mut session = self.session.lock().await;
+            if let Some(active) = session.active_session.take() {
+                if let Some(pos) = active.handle.current_position() {
+                    session.position_seconds = Some(pos.as_secs_f64());
+                }
+                let _ = active.handle.stop();
+            }
+        }
+        let tasks = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|err| err.into_inner()));
+        for task in tasks {
+            if let Err(err) = task.await {
+                tracing::warn!(error = %err, "player_background_task_failed");
+            }
+        }
     }
 
     /// 基于当前会话构造导航器。
@@ -296,10 +335,42 @@ impl PlayerService {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn append(&self, item: QueueItem) -> MeloResult<PlayerSnapshot> {
+        self.append_batch(vec![item]).await
+    }
+
+    /// 一次性追加多首歌曲，只发布一次快照。
+    pub async fn append_batch(&self, items: Vec<QueueItem>) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
-        session.queue.append(item);
+        self.append_locked(&mut session, items)
+    }
+
+    /// 在锁内核对队列来源再批量追加；返回 false 表示旧目录的补扫已失效。
+    pub async fn append_if_generation(
+        &self,
+        generation: u64,
+        items: Vec<QueueItem>,
+    ) -> MeloResult<bool> {
+        let mut session = self.session.lock().await;
+        if session.queue_generation != generation || *self.shutdown_tx.borrow() {
+            return Ok(false);
+        }
+        self.append_locked(&mut session, items)?;
+        Ok(true)
+    }
+
+    fn append_locked(
+        &self,
+        session: &mut PlayerSession,
+        items: Vec<QueueItem>,
+    ) -> MeloResult<PlayerSnapshot> {
+        if items.is_empty() {
+            return Ok(Self::snapshot_from_session(session, self.backend_name));
+        }
+        for item in items {
+            session.queue.append(item);
+        }
         session.last_error = None;
-        self.publish_locked(&mut session)
+        self.publish_locked(session)
     }
 
     /// 在指定位置插入一首歌，并返回最新快照。
@@ -311,8 +382,17 @@ impl PlayerService {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn insert(&self, index: usize, item: QueueItem) -> MeloResult<PlayerSnapshot> {
+        self.insert_batch(index, vec![item]).await
+    }
+
+    /// 原子插入多首歌曲，保留输入顺序并仅发布一次快照。
+    pub async fn insert_batch(
+        &self,
+        index: usize,
+        items: Vec<QueueItem>,
+    ) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
-        session.queue.insert(index, item)?;
+        session.queue.insert_batch(index, items)?;
         session.last_error = None;
         self.publish_locked(&mut session)
     }
@@ -341,6 +421,17 @@ impl PlayerService {
         items: Vec<QueueItem>,
         start_index: usize,
     ) -> MeloResult<PlayerSnapshot> {
+        self.replace_queue_with_generation(items, start_index)
+            .await
+            .map(|(snapshot, _)| snapshot)
+    }
+
+    /// 原子替换并启动队列，返回队列代次供目录补扫使用；切歌和进度变化不会使代次失效。
+    pub async fn replace_queue_with_generation(
+        &self,
+        items: Vec<QueueItem>,
+        start_index: usize,
+    ) -> MeloResult<(PlayerSnapshot, u64)> {
         if items.is_empty() {
             return Err(MeloError::Message("queue is empty".to_string()));
         }
@@ -349,12 +440,13 @@ impl PlayerService {
         }
 
         let mut session = self.session.lock().await;
+        session.queue_generation = session.queue_generation.wrapping_add(1);
         session.queue = PlayerQueue::from_items(items, Some(start_index));
         session.playback_state = PlaybackState::Stopped;
         session.last_error = None;
         session.position_seconds = Some(0.0);
-        drop(session);
-        self.play().await
+        let snapshot = self.start_locked(&mut session)?;
+        Ok((snapshot, session.queue_generation))
     }
 
     /// 启动播放；若当前未选中条目，则默认从队首开始。
@@ -366,70 +458,67 @@ impl PlayerService {
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn play(&self) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
+        if session.playback_state == PlaybackState::Paused {
+            return self.resume_locked(&mut session);
+        }
+        self.start_locked(&mut session)
+    }
+
+    // 切歌、队列替换和 EOF 共用同一临界区，防止先改索引再重新加锁播放时串曲。
+    fn start_locked(&self, session: &mut PlayerSession) -> MeloResult<PlayerSnapshot> {
+        if *self.shutdown_tx.borrow() {
+            return Err(MeloError::Message("player_shutting_down".to_string()));
+        }
         if session.queue.is_empty() {
             return self.fail_locked(
-                &mut session,
+                session,
                 "queue_empty",
                 "queue is empty",
                 MeloError::Message("queue is empty".to_string()),
             );
         }
-
         if session.queue.current_index().is_none() {
-            let _ = session.queue.play_index(0)?;
+            session.queue.play_index(0)?;
         }
-
         let current = session
             .queue
             .current()
             .cloned()
             .ok_or_else(|| MeloError::Message("queue is empty".to_string()))?;
-        let current_path = std::path::Path::new(&current.path);
-        if !current_path.exists() {
-            return self.fail_locked(
-                &mut session,
-                "track_file_missing",
-                "track file is missing",
-                MeloError::Message("track file is missing".to_string()),
-            );
+        if let Some(active) = session.active_session.take() {
+            active.handle.stop()?;
+            self.bind_runtime_receiver(None);
         }
-
-        let generation = session.playback_generation + 1;
-        let previous_active = session.active_session.take();
-        let removed_active = previous_active.is_some();
-        if let Some(active) = previous_active {
-            let _ = active.handle.stop();
-        }
-
-        let handle = match self.backend.start_session(PlaybackStartRequest {
-            path: current_path.to_path_buf(),
+        let generation = session.playback_generation.wrapping_add(1);
+        let request = PlaybackStartRequest {
+            path: current.path.into(),
             generation,
-            volume_factor: Self::volume_factor(&session),
+            volume_factor: Self::volume_factor(session),
+        };
+        let handle = match backend_io(|| {
+            if !request.path.is_file() {
+                return Err(MeloError::Message("track file is missing".to_string()));
+            }
+            self.backend.start_session(request)
         }) {
             Ok(handle) => handle,
             Err(err) => {
-                let result =
-                    self.fail_locked(&mut session, "backend_unavailable", &err.to_string(), err);
-                drop(session);
-                if removed_active {
-                    self.bind_runtime_receiver(None);
-                }
-                return result;
+                let code = if err.to_string() == "track file is missing" {
+                    "track_file_missing"
+                } else {
+                    "backend_unavailable"
+                };
+                return self.fail_locked(session, code, &err.to_string(), err);
             }
         };
-
-        let runtime_receiver = Some(handle.subscribe_runtime_events());
+        self.bind_runtime_receiver(Some(handle.subscribe_runtime_events()));
         session.active_session = Some(ActivePlaybackSession { handle });
         session.playback_generation = generation;
         session.playback_state = PlaybackState::Playing;
         session.last_error = None;
         session.position_seconds = Some(0.0);
-        let song_id = current.song_id;
-        let snapshot = self.publish_locked(&mut session)?;
-        drop(session);
-        self.bind_runtime_receiver(runtime_receiver);
-        self.schedule_play_history(song_id);
-        Ok(snapshot)
+        self.schedule_play_history(current.song_id);
+        self.publish_locked(session)
     }
 
     /// 暂停当前播放。
@@ -441,8 +530,12 @@ impl PlayerService {
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn pause(&self) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
+        self.pause_locked(&mut session)
+    }
+
+    fn pause_locked(&self, session: &mut PlayerSession) -> MeloResult<PlayerSnapshot> {
         if session.playback_state != PlaybackState::Playing {
-            return Ok(Self::snapshot_from_session(&session, self.backend_name));
+            return Ok(Self::snapshot_from_session(session, self.backend_name));
         }
 
         if let Some(active) = session.active_session.as_ref() {
@@ -452,7 +545,7 @@ impl PlayerService {
             }
         }
         session.playback_state = PlaybackState::Paused;
-        self.publish_locked(&mut session)
+        self.publish_locked(session)
     }
 
     /// 在播放与暂停之间切换，其余状态退化为 `play`。
@@ -463,13 +556,11 @@ impl PlayerService {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn toggle(&self) -> MeloResult<PlayerSnapshot> {
-        let state = self.session.lock().await.playback_state;
-        match state {
-            PlaybackState::Playing => self.pause().await,
-            PlaybackState::Paused => self.resume().await,
-            PlaybackState::Idle | PlaybackState::Stopped | PlaybackState::Error => {
-                self.play().await
-            }
+        let mut session = self.session.lock().await;
+        match session.playback_state {
+            PlaybackState::Playing => self.pause_locked(&mut session),
+            PlaybackState::Paused => self.resume_locked(&mut session),
+            _ => self.start_locked(&mut session),
         }
     }
 
@@ -482,16 +573,21 @@ impl PlayerService {
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn resume(&self) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
-        if session.playback_state != PlaybackState::Paused {
-            return Ok(Self::snapshot_from_session(&session, self.backend_name));
-        }
+        self.resume_locked(&mut session)
+    }
 
-        if let Some(active) = session.active_session.as_ref() {
-            active.handle.resume()?;
+    fn resume_locked(&self, session: &mut PlayerSession) -> MeloResult<PlayerSnapshot> {
+        if session.playback_state != PlaybackState::Paused {
+            return Ok(Self::snapshot_from_session(session, self.backend_name));
         }
+        let Some(active) = session.active_session.as_ref() else {
+            // 静默选曲对外仍展示 paused，但此时尚未创建播放会话。
+            return self.start_locked(session);
+        };
+        active.handle.resume()?;
         session.playback_state = PlaybackState::Playing;
         session.last_error = None;
-        self.publish_locked(&mut session)
+        self.publish_locked(session)
     }
 
     /// 停止当前播放，但保留队列与当前索引。
@@ -519,7 +615,6 @@ impl PlayerService {
         session.playback_state = target_state;
         session.position_seconds = session.queue.current().map(|_| 0.0);
         let snapshot = self.publish_locked(&mut session)?;
-        drop(session);
         self.bind_runtime_receiver(None);
         Ok(snapshot)
     }
@@ -533,19 +628,11 @@ impl PlayerService {
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn next(&self) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
-        let Some(next_index) =
-            Self::navigation(&session).next_index(session.repeat_mode, session.shuffle_enabled)
-        else {
-            return self.fail_locked(
-                &mut session,
-                "queue_no_next",
-                "queue has no next item",
-                MeloError::Message("queue has no next item".to_string()),
-            );
-        };
+        let next_index = Self::navigation(&session)
+            .next_index(session.repeat_mode, session.shuffle_enabled)
+            .ok_or_else(|| MeloError::Message("queue has no next item".to_string()))?;
         let _ = session.queue.play_index(next_index)?;
-        drop(session);
-        self.play().await
+        self.start_locked(&mut session)
     }
 
     /// 切换到上一首并尝试播放。
@@ -557,19 +644,11 @@ impl PlayerService {
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn prev(&self) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
-        let Some(prev_index) =
-            Self::navigation(&session).prev_index(session.repeat_mode, session.shuffle_enabled)
-        else {
-            return self.fail_locked(
-                &mut session,
-                "queue_no_prev",
-                "queue has no previous item",
-                MeloError::Message("queue has no previous item".to_string()),
-            );
-        };
+        let prev_index = Self::navigation(&session)
+            .prev_index(session.repeat_mode, session.shuffle_enabled)
+            .ok_or_else(|| MeloError::Message("queue has no previous item".to_string()))?;
         let _ = session.queue.play_index(prev_index)?;
-        drop(session);
-        self.play().await
+        self.start_locked(&mut session)
     }
 
     /// 切到下一首但**不**启动后端出声（Web 浏览器播放用）。
@@ -580,13 +659,11 @@ impl PlayerService {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn skip_next(&self) -> MeloResult<PlayerSnapshot> {
-        let next_index = {
-            let session = self.session.lock().await;
-            Self::navigation(&session)
-                .next_index(session.repeat_mode, session.shuffle_enabled)
-                .ok_or_else(|| MeloError::Message("queue has no next item".to_string()))?
-        };
-        self.select_index(next_index).await
+        let mut session = self.session.lock().await;
+        let index = Self::navigation(&session)
+            .next_index(session.repeat_mode, session.shuffle_enabled)
+            .ok_or_else(|| MeloError::Message("queue has no next item".to_string()))?;
+        self.select_locked(&mut session, index)
     }
 
     /// 切到上一首但**不**启动后端出声（Web 浏览器播放用）。
@@ -597,13 +674,11 @@ impl PlayerService {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn skip_prev(&self) -> MeloResult<PlayerSnapshot> {
-        let prev_index = {
-            let session = self.session.lock().await;
-            Self::navigation(&session)
-                .prev_index(session.repeat_mode, session.shuffle_enabled)
-                .ok_or_else(|| MeloError::Message("queue has no previous item".to_string()))?
-        };
-        self.select_index(prev_index).await
+        let mut session = self.session.lock().await;
+        let index = Self::navigation(&session)
+            .prev_index(session.repeat_mode, session.shuffle_enabled)
+            .ok_or_else(|| MeloError::Message("queue has no previous item".to_string()))?;
+        self.select_locked(&mut session, index)
     }
 
     /// 选择指定队列项并立即播放。
@@ -619,8 +694,7 @@ impl PlayerService {
             .queue
             .play_index(index)
             .map_err(|_| MeloError::Message("queue index out of range".to_string()))?;
-        drop(session);
-        self.play().await
+        self.start_locked(&mut session)
     }
 
     /// 仅选择队列索引并更新 current，不启动后端出声。
@@ -634,6 +708,14 @@ impl PlayerService {
     /// - `MeloResult<PlayerSnapshot>`：最新快照（playback 为 Paused，后端会话已停止）
     pub async fn select_index(&self, index: usize) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
+        self.select_locked(&mut session, index)
+    }
+
+    fn select_locked(
+        &self,
+        session: &mut PlayerSession,
+        index: usize,
+    ) -> MeloResult<PlayerSnapshot> {
         session
             .queue
             .play_index(index)
@@ -647,8 +729,7 @@ impl PlayerService {
         session.position_seconds = Some(0.0);
         session.last_error = None;
         let song_id = session.queue.current().map(|item| item.song_id);
-        let snapshot = self.publish_locked(&mut session)?;
-        drop(session);
+        let snapshot = self.publish_locked(session)?;
         self.bind_runtime_receiver(None);
         if let Some(song_id) = song_id {
             self.schedule_play_history(song_id);
@@ -665,6 +746,7 @@ impl PlayerService {
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn clear(&self) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
+        session.queue_generation = session.queue_generation.wrapping_add(1);
         session.queue.clear();
         session.playback_state = PlaybackState::Idle;
         session.last_error = None;
@@ -673,7 +755,6 @@ impl PlayerService {
             active.handle.stop()?;
         }
         let snapshot = self.publish_locked(&mut session)?;
-        drop(session);
         self.bind_runtime_receiver(None);
         Ok(snapshot)
     }
@@ -687,7 +768,16 @@ impl PlayerService {
     /// - `MeloResult<PlayerSnapshot>`：最新快照
     pub async fn remove(&self, index: usize) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
-        let _ = session.queue.remove(index)?;
+        let removing_current = session.queue.current_index() == Some(index);
+        if removing_current && let Some(active) = session.active_session.take() {
+            active.handle.stop()?;
+            self.bind_runtime_receiver(None);
+        }
+        session.queue.remove(index)?;
+        if removing_current {
+            session.playback_state = PlaybackState::Stopped;
+            session.position_seconds = Some(0.0);
+        }
         if session.queue.is_empty() {
             session.playback_state = PlaybackState::Idle;
             session.position_seconds = None;
@@ -787,6 +877,11 @@ impl PlayerService {
         persisted: PersistedPlayerSession,
     ) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
+        if let Some(active) = session.active_session.take() {
+            active.handle.stop()?;
+            self.bind_runtime_receiver(None);
+        }
+        session.queue_generation = session.queue_generation.wrapping_add(1);
         session.queue = PlayerQueue::from_items(persisted.queue, persisted.queue_index);
         session.position_seconds = if session.queue.current().is_some() {
             persisted.position_seconds
@@ -910,26 +1005,35 @@ impl PlayerService {
     /// # 返回值
     /// - `MeloResult<PlayerSnapshot>`：更新后的最新快照
     pub async fn seek(&self, position_seconds: f64) -> MeloResult<PlayerSnapshot> {
+        self.seek_with(|_| Ok(position_seconds)).await
+    }
+
+    /// 在切歌锁内基于实际位置解算相对跳转，只提交解码器确认的位置。
+    pub async fn seek_with(
+        &self,
+        resolve: impl FnOnce(f64) -> MeloResult<f64>,
+    ) -> MeloResult<PlayerSnapshot> {
         let mut session = self.session.lock().await;
-        let Some(current) = session.queue.current().cloned() else {
+        let Some(current) = session.queue.current() else {
             return Err(MeloError::Message(
                 "cannot seek when no track is current".to_string(),
             ));
         };
-
-        let mut target = position_seconds.max(0.0);
+        let mut target = resolve(session.position_seconds.unwrap_or_default())?;
+        if !target.is_finite() {
+            return Err(MeloError::Message("invalid seek target".to_string()));
+        }
+        target = target.max(0.0);
         if let Some(duration) = current.duration_seconds
             && duration > 0.0
         {
             target = target.min(duration);
         }
-
+        let position = std::time::Duration::try_from_secs_f64(target)
+            .map_err(|_| MeloError::Message("invalid seek target".to_string()))?;
         if let Some(active) = session.active_session.as_ref() {
-            active
-                .handle
-                .seek(std::time::Duration::from_secs_f64(target))?;
+            target = backend_io(|| active.handle.seek_confirmed(position))?.as_secs_f64();
         }
-
         session.position_seconds = Some(target);
         session.last_error = None;
         self.publish_locked(&mut session)
@@ -977,81 +1081,35 @@ impl PlayerService {
     /// # 返回值
     /// - 无
     async fn handle_runtime_event(&self, event: PlaybackRuntimeEvent) {
-        match event {
-            PlaybackRuntimeEvent::PlaybackStopped {
-                generation,
-                reason: PlaybackStopReason::NaturalEof,
-            } => {
-                let should_advance = {
-                    let mut session = self.session.lock().await;
-                    if session.playback_state != PlaybackState::Playing {
-                        return;
-                    }
-                    if generation != session.playback_generation {
-                        return;
-                    }
-
-                    match Self::navigation(&session)
-                        .track_end_index(session.repeat_mode, session.shuffle_enabled)
-                    {
-                        Some(next_index) => {
-                            let _ = session.queue.play_index(next_index);
-                            session.active_session = None;
-                            true
-                        }
-                        None => {
-                            session.active_session = None;
-                            session.playback_state = PlaybackState::Stopped;
-                            session.last_error = None;
-                            session.position_seconds = session.queue.current().map(|_| 0.0);
-                            let _ = self.publish_locked(&mut session);
-                            false
-                        }
-                    }
-                };
-
-                self.bind_runtime_receiver(None);
-                if should_advance {
-                    let _ = self.play().await;
-                }
-            }
-            PlaybackRuntimeEvent::PlaybackStopped {
-                generation,
-                reason: PlaybackStopReason::UserStop | PlaybackStopReason::UserClosedBackend,
-            } => {
-                let mut session = self.session.lock().await;
-                if generation != session.playback_generation {
-                    return;
-                }
-
-                session.active_session = None;
-                session.playback_state = PlaybackState::Stopped;
-                session.last_error = None;
-                session.position_seconds = session.queue.current().map(|_| 0.0);
-                let _ = self.publish_locked(&mut session);
-                drop(session);
-                self.bind_runtime_receiver(None);
-            }
-            PlaybackRuntimeEvent::PlaybackStopped {
-                generation,
-                reason: PlaybackStopReason::BackendAborted,
-            } => {
-                let mut session = self.session.lock().await;
-                if generation != session.playback_generation {
-                    return;
-                }
-
-                session.active_session = None;
-                let _ = self.fail_locked(
-                    &mut session,
-                    "backend_aborted",
-                    "backend aborted unexpectedly",
-                    MeloError::Message("backend aborted unexpectedly".to_string()),
-                );
-                drop(session);
-                self.bind_runtime_receiver(None);
-            }
+        let PlaybackRuntimeEvent::PlaybackStopped { generation, reason } = event;
+        let mut session = self.session.lock().await;
+        if generation != session.playback_generation || session.active_session.is_none() {
+            return;
         }
+        session.active_session = None;
+        self.bind_runtime_receiver(None);
+        if reason == PlaybackStopReason::BackendAborted {
+            let _ = self.fail_locked(
+                &mut session,
+                "backend_aborted",
+                "backend aborted unexpectedly",
+                MeloError::Message("backend aborted unexpectedly".to_string()),
+            );
+            return;
+        }
+        if reason == PlaybackStopReason::NaturalEof
+            && session.playback_state == PlaybackState::Playing
+            && let Some(index) = Self::navigation(&session)
+                .track_end_index(session.repeat_mode, session.shuffle_enabled)
+        {
+            let _ = session.queue.play_index(index);
+            let _ = self.start_locked(&mut session);
+            return;
+        }
+        session.playback_state = PlaybackState::Stopped;
+        session.last_error = None;
+        session.position_seconds = session.queue.current().map(|_| 0.0);
+        let _ = self.publish_locked(&mut session);
     }
 
     /// 将新的运行时事件订阅器绑定到后台监听任务。
@@ -1177,6 +1235,18 @@ impl PlayerService {
                 _ => PlaybackMode::Ordered,
             }
         }
+    }
+}
+
+// 原生后端打开文件/设备和等待解码线程确认均属同步操作；守住事务边界的同时让出 Tokio worker。
+// 单线程运行时没有可交接的 worker，保留同步后端兼容路径（如测试替身）。
+fn backend_io<R>(op: impl FnOnce() -> R) -> R {
+    if tokio::runtime::Handle::try_current()
+        .is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+    {
+        tokio::task::block_in_place(op)
+    } else {
+        op()
     }
 }
 

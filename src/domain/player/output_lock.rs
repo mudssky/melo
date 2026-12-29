@@ -217,19 +217,15 @@ impl OutputLockRegistry {
         ttl: Duration,
         allow_steal: bool,
     ) -> Result<OutputLockView, OutputLockError> {
-        if !allow_steal {
-            let mut guard = self.lease.lock().map_err(|_| OutputLockError::Poisoned)?;
-            Self::expire_locked(&mut guard, now);
-            if let Some(lease) = guard.as_ref() {
-                return Err(OutputLockError::StealForbidden {
-                    holder: lease.holder.clone(),
-                    expires_in_ms: remaining_ms(lease.expires_at, now),
-                });
-            }
-            // 空闲时 steal 等价 acquire
-        }
+        // 禁止接管时，检查空闲与创建租约必须在同一把锁内完成。
         let mut guard = self.lease.lock().map_err(|_| OutputLockError::Poisoned)?;
         Self::expire_locked(&mut guard, now);
+        if !allow_steal && let Some(lease) = guard.as_ref() {
+            return Err(OutputLockError::StealForbidden {
+                holder: lease.holder.clone(),
+                expires_in_ms: remaining_ms(lease.expires_at, now),
+            });
+        }
         *guard = Some(OutputLease {
             holder: OutputHolder {
                 client_id: client_id.to_string(),

@@ -118,6 +118,7 @@ fn audio_engine_backend_exposes_runtime_settings_and_name() {
 
 /// 若本机存在真实曲库 `/mnt/data/MusicLibrary`，验证 FLAC / M4A / MP3 / OGG 全格式纯 Rust 解码。
 #[test]
+#[ignore = "仅在人工授权后显式运行真实曲库只读验证"]
 fn symphonia_decodes_real_music_library_formats_readonly() {
     let root = Path::new("/mnt/data/MusicLibrary");
     if !root.is_dir() {
@@ -141,4 +142,96 @@ fn symphonia_decodes_real_music_library_formats_readonly() {
             path.display()
         );
     }
+}
+
+#[test]
+fn bypass_gain_respects_explicit_mute() {
+    let state = super::output::AudioCallbackState::new(0.5, true);
+    assert_eq!(state.effective_gain(), 1.0);
+    state.set_volume(0.0);
+    assert_eq!(state.effective_gain(), 0.0);
+}
+
+#[test]
+fn paused_callback_flushes_old_pcm_before_acknowledgement() {
+    use ringbuf::traits::{Consumer, Producer, Split};
+    use std::sync::atomic::Ordering;
+    let state = super::output::AudioCallbackState::new(1.0, false);
+    let (mut producer, mut consumer) = ringbuf::HeapRb::<f32>::new(8).split();
+    assert_eq!(producer.push_slice(&[0.4; 8]), 8);
+    state.paused.store(true, Ordering::Relaxed);
+    state.played_frames.store(42, Ordering::Relaxed);
+    state.playback_drained.store(true, Ordering::Relaxed);
+    state.flush_requested.store(true, Ordering::Release);
+    assert!(state.flush_if_requested(&mut consumer));
+    assert!(!state.flush_requested.load(Ordering::Acquire));
+    assert_eq!(state.played_frames.load(Ordering::Relaxed), 0);
+    assert!(!state.playback_drained.load(Ordering::Relaxed));
+    assert_eq!(consumer.try_pop(), None);
+    producer.try_push(0.2).unwrap();
+    assert!(!state.flush_if_requested(&mut consumer));
+    assert_eq!(consumer.try_pop(), Some(0.2));
+}
+
+#[test]
+fn paused_eof_seek_acknowledges_only_after_consumer_flushes() {
+    use ringbuf::traits::{Observer, Split};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::time::Instant;
+
+    let decoder = SymphoniaTrackDecoder::open(&fixture_mp3()).unwrap();
+    let rate = decoder.spec().sample_rate;
+    let channels = usize::from(decoder.spec().channels);
+    let (producer, mut consumer) = ringbuf::HeapRb::<f32>::new(1_000_000).split();
+    let (control_tx, control_rx) = mpsc::channel();
+    let cb_state = Arc::new(super::output::AudioCallbackState::new(1.0, false));
+    let worker = Arc::new(super::ActiveEngineWorker {
+        generation: 1,
+        control_tx,
+        cb_state: cb_state.clone(),
+        stop_flag: AtomicBool::new(false),
+        output_sample_rate: rate,
+        base_position_ms: AtomicU64::new(0),
+        runtime_tx: tokio::sync::broadcast::channel(2).0,
+    });
+    let pump = super::pump::DecodePump {
+        decoder,
+        resampler: PcmResampler::new(rate, rate, channels).unwrap(),
+        producer,
+        control_rx,
+        worker: worker.clone(),
+        meter: Arc::new(AudioLevelMeter::default()),
+        active_generation: Arc::new(AtomicU64::new(1)),
+        out_channels: channels,
+    };
+    let thread = std::thread::spawn(move || pump.run());
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !cb_state.decoder_finished.load(Ordering::Acquire) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    cb_state.paused.store(true, Ordering::Relaxed);
+    let pending = consumer.occupied_len();
+    let (reply, result) = mpsc::channel();
+    worker
+        .control_tx
+        .send(super::DecodeControl::Seek {
+            target: Duration::ZERO,
+            deadline,
+            reply,
+        })
+        .unwrap();
+    while !cb_state.flush_requested.load(Ordering::Acquire) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let no_ack = matches!(result.try_recv(), Err(mpsc::TryRecvError::Empty));
+    let flushed = cb_state.flush_if_requested(&mut consumer);
+    let ack = result.recv_timeout(Duration::from_secs(1));
+    worker.stop_flag.store(true, Ordering::Release);
+    thread.join().unwrap();
+    assert!(pending > 0);
+    assert!(no_ack && flushed);
+    assert!(ack.unwrap().is_ok());
+    assert!(!cb_state.decoder_finished.load(Ordering::Acquire));
+    assert_eq!(consumer.occupied_len(), 0);
 }

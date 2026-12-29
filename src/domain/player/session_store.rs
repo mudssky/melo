@@ -1,5 +1,7 @@
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::sync::Mutex;
 
 use async_trait::async_trait;
 use serde::Serialize;
@@ -50,12 +52,21 @@ pub struct PlayerSessionIntegrity {
 #[derive(Clone)]
 pub struct PlayerSessionStore {
     db: DbPool,
+    saved_queue: Arc<Mutex<Option<SavedQueue>>>,
+}
+
+struct SavedQueue {
+    session_id: i64,
+    items: Vec<QueueItem>,
 }
 
 impl PlayerSessionStore {
     /// 创建新的播放器会话仓储。
     pub fn new(db: DbPool) -> Self {
-        Self { db }
+        Self {
+            db,
+            saved_queue: Arc::new(Mutex::new(None)),
+        }
     }
 
     /// 判断当前会话是否值得落盘。
@@ -82,6 +93,28 @@ impl PlayerSessionStore {
 
     /// 在单个事务中原子保存当前播放器会话。
     pub async fn save(&self, session: &PersistedPlayerSession) -> MeloResult<()> {
+        // 同一仓储的所有 clone 共用上次已提交队列。用 header id 约束更新，
+        // 防止另一仓储替换快照后把本次进度写到完全不同的队列上。
+        let mut saved = self.saved_queue.lock().await;
+        if let Some(previous) = saved.as_ref()
+            && previous.items == session.queue
+        {
+            let result = sqlx::query(
+                "UPDATE player_sessions SET playback_state = ?, queue_index = ?, position_seconds = ?,
+                    repeat_mode = ?, shuffle_enabled = ?, updated_at = ? WHERE id = ?"
+            )
+            .bind(session.playback_state.as_str())
+            .bind(session.queue_index.map(|value| value as i64))
+            .bind(session.position_seconds)
+            .bind(session.repeat_mode.as_str())
+            .bind(session.shuffle_enabled)
+            .bind(current_timestamp_string())
+            .bind(previous.session_id)
+            .execute(&self.db).await.map_err(|err| MeloError::Message(err.to_string()))?;
+            if result.rows_affected() == 1 {
+                return Ok(());
+            }
+        }
         let mut tx = self
             .db
             .begin_with("BEGIN IMMEDIATE")
@@ -113,26 +146,35 @@ impl PlayerSessionStore {
         .map_err(|err| MeloError::Message(err.to_string()))?
         .last_insert_rowid();
 
-        for (position, item) in session.queue.iter().enumerate() {
-            sqlx::query(
+        // 每批 768 个绑定参数，兼容变量数量上限较小的 SQLite。
+        const BATCH: usize = 128;
+        for (batch, items) in session.queue.chunks(BATCH).enumerate() {
+            let mut query = QueryBuilder::<sqlx::Sqlite>::new(
                 "INSERT INTO player_session_items
-                 (session_id, position, song_id, path, title, duration_seconds)
-                 VALUES (?, ?, ?, ?, ?, ?)",
-            )
-            .bind(header_id)
-            .bind(position as i64)
-            .bind(item.song_id)
-            .bind(&item.path)
-            .bind(&item.title)
-            .bind(item.duration_seconds)
-            .execute(&mut *tx)
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+                 (session_id, position, song_id, path, title, duration_seconds) ",
+            );
+            query.push_values(items.iter().enumerate(), |mut row, (offset, item)| {
+                row.push_bind(header_id)
+                    .push_bind((batch * BATCH + offset) as i64)
+                    .push_bind(item.song_id)
+                    .push_bind(&item.path)
+                    .push_bind(&item.title)
+                    .push_bind(item.duration_seconds);
+            });
+            query
+                .build()
+                .execute(&mut *tx)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
         }
 
         tx.commit()
             .await
             .map_err(|err| MeloError::Message(err.to_string()))?;
+        *saved = Some(SavedQueue {
+            session_id: header_id,
+            items: session.queue.clone(),
+        });
         Ok(())
     }
 
@@ -305,23 +347,22 @@ impl PlayerSessionStore {
             return Ok(HashSet::new());
         }
 
-        let mut qb = QueryBuilder::<sqlx::Sqlite>::new("SELECT id FROM songs WHERE id IN (");
-        let mut separated = qb.separated(", ");
-        for item in queue {
-            separated.push_bind(item.song_id);
+        let mut ids = HashSet::new();
+        for batch in queue.chunks(900) {
+            let mut qb = QueryBuilder::<sqlx::Sqlite>::new("SELECT id FROM songs WHERE id IN (");
+            let mut separated = qb.separated(", ");
+            for item in batch {
+                separated.push_bind(item.song_id);
+            }
+            separated.push_unseparated(")");
+            ids.extend(
+                qb.build_query_scalar::<i64>()
+                    .fetch_all(&self.db)
+                    .await
+                    .map_err(|err| MeloError::Message(err.to_string()))?,
+            );
         }
-        separated.push_unseparated(")");
-
-        let rows = qb
-            .build()
-            .fetch_all(&self.db)
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-
-        rows.into_iter()
-            .map(|row| row.try_get::<i64, _>("id"))
-            .collect::<Result<HashSet<_>, sqlx::Error>>()
-            .map_err(|err| MeloError::Message(err.to_string()))
+        Ok(ids)
     }
 
     /// 返回队列中已从 songs 表消失的 song_id。

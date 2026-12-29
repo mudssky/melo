@@ -73,3 +73,24 @@ fn max_sessions_evicts_oldest() {
     assert!(registry.session_count() <= 2);
     assert!(registry.queue_items("a").is_empty() || registry.session_count() == 2);
 }
+
+#[test]
+fn reading_full_registry_does_not_evict_or_reset_existing_queue() {
+    let registry = ClientSessionRegistry::with_limits(Duration::from_secs(60), 1);
+    registry
+        .append_batch("a", vec![item(1, "one"), item(2, "two")])
+        .unwrap();
+    let before = registry.select_index("a", 1).unwrap();
+    let after = registry
+        .insert_batch("a", 1, vec![item(3, "three"), item(4, "four")])
+        .unwrap();
+    assert_eq!(after.version, before.version + 1);
+    assert_eq!(after.queue_preview, vec!["one", "three", "four", "two"]);
+    assert_eq!(after.queue_index, Some(3));
+    assert!(
+        registry
+            .insert_batch("b", 9, vec![item(4, "four")])
+            .is_err()
+    );
+    assert_eq!(registry.snapshot("a").unwrap().queue_len, 4);
+}

@@ -172,3 +172,38 @@ async fn integrity_reports_empty_session_as_ok() {
     assert!(!integrity.present);
     assert!(integrity.ok);
 }
+
+#[tokio::test]
+async fn large_queue_progress_only_save_keeps_existing_rows() {
+    let temp = tempdir().unwrap();
+    let settings = Settings::for_test(temp.path().join("melo.db"));
+    DatabaseBootstrap::new(&settings).init().await.unwrap();
+    let db = connect(&settings).await.unwrap();
+    let id = insert_song(&db, "One").await;
+    let store = PlayerSessionStore::new(db.clone());
+    let mut session = PersistedPlayerSession {
+        playback_state: PlaybackState::Playing,
+        queue_index: Some(7499),
+        position_seconds: Some(7.0),
+        repeat_mode: RepeatMode::Off,
+        shuffle_enabled: false,
+        queue: vec![item(id, "One"); 7500],
+    };
+    store.save(&session).await.unwrap();
+    let before = sqlx::query_scalar::<_, i64>("SELECT MAX(id) FROM player_session_items")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    session.position_seconds = Some(12.5);
+    store.clone().save(&session).await.unwrap();
+    let after = sqlx::query_scalar::<_, i64>("SELECT MAX(id) FROM player_session_items")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+    assert_eq!(store.load().await.unwrap().unwrap(), session);
+    session.queue.swap_remove(0);
+    session.queue_index = Some(7498);
+    store.save(&session).await.unwrap();
+    assert_eq!(store.load().await.unwrap().unwrap(), session);
+}

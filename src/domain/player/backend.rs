@@ -98,6 +98,12 @@ pub trait PlaybackSessionHandle: Send + Sync {
         let _ = position;
         Ok(())
     }
+
+    /// 等待后端完成跳转并返回实际落点；只实现同步 seek 的后端沿用目标位置。
+    fn seek_confirmed(&self, position: Duration) -> crate::core::error::MeloResult<Duration> {
+        self.seek(position)?;
+        Ok(position)
+    }
 }
 
 /// 播放后端抽象，便于测试替身与真实音频输出解耦。

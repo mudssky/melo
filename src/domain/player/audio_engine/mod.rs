@@ -1,16 +1,17 @@
 pub mod decoder;
 pub mod meter;
 pub mod output;
+mod pump;
 pub mod resampler;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ringbuf::HeapRb;
-use ringbuf::traits::{Observer, Producer, Split};
+use ringbuf::traits::Split;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use utoipa::ToSchema;
@@ -29,9 +30,7 @@ use crate::domain::player::audio_engine::resampler::PcmResampler;
 use crate::domain::player::backend::{
     PlaybackBackend, PlaybackSessionHandle, PlaybackStartRequest,
 };
-use crate::domain::player::runtime::{
-    PlaybackRuntimeEvent, PlaybackRuntimeReceiver, PlaybackStopReason,
-};
+use crate::domain::player::runtime::{PlaybackRuntimeEvent, PlaybackRuntimeReceiver};
 
 /// 音频输出引擎实时状态快照（供 API / UI 展示采样率、位深、独占状态与输出设备）。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -56,8 +55,15 @@ pub struct AudioEngineStatus {
 
 /// 发往解码线程的控制指令。
 enum DecodeControl {
-    Seek(Duration),
-    PreloadNext { path: PathBuf, generation: u64 },
+    Seek {
+        target: Duration,
+        deadline: Instant,
+        reply: mpsc::Sender<MeloResult<Duration>>,
+    },
+    PreloadNext {
+        path: PathBuf,
+        generation: u64,
+    },
     Stop,
 }
 
@@ -66,9 +72,9 @@ struct ActiveEngineWorker {
     generation: u64,
     control_tx: mpsc::Sender<DecodeControl>,
     cb_state: Arc<AudioCallbackState>,
-    stop_flag: Arc<AtomicBool>,
+    stop_flag: AtomicBool,
     output_sample_rate: u32,
-    base_position_ms: Arc<AtomicU64>,
+    base_position_ms: AtomicU64,
     runtime_tx: broadcast::Sender<PlaybackRuntimeEvent>,
 }
 
@@ -187,6 +193,7 @@ impl AudioEngineBackend {
 
 /// 单次播放会话控制句柄。
 struct AudioEngineSession {
+    initial_receiver: Mutex<Option<PlaybackRuntimeReceiver>>,
     worker: Arc<ActiveEngineWorker>,
     meter: Arc<AudioLevelMeter>,
     active: Arc<Mutex<Option<Arc<ActiveEngineWorker>>>>,
@@ -223,7 +230,11 @@ impl PlaybackSessionHandle for AudioEngineSession {
     }
 
     fn subscribe_runtime_events(&self) -> PlaybackRuntimeReceiver {
-        self.worker.runtime_tx.subscribe()
+        self.initial_receiver
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .take()
+            .unwrap_or_else(|| self.worker.runtime_tx.subscribe())
     }
 
     fn current_position(&self) -> Option<Duration> {
@@ -243,10 +254,30 @@ impl PlaybackSessionHandle for AudioEngineSession {
     }
 
     fn seek(&self, position: Duration) -> MeloResult<()> {
+        self.seek_confirmed(position).map(|_| ())
+    }
+
+    fn seek_confirmed(&self, target: Duration) -> MeloResult<Duration> {
+        let (reply, result) = mpsc::channel();
+        let timeout = Duration::from_secs(3);
         self.worker
             .control_tx
-            .send(DecodeControl::Seek(position))
-            .map_err(|_| MeloError::Message("audio_worker_channel_closed".to_string()))
+            .send(DecodeControl::Seek {
+                target,
+                deadline: Instant::now() + timeout,
+                reply,
+            })
+            .map_err(|_| MeloError::Message("audio_worker_channel_closed".to_string()))?;
+        result
+            .recv_timeout(timeout)
+            .map_err(|err| MeloError::Message(format!("audio_seek_unconfirmed: {err}")))?
+    }
+}
+
+impl Drop for AudioEngineSession {
+    fn drop(&mut self) {
+        // 宿主未显式 stop 就释放时，解码线程也不得在暂停或缓冲区满状态下永久等待。
+        self.worker.stop_flag.store(true, Ordering::Release);
     }
 }
 
@@ -309,44 +340,44 @@ impl PlaybackBackend for AudioEngineBackend {
         }
 
         let (control_tx, control_rx) = mpsc::channel();
-        let (runtime_tx, _) = broadcast::channel(16);
-        let stop_flag = Arc::new(AtomicBool::new(false));
-        let base_position_ms = Arc::new(AtomicU64::new(0));
-
+        // 在启动解码线程前先订阅，避免极短曲目或打开失败时丢失首个事件。
+        let (runtime_tx, runtime_rx) = broadcast::channel(16);
         self.active_generation
             .store(request.generation, Ordering::SeqCst);
-
         let worker = Arc::new(ActiveEngineWorker {
             generation: request.generation,
             control_tx,
-            cb_state: Arc::clone(&cb_state),
-            stop_flag: Arc::clone(&stop_flag),
+            cb_state,
+            stop_flag: AtomicBool::new(false),
             output_sample_rate: out_rate,
-            base_position_ms: Arc::clone(&base_position_ms),
-            runtime_tx: runtime_tx.clone(),
+            base_position_ms: AtomicU64::new(0),
+            runtime_tx,
         });
+        let pump = pump::DecodePump {
+            decoder,
+            resampler,
+            producer,
+            control_rx,
+            worker: Arc::clone(&worker),
+            meter: Arc::clone(&self.meter),
+            active_generation: Arc::clone(&self.active_generation),
+            out_channels: usize::from(out_channels),
+        };
+        thread::Builder::new()
+            .name(format!("melo-audio-decode-{}", request.generation))
+            .spawn(move || {
+                let _keep_stream_alive = opened;
+                pump.run();
+            })
+            .map_err(|err| MeloError::Message(format!("audio_decode_thread_failed: {err}")))?;
 
         *self
             .active
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::clone(&worker));
 
-        spawn_decode_thread(
-            decoder,
-            resampler,
-            opened,
-            producer,
-            control_rx,
-            cb_state,
-            stop_flag,
-            base_position_ms,
-            Arc::clone(&self.meter),
-            Arc::clone(&self.active_generation),
-            request.generation,
-            runtime_tx,
-        );
-
         Ok(Box::new(AudioEngineSession {
+            initial_receiver: Mutex::new(Some(runtime_rx)),
             worker,
             meter: Arc::clone(&self.meter),
             active: Arc::clone(&self.active),
@@ -382,174 +413,6 @@ pub(crate) fn remix_channels(
             for ch in 0..dst_channels {
                 out.push(frame.get(ch).copied().unwrap_or(frame[0]));
             }
-        }
-    }
-}
-
-/// 启动独立后台解码与重采样线程，驱动 `ringbuf` 生产者与 Gapless 衔接。
-#[allow(clippy::too_many_arguments)]
-fn spawn_decode_thread(
-    mut decoder: SymphoniaTrackDecoder,
-    mut resampler: PcmResampler,
-    _opened_stream: output::OpenedAudioOutput,
-    mut producer: ringbuf::HeapProd<f32>,
-    control_rx: mpsc::Receiver<DecodeControl>,
-    cb_state: Arc<AudioCallbackState>,
-    stop_flag: Arc<AtomicBool>,
-    base_position_ms: Arc<AtomicU64>,
-    meter: Arc<AudioLevelMeter>,
-    active_generation: Arc<AtomicU64>,
-    mut current_generation: u64,
-    runtime_tx: broadcast::Sender<PlaybackRuntimeEvent>,
-) {
-    let out_rate = _opened_stream.sample_rate;
-    let out_channels = usize::from(_opened_stream.channels.max(1));
-
-    thread::Builder::new()
-        .name(format!("melo-audio-decode-{current_generation}"))
-        .spawn(move || {
-            let _keep_stream_alive = _opened_stream;
-            let mut remixed = Vec::with_capacity(8192);
-            let mut resampled_buf = Vec::with_capacity(8192);
-            let mut preloaded_next: Option<(PathBuf, u64)> = None;
-
-            loop {
-                if stop_flag.load(Ordering::Acquire) {
-                    return;
-                }
-
-                // 排空控制指令（Seek / PreloadNext / Stop）
-                while let Ok(cmd) = control_rx.try_recv() {
-                    match cmd {
-                        DecodeControl::Stop => return,
-                        DecodeControl::PreloadNext { path, generation } => {
-                            preloaded_next = Some((path, generation));
-                        }
-                        DecodeControl::Seek(target) => {
-                            if let Ok(actual) = decoder.seek(target) {
-                                resampler.reset();
-                                base_position_ms
-                                    .store(actual.as_millis() as u64, Ordering::Relaxed);
-                                cb_state.played_frames.store(0, Ordering::Relaxed);
-                            }
-                        }
-                    }
-                }
-
-                if cb_state.paused.load(Ordering::Relaxed) {
-                    thread::sleep(Duration::from_millis(15));
-                    continue;
-                }
-
-                // 如果环形缓冲接近满载则短暂休眠让声卡消费，避免忙等占满 CPU
-                if producer.vacant_len() < out_channels * 2048 {
-                    thread::sleep(Duration::from_millis(8));
-                    continue;
-                }
-
-                let src_ch = usize::from(decoder.spec().channels.max(1));
-                match decoder.next_pcm_packet() {
-                    Ok(Some(pcm)) => {
-                        remix_channels(pcm, src_ch, out_channels, &mut remixed);
-                        resampled_buf.clear();
-                        if resampler
-                            .process_interleaved(&remixed, &mut resampled_buf)
-                            .is_err()
-                        {
-                            break;
-                        }
-                        meter.observe_interleaved(&resampled_buf, out_channels);
-                        push_all_blocking(&mut producer, &resampled_buf, &stop_flag, &control_rx);
-                    }
-                    Ok(None) => {
-                        // 冲刷尾部重采样残留帧
-                        resampled_buf.clear();
-                        let _ = resampler.flush(&mut resampled_buf);
-                        if !resampled_buf.is_empty() {
-                            push_all_blocking(
-                                &mut producer,
-                                &resampled_buf,
-                                &stop_flag,
-                                &control_rx,
-                            );
-                        }
-
-                        // Gapless 无缝衔接：若已预排队下一首且可打开，无缝续播并通知上层切曲
-                        if let Some((next_path, next_gen)) = preloaded_next.take()
-                            && let Ok(next_decoder) = SymphoniaTrackDecoder::open(&next_path)
-                            && let Ok(next_resampler) = PcmResampler::new(
-                                next_decoder.spec().sample_rate,
-                                out_rate,
-                                out_channels,
-                            )
-                        {
-                            let finished_gen = current_generation;
-                            decoder = next_decoder;
-                            resampler = next_resampler;
-                            current_generation = next_gen;
-                            base_position_ms.store(0, Ordering::Relaxed);
-                            cb_state.played_frames.store(0, Ordering::Relaxed);
-                            let _ = runtime_tx.send(PlaybackRuntimeEvent::PlaybackStopped {
-                                generation: finished_gen,
-                                reason: PlaybackStopReason::NaturalEof,
-                            });
-                            continue;
-                        }
-
-                        // 无下一首时等待声卡播完环形缓冲内最后几百毫秒音频再发出 NaturalEof
-                        cb_state.decoder_finished.store(true, Ordering::Release);
-                        while !cb_state.playback_drained.load(Ordering::Acquire)
-                            && !stop_flag.load(Ordering::Acquire)
-                        {
-                            thread::sleep(Duration::from_millis(15));
-                        }
-                        meter.reset();
-                        if !stop_flag.load(Ordering::Acquire)
-                            && active_generation.load(Ordering::SeqCst) == current_generation
-                        {
-                            let _ = runtime_tx.send(PlaybackRuntimeEvent::PlaybackStopped {
-                                generation: current_generation,
-                                reason: PlaybackStopReason::NaturalEof,
-                            });
-                        }
-                        return;
-                    }
-                    Err(err) => {
-                        tracing::error!(
-                            target: "melo::player::audio_engine",
-                            error = %err,
-                            "audio decode thread aborted"
-                        );
-                        meter.reset();
-                        if !stop_flag.load(Ordering::Acquire)
-                            && active_generation.load(Ordering::SeqCst) == current_generation
-                        {
-                            let _ = runtime_tx.send(PlaybackRuntimeEvent::PlaybackStopped {
-                                generation: current_generation,
-                                reason: PlaybackStopReason::BackendAborted,
-                            });
-                        }
-                        return;
-                    }
-                }
-            }
-        })
-        .expect("failed to spawn melo audio decode thread");
-}
-
-/// 将一段样本全部写入无锁环形缓冲，写满时温和让出 CPU，遇到 Stop 立刻退出。
-fn push_all_blocking(
-    producer: &mut ringbuf::HeapProd<f32>,
-    samples: &[f32],
-    stop_flag: &AtomicBool,
-    _control_rx: &mpsc::Receiver<DecodeControl>,
-) {
-    let mut offset = 0usize;
-    while offset < samples.len() && !stop_flag.load(Ordering::Acquire) {
-        let written = producer.push_slice(&samples[offset..]);
-        offset += written;
-        if offset < samples.len() {
-            thread::sleep(Duration::from_millis(5));
         }
     }
 }

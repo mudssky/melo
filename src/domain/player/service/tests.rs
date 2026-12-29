@@ -151,6 +151,17 @@ impl PlaybackSessionHandle for FakeSessionHandle {
         *self.current_position.lock().unwrap()
     }
 
+    fn seek_confirmed(&self, position: Duration) -> crate::core::error::MeloResult<Duration> {
+        if position.is_zero() {
+            return Err(crate::core::error::MeloError::Message(
+                "seek_failed".to_string(),
+            ));
+        }
+        let landed = Duration::from_secs(position.as_secs());
+        *self.current_position.lock().unwrap() = Some(landed);
+        Ok(landed)
+    }
+
     fn set_volume(&self, factor: f32) -> crate::core::error::MeloResult<()> {
         self.commands
             .lock()
@@ -603,4 +614,139 @@ async fn snapshot_exposes_backend_notice() {
         snapshot.backend_notice.as_deref(),
         Some("mpv_lib unavailable, fell back to mpv_ipc")
     );
+}
+
+#[tokio::test]
+async fn play_resumes_paused_session_and_toggle_starts_silent_selection() {
+    let backend = Arc::new(FakeBackend::default());
+    let service = PlayerService::new(backend.clone());
+    service
+        .replace_queue(vec![item(1, "One"), item(2, "Two")], 0)
+        .await
+        .unwrap();
+    backend.set_position(42.0);
+    service.pause().await.unwrap();
+    assert_eq!(service.play().await.unwrap().position_seconds, Some(42.0));
+    assert_eq!(
+        backend.commands.lock().unwrap().last(),
+        Some(&PlaybackCommand::Resume)
+    );
+    service.select_index(1).await.unwrap();
+    let snapshot = service.toggle().await.unwrap();
+    assert_eq!(snapshot.playback_state, "playing");
+    assert!(matches!(
+        backend.commands.lock().unwrap().last(),
+        Some(PlaybackCommand::Load { generation: 2, .. })
+    ));
+}
+
+#[tokio::test]
+async fn removal_stops_current_audio_and_invalidates_pending_eof() {
+    let backend = Arc::new(FakeBackend::default());
+    let service = PlayerService::new(backend.clone());
+    service
+        .replace_queue(vec![item(1, "One"), item(2, "Two")], 0)
+        .await
+        .unwrap();
+    let next = service.remove(0).await.unwrap();
+    assert_eq!(next.playback_state, "stopped");
+    assert_eq!(next.current_song.unwrap().song_id, 2);
+    service.play().await.unwrap();
+    service.remove(0).await.unwrap();
+    service
+        .handle_runtime_event(PlaybackRuntimeEvent::PlaybackStopped {
+            generation: 2,
+            reason: PlaybackStopReason::NaturalEof,
+        })
+        .await;
+    assert_eq!(service.snapshot().await.playback_state, "idle");
+    assert_eq!(backend.stopped_generations(), vec![1, 2]);
+}
+
+#[tokio::test]
+async fn directory_append_is_bound_to_queue_not_track_generation() {
+    let service = PlayerService::new(Arc::new(FakeBackend::default()));
+    let (_, first) = service
+        .replace_queue_with_generation(vec![item(1, "One"), item(2, "Two")], 0)
+        .await
+        .unwrap();
+    service.next().await.unwrap();
+    assert!(
+        service
+            .append_if_generation(first, vec![item(3, "Three")])
+            .await
+            .unwrap()
+    );
+    let (_, second) = service
+        .replace_queue_with_generation(vec![item(4, "Four")], 0)
+        .await
+        .unwrap();
+    assert!(
+        !service
+            .append_if_generation(first, vec![item(5, "Five")])
+            .await
+            .unwrap()
+    );
+    service.clear().await.unwrap();
+    assert!(
+        !service
+            .append_if_generation(second, vec![item(6, "Six")])
+            .await
+            .unwrap()
+    );
+    assert_eq!(service.snapshot().await.queue_len, 0);
+}
+
+#[tokio::test]
+async fn shutdown_joins_player_loops_and_preserves_last_position() {
+    let backend = Arc::new(FakeBackend::default());
+    let service = Arc::new(PlayerService::new(backend.clone()));
+    service.start_runtime_event_loop();
+    service.start_progress_loop();
+    service
+        .replace_queue(vec![item(1, "One")], 0)
+        .await
+        .unwrap();
+    backend.set_position(36.0);
+    tokio::time::timeout(Duration::from_secs(1), service.shutdown())
+        .await
+        .unwrap();
+    assert_eq!(
+        service.export_persisted_session().await.position_seconds,
+        Some(36.0)
+    );
+    assert_eq!(backend.stopped_generations(), vec![1]);
+    assert!(service.play().await.is_err());
+    assert_eq!(Arc::strong_count(&service), 1);
+}
+
+#[tokio::test]
+async fn seek_uses_confirmed_position_and_rejection_preserves_session() {
+    let service = PlayerService::new(Arc::new(FakeBackend::default()));
+    service
+        .replace_queue(vec![item(1, "One")], 0)
+        .await
+        .unwrap();
+    let confirmed = service.seek(30.75).await.unwrap();
+    assert_eq!(confirmed.position_seconds, Some(30.0));
+    assert!(service.seek(0.0).await.is_err());
+    assert!(service.seek(f64::INFINITY).await.is_err());
+    assert!(service.next().await.is_err());
+    assert_eq!(service.snapshot().await, confirmed);
+}
+
+#[tokio::test]
+async fn batch_insert_preserves_order_and_publishes_one_snapshot() {
+    let service = PlayerService::new(Arc::new(FakeBackend::default()));
+    let before = service
+        .replace_queue(vec![item(1, "One"), item(4, "Four")], 1)
+        .await
+        .unwrap();
+    let after = service
+        .insert_batch(1, vec![item(2, "Two"), item(3, "Three")])
+        .await
+        .unwrap();
+    assert_eq!(after.queue_preview, vec!["One", "Two", "Three", "Four"]);
+    assert_eq!(after.queue_index, Some(3));
+    assert_eq!(after.version, before.version + 1);
 }
