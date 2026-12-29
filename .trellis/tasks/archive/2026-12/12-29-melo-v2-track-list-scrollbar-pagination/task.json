@@ -3,7 +3,7 @@
   "name": "melo-v2-track-list-scrollbar-pagination",
   "title": "Web 长曲目列表滚动条回弹与虚拟滚动/分页交互设计",
   "description": "排查并重构曲库表格与播放列表抽屉的虚拟滚动/分页滚动条体验，解决拉到底部续载导致滚动条突然回弹上跳的问题。",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "fernflow",
   "assignee": "fernflow",
   "createdAt": "2026-12-29",
-  "completedAt": null,
+  "completedAt": "2026-12-30",
   "branch": null,
   "base_branch": null,
   "worktree_path": null,
@@ -31,7 +31,9 @@
         }
       ],
       "roadmap": "v2-architecture-rewrite",
-      "milestone": "v2-3-desktop-web-rewrite"
+      "milestone": "v2-3-desktop-web-rewrite",
+      "resolution": "cancelled",
+      "reason": "确认每页 500 条无限续载导致滚动条按新加载总行数重算为正常预期行为，无需改造"
     }
   }
 }
