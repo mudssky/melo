@@ -1,0 +1,144 @@
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use crate::core::config::settings::Settings;
+use crate::domain::player::audio_engine::decoder::SymphoniaTrackDecoder;
+use crate::domain::player::audio_engine::meter::AudioLevelMeter;
+use crate::domain::player::audio_engine::resampler::PcmResampler;
+use crate::domain::player::audio_engine::{AudioEngineBackend, remix_channels};
+use crate::domain::player::backend::PlaybackBackend;
+
+fn fixture_mp3() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/full_test.mp3")
+}
+
+#[test]
+fn symphonia_decoder_decodes_mp3_fixture_and_seeks() {
+    let mut decoder = SymphoniaTrackDecoder::open(&fixture_mp3()).unwrap();
+    let spec = decoder.spec().clone();
+    assert!(spec.sample_rate > 0);
+    assert!(spec.channels >= 1);
+    assert_eq!(spec.codec, "mp3");
+
+    let mut total_samples = 0usize;
+    let mut packets = 0usize;
+    while let Some(pcm) = decoder.next_pcm_packet().unwrap() {
+        total_samples += pcm.len();
+        packets += 1;
+        if packets >= 10 {
+            break;
+        }
+    }
+    assert!(total_samples > 0);
+    assert!(decoder.current_position() > Duration::ZERO);
+
+    let seeked = decoder.seek(Duration::from_millis(500)).unwrap();
+    assert!(seeked <= Duration::from_secs(2));
+}
+
+#[test]
+fn resampler_passthrough_and_fft_conversion_work_cleanly() {
+    // 1. 同采样率零拷贝透传
+    let mut passthrough = PcmResampler::new(48_000, 48_000, 2).unwrap();
+    assert!(passthrough.is_passthrough());
+    let input = vec![0.25f32; 2048];
+    let mut out = Vec::new();
+    passthrough.process_interleaved(&input, &mut out).unwrap();
+    assert_eq!(out, input);
+
+    // 2. 96kHz Hi-Res -> 48kHz 共享模式高精度重采样
+    let mut down = PcmResampler::new(96_000, 48_000, 2).unwrap();
+    assert!(!down.is_passthrough());
+    let hi_res: Vec<f32> = (0..4096 * 2)
+        .map(|i| ((i as f32) * 0.01).sin() * 0.5)
+        .collect();
+    let mut resampled = Vec::new();
+    down.process_interleaved(&hi_res, &mut resampled).unwrap();
+    down.flush(&mut resampled).unwrap();
+    // 输出帧数应约为输入的一半（允许滤波器延迟误差）
+    let out_frames = resampled.len() / 2;
+    assert!(
+        (1800..=2300).contains(&out_frames),
+        "unexpected resampled frames: {out_frames}"
+    );
+}
+
+#[test]
+fn audio_level_meter_computes_peaks_rms_and_bands() {
+    let meter = AudioLevelMeter::default();
+    meter.set_stream_info(96_000, true);
+    let mut samples = Vec::with_capacity(512 * 2);
+    for _ in 0..512 {
+        samples.push(0.5); // L
+        samples.push(-0.25); // R
+    }
+    meter.observe_interleaved(&samples, 2);
+    let snap = meter.snapshot();
+    assert!((snap.peak_left - 0.5).abs() < 1e-4);
+    assert!((snap.peak_right - 0.25).abs() < 1e-4);
+    assert!((snap.rms_left - 0.5).abs() < 1e-4);
+    assert!((snap.rms_right - 0.25).abs() < 1e-4);
+    assert_eq!(snap.bands.len(), 16);
+    assert_eq!(snap.sample_rate, 96_000);
+    assert!(snap.exclusive);
+
+    meter.reset();
+    assert_eq!(meter.snapshot().peak_left, 0.0);
+}
+
+#[test]
+fn remix_channels_handles_mono_to_stereo_and_downmix() {
+    let mut out = Vec::new();
+    remix_channels(&[0.5, -0.5], 1, 2, &mut out);
+    assert_eq!(out, vec![0.5, 0.5, -0.5, -0.5]);
+
+    remix_channels(&[0.2, 0.6, -0.4, 0.4], 2, 1, &mut out);
+    assert!((out[0] - 0.4).abs() < 1e-5);
+    assert!(out[1].abs() < 1e-5);
+}
+
+#[test]
+fn audio_engine_backend_exposes_runtime_settings_and_name() {
+    let mut settings = Settings::default();
+    settings.player.exclusive_mode = true;
+    settings.player.output_device = Some("DAC-USB".to_string());
+
+    let backend = AudioEngineBackend::new(&settings);
+    assert_eq!(backend.backend_name(), "native");
+    let status = backend.status();
+    assert!(status.exclusive_mode);
+    assert_eq!(status.configured_device.as_deref(), Some("DAC-USB"));
+
+    backend.set_exclusive_mode(false);
+    backend.set_output_device(None);
+    let updated = backend.status();
+    assert!(!updated.exclusive_mode);
+    assert_eq!(updated.configured_device, None);
+}
+
+/// 若本机存在真实曲库 `/mnt/data/MusicLibrary`，验证 FLAC / M4A / MP3 / OGG 全格式纯 Rust 解码。
+#[test]
+fn symphonia_decodes_real_music_library_formats_readonly() {
+    let root = Path::new("/mnt/data/MusicLibrary");
+    if !root.is_dir() {
+        return;
+    }
+
+    let samples = [
+        root.join("VocaloidCN/中华粘土娘 - 洛天依.flac"),
+        root.join("VocaloidCN/星之回响 - 纳兰寻风_中V全员翻唱.m4a"),
+    ];
+    for path in samples {
+        if !path.is_file() {
+            continue;
+        }
+        let mut decoder = SymphoniaTrackDecoder::open(&path).unwrap();
+        assert!(decoder.spec().sample_rate >= 44_100);
+        let first_pcm = decoder.next_pcm_packet().unwrap();
+        assert!(
+            first_pcm.is_some_and(|buf| !buf.is_empty()),
+            "应能解码真实曲库音频: {}",
+            path.display()
+        );
+    }
+}

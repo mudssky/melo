@@ -161,6 +161,8 @@ impl crate::domain::library::metadata::MetadataReader for FixtureMetadataReader 
 pub struct AppState {
     /// 播放服务。
     pub player: Arc<PlayerService>,
+    /// 可选纯 Rust 原生音频引擎引用（用于设备切换、独占模式与电平/频谱抽头）。
+    pub audio_engine: Option<Arc<crate::domain::player::audio_engine::AudioEngineBackend>>,
     /// 多客户端 local 播放会话（内存）。
     pub client_sessions: Arc<crate::domain::player::client_session::ClientSessionRegistry>,
     /// 服务器出声控制权租约。
@@ -214,6 +216,7 @@ impl AppState {
             built.notice,
             LibraryService::with_lofty,
         );
+        state.audio_engine = built.audio_engine;
         let db = crate::core::db::connection::connect(&settings).await?;
         let session_store = Arc::new(PlayerSessionStore::new(db));
         state
@@ -286,6 +289,7 @@ impl AppState {
         ));
         Self {
             player,
+            audio_engine: None,
             client_sessions: Arc::new(
                 crate::domain::player::client_session::ClientSessionRegistry::new(),
             ),

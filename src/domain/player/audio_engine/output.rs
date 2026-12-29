@@ -1,0 +1,294 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{Device, SampleFormat, Stream, StreamConfig, SupportedStreamConfig};
+use ringbuf::HeapCons;
+use ringbuf::traits::Consumer;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::core::error::{MeloError, MeloResult};
+
+/// 可选输出设备信息（供设置页与 CLI/MCP 枚举声卡）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct AudioOutputDeviceInfo {
+    /// 稳定设备 ID（优先使用 `cpal 0.18` `DeviceId`）。
+    pub id: String,
+    /// 人类可读设备名称。
+    pub name: String,
+    /// 是否为当前系统默认输出设备。
+    pub is_default: bool,
+    /// 该设备支持的常见采样率列表（Hz）。
+    pub supported_sample_rates: Vec<u32>,
+}
+
+/// 音频输出流协商结果。
+pub struct OpenedAudioOutput {
+    /// 底层活跃的 `cpal::Stream`（Drop 即停止输出）。
+    pub stream: Stream,
+    /// 实际打开的硬件采样率（Hz）。
+    pub sample_rate: u32,
+    /// 实际打开的声道数。
+    pub channels: u16,
+    /// 实际使用的设备名称。
+    pub device_name: String,
+    /// 是否进入独占/Bit-Perfect 旁路模式（旁路软件音量与重采样）。
+    pub exclusive_active: bool,
+}
+
+/// 实时音频回调共享控制状态（全部为无锁原子字段）。
+pub struct AudioCallbackState {
+    pub paused: AtomicBool,
+    pub volume_bits: AtomicU32,
+    pub exclusive_bypass_volume: AtomicBool,
+    pub played_frames: AtomicU64,
+    pub decoder_finished: AtomicBool,
+    pub playback_drained: AtomicBool,
+}
+
+impl AudioCallbackState {
+    /// 创建回调控制状态。
+    pub fn new(volume_factor: f32, exclusive: bool) -> Self {
+        Self {
+            paused: AtomicBool::new(false),
+            volume_bits: AtomicU32::new(volume_factor.clamp(0.0, 1.0).to_bits()),
+            exclusive_bypass_volume: AtomicBool::new(exclusive),
+            played_frames: AtomicU64::new(0),
+            decoder_finished: AtomicBool::new(false),
+            playback_drained: AtomicBool::new(false),
+        }
+    }
+
+    /// 设置音量系数（独占 Bit-Perfect 模式下将被旁路以保证比特直出）。
+    pub fn set_volume(&self, factor: f32) {
+        self.volume_bits
+            .store(factor.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    /// 读取当前有效增益系数。
+    #[inline]
+    pub fn effective_gain(&self) -> f32 {
+        if self.exclusive_bypass_volume.load(Ordering::Relaxed) {
+            1.0
+        } else {
+            f32::from_bits(self.volume_bits.load(Ordering::Relaxed))
+        }
+    }
+}
+
+/// 枚举当前主机所有可用的音频输出设备；无声卡环境优雅返回空列表。
+pub fn list_output_devices() -> Vec<AudioOutputDeviceInfo> {
+    let host = cpal::default_host();
+    let default_name = host
+        .default_output_device()
+        .and_then(|dev| dev.description().ok())
+        .map(|desc| desc.name().to_string());
+
+    let Ok(devices) = host.output_devices() else {
+        return Vec::new();
+    };
+
+    let standard_rates = [44_100u32, 48_000, 88_200, 96_000, 176_400, 192_000];
+    let mut out = Vec::new();
+    for device in devices {
+        let name = device
+            .description()
+            .map(|desc| desc.name().to_string())
+            .unwrap_or_else(|_| "unknown".to_string());
+        let id = device
+            .id()
+            .map(|id| id.to_string())
+            .unwrap_or_else(|_| name.clone());
+        let is_default = default_name.as_deref() == Some(name.as_str());
+        let mut supported_sample_rates = Vec::new();
+        if let Ok(configs) = device.supported_output_configs() {
+            let ranges: Vec<_> = configs.collect();
+            for &rate in &standard_rates {
+                if ranges.iter().any(|r| r.contains_rate(rate)) {
+                    supported_sample_rates.push(rate);
+                }
+            }
+        }
+        out.push(AudioOutputDeviceInfo {
+            id,
+            name,
+            is_default,
+            supported_sample_rates,
+        });
+    }
+    out
+}
+
+/// 按名称或 ID 查找目标输出设备，未指定时返回默认设备。
+fn select_output_device(preferred: Option<&str>) -> MeloResult<(Device, String)> {
+    let host = cpal::default_host();
+    if let Some(target) = preferred.map(str::trim).filter(|s| !s.is_empty())
+        && let Ok(devices) = host.output_devices()
+    {
+        for device in devices {
+            let name = device
+                .description()
+                .map(|d| d.name().to_string())
+                .unwrap_or_default();
+            let id = device.id().map(|id| id.to_string()).unwrap_or_default();
+            if name == target || id == target {
+                return Ok((device, name));
+            }
+        }
+    }
+
+    let device = host
+        .default_output_device()
+        .ok_or_else(|| MeloError::Message("no_audio_output_device_available".to_string()))?;
+    let name = device
+        .description()
+        .map(|d| d.name().to_string())
+        .unwrap_or_else(|_| "default".to_string());
+    Ok((device, name))
+}
+
+/// 协商最匹配的输出流配置：独占模式优先精准匹配音轨采样率，共享模式优先系统默认配置。
+fn negotiate_stream_config(
+    device: &Device,
+    desired_rate: u32,
+    desired_channels: u16,
+    exclusive: bool,
+) -> MeloResult<SupportedStreamConfig> {
+    if let Ok(configs) = device.supported_output_configs() {
+        let mut candidates: Vec<SupportedStreamConfig> = Vec::new();
+        for range in configs {
+            if range.channels() != desired_channels {
+                continue;
+            }
+            if let Some(exact) = range.try_with_sample_rate(desired_rate) {
+                candidates.push(exact);
+            }
+        }
+        // 独占或同频直出优先选择 F32 / I24 / I16，避免不必要量化损失。
+        if exclusive || !candidates.is_empty() {
+            candidates.sort_by_key(|cfg| match cfg.sample_format() {
+                SampleFormat::F32 => 0,
+                SampleFormat::I24 => 1,
+                SampleFormat::I32 => 2,
+                SampleFormat::I16 => 3,
+                _ => 4,
+            });
+            if let Some(best) = candidates.into_iter().next() {
+                return Ok(best);
+            }
+        }
+    }
+
+    device
+        .default_output_config()
+        .map_err(|err| MeloError::Message(format!("default_output_config_failed: {err}")))
+}
+
+/// 打开 `cpal` 实时音频输出流，实时回调仅从无锁 SPSC `ringbuf` 读取样本（零锁、零 I/O、零分配）。
+pub fn open_cpal_output(
+    preferred_device: Option<&str>,
+    desired_rate: u32,
+    desired_channels: u16,
+    exclusive_mode: bool,
+    consumer: HeapCons<f32>,
+    cb_state: Arc<AudioCallbackState>,
+) -> MeloResult<OpenedAudioOutput> {
+    let (device, device_name) = select_output_device(preferred_device)?;
+    let supported =
+        negotiate_stream_config(&device, desired_rate, desired_channels, exclusive_mode)?;
+    let sample_format = supported.sample_format();
+    let sample_rate = supported.sample_rate();
+    let channels = supported.channels();
+    let config: StreamConfig = supported.into();
+    let exclusive_active = exclusive_mode && sample_rate == desired_rate;
+    cb_state
+        .exclusive_bypass_volume
+        .store(exclusive_active, Ordering::Relaxed);
+
+    let err_fn = |err| {
+        tracing::error!(target: "melo::player::audio_engine", error = %err, "cpal output stream error");
+    };
+
+    let stream = match sample_format {
+        SampleFormat::F32 => {
+            build_typed_stream::<f32>(&device, &config, consumer, cb_state, channels, err_fn)?
+        }
+        SampleFormat::I16 => {
+            build_typed_stream::<i16>(&device, &config, consumer, cb_state, channels, err_fn)?
+        }
+        SampleFormat::I32 => {
+            build_typed_stream::<i32>(&device, &config, consumer, cb_state, channels, err_fn)?
+        }
+        SampleFormat::U16 => {
+            build_typed_stream::<u16>(&device, &config, consumer, cb_state, channels, err_fn)?
+        }
+        other => {
+            return Err(MeloError::Message(format!(
+                "unsupported_output_sample_format:{other:?}"
+            )));
+        }
+    };
+
+    stream
+        .play()
+        .map_err(|err| MeloError::Message(format!("cpal_stream_play_failed: {err}")))?;
+
+    Ok(OpenedAudioOutput {
+        stream,
+        sample_rate,
+        channels,
+        device_name,
+        exclusive_active,
+    })
+}
+
+/// 构造泛型样本类型的无锁实时输出回调流。
+fn build_typed_stream<T>(
+    device: &Device,
+    config: &StreamConfig,
+    mut consumer: HeapCons<f32>,
+    cb_state: Arc<AudioCallbackState>,
+    channels: u16,
+    err_fn: impl FnMut(cpal::Error) + Send + 'static,
+) -> MeloResult<Stream>
+where
+    T: cpal::SizedSample + cpal::FromSample<f32>,
+{
+    let ch = usize::from(channels.max(1));
+    device
+        .build_output_stream(
+            *config,
+            move |output: &mut [T], _: &cpal::OutputCallbackInfo| {
+                if cb_state.paused.load(Ordering::Relaxed) {
+                    for sample in output.iter_mut() {
+                        *sample = T::EQUILIBRIUM;
+                    }
+                    return;
+                }
+
+                let gain = cb_state.effective_gain();
+                let mut read_samples = 0usize;
+                for slot in output.iter_mut() {
+                    if let Some(val) = consumer.try_pop() {
+                        let scaled = (val * gain).clamp(-1.0, 1.0);
+                        *slot = T::from_sample(scaled);
+                        read_samples += 1;
+                    } else {
+                        *slot = T::EQUILIBRIUM;
+                    }
+                }
+
+                if read_samples > 0 {
+                    cb_state
+                        .played_frames
+                        .fetch_add((read_samples / ch) as u64, Ordering::Relaxed);
+                } else if cb_state.decoder_finished.load(Ordering::Acquire) {
+                    cb_state.playback_drained.store(true, Ordering::Release);
+                }
+            },
+            err_fn,
+            None,
+        )
+        .map_err(|err| MeloError::Message(format!("build_output_stream_failed: {err}")))
+}

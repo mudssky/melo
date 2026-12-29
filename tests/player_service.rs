@@ -79,13 +79,14 @@ impl PlaybackBackend for FakeBackend {
 }
 
 #[test]
-fn production_backend_type_is_rodio_backend() {
+fn production_backend_type_is_audio_engine_backend() {
     fn assert_backend_type<T: PlaybackBackend>() {}
 
-    assert_backend_type::<melo::domain::player::rodio_backend::RodioBackend>();
-    let _constructor: fn() -> melo::core::error::MeloResult<
-        melo::domain::player::rodio_backend::RodioBackend,
-    > = melo::domain::player::rodio_backend::RodioBackend::new;
+    assert_backend_type::<melo::domain::player::audio_engine::AudioEngineBackend>();
+    let _constructor: fn(
+        &melo::core::config::settings::Settings,
+    ) -> melo::domain::player::audio_engine::AudioEngineBackend =
+        melo::domain::player::audio_engine::AudioEngineBackend::new;
 }
 
 #[tokio::test]

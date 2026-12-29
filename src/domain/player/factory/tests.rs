@@ -2,10 +2,10 @@ use crate::core::config::settings::PlayerSettings;
 use crate::domain::player::factory::{BackendChoice, resolve_backend_choice};
 
 #[test]
-fn resolve_backend_choice_selects_native_rodio_when_available() {
+fn resolve_backend_choice_selects_native_when_available() {
     let settings = PlayerSettings::default();
     let choice = resolve_backend_choice(&settings, || true).unwrap();
-    assert_eq!(choice, BackendChoice::Rodio);
+    assert_eq!(choice, BackendChoice::Native);
 }
 
 #[test]

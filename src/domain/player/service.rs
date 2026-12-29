@@ -192,7 +192,12 @@ impl PlayerService {
             return;
         }
 
-        let Some(mut binding_rx) = self.runtime_binding_rx.lock().unwrap().take() else {
+        let Some(mut binding_rx) = self
+            .runtime_binding_rx
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+        else {
             return;
         };
         let service = Arc::clone(self);

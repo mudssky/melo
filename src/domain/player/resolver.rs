@@ -5,8 +5,8 @@ use crate::domain::player::factory::BackendChoice;
 /// 描述当前运行环境里各播放器后端的可用性。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackendAvailability {
-    /// 纯 Rust 内置播放后端是否可用。
-    pub rodio: bool,
+    /// 纯 Rust 原生播放引擎是否可用。
+    pub native: bool,
 }
 
 /// 解析后的具体后端选择结果。
@@ -24,13 +24,6 @@ pub struct BackendResolver;
 
 impl BackendResolver {
     /// 根据配置和可用性探测结果解析最终后端。
-    ///
-    /// # 参数
-    /// - `settings`：播放器配置
-    /// - `availability`：当前环境中的后端可用性
-    ///
-    /// # 返回值
-    /// - `MeloResult<ResolvedBackendChoice>`：解析后的后端选择和提示信息
     pub fn resolve_choice(
         &self,
         settings: &PlayerSettings,
@@ -40,20 +33,10 @@ impl BackendResolver {
             "mpv" | "mpv_ipc" | "mpv_lib" => Err(MeloError::Message(
                 "mpv_backend_removed_use_native_or_auto".to_string(),
             )),
-            "rodio" | "native" | "auto" | "" => {
-                if availability.rodio {
-                    Ok(ResolvedBackendChoice {
-                        choice: BackendChoice::Rodio,
-                        notice: None,
-                    })
-                } else {
-                    Err(MeloError::Message("no_backend_available".to_string()))
-                }
-            }
             _ => {
-                if availability.rodio {
+                if availability.native {
                     Ok(ResolvedBackendChoice {
-                        choice: BackendChoice::Rodio,
+                        choice: BackendChoice::Native,
                         notice: None,
                     })
                 } else {
