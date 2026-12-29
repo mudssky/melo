@@ -24,18 +24,18 @@
 ## v2-0-foundation
 
 完成工程基座与后端核心底座重写：
-1. 升级 Rust/TS 全量依赖与门禁（Rust `edition 2024`、去除 `lofty` fork 切回官方 `0.26.0`、彻底移除 `libmpv2` 与 `build.rs`、`lefthook`、`cargo-deny`、`betterleaks`）；
-2. 移除 `rusqlite` 与 `sea-orm` 双套并存，统一为 `sqlx`（SQLite）+ `sqlx::migrate!()` + Repository Trait 隔离层（`cli db query` 迁至 `sqlx` 只读保留），同步砍掉多用户/分享/在线状态与 `runtime_templates`，做实内嵌元数据/封面/LRC 歌词读写；
-3. 重构 `PlayerBackend` 与队列状态机，落地纯 Rust `symphonia 0.6 + cpal 0.18 + rubato 5.2` 高解析/独占输出内核。
+1. 升级 Rust/TS 全量依赖与门禁（Rust `edition 2024`、去除 `lofty` fork 切回官方 `0.26.0`、彻底移除 `libmpv2` 与 `build.rs`、`lefthook`、`cargo-deny`、`betterleaks`）——**已完成归档**；
+2. 配置层迁移至 `Figment`；移除 `rusqlite` 与 `sea-orm` 双套并存，统一为 `sqlx`（SQLite WAL + FTS5）+ `sqlx::migrate!()` + Repository Trait 隔离层（`cli db query` 迁至 `sqlx` 只读保留），同步砍掉多用户/分享/在线状态与 `runtime_templates`，做实内嵌元数据/封面/LRC 歌词原子写回（临时文件校验 + 原子替换）与可选只读保护开关；
+3. 重构 `PlayerBackend` 与队列状态机，落地纯 Rust `symphonia 0.6 + cpal 0.18 + rubato 5.2` 播放内核（默认共享高精度重采样 + 一键独占 Bit-Perfect + 首版 Gapless 无缝切歌 + 预留实时电平/频谱旁路通道）。
 
 ## v2-1-plugin-and-api
 
-用嵌入式 `rquickjs` 沙盒替换原有 `wasmtime` 插件系统，开放 5 类核心扩展点（数据源、歌词源、元数据/封面刮削、Scrobbler、歌单导入），严格施加域名白名单与超时/内存护栏并提供 `.d.ts` 契约和示例插件；重构 v2 HTTP/WebSocket API 与 `utoipa` OpenAPI 导出，用官方 `rmcp` 替换手写 MCP 协议并按 `agent-surface-design` 收敛工具集。
+用嵌入式 `rquickjs` 沙盒替换原有 `wasmtime` 插件系统（单目录 `plugins/<id>/manifest.json + index.js`），开放 5 类核心扩展点（数据源、歌词源、元数据/封面刮削、Scrobbler、歌单导入），严格施加 `permissions.domains` 域名白名单与超时/内存护栏并提供 `.d.ts` 契约和示例插件，支持在线音源边播边缓存与**一键收入本地曲库（下载原音质 + `lofty` 自动内嵌标签/封面/LRC 歌词）**；重构 v2 HTTP/WebSocket API（本机免登 + 远端单 Bearer Token）与 `utoipa` OpenAPI 导出，用官方 `rmcp` 替换手写 MCP 协议并收敛为 ~10 个高内聚工具。
 
 ## v2-2-tui-iocraft
 
-彻底移除原有手写 `ratatui` 多模块代码，采用声明式组件框架 `iocraft` 重写终端遥控界面，消费 v2 daemon 契约；保持 CLI 非 TTY 与 `--json` 管道调用顺畅。
+彻底移除原有手写 `ratatui` 多模块代码，采用声明式组件框架 `iocraft` 重写**极简轻量终端遥控器**（正在播放 + 实时同步歌词 + 队列 + 模糊搜歌切歌），不做重型后台管理；保持 CLI 非 TTY 与 `--json` 管道调用顺畅。
 
 ## v2-3-desktop-web-rewrite
 
-先定 `DESIGN.md` 与视觉方向，**彻底删除旧 `apps/web`**，按 `project-standards` 的 `react-spa`（Tailwind v4 + shadcn/ui + TanStack Router/Query + `openapi-typescript`/`openapi-fetch` + `cmdk`）重写桌面/Web 统一前端；同步升级 `src-tauri` 至 Tauri 2.13+（`edition 2024` + `tauri-specta` 强类型 IPC），完成桌面本地高音质播歌与远程 Web 控制端到端验收。
+将主要精力投入**桌面端与统一 React SPA 前端**：**先产出 `DESIGN.md` 与可交互视觉原型并评审确认**（方案 C：日常克制高密度工作台 + 播放/歌词切沉浸唱片氛围风，曲库表格采用受控虚拟滚动与表头吸顶），确认后再**彻底删除旧 `apps/web`**，按 `project-standards` 的 `react-spa`（Tailwind v4 + shadcn/ui + TanStack Router/Query + `openapi-typescript`/`openapi-fetch` + `cmdk`）重写统一界面；同步升级 `src-tauri` 至 Tauri 2.13+（`edition 2024` + `tauri-specta` 强类型 IPC），由 Rust 原生层承载本地高解析/独占音频直出、本地文件选择、系统托盘与全局媒体键，完成桌面本地播歌与远程 Web 控制端到端验收。
