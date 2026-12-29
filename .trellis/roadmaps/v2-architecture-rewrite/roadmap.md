@@ -14,14 +14,19 @@
 
 ## 暂缓与非目标
 
-- **不做 `beets` 查询与模板兼容**：通过音频文件内嵌标签与上游整理工具天然解耦，不再在播放器侧维护 `beets` 方言兼容层。
+- **不做 `beets` 查询与模板兼容**：通过音频文件内嵌标签与上游整理工具天然解耦，不再在播放器侧维护 `beets` 方言兼容层；曲库目录自动整理（`organize`）延后至 v2.3 之后再按个人目录规范独立评估。
+- **专注个人自用场景**：v2.0 移除多用户/角色鉴权（`authz`）、外链分享（`share_links`）与多客户端在线列表（`presence`），保留极简单 Token 个人鉴权（本机 loopback 免登 + 远端 Bearer Token）；`cli db query` 保留并迁移至 `sqlx` 只读连接。
+- **纯 Rust 零外部动态库默认构建（方案 A，彻底告别 MPV）**：移除 `libmpv2`、`mpv_backend` 与 Windows `build.rs` 导入库脚本，音频默认走纯 Rust `symphonia 0.6 + cpal 0.18 + rubato 5.2`；网络 TLS 统一走 `rustls`，仅 SQLite（`sqlx` bundled）与 QuickJS（`rquickjs` bundled）使用 Cargo 内嵌静态编译 C 内核，无任何外部系统动态库安装要求。
 - **主仓不内置商业音乐平台逆向代码**：QQ 音乐、网易云等国内音源、歌词与刮削统一经 `rquickjs` 沙盒外部插件接入，主仓只维护契约与安全护栏。
 - **独立移动端原生 App 暂缓**：v2 阶段优先通过响应式 Web 兼顾手机遥控与串流，待桌面与插件平台稳定后再按需评估 Capacitor 或独立端。
 - **暂不默认引入 PostgreSQL 运维依赖**：v2.0 以单一 `sqlx`（SQLite WAL + FTS5）+ Repository Trait 隔离层交付，保留 `--features postgres` 与 `migrations/postgres/` 扩展位，不提前背负双库维护成本。
 
 ## v2-0-foundation
 
-完成工程基座与后端核心底座重写：升级 Rust/TS 全量依赖与门禁（Rust `edition 2024`、`pnpm 12`、`lefthook`、`cargo-deny`、`betterleaks`）；移除 `rusqlite` 与 `sea-orm` 双套并存，统一为 `sqlx`（SQLite）+ `sqlx::migrate!()` + Repository Trait 隔离层，做实内嵌元数据/封面/LRC 歌词读写；重构 `PlayerBackend` 与队列状态机，补齐本地高解析/独占输出能力。
+完成工程基座与后端核心底座重写：
+1. 升级 Rust/TS 全量依赖与门禁（Rust `edition 2024`、去除 `lofty` fork 切回官方 `0.26.0`、彻底移除 `libmpv2` 与 `build.rs`、`lefthook`、`cargo-deny`、`betterleaks`）；
+2. 移除 `rusqlite` 与 `sea-orm` 双套并存，统一为 `sqlx`（SQLite）+ `sqlx::migrate!()` + Repository Trait 隔离层（`cli db query` 迁至 `sqlx` 只读保留），同步砍掉多用户/分享/在线状态与 `runtime_templates`，做实内嵌元数据/封面/LRC 歌词读写；
+3. 重构 `PlayerBackend` 与队列状态机，落地纯 Rust `symphonia 0.6 + cpal 0.18 + rubato 5.2` 高解析/独占输出内核。
 
 ## v2-1-plugin-and-api
 

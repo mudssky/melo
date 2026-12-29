@@ -66,13 +66,13 @@ fn settings_load_player_backend_variants_for_phase_one() {
         &path,
         r#"
 [player]
-backend = "mpv_ipc"
+backend = "native"
 "#,
     )
     .unwrap();
 
     let settings = Settings::load_from_path(&path).unwrap();
-    assert_eq!(settings.player.backend, "mpv_ipc");
+    assert_eq!(settings.player.backend, "native");
 }
 
 #[test]
@@ -104,10 +104,6 @@ volume = 70
 restore_last_session = true
 resume_after_restore = false
 
-[player.mpv]
-path = "C:/Tools/mpv.exe"
-ipc_dir = "auto"
-
 [tui]
 show_footer_hints = false
 "#,
@@ -120,8 +116,6 @@ show_footer_hints = false
     assert_eq!(settings.daemon.base_port, 38123);
     assert_eq!(settings.daemon.port_search_limit, 12);
     assert_eq!(settings.player.backend, "auto");
-    assert_eq!(settings.player.mpv.path, "C:/Tools/mpv.exe");
-    assert_eq!(settings.player.mpv.ipc_dir, "auto");
     assert!(!settings.tui.show_footer_hints);
 }
 

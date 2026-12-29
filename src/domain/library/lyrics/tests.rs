@@ -95,19 +95,21 @@ fn enabled_providers_default_off() {
 
 #[test]
 fn enabled_providers_requires_master_and_provider_switch() {
-    let mut settings = Settings::default();
-    settings.library = LibrarySettings {
-        lyrics: LibraryLyricsSettings {
-            online_enabled: true,
-            log_provider_calls: false,
-            providers: LibraryLyricsProvidersSettings {
-                lrclib: LrclibProviderSettings {
-                    enabled: false,
-                    ..LrclibProviderSettings::default()
+    let mut settings = Settings {
+        library: LibrarySettings {
+            lyrics: LibraryLyricsSettings {
+                online_enabled: true,
+                log_provider_calls: false,
+                providers: LibraryLyricsProvidersSettings {
+                    lrclib: LrclibProviderSettings {
+                        enabled: false,
+                        ..LrclibProviderSettings::default()
+                    },
                 },
             },
+            ..LibrarySettings::default()
         },
-        ..LibrarySettings::default()
+        ..Settings::default()
     };
     assert!(enabled_providers(&settings).is_empty());
 

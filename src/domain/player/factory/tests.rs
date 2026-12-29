@@ -1,20 +1,21 @@
-use crate::core::config::settings::Settings;
-use crate::domain::player::factory::{BackendChoice, build_backend_for_choice};
+use crate::core::config::settings::PlayerSettings;
+use crate::domain::player::factory::{BackendChoice, resolve_backend_choice};
 
 #[test]
-fn build_backend_for_choice_supports_mpv_lib() {
-    let settings = Settings::default();
-    let backend = build_backend_for_choice(BackendChoice::MpvLib, &settings).unwrap();
-    assert_eq!(backend.backend_name(), "mpv_lib");
+fn resolve_backend_choice_selects_native_rodio_when_available() {
+    let settings = PlayerSettings::default();
+    let choice = resolve_backend_choice(&settings, || true).unwrap();
+    assert_eq!(choice, BackendChoice::Rodio);
 }
 
 #[test]
-fn build_backend_for_choice_supports_rodio_and_mpv_ipc() {
-    let settings = Settings::default();
-
-    let rodio = build_backend_for_choice(BackendChoice::Rodio, &settings).unwrap();
-    assert_eq!(rodio.backend_name(), "rodio");
-
-    let mpv = build_backend_for_choice(BackendChoice::MpvIpc, &settings).unwrap();
-    assert_eq!(mpv.backend_name(), "mpv_ipc");
+fn resolve_backend_choice_rejects_removed_mpv_backends() {
+    for legacy in ["mpv", "mpv_ipc", "mpv_lib"] {
+        let settings = PlayerSettings {
+            backend: legacy.to_string(),
+            ..PlayerSettings::default()
+        };
+        let err = resolve_backend_choice(&settings, || true).unwrap_err();
+        assert!(err.to_string().contains("mpv_backend_removed"));
+    }
 }

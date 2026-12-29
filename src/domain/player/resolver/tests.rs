@@ -10,105 +10,35 @@ fn settings(backend: &str) -> PlayerSettings {
 }
 
 #[test]
-fn auto_prefers_libmpv_then_mpv_ipc_then_rodio() {
-    let resolver = BackendResolver::default();
+fn auto_and_native_resolve_to_rodio_without_notice() {
+    let resolver = BackendResolver;
 
-    let libmpv = resolver.resolve_choice(
-        &settings("auto"),
-        BackendAvailability {
-            mpv_lib: true,
-            mpv_ipc: true,
-            rodio: true,
-        },
-    );
-    assert_eq!(libmpv.unwrap().choice, BackendChoice::MpvLib);
-
-    let ipc = resolver.resolve_choice(
-        &settings("auto"),
-        BackendAvailability {
-            mpv_lib: false,
-            mpv_ipc: true,
-            rodio: true,
-        },
-    );
-    assert_eq!(ipc.unwrap().choice, BackendChoice::MpvIpc);
-
-    let rodio = resolver.resolve_choice(
-        &settings("auto"),
-        BackendAvailability {
-            mpv_lib: false,
-            mpv_ipc: false,
-            rodio: true,
-        },
-    );
-    assert_eq!(rodio.unwrap().choice, BackendChoice::Rodio);
+    for mode in ["auto", "native", "rodio", ""] {
+        let resolved = resolver
+            .resolve_choice(&settings(mode), BackendAvailability { rodio: true })
+            .unwrap();
+        assert_eq!(resolved.choice, BackendChoice::Rodio);
+        assert_eq!(resolved.notice, None);
+    }
 }
 
 #[test]
-fn auto_generates_user_visible_notice_when_fallback_happens() {
-    let resolver = BackendResolver::default();
-    let resolved = resolver
-        .resolve_choice(
-            &settings("auto"),
-            BackendAvailability {
-                mpv_lib: false,
-                mpv_ipc: true,
-                rodio: true,
-            },
-        )
-        .unwrap();
+fn removed_mpv_backends_return_clear_error() {
+    let resolver = BackendResolver;
 
-    assert_eq!(resolved.choice, BackendChoice::MpvIpc);
-    assert_eq!(
-        resolved.notice.as_deref(),
-        Some("mpv_lib unavailable, fell back to mpv_ipc")
-    );
+    for mode in ["mpv", "mpv_ipc", "mpv_lib"] {
+        let err = resolver
+            .resolve_choice(&settings(mode), BackendAvailability { rodio: true })
+            .unwrap_err();
+        assert!(err.to_string().contains("mpv_backend_removed"));
+    }
 }
 
 #[test]
-fn explicit_backends_do_not_fallback() {
-    let resolver = BackendResolver::default();
-
-    let lib = resolver.resolve_choice(
-        &settings("mpv_lib"),
-        BackendAvailability {
-            mpv_lib: true,
-            mpv_ipc: true,
-            rodio: true,
-        },
-    );
-    assert_eq!(lib.unwrap().choice, BackendChoice::MpvLib);
-
+fn returns_error_when_no_backend_available() {
+    let resolver = BackendResolver;
     let err = resolver
-        .resolve_choice(
-            &settings("mpv_ipc"),
-            BackendAvailability {
-                mpv_lib: true,
-                mpv_ipc: false,
-                rodio: true,
-            },
-        )
+        .resolve_choice(&settings("auto"), BackendAvailability { rodio: false })
         .unwrap_err();
-    assert!(err.to_string().contains("mpv_backend_unavailable"));
-}
-
-#[test]
-fn auto_falls_back_all_the_way_to_rodio_with_notice() {
-    let resolver = BackendResolver::default();
-    let resolved = resolver
-        .resolve_choice(
-            &settings("auto"),
-            BackendAvailability {
-                mpv_lib: false,
-                mpv_ipc: false,
-                rodio: true,
-            },
-        )
-        .unwrap();
-
-    assert_eq!(resolved.choice, BackendChoice::Rodio);
-    assert_eq!(
-        resolved.notice.as_deref(),
-        Some("mpv_lib and mpv_ipc unavailable, fell back to rodio")
-    );
+    assert!(err.to_string().contains("no_backend_available"));
 }

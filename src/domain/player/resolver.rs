@@ -5,11 +5,7 @@ use crate::domain::player::factory::BackendChoice;
 /// 描述当前运行环境里各播放器后端的可用性。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackendAvailability {
-    /// `libmpv` 后端是否可用。
-    pub mpv_lib: bool,
-    /// `mpv-ipc` 后端是否可用。
-    pub mpv_ipc: bool,
-    /// `rodio` 后端是否可用。
+    /// 纯 Rust 内置播放后端是否可用。
     pub rodio: bool,
 }
 
@@ -22,7 +18,7 @@ pub struct ResolvedBackendChoice {
     pub notice: Option<String>,
 }
 
-/// 后端解析器，负责统一封装后端优先级和回退规则。
+/// 后端解析器，负责统一封装后端选择与错误提示。
 #[derive(Debug, Default, Clone, Copy)]
 pub struct BackendResolver;
 
@@ -41,54 +37,28 @@ impl BackendResolver {
         availability: BackendAvailability,
     ) -> MeloResult<ResolvedBackendChoice> {
         match settings.backend.as_str() {
-            "rodio" => Ok(ResolvedBackendChoice {
-                choice: BackendChoice::Rodio,
-                notice: None,
-            }),
-            "mpv_lib" => {
-                if availability.mpv_lib {
+            "mpv" | "mpv_ipc" | "mpv_lib" => Err(MeloError::Message(
+                "mpv_backend_removed_use_native_or_auto".to_string(),
+            )),
+            "rodio" | "native" | "auto" | "" => {
+                if availability.rodio {
                     Ok(ResolvedBackendChoice {
-                        choice: BackendChoice::MpvLib,
+                        choice: BackendChoice::Rodio,
                         notice: None,
                     })
                 } else {
-                    Err(MeloError::Message(
-                        "mpv_lib_backend_unavailable".to_string(),
-                    ))
-                }
-            }
-            "mpv" | "mpv_ipc" => {
-                if availability.mpv_ipc {
-                    Ok(ResolvedBackendChoice {
-                        choice: BackendChoice::MpvIpc,
-                        notice: None,
-                    })
-                } else {
-                    Err(MeloError::Message("mpv_backend_unavailable".to_string()))
+                    Err(MeloError::Message("no_backend_available".to_string()))
                 }
             }
             _ => {
-                if availability.mpv_lib {
-                    return Ok(ResolvedBackendChoice {
-                        choice: BackendChoice::MpvLib,
-                        notice: None,
-                    });
-                }
-                if availability.mpv_ipc {
-                    return Ok(ResolvedBackendChoice {
-                        choice: BackendChoice::MpvIpc,
-                        notice: Some("mpv_lib unavailable, fell back to mpv_ipc".to_string()),
-                    });
-                }
                 if availability.rodio {
-                    return Ok(ResolvedBackendChoice {
+                    Ok(ResolvedBackendChoice {
                         choice: BackendChoice::Rodio,
-                        notice: Some(
-                            "mpv_lib and mpv_ipc unavailable, fell back to rodio".to_string(),
-                        ),
-                    });
+                        notice: None,
+                    })
+                } else {
+                    Err(MeloError::Message("no_backend_available".to_string()))
                 }
-                Err(MeloError::Message("no_backend_available".to_string()))
             }
         }
     }

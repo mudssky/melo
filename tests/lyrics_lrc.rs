@@ -53,19 +53,21 @@ async fn lyrics_online_fetch_noop_when_disabled() {
 
 #[test]
 fn lyrics_lrclib_provider_can_be_enabled_via_config() {
-    let mut settings = Settings::default();
-    settings.library = LibrarySettings {
-        lyrics: LibraryLyricsSettings {
-            online_enabled: true,
-            log_provider_calls: false,
-            providers: LibraryLyricsProvidersSettings {
-                lrclib: LrclibProviderSettings {
-                    enabled: true,
-                    ..LrclibProviderSettings::default()
+    let settings = Settings {
+        library: LibrarySettings {
+            lyrics: LibraryLyricsSettings {
+                online_enabled: true,
+                log_provider_calls: false,
+                providers: LibraryLyricsProvidersSettings {
+                    lrclib: LrclibProviderSettings {
+                        enabled: true,
+                        ..LrclibProviderSettings::default()
+                    },
                 },
             },
+            ..LibrarySettings::default()
         },
-        ..LibrarySettings::default()
+        ..Settings::default()
     };
     let providers = enabled_providers(&settings);
     assert_eq!(providers.len(), 1);

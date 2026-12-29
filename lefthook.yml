@@ -1,0 +1,30 @@
+# 本地 Git Hook 分层配置（遵循 project-standards/references/git-hooks.md）
+# pre-commit：秒级机械格式化 + 暂存区密钥扫描
+# pre-push：数秒级 OpenAPI 契约漂移检查（CI 同样由 pnpm qa 兜底）
+
+pre-commit:
+  parallel: true
+  commands:
+    biome:
+      glob: "*.{js,jsx,ts,tsx,mjs,cjs,json,jsonc,css}"
+      exclude: "(^|/)(node_modules|target|bin|local|\\.trellis|\\.cargo|\\.agents|\\.pi|\\.vscode)/|docs/openapi/"
+      run: pnpm exec biome check --write --no-errors-on-unmatched {staged_files}
+      stage_fixed: true
+    markdown:
+      glob: "*.md"
+      exclude: "(^|/)(node_modules|target|bin|local|\\.trellis|\\.cargo|\\.agents|\\.pi|\\.vscode)/|docs/openapi/|(^|/)SKILL\\.md$"
+      run: pnpm exec rumdl fmt {staged_files}
+      stage_fixed: true
+    rustfmt:
+      glob: "*.rs"
+      exclude: "(^|/)(target|node_modules)/"
+      run: rustfmt --edition 2024 {staged_files}
+      stage_fixed: true
+    betterleaks:
+      run: git diff --cached --no-color | betterleaks stdin --git-diff --redact --no-banner --no-color
+
+pre-push:
+  commands:
+    openapi-drift:
+      # 约 1-2s，对应 pnpm qa 中的 docs:api:check 门禁
+      run: pnpm docs:api:check

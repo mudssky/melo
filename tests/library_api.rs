@@ -140,7 +140,7 @@ async fn library_scan_list_show_search_stats_lyrics_and_artwork() {
         .await
         .unwrap();
     let artists_data = data_from_body(&artists_body);
-    assert!(artists_data.as_array().unwrap().len() >= 1);
+    assert!(!artists_data.as_array().unwrap().is_empty());
 
     let albums_response = app
         .clone()

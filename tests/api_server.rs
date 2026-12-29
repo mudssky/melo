@@ -821,7 +821,7 @@ async fn track_content_endpoint_returns_parsed_lyrics_and_artwork_summary() {
         .unwrap();
 
     assert_eq!(response["code"], 0);
-    assert!(response["data"]["lyrics"].as_array().unwrap().len() >= 1);
+    assert!(!response["data"]["lyrics"].as_array().unwrap().is_empty());
     assert!(response["data"]["artwork"]["terminal_summary"].is_string());
     assert!(response["data"]["refresh_token"].is_string());
 }

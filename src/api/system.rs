@@ -350,11 +350,6 @@ pub fn public_settings_value(
             "default_mode": settings.player.default_mode.as_str(),
             "restore_last_session": settings.player.restore_last_session,
             "resume_after_restore": settings.player.resume_after_restore,
-            "mpv": {
-                "path": settings.player.mpv.path,
-                "ipc_dir": settings.player.mpv.ipc_dir,
-                "extra_args": settings.player.mpv.extra_args,
-            },
         },
         "open": {
             "scan_current_dir": settings.open.scan_current_dir,

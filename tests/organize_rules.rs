@@ -1,11 +1,13 @@
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
+
+use tokio::sync::Mutex;
 
 /// 串行化本文件测试：避免并行抢 MELO_CONFIG 导致 Settings::load 串库。
 static TEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 #[tokio::test]
 async fn organize_preview_uses_first_matching_rule_and_moves_sidecar_lyrics() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK.lock().await;
     let harness = melo::test_support::TestHarness::new().await;
 
     let song_path = harness.write_song_file("incoming/blue-bird.flac").await;
@@ -67,7 +69,7 @@ async fn organize_preview_uses_first_matching_rule_and_moves_sidecar_lyrics() {
 
 #[tokio::test]
 async fn organize_apply_reports_conflict_without_overwrite() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK.lock().await;
     let harness = melo::test_support::TestHarness::new().await;
 
     let song_path = harness.write_song_file("incoming/blue-bird.flac").await;
@@ -124,7 +126,7 @@ async fn organize_apply_reports_conflict_without_overwrite() {
 
 #[tokio::test]
 async fn organize_api_preview_includes_summary() {
-    let _guard = TEST_LOCK.lock().unwrap();
+    let _guard = TEST_LOCK.lock().await;
     use axum::body::{Body, to_bytes};
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;

@@ -298,28 +298,6 @@ impl Default for LoggingSettings {
     }
 }
 
-/// MPV 后端相关配置。
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
-pub struct MpvSettings {
-    /// `mpv` 可执行文件路径。
-    pub path: String,
-    /// IPC 路径目录或特殊值。
-    pub ipc_dir: String,
-    /// 追加给 `mpv` 的额外参数。
-    pub extra_args: Vec<String>,
-}
-
-impl Default for MpvSettings {
-    fn default() -> Self {
-        Self {
-            path: "mpv".to_string(),
-            ipc_dir: "auto".to_string(),
-            extra_args: Vec::new(),
-        }
-    }
-}
-
 /// 播放器相关配置。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -340,8 +318,6 @@ pub struct PlayerSettings {
     /// 是否允许 `steal` 强制接管出声控制权。
     #[serde(default = "default_output_allow_steal")]
     pub output_allow_steal: bool,
-    /// MPV 后端配置。
-    pub mpv: MpvSettings,
 }
 
 /// 默认出声锁租约：30 秒。
@@ -376,7 +352,6 @@ impl Default for PlayerSettings {
             resume_after_restore: false,
             output_lock_ttl_secs: default_output_lock_ttl_secs(),
             output_allow_steal: default_output_allow_steal(),
-            mpv: MpvSettings::default(),
         }
     }
 }
@@ -822,12 +797,6 @@ impl Settings {
             .set_default("player.output_lock_ttl_secs", 30)
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("player.output_allow_steal", true)
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.mpv.path", "mpv")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.mpv.ipc_dir", "auto")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            .set_default("player.mpv.extra_args", Vec::<String>::new())
             .map_err(|err| MeloError::Message(err.to_string()))?
             .set_default("open.scan_current_dir", true)
             .map_err(|err| MeloError::Message(err.to_string()))?

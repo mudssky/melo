@@ -73,9 +73,7 @@ file_path = "logs/daemon.log"
 allow_runtime_level_override = true
 
 [player]
-# 后端选择：`auto`、`rodio`、`mpv_ipc`、`mpv_lib`。
-# `auto` 的优先级为：`mpv_lib -> mpv_ipc -> rodio`。
-# `mpv` 仍兼容映射到 `mpv_ipc`。
+# 后端选择：`auto`（或 `native` / `rodio`），v2 默认使用纯 Rust 内置音频引擎。
 backend = "auto"
 # 无恢复会话时的默认音量。
 volume = 100
@@ -87,14 +85,6 @@ resume_after_restore = false
 output_lock_ttl_secs = 30
 # 是否允许 POST /api/player/output/steal 强制接管（家庭默认 true）。
 output_allow_steal = true
-
-[player.mpv]
-# `mpv` 可执行文件路径。
-path = "mpv"
-# IPC 目录。`auto` 表示自动选择。
-ipc_dir = "auto"
-# 额外传给 `mpv` 的命令行参数。
-extra_args = []
 
 [open]
 # 裸 `melo` 是否先尝试扫描当前目录。

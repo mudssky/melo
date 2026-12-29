@@ -1,0 +1,4 @@
+# 工程 CLI 工具声明（与 project-standards 对齐；Rust 由 rustup 管理）
+[tools]
+lefthook = "latest"
+betterleaks = "latest"

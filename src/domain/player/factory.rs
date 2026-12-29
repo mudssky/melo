@@ -3,20 +3,14 @@ use std::sync::Arc;
 use crate::core::config::settings::{PlayerSettings, Settings};
 use crate::core::error::{MeloError, MeloResult};
 use crate::domain::player::backend::PlaybackBackend;
-use crate::domain::player::libmpv_backend::{LibmpvBackend, libmpv_available};
-use crate::domain::player::mpv_backend::{MpvBackend, mpv_exists};
 use crate::domain::player::resolver::{BackendAvailability, BackendResolver};
 use crate::domain::player::rodio_backend::RodioBackend;
 
 /// 配置解析后的具体后端选择。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendChoice {
-    /// 使用 `rodio` 后端。
+    /// 使用内置纯 Rust 音频播放后端（当前过渡期为 `rodio`，将在 M1 音频内核任务升级为 `symphonia + cpal`）。
     Rodio,
-    /// 使用 `mpv-ipc` 后端。
-    MpvIpc,
-    /// 使用 `libmpv` 后端。
-    MpvLib,
 }
 
 /// 构造完成的播放后端和其对应提示信息。
@@ -31,50 +25,37 @@ pub struct BuiltBackend {
 ///
 /// # 参数
 /// - `settings`：播放器配置
-/// - `mpv_available`：用于探测 `mpv` 是否可用的函数
+/// - `native_available`：用于探测纯 Rust 音频后端是否可用的函数
 ///
 /// # 返回值
 /// - `MeloResult<BackendChoice>`：解析后的具体后端
 pub fn resolve_backend_choice(
     settings: &PlayerSettings,
-    mpv_available: impl Fn() -> bool,
+    native_available: impl Fn() -> bool,
 ) -> MeloResult<BackendChoice> {
-    match settings.backend.as_str() {
-        "rodio" => Ok(BackendChoice::Rodio),
-        "mpv_lib" => Ok(BackendChoice::MpvLib),
-        "mpv" | "mpv_ipc" => {
-            if mpv_available() {
-                Ok(BackendChoice::MpvIpc)
-            } else {
-                Err(MeloError::Message("mpv_backend_unavailable".to_string()))
-            }
-        }
-        _ => {
-            if mpv_available() {
-                Ok(BackendChoice::MpvIpc)
-            } else {
-                Ok(BackendChoice::Rodio)
-            }
-        }
-    }
+    let resolved = BackendResolver.resolve_choice(
+        settings,
+        BackendAvailability {
+            rodio: native_available(),
+        },
+    )?;
+    Ok(resolved.choice)
 }
 
 /// 根据显式后端选择构造具体播放后端。
 ///
 /// # 参数
 /// - `choice`：已经解析完成的后端选择
-/// - `settings`：全局配置
+/// - `_settings`：全局配置
 ///
 /// # 返回值
 /// - `MeloResult<Arc<dyn PlaybackBackend>>`：构造出的播放后端实例
 pub fn build_backend_for_choice(
     choice: BackendChoice,
-    settings: &Settings,
+    _settings: &Settings,
 ) -> MeloResult<Arc<dyn PlaybackBackend>> {
     match choice {
         BackendChoice::Rodio => Ok(Arc::new(RodioBackend::new()?)),
-        BackendChoice::MpvIpc => Ok(Arc::new(MpvBackend::new(settings.clone())?)),
-        BackendChoice::MpvLib => Ok(Arc::new(LibmpvBackend::new(settings.clone())?)),
     }
 }
 
@@ -87,14 +68,11 @@ pub fn build_backend_for_choice(
 /// - `MeloResult<BuiltBackend>`：可用的播放后端实例和提示信息
 pub fn build_backend(settings: &Settings) -> MeloResult<BuiltBackend> {
     let resolver = BackendResolver;
-    let availability = BackendAvailability {
-        mpv_lib: libmpv_available(),
-        mpv_ipc: mpv_exists(&settings.player.mpv.path),
-        rodio: true,
-    };
+    let availability = BackendAvailability { rodio: true };
     let resolved = resolver.resolve_choice(&settings.player, availability)?;
     Ok(BuiltBackend {
-        backend: build_backend_for_choice(resolved.choice, settings)?,
+        backend: build_backend_for_choice(resolved.choice, settings)
+            .map_err(|err| MeloError::Message(err.to_string()))?,
         notice: resolved.notice,
     })
 }
