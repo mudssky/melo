@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-listening-stats-history",
+  "name": "melo-v2-listening-stats-history",
+  "title": "听歌统计与播放足迹体系：单曲/歌单统计、设备记录与历史时间轴",
+  "description": "先搭好播放事件流水与聚合统计底座，讨论并规划单曲（首次/上次收听、今年播放次数、设备、相遇天数、播放记录明细）、歌单/专辑统计以及全局听歌画像与年度报告",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-3-desktop-web-rewrite"
+    }
+  }
+}

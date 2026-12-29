@@ -1,35 +1,22 @@
-# Sidecar 独立文件封面与歌词支持策略讨论（规划讨论）
+# Sidecar 独立文件封面与歌词支持策略（方案已确认）
 
-## 背景与源码现状盘点
+## Confirmed Decisions (2026-12-29)
 
-经过核查 [src/domain/library/assets.rs](file:///home/mudssky/projects/dev-workspace/apps/melo/src/domain/library/assets.rs)，Melo 后端其实已经具备基础的 sidecar 读取骨架：
+1. **优先级保持 Sidecar 优先于内嵌**：外置独立文件修改轻便灵活、无需频繁重写音频本体，因此默认保持 **Sidecar 优先 > 音频内嵌**（同时保留配置项允许按需切回内嵌优先）。
+2. **补齐 Sidecar 识别范围**：
+   - **歌词**：在 `.lrc` / `.txt` 基础上，补齐逐字歌词格式扩展名（`.ttml` / `.qrc` / `.yrc` / `.eslrc` / `.lrcx`）及大小写不敏感匹配，直接对接前端 `@applemusic-like-lyrics/lyric` 逐字动效引擎；
+   - **封面**：补齐两级查找——先找与单曲音频同名的 `<track>.(jpg|jpeg|png|webp)`，再回退目录级 `cover/folder/front/album/art.(jpg|jpeg|png|webp)`（大小写不敏感）。
+3. **补齐写回与整理能力**：
+   - 支持用户编辑/上传/刮削封面与歌词时按需选择「写回音频本体」或「保存为旁置 sidecar 文件」（`read_only` 曲库下走本地 Blob 覆盖层）；
+   - 提供可选整理工具：「扫描曲库旁置 sidecar → 预览清单 → 一键打包内嵌进音频本体（原 sidecar 可选移入回收站或保留）」。
 
-1. **歌词 sidecar（已支持基础同名 `.lrc` / `.txt`）**：
-   - `find_sidecar_lyrics` 查找与音频同目录、同主文件名的 `.lrc` 和 `.txt` 文件；
-   - 当前默认优先级为 `DEFAULT_LYRICS_PRIORITY = ["sidecar_lrc", "sidecar_txt", "embedded"]`（sidecar 优先于内嵌，可在配置中覆盖）。
-2. **封面 sidecar（已支持目录级通用封面名）**：
-   - `find_cover` 在音频所在目录查找 `cover` / `folder` / `front` / `album` / `art` 搭配 `.jpg` / `.jpeg` / `.png` / `.webp`；
-   - **当前尚未支持**与单曲音频同名的独立封面图（如 `晴天.flac` 旁的 `晴天.jpg` / `晴天.png`），也未处理大小写不敏感匹配（Linux 上 `Cover.jpg` 不会命中 `cover.jpg`）。
-3. **尚未打通的能力**：
-   - 逐字歌词 sidecar 扩展名：尚未扫描 `.ttml` / `.qrc` / `.yrc` / `.eslrc` / `.lrcx`；
-   - **与「音频内嵌为真源」的协同**：Web/桌面端编辑或在线刮削歌词与封面时，目前只走音频内嵌写回，没有区分「内嵌优先 vs 旁置优先」的显式设置，也没有「一键把 sidecar 封面/歌词合并打包进音频本体」的整理工具。
+## 背景与源码现状
 
-## 待确认问题（Discussion Points）
+详见 [src/domain/library/assets.rs](file:///home/mudssky/projects/dev-workspace/apps/melo/src/domain/library/assets.rs)：已有 `find_sidecar_lyrics`（`.lrc`/`.txt`）与 `find_cover`（目录级小写固定名）。
 
-1. **优先级方向**：
-   - **A（内嵌优先，sidecar 兜底）**：更契合 Melo「音频文件即真源、把封面歌词打包进音频」的理念，只有音频无内嵌时才读旁置文件；
-   - **B（保持 sidecar 优先于内嵌）**：方便用户放一个外部 `.lrc` 或 `cover.jpg` 临时覆盖而不修改音频本体（尤其在 `read_only = true` 曲库下）；
-   - 注：无论选 A 还是 B，底层配置都保留可切换。
-2. **sidecar 识别范围补齐**：
-   - **封面**：补齐「同名 `<track>.(jpg|jpeg|png|webp)` → 目录级 `cover/folder/front/album/art.*`（不区分大小写）」两级查找？
-   - **歌词**：在 `.lrc`/`.txt` 基础上，顺手补齐逐字格式扩展名（`.ttml` / `.qrc` / `.yrc` / `.eslrc`）识别，直接喂给新上线的 `@applemusic-like-lyrics/lyric` 逐字引擎？
-3. **写回与整理策略**：
-   - Web/桌面端上传或刮削封面/歌词时，坚持默认写回音频本体（只读曲库走本地 Blob 覆盖层），还是允许用户选择「导出/保存为旁置 `.lrc`/`cover.jpg`」？
-   - 是否需要一个可选工具：「扫描曲库里的 sidecar 文件 → 预览 → 一键打包内嵌进音频本体（原 sidecar 移入回收站或保留）」？
+## Checklist（获批开工后实施）
 
-## Checklist（讨论定稿后再拆实施）
-
-- [ ] 确认默认优先级（内嵌优先 vs sidecar 优先）
-- [ ] 确认同名封面、大小写不敏感匹配及逐字歌词扩展名清单
-- [ ] 确认 sidecar 写回/一键打包内嵌的交互边界
-- [ ] 实现并补齐单元/集成测试，通过 `pnpm qa`
+- [x] 与用户确认 sidecar 优先策略、识别范围与写回/打包整理需求
+- [ ] 扩展 `assets.rs`：支持单曲同名封面、大小写不敏感匹配及 `.ttml`/`.qrc`/`.yrc`/`.eslrc` 逐字歌词 sidecar
+- [ ] 补齐 sidecar 保存与「一键打包内嵌进音频本体」API + Web 入口（严守只读保护与回收站安全边界）
+- [ ] 补齐单元测试与集成测试，通过 `pnpm qa`
