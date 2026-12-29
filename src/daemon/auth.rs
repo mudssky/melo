@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::Request;
 use axum::extract::State;
@@ -11,10 +11,13 @@ use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use futures_util::SinkExt;
+use sha2::{Digest, Sha256};
+use sqlx::Row;
 use uuid::Uuid;
 
 use crate::api::error::ApiError;
 use crate::core::config::settings::AuthSettings;
+use crate::core::db::connection::DbPool;
 use crate::core::error::{MeloError, MeloResult};
 use crate::daemon::app::AppState;
 
@@ -24,12 +27,95 @@ pub const SESSION_COOKIE_NAME: &str = "melo_session";
 pub(crate) const SESSION_MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
 pub(crate) const MEDIA_TICKET_HEADER: &str = "x-melo-media-ticket";
 const MEDIA_TTL_SECS: u64 = 60 * 30;
+const MAX_ACTIVE_GRANTS: usize = 1024;
 
-/// 按 daemon 实例隔离，重启或令牌轮换时作废；票据和浏览器会话分库存储，不能换用。
+/// 计算带域分离前缀的 SHA-256 十六进制摘要。
+fn sha256_hex(prefix: &[u8], value: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(prefix);
+    hasher.update(value.as_bytes());
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
+}
+
+/// 将浏览器 Cookie 中的随机会话 ID 摘要为数据库/内存键（数据库不存明文会话 ID）。
+fn hash_session_id(session_id: &str) -> String {
+    sha256_hex(b"melo-session-id-v1:", session_id.trim())
+}
+
+/// 计算当前静态令牌的指纹（用于在 `MELO_API_TOKEN` 轮换时自动作废历史持久化会话）。
+fn token_fingerprint(token: &str) -> String {
+    sha256_hex(b"melo-token-fp-v1:", token.trim())
+}
+
+/// 返回当前 Unix 秒级时间戳。
+fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+struct PersistentCookieStore {
+    pool: DbPool,
+    token_fp: String,
+}
+
+/// 浏览器持久会话与短期媒体票据存储。
+///
+/// - `cookies`：30 天浏览器会话，支持 SQLite 持久化（重启保留、登出即吊销、令牌轮换自动失效）；
+/// - `media`：30 分钟只读媒体/WS 短期票据，仅驻留内存且与浏览器会话分库隔离，不可互换。
 #[derive(Default)]
 pub(crate) struct AuthSessions {
-    cookies: Grants,
+    cookies: CookieGrants,
     media: Grants,
+    persistence: Option<PersistentCookieStore>,
+}
+
+#[derive(Default)]
+struct CookieGrants(Mutex<HashMap<String, u64>>);
+
+impl CookieGrants {
+    fn insert(&self, session_hash: String, expires_at: u64, now_secs: u64) -> Vec<String> {
+        let mut grants = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        grants.retain(|_, expiry| *expiry > now_secs);
+        let mut evicted = Vec::new();
+        while grants.len() >= MAX_ACTIVE_GRANTS {
+            let Some(oldest) = grants
+                .iter()
+                .min_by_key(|(_, expiry)| **expiry)
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            grants.remove(&oldest);
+            evicted.push(oldest);
+        }
+        grants.insert(session_hash, expires_at);
+        evicted
+    }
+
+    fn valid(&self, raw_id: &str) -> bool {
+        let now_secs = unix_now_secs();
+        let hash = hash_session_id(raw_id);
+        self.0
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(&hash)
+            .is_some_and(|expiry| *expiry > now_secs)
+    }
+
+    fn remove(&self, session_hash: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .remove(session_hash);
+    }
 }
 
 #[derive(Default)]
@@ -40,7 +126,7 @@ impl Grants {
         let mut grants = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
         let now = Instant::now();
         grants.retain(|_, expiry| *expiry > now);
-        if grants.len() >= 1024
+        if grants.len() >= MAX_ACTIVE_GRANTS
             && let Some(oldest) = grants
                 .iter()
                 .min_by_key(|(_, expiry)| **expiry)
@@ -63,21 +149,144 @@ impl Grants {
 }
 
 impl AuthSessions {
-    pub(crate) fn issue_cookie(&self) -> String {
-        self.cookies.issue(SESSION_MAX_AGE_SECS)
+    /// 从 SQLite 恢复未过期且匹配当前 `auth.token` 指纹的浏览器会话。
+    ///
+    /// - 过期会话与旧令牌签发的会话在启动时自动清理；
+    /// - 鉴权关闭或令牌为空时不恢复任何会话。
+    ///
+    /// # 参数
+    /// - `pool`：共享 SQLite 连接池
+    /// - `auth`：当前鉴权配置
+    ///
+    /// # 返回值
+    /// - `MeloResult<Self>`：已恢复持久化会话的认证存储
+    pub(crate) async fn load_persistent(pool: DbPool, auth: &AuthSettings) -> MeloResult<Self> {
+        if !auth.enabled || auth.token.trim().is_empty() {
+            return Ok(Self::default());
+        }
+
+        let token_fp = token_fingerprint(&auth.token);
+        let now_secs = unix_now_secs();
+        let now_i64 = i64::try_from(now_secs).unwrap_or(i64::MAX);
+
+        // 清理已过期或令牌轮换前的历史会话，确保更换 MELO_API_TOKEN 后旧会话立即失效。
+        sqlx::query("DELETE FROM auth_sessions WHERE expires_at <= ? OR token_fingerprint != ?")
+            .bind(now_i64)
+            .bind(&token_fp)
+            .execute(&pool)
+            .await
+            .map_err(|err| MeloError::Message(format!("auth_sessions_prune_failed: {err}")))?;
+
+        let rows = sqlx::query(
+            "SELECT session_hash, expires_at
+             FROM auth_sessions
+             WHERE token_fingerprint = ? AND expires_at > ?
+             ORDER BY expires_at DESC
+             LIMIT ?",
+        )
+        .bind(&token_fp)
+        .bind(now_i64)
+        .bind(i64::try_from(MAX_ACTIVE_GRANTS).unwrap_or(1024))
+        .fetch_all(&pool)
+        .await
+        .map_err(|err| MeloError::Message(format!("auth_sessions_load_failed: {err}")))?;
+
+        let mut map = HashMap::with_capacity(rows.len());
+        for row in rows {
+            let hash: String = row
+                .try_get("session_hash")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let expires_at: i64 = row
+                .try_get("expires_at")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            if let Ok(expiry) = u64::try_from(expires_at) {
+                map.insert(hash, expiry);
+            }
+        }
+
+        Ok(Self {
+            cookies: CookieGrants(Mutex::new(map)),
+            media: Grants::default(),
+            persistence: Some(PersistentCookieStore { pool, token_fp }),
+        })
+    }
+
+    /// 签发新的浏览器会话 Cookie，并在启用数据库持久化时同步写入 `auth_sessions` 表。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<String>`：写入 `Set-Cookie` 的随机会话令牌
+    pub(crate) async fn issue_cookie(&self) -> MeloResult<String> {
+        let now_secs = unix_now_secs();
+        let expires_at = now_secs.saturating_add(SESSION_MAX_AGE_SECS);
+        let raw_id = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let session_hash = hash_session_id(&raw_id);
+
+        if let Some(store) = &self.persistence {
+            let now_text = crate::core::db::now_text();
+            let now_i64 = i64::try_from(now_secs).unwrap_or(i64::MAX);
+            let expires_i64 = i64::try_from(expires_at).unwrap_or(i64::MAX);
+            sqlx::query(
+                "INSERT OR REPLACE INTO auth_sessions
+                 (session_hash, token_fingerprint, expires_at, created_at)
+                 VALUES (?, ?, ?, ?)",
+            )
+            .bind(&session_hash)
+            .bind(&store.token_fp)
+            .bind(expires_i64)
+            .bind(&now_text)
+            .execute(&store.pool)
+            .await
+            .map_err(|err| MeloError::Message(format!("auth_session_persist_failed: {err}")))?;
+
+            let _ = sqlx::query("DELETE FROM auth_sessions WHERE expires_at <= ?")
+                .bind(now_i64)
+                .execute(&store.pool)
+                .await;
+        }
+
+        let evicted = self.cookies.insert(session_hash, expires_at, now_secs);
+        if let Some(store) = &self.persistence {
+            for hash in evicted {
+                let _ = sqlx::query("DELETE FROM auth_sessions WHERE session_hash = ?")
+                    .bind(&hash)
+                    .execute(&store.pool)
+                    .await;
+            }
+        }
+
+        Ok(raw_id)
     }
 
     pub(crate) fn issue_media_ticket(&self) -> String {
         self.media.issue(MEDIA_TTL_SECS)
     }
 
-    pub(crate) fn revoke_cookie(&self, headers: &HeaderMap) {
+    /// 立即吊销当前请求头中的浏览器会话 Cookie（内存与 SQLite 同步删除）。
+    ///
+    /// # 参数
+    /// - `headers`：HTTP 请求头
+    ///
+    /// # 返回值
+    /// - 无
+    pub(crate) async fn revoke_cookie(&self, headers: &HeaderMap) {
         if let Some(id) = extract_session_cookie(headers) {
-            self.cookies
-                .0
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner())
-                .remove(id);
+            let session_hash = hash_session_id(id);
+            self.cookies.remove(&session_hash);
+            if let Some(store) = &self.persistence
+                && let Err(err) = sqlx::query("DELETE FROM auth_sessions WHERE session_hash = ?")
+                    .bind(&session_hash)
+                    .execute(&store.pool)
+                    .await
+            {
+                tracing::warn!(
+                    target: "melo::daemon::auth",
+                    error = %err,
+                    "failed to delete revoked auth session from sqlite"
+                );
+            }
         }
     }
 }

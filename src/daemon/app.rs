@@ -229,6 +229,9 @@ impl AppState {
         );
         state.audio_engine = built.audio_engine;
         let db = crate::core::db::connection::connect(&settings).await?;
+        state.auth_sessions = Arc::new(
+            crate::daemon::auth::AuthSessions::load_persistent(db.clone(), &settings.auth).await?,
+        );
         let session_store = Arc::new(PlayerSessionStore::new(db));
         state
             .install_session_store(session_store, settings.player.restore_last_session)
@@ -425,14 +428,24 @@ impl AppState {
             .init()
             .await
             .expect("测试态 AppState 初始化数据库失败");
+        let db = crate::core::db::connection::connect(&settings)
+            .await
+            .expect("测试态 AppState 连接数据库失败");
+        let auth_sessions = Arc::new(
+            crate::daemon::auth::AuthSessions::load_persistent(db, &settings.auth)
+                .await
+                .expect("测试态 AppState 恢复持久化会话失败"),
+        );
         let backend = Arc::new(NoopBackend);
-        Self::with_backend_and_runtime(
+        let mut state = Self::with_backend_and_runtime(
             backend,
             settings,
             DaemonRuntimeMeta::for_test("noop"),
             None,
             |settings| LibraryService::new(settings, Arc::new(FixtureMetadataReader)),
-        )
+        );
+        state.auth_sessions = auth_sessions;
+        state
     }
 
     /// 构造带指定实例 ID 的测试用应用状态。

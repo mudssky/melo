@@ -119,8 +119,12 @@ pub async fn create_session(
         return Err(ApiError::unauthorized());
     }
 
-    state.auth_sessions.revoke_cookie(&headers);
-    let cookie_val = state.auth_sessions.issue_cookie();
+    state.auth_sessions.revoke_cookie(&headers).await;
+    let cookie_val = state
+        .auth_sessions
+        .issue_cookie()
+        .await
+        .map_err(ApiError::from)?;
     let secure_attr = if is_https_request(&headers) {
         "; Secure"
     } else {
@@ -161,7 +165,7 @@ pub async fn create_session(
     )
 )]
 pub async fn delete_session(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    state.auth_sessions.revoke_cookie(&headers);
+    state.auth_sessions.revoke_cookie(&headers).await;
     let secure_attr = if is_https_request(&headers) {
         "; Secure"
     } else {

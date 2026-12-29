@@ -64,7 +64,7 @@ cargo build --release --bin melo
   - 务必对 `/api/library/songs/*/stream` 关闭缓冲（Caddy `flush_interval -1` / Nginx `proxy_buffering off`），避免大体积 FLAC 缓冲阻塞起播与拖动；
   - 务必透传 `X-Forwarded-Proto`，以便 Melo 在 HTTPS 下自动为会话 Cookie 加上 `Secure` 属性。
 - **鉴权方式**：
-  - **浏览器同源访问**：首次打开触发解锁页，输入 `MELO_API_TOKEN` 后调用 `POST /api/auth/session` 换取 `HttpOnly; SameSite=Lax` 的 `melo_session` Cookie（存摘要不存明文）。随后同源 API、`<audio>` 音频流、封面 `<img>` 与 WebSocket 全部自动带 Cookie，**不在反代访问日志暴露明文 Token**。
+  - **浏览器同源访问**：首次打开触发解锁页，输入 `MELO_API_TOKEN` 后调用 `POST /api/auth/session` 换取 `HttpOnly; SameSite=Lax` 的 `melo_session` Cookie。服务端在 SQLite `auth_sessions` 表中仅存会话 ID 摘要与当前令牌指纹（不存明文令牌），因此**服务升级重启无需重输令牌**；登出立即吊销，轮换 `MELO_API_TOKEN` 后旧会话自动作废。同源 API、`<audio>` 音频流、封面 `<img>` 与 WebSocket 均自动带 Cookie，**不在反代访问日志暴露明文 Token**。
   - **CLI / TUI / MCP / 桌面端**：继续使用 `Authorization: Bearer <token>`。
   - **非 loopback 硬保护**：若未开启鉴权直接监听非 `127.0.0.1`，daemon 会直接拒绝启动。
 

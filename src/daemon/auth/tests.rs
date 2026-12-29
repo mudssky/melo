@@ -112,8 +112,8 @@ fn assert_auth_for_bind_allows_non_loopback_with_token() {
     assert!(assert_auth_for_bind(addr, &auth).is_ok());
 }
 
-#[test]
-fn tickets_expire_and_cannot_replace_login_credentials() {
+#[tokio::test]
+async fn tickets_expire_and_cannot_replace_login_credentials() {
     let auth = auth_with_token("q-token");
     let sessions = AuthSessions::default();
     let mut headers = HeaderMap::new();
@@ -131,14 +131,73 @@ fn tickets_expire_and_cannot_replace_login_credentials() {
         format!("melo_session={media}").parse().unwrap(),
     );
     assert!(!authorize(&auth, &sessions, &headers, None));
-    let cookie = sessions.issue_cookie();
+    let cookie = sessions.issue_cookie().await.unwrap();
     headers.insert(
         header::COOKIE,
         format!("melo_session={cookie}").parse().unwrap(),
     );
     assert!(authorize(&auth, &sessions, &headers, None));
-    sessions.revoke_cookie(&headers);
+    sessions.revoke_cookie(&headers).await;
     assert!(!authorize(&auth, &sessions, &headers, None));
+}
+
+#[tokio::test]
+async fn persistent_cookie_survives_restart_revokes_on_logout_and_invalidates_on_token_rotation() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("melo.db");
+    let mut settings = crate::core::config::settings::Settings::for_test(db_path);
+    settings.auth = auth_with_token("initial-secret-token");
+    crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
+        .init()
+        .await
+        .unwrap();
+    let pool = crate::core::db::connection::connect(&settings)
+        .await
+        .unwrap();
+
+    // 1. 首次登录签发会话 Cookie，并落盘哈希摘要（不存明文）
+    let first_boot = AuthSessions::load_persistent(pool.clone(), &settings.auth)
+        .await
+        .unwrap();
+    let cookie = first_boot.issue_cookie().await.unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::COOKIE,
+        format!("melo_session={cookie}").parse().unwrap(),
+    );
+    assert!(authorize(&settings.auth, &first_boot, &headers, None));
+
+    // 2. 模拟 daemon 重启：新 AuthSessions 从 SQLite 恢复同一会话，无需重输 token
+    let after_restart = AuthSessions::load_persistent(pool.clone(), &settings.auth)
+        .await
+        .unwrap();
+    assert!(authorize(&settings.auth, &after_restart, &headers, None));
+
+    // 3. 登出后立即失效，再次重启也不可复用
+    after_restart.revoke_cookie(&headers).await;
+    assert!(!authorize(&settings.auth, &after_restart, &headers, None));
+    let after_logout_restart = AuthSessions::load_persistent(pool.clone(), &settings.auth)
+        .await
+        .unwrap();
+    assert!(!authorize(
+        &settings.auth,
+        &after_logout_restart,
+        &headers,
+        None
+    ));
+
+    // 4. 重新登录后轮换 MELO_API_TOKEN 并重启，旧令牌签发的会话必须自动失效
+    let cookie2 = after_logout_restart.issue_cookie().await.unwrap();
+    let mut headers2 = HeaderMap::new();
+    headers2.insert(
+        header::COOKIE,
+        format!("melo_session={cookie2}").parse().unwrap(),
+    );
+    let rotated_auth = auth_with_token("rotated-secret-token");
+    let after_rotation = AuthSessions::load_persistent(pool, &rotated_auth)
+        .await
+        .unwrap();
+    assert!(!authorize(&rotated_auth, &after_rotation, &headers2, None));
 }
 
 #[test]
