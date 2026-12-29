@@ -80,7 +80,8 @@
       "checkpoint": null,
       "external_ref": null,
       "tasks": [
-        "12-29-melo-v2-acoustic-fingerprint-recognition"
+        "12-29-melo-v2-acoustic-fingerprint-recognition",
+        "12-29-melo-v2-media-storage-blob-strategy"
       ]
     }
   ]
