@@ -289,6 +289,14 @@ export function ImmersivePlayer({
     1,
     durationSeconds || current?.durationSeconds || 0,
   )
+  const playbackProgress = Math.max(
+    0,
+    Math.min(1, positionSeconds / maxDuration),
+  )
+  // 打开沉浸页首帧先位于外侧休息位，下一帧 visible=true 时顺滑落针；暂停时优雅抬回外侧
+  const tonearmEngaged = visible && isPlaying
+  // 精准落于彩胶纹路外环→内环（8.2°~13.8°），随播放进度自然推进且全程绝不遮挡中央封面
+  const tonearmAngle = tonearmEngaged ? 8.2 + playbackProgress * 5.6 : -6.5
   const daemonSpecLabel = audioStatus?.exclusive_mode
     ? 'Pure Rust · Exclusive'
     : 'Pure Rust · Shared'
@@ -421,55 +429,55 @@ export function ImmersivePlayer({
           className={`grid w-full items-center gap-10 ${
             skinId === 'lyric-cinema'
               ? 'max-w-[740px] grid-cols-1'
-              : 'max-w-[980px] grid-cols-1 md:grid-cols-[340px_minmax(340px,1fr)] md:gap-16'
+              : 'max-w-[1040px] grid-cols-1 md:grid-cols-[392px_minmax(340px,1fr)] md:gap-16'
           }`}
         >
           {/* Left Visual Stage（流动歌词皮肤隐藏左侧封面，给歌词全幅空间） */}
           {skinId !== 'lyric-cinema' && (
             <div className="flex flex-col items-center">
               {skinId === 'classic-vinyl' ? (
-                /* 皮肤 1：经典唱机（极简白/暗圆角机身 + 封面同色半透明无孔彩胶 + 弯折金属唱针） */
+                /* 皮肤 1：经典唱机（大尺寸圆角机身 + 盘心略左偏留出唱臂空间 + 宽环无孔彩胶 + 阻尼落盘微晃金属唱针） */
                 <div
-                  className="relative flex h-72 w-72 items-center justify-center rounded-[32px] border md:h-[328px] md:w-[328px]"
+                  className="relative h-[304px] w-[304px] rounded-[36px] border md:h-[384px] md:w-[384px]"
                   style={{
                     background: isLightSurface
-                      ? 'rgba(255, 255, 255, 0.9)'
-                      : 'rgba(24, 28, 36, 0.82)',
+                      ? 'rgba(255, 255, 255, 0.92)'
+                      : 'rgba(24, 28, 36, 0.84)',
                     borderColor: isLightSurface
                       ? 'rgba(255, 255, 255, 0.96)'
                       : 'rgba(255, 255, 255, 0.14)',
                     boxShadow: isLightSurface
-                      ? `0 22px 48px -18px rgba(${pR}, ${pG}, ${pB}, 0.3), 0 2px 10px rgba(15, 23, 42, 0.05)`
-                      : '0 24px 54px -16px rgba(0, 0, 0, 0.6)',
+                      ? `0 26px 56px -18px rgba(${pR}, ${pG}, ${pB}, 0.32), 0 3px 12px rgba(15, 23, 42, 0.06)`
+                      : '0 26px 58px -16px rgba(0, 0, 0, 0.62)',
                     backdropFilter: 'blur(20px)',
                   }}
                 >
-                  {/* 内凹唱片槽 */}
+                  {/* 内凹唱片槽（盘心略偏左 45.83%，为右侧唱臂与摆动轨道留出舒展空间） */}
                   <div
-                    className="flex h-[248px] w-[248px] items-center justify-center rounded-full md:h-[276px] md:w-[276px]"
+                    className="absolute top-1/2 left-[45.83%] flex h-[84.9%] w-[84.9%] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
                     style={{
                       background: isLightSurface
-                        ? 'rgba(241, 244, 249, 0.85)'
-                        : 'rgba(12, 15, 20, 0.68)',
+                        ? 'rgba(241, 244, 249, 0.88)'
+                        : 'rgba(12, 15, 20, 0.7)',
                       boxShadow: isLightSurface
-                        ? 'inset 0 2px 6px rgba(15, 23, 42, 0.07)'
-                        : 'inset 0 2px 8px rgba(0, 0, 0, 0.48)',
+                        ? 'inset 0 2px 8px rgba(15, 23, 42, 0.08)'
+                        : 'inset 0 2px 10px rgba(0, 0, 0, 0.5)',
                     }}
                   >
-                    {/* 无黑孔旋转彩胶/黑胶圆盘 */}
+                    {/* 宽环无黑孔旋转彩胶/黑胶圆盘（中央封面占 57%，外环留出宽阔饱满的彩胶音轨） */}
                     <div
-                      className={`relative flex h-[226px] w-[226px] items-center justify-center rounded-full p-8 md:h-[252px] md:w-[252px] vinyl-spin ${
+                      className={`relative flex h-[92.6%] w-[92.6%] items-center justify-center rounded-full vinyl-spin ${
                         isPlaying ? '' : 'vinyl-spin-paused'
                       }`}
                       style={vinylDiscStyle}
                     >
                       <div
-                        className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full"
+                        className="relative flex h-[57%] w-[57%] items-center justify-center overflow-hidden rounded-full"
                         style={{
                           ...fallbackCoverStyle,
                           boxShadow: isLightSurface
-                            ? '0 0 0 5px rgba(255, 255, 255, 0.32), 0 4px 14px rgba(15, 23, 42, 0.18)'
-                            : '0 0 0 4px rgba(255, 255, 255, 0.1), 0 4px 14px rgba(0, 0, 0, 0.4)',
+                            ? '0 0 0 6px rgba(255, 255, 255, 0.34), 0 6px 18px rgba(15, 23, 42, 0.18)'
+                            : '0 0 0 5px rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.44)',
                         }}
                       >
                         {hasCoverImg ? (
@@ -481,22 +489,18 @@ export function ImmersivePlayer({
                           />
                         ) : (
                           <div className="flex flex-col items-center justify-center gap-1 text-white/90">
-                            <Disc3 className="h-10 w-10 opacity-85" />
+                            <Disc3 className="h-11 w-11 opacity-85" />
                           </div>
                         )}
                       </div>
                     </div>
                   </div>
 
-                  {/* 右上角精致弯折金属唱针（顶部配重 + 转轴座 + 弧形银臂 + 唱头；播放落盘，暂停抬离） */}
+                  {/* 与机身同坐标系的金属唱针层（900ms 阻尼落盘 + 随进度沿纹路推进 + 播放态自然微晃） */}
                   <svg
-                    viewBox="0 0 88 228"
+                    viewBox="0 0 384 384"
                     aria-hidden="true"
-                    className="pointer-events-none absolute -top-2 right-2.5 h-[228px] w-[88px] overflow-visible drop-shadow-[0_6px_10px_rgba(15,23,42,0.18)] transition-transform duration-500 ease-out"
-                    style={{
-                      transformOrigin: '60px 44px',
-                      transform: isPlaying ? 'rotate(11deg)' : 'rotate(-10deg)',
-                    }}
+                    className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
                   >
                     <defs>
                       <linearGradient
@@ -511,78 +515,124 @@ export function ImmersivePlayer({
                         <stop offset="100%" stopColor="#64748b" />
                       </linearGradient>
                     </defs>
-                    {/* 顶部金属平衡配重块 */}
+
+                    {/* 右上角唱臂转轴底座凹槽 */}
                     <rect
-                      x="58"
-                      y="2"
-                      width="4"
-                      height="32"
-                      rx="2"
-                      fill="url(#melo-tonearm-metal)"
+                      x="314"
+                      y="36"
+                      width="40"
+                      height="60"
+                      rx="20"
+                      fill={
+                        isLightSurface
+                          ? 'rgba(15, 23, 42, 0.04)'
+                          : 'rgba(255, 255, 255, 0.05)'
+                      }
                     />
-                    <rect
-                      x="50"
-                      y="8"
-                      width="20"
-                      height="14"
-                      rx="2.5"
-                      fill="url(#melo-tonearm-metal)"
-                    />
-                    {/* 弧形金属唱臂 */}
-                    <path
-                      d="M60 46 L60 156 Q60 176 44 190"
-                      fill="none"
-                      stroke="url(#melo-tonearm-metal)"
-                      strokeWidth="4.2"
-                      strokeLinecap="round"
-                    />
-                    {/* 唱头与细短唱针 */}
-                    <g transform="translate(41 193) rotate(42)">
-                      <rect
-                        x="-8"
-                        y="-12"
-                        width="16"
-                        height="26"
-                        rx="8"
-                        fill={isLightSurface ? '#ffffff' : '#e2e8f0'}
-                        stroke="#cbd5e1"
-                        strokeWidth="1"
-                      />
-                      <circle
-                        cx="0"
-                        cy="2"
-                        r="3.2"
-                        fill="none"
-                        stroke="#cbd5e1"
-                        strokeWidth="1"
-                      />
-                      <line
-                        x1="7"
-                        y1="10"
-                        x2="14"
-                        y2="20"
-                        stroke="#94a3b8"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                      />
+
+                    {/* 外层：阻尼落盘 / 抬起与随进度缓慢推进 */}
+                    <g
+                      style={{
+                        transformOrigin: '334px 62px',
+                        transform: `rotate(${tonearmAngle.toFixed(2)}deg)`,
+                        transition:
+                          'transform 900ms cubic-bezier(0.22, 1, 0.36, 1)',
+                        filter:
+                          'drop-shadow(0 6px 10px rgba(15, 23, 42, 0.16))',
+                      }}
+                    >
+                      {/* 内层：播放时模拟黑胶偏心的轻柔自然微晃 */}
+                      <g
+                        className={
+                          tonearmEngaged ? 'melo-tonearm-sway' : undefined
+                        }
+                        style={{ transformOrigin: '334px 62px' }}
+                      >
+                        {/* 顶部配重螺杆与拉丝配重圆柱（微微探出顶边） */}
+                        <rect
+                          x="331.5"
+                          y="-4"
+                          width="5"
+                          height="56"
+                          rx="2.5"
+                          fill="url(#melo-tonearm-metal)"
+                        />
+                        <rect
+                          x="321"
+                          y="4"
+                          width="26"
+                          height="18"
+                          rx="3"
+                          fill="url(#melo-tonearm-metal)"
+                        />
+                        <line
+                          x1="322"
+                          y1="13"
+                          x2="346"
+                          y2="13"
+                          stroke="rgba(15, 23, 42, 0.18)"
+                          strokeWidth="1"
+                        />
+
+                        {/* 优雅长弧形金属唱臂 */}
+                        <path
+                          d="M334 66 L334 218 Q334 238 314 252"
+                          fill="none"
+                          stroke="url(#melo-tonearm-metal)"
+                          strokeWidth="5"
+                          strokeLinecap="round"
+                        />
+
+                        {/* 白色陶瓷感唱头与纤细唱针（精准落于彩胶外环纹路之上） */}
+                        <g transform="translate(310 254) rotate(44)">
+                          <rect
+                            x="-9.5"
+                            y="-15"
+                            width="19"
+                            height="30"
+                            rx="9.5"
+                            fill={isLightSurface ? '#ffffff' : '#e2e8f0'}
+                            stroke="#cbd5e1"
+                            strokeWidth="1.2"
+                          />
+                          <circle
+                            cx="0"
+                            cy="3"
+                            r="3.8"
+                            fill="none"
+                            stroke="#cbd5e1"
+                            strokeWidth="1.1"
+                          />
+                          <line
+                            x1="7.5"
+                            y1="11"
+                            x2="17"
+                            y2="23"
+                            stroke="#94a3b8"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                          />
+                        </g>
+
+                        {/* 圆形金属转轴座 */}
+                        <circle
+                          cx="334"
+                          cy="62"
+                          r="16.5"
+                          fill={isLightSurface ? '#ffffff' : '#cbd5e1'}
+                          stroke="#cbd5e1"
+                          strokeWidth="1.3"
+                        />
+                        <circle
+                          cx="334"
+                          cy="62"
+                          r="9.5"
+                          fill={isLightSurface ? '#f1f5f9' : '#94a3b8'}
+                          stroke="#e2e8f0"
+                          strokeWidth="1.1"
+                        />
+                      </g>
                     </g>
-                    {/* 圆形转轴座 */}
-                    <circle
-                      cx="60"
-                      cy="44"
-                      r="13.5"
-                      fill={isLightSurface ? '#ffffff' : '#cbd5e1'}
-                      stroke="#cbd5e1"
-                      strokeWidth="1.2"
-                    />
-                    <circle
-                      cx="60"
-                      cy="44"
-                      r="7.5"
-                      fill={isLightSurface ? '#f1f5f9' : '#94a3b8'}
-                      stroke="#e2e8f0"
-                      strokeWidth="1"
-                    />
                   </svg>
                 </div>
               ) : skinId === 'retro-tape' ? (

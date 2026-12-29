@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  loadPersistedPlayerSession,
   type PlayableTrack,
   resolveInitialStreamQuality,
+  savePersistedPlayerSession,
   usePlayerStore,
 } from './playerStore'
 
@@ -84,5 +86,40 @@ describe('playerStore 播放列表与双出声通道模型', () => {
     expect(usePlayerStore.getState().streamQuality).toBe('saver')
     expect(window.localStorage.getItem('melo.v2.streamQuality')).toBe('saver')
     expect(resolveInitialStreamQuality()).toBe('saver')
+  })
+
+  it('播放列表、当前曲目、断点进度、音量与循环模式会持久化并在刷新后完整恢复', () => {
+    const store = usePlayerStore.getState()
+    store.playFromList(SAMPLE_TRACKS, 1, '歌单 · 通勤')
+    store.setVolume(64)
+    store.cycleRepeatMode()
+    store.seekTo(73.4)
+
+    const restored = loadPersistedPlayerSession()
+    expect(restored.playlistLabel).toBe('歌单 · 通勤')
+    expect(restored.tracks.map((t) => t.id)).toEqual([1, 2, 3])
+    expect(restored.currentIndex).toBe(1)
+    expect(restored.positionSeconds).toBeCloseTo(73.4, 1)
+    expect(restored.volume).toBe(64)
+    expect(restored.repeatMode).toBe('one')
+  })
+
+  it('非法或越界的本地存储快照会安全夹紧而不崩溃', () => {
+    savePersistedPlayerSession({
+      playlistLabel: '测试',
+      tracks: SAMPLE_TRACKS,
+      currentIndex: 99,
+      positionSeconds: 9999,
+      durationSeconds: 250,
+      volume: 150,
+      muted: true,
+      repeatMode: 'shuffle',
+    })
+    const restored = loadPersistedPlayerSession()
+    expect(restored.currentIndex).toBe(0)
+    expect(restored.positionSeconds).toBe(250)
+    expect(restored.volume).toBe(100)
+    expect(restored.muted).toBe(true)
+    expect(restored.repeatMode).toBe('shuffle')
   })
 })

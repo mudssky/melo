@@ -150,12 +150,19 @@ export function AudioPlaybackBridge() {
       const sameTrack = loadedSongIdRef.current === currentTrack.id
       const qualityChanged =
         sameTrack && loadedQualityRef.current !== streamQuality
+      // 页面刷新恢复出曲目但尚未点击播放时，暂不主动发流媒体请求，等用户点播放再从断点秒播
+      if (!sameTrack && !isPlaying && !refresh) {
+        return
+      }
       if (refresh || !sameTrack || qualityChanged) {
-        // 同一首歌中途切音质档位或刷新票据时，保留当前真实播放进度平滑续播
+        // 同一首歌切音质/刷新票据时沿用真实播放进度；首次加载（含刷新恢复后点播放）沿用 store 中的断点进度
+        const persistedPos = usePlayerStore.getState().positionSeconds
         const position =
           refresh || qualityChanged
             ? streamOffsetRef.current + el.currentTime
-            : 0
+            : persistedPos > 0.5
+              ? persistedPos
+              : 0
         if (getApiToken()) await ensureMediaTicket(refresh)
         if (cancelled) return
 
@@ -269,6 +276,10 @@ export function AudioPlaybackBridge() {
       if (!el || !Number.isFinite(seekRequest.seconds) || !currentTrack) {
         return
       }
+      // 刷新恢复后的暂停态尚未加载音频流时，仅记录新断点，等点击播放时一次性按断点拉流
+      if (loadedSongIdRef.current !== currentTrack.id && !isPlaying) {
+        return
+      }
       const target = Math.max(0, seekRequest.seconds)
       if (canSeekAudioNatively(el, streamOffsetRef.current, target)) {
         el.currentTime = target
@@ -317,7 +328,9 @@ export function AudioPlaybackBridge() {
 
     const syncDaemonTrack = async () => {
       if (loadedSongIdRef.current !== currentTrack.id) {
+        if (!isPlaying) return
         loadedSongIdRef.current = currentTrack.id
+        const resumePosition = usePlayerStore.getState().positionSeconds
         try {
           const detailResp = await api.GET('/api/library/songs/{id}', {
             params: { path: { id: currentTrack.id } },
@@ -338,6 +351,11 @@ export function AudioPlaybackBridge() {
           })
           if (!cancelled) {
             await api.POST('/api/queue/play', { body: { index: 0 } })
+            if (resumePosition > 0.5) {
+              await api.POST('/api/player/seek', {
+                body: { target: String(Math.floor(resumePosition)) },
+              })
+            }
           }
         } catch {
           if (!cancelled) setPlaying(false)

@@ -81,6 +81,184 @@ interface PlayerStoreState {
 const OUTPUT_STORAGE_KEY = 'melo.v2.outputTarget'
 const QUALITY_STORAGE_KEY = 'melo.v2.streamQuality'
 const FLOATING_LYRICS_STORAGE_KEY = 'melo.v2.floatingLyricsOpen'
+const PLAYER_SESSION_STORAGE_KEY = 'melo.v2.playerSession'
+const CLOCK_PERSIST_INTERVAL_MS = 1500
+const FALLBACK_WINDOW_RADIUS = 200
+
+/** 持久化到 localStorage 的播放现场快照（刷新后不丢当前歌单、曲目、进度、音量与循环模式）。 */
+export interface PersistedPlayerSession {
+  playlistLabel: string
+  tracks: PlayableTrack[]
+  currentIndex: number
+  positionSeconds: number
+  durationSeconds: number
+  volume: number
+  muted: boolean
+  repeatMode: RepeatMode
+}
+
+const DEFAULT_SESSION: PersistedPlayerSession = {
+  playlistLabel: '全部歌曲',
+  tracks: [],
+  currentIndex: -1,
+  positionSeconds: 0,
+  durationSeconds: 0,
+  volume: 82,
+  muted: false,
+  repeatMode: 'list',
+}
+
+function sanitizeTrack(raw: unknown): PlayableTrack | null {
+  if (!raw || typeof raw !== 'object') return null
+  const item = raw as Partial<PlayableTrack>
+  if (typeof item.id !== 'number' || !Number.isFinite(item.id)) return null
+  if (typeof item.title !== 'string') return null
+  return {
+    id: item.id,
+    title: item.title,
+    artist: typeof item.artist === 'string' ? item.artist : '',
+    album: typeof item.album === 'string' ? item.album : null,
+    durationSeconds:
+      typeof item.durationSeconds === 'number' &&
+      Number.isFinite(item.durationSeconds)
+        ? item.durationSeconds
+        : null,
+    lyricsSourceKind:
+      typeof item.lyricsSourceKind === 'string'
+        ? item.lyricsSourceKind
+        : undefined,
+    isFavorite:
+      typeof item.isFavorite === 'boolean' ? item.isFavorite : undefined,
+    rating:
+      typeof item.rating === 'number' && Number.isFinite(item.rating)
+        ? item.rating
+        : undefined,
+  }
+}
+
+/**
+ * 从 localStorage 恢复上次播放现场快照（刷新后保持暂停态，等待用户点击播放从断点续播）。
+ *
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `PersistedPlayerSession`：校验并夹紧后的合法播放现场
+ */
+export function loadPersistedPlayerSession(): PersistedPlayerSession {
+  if (typeof window === 'undefined') return DEFAULT_SESSION
+  try {
+    const raw = window.localStorage.getItem(PLAYER_SESSION_STORAGE_KEY)
+    if (!raw) return DEFAULT_SESSION
+    const parsed = JSON.parse(raw) as Partial<PersistedPlayerSession>
+    const tracks = Array.isArray(parsed.tracks)
+      ? parsed.tracks
+          .map(sanitizeTrack)
+          .filter((item): item is PlayableTrack => item !== null)
+      : []
+    const currentIndex =
+      typeof parsed.currentIndex === 'number' &&
+      Number.isInteger(parsed.currentIndex) &&
+      parsed.currentIndex >= 0 &&
+      parsed.currentIndex < tracks.length
+        ? parsed.currentIndex
+        : tracks.length > 0
+          ? 0
+          : -1
+    const activeTrack = currentIndex >= 0 ? tracks[currentIndex] : null
+    const rawDuration =
+      typeof parsed.durationSeconds === 'number' &&
+      Number.isFinite(parsed.durationSeconds) &&
+      parsed.durationSeconds > 0
+        ? parsed.durationSeconds
+        : (activeTrack?.durationSeconds ?? 0)
+    const rawPosition =
+      typeof parsed.positionSeconds === 'number' &&
+      Number.isFinite(parsed.positionSeconds) &&
+      parsed.positionSeconds >= 0
+        ? parsed.positionSeconds
+        : 0
+    const positionSeconds =
+      rawDuration > 0 ? Math.min(rawPosition, rawDuration) : rawPosition
+    const volume =
+      typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+        ? Math.max(0, Math.min(100, Math.round(parsed.volume)))
+        : DEFAULT_SESSION.volume
+    const repeatMode: RepeatMode =
+      parsed.repeatMode === 'list' ||
+      parsed.repeatMode === 'one' ||
+      parsed.repeatMode === 'shuffle'
+        ? parsed.repeatMode
+        : DEFAULT_SESSION.repeatMode
+    return {
+      playlistLabel:
+        typeof parsed.playlistLabel === 'string' && parsed.playlistLabel.trim()
+          ? parsed.playlistLabel
+          : DEFAULT_SESSION.playlistLabel,
+      tracks,
+      currentIndex,
+      positionSeconds: currentIndex >= 0 ? positionSeconds : 0,
+      durationSeconds: currentIndex >= 0 ? rawDuration : 0,
+      volume,
+      muted: typeof parsed.muted === 'boolean' ? parsed.muted : false,
+      repeatMode,
+    }
+  } catch {
+    return DEFAULT_SESSION
+  }
+}
+
+/**
+ * 将当前播放现场写入 localStorage；若超大曲库列表触及浏览器配额，自动裁剪为当前曲目周围窗口兜底保存。
+ *
+ * # 参数
+ * - `session`：待保存的播放现场快照
+ *
+ * # 返回值
+ * - `void`
+ */
+export function savePersistedPlayerSession(
+  session: PersistedPlayerSession,
+): void {
+  if (typeof window === 'undefined') return
+  const payload: PersistedPlayerSession = {
+    playlistLabel: session.playlistLabel,
+    tracks: session.tracks,
+    currentIndex: session.currentIndex,
+    positionSeconds: Math.max(0, Math.round(session.positionSeconds * 10) / 10),
+    durationSeconds: Math.max(0, session.durationSeconds),
+    volume: session.volume,
+    muted: session.muted,
+    repeatMode: session.repeatMode,
+  }
+  try {
+    window.localStorage.setItem(
+      PLAYER_SESSION_STORAGE_KEY,
+      JSON.stringify(payload),
+    )
+  } catch {
+    // 歌单极大触发配额限制时，保留当前曲目周围窗口，确保当前歌与断点进度绝不丢失
+    if (payload.tracks.length === 0 || payload.currentIndex < 0) return
+    const start = Math.max(0, payload.currentIndex - FALLBACK_WINDOW_RADIUS)
+    const end = Math.min(
+      payload.tracks.length,
+      payload.currentIndex + FALLBACK_WINDOW_RADIUS + 1,
+    )
+    const trimmed: PersistedPlayerSession = {
+      ...payload,
+      tracks: payload.tracks.slice(start, end),
+      currentIndex: payload.currentIndex - start,
+    }
+    try {
+      window.localStorage.setItem(
+        PLAYER_SESSION_STORAGE_KEY,
+        JSON.stringify(trimmed),
+      )
+    } catch {
+      // 忽略无痕/受限存储环境
+    }
+  }
+}
 
 function resolveInitialFloatingLyricsOpen(): boolean {
   if (typeof window === 'undefined') return false
@@ -130,87 +308,137 @@ export function resolveInitialStreamQuality(): StreamQuality {
   return isTauriDesktop() ? 'original' : 'balanced'
 }
 
-export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
-  outputTarget: resolveInitialOutputTarget(),
-  streamQuality: resolveInitialStreamQuality(),
-  playlistLabel: '全部歌曲',
-  tracks: [],
-  currentIndex: -1,
-  isPlaying: false,
-  positionSeconds: 0,
-  durationSeconds: 0,
-  volume: 82,
-  muted: false,
-  repeatMode: 'list',
-  seekRequest: null,
-  immersiveOpen: false,
-  playlistDrawerOpen: false,
-  floatingLyricsOpen: resolveInitialFloatingLyricsOpen(),
+const initialSession = loadPersistedPlayerSession()
+let lastClockPersistedAt = 0
+let lastClockPersistedPosition = initialSession.positionSeconds
 
-  setOutputTarget: (outputTarget) => {
-    set({ outputTarget, isPlaying: false })
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(OUTPUT_STORAGE_KEY, outputTarget)
-    }
-  },
+function snapshotFromState(state: PlayerStoreState): PersistedPlayerSession {
+  return {
+    playlistLabel: state.playlistLabel,
+    tracks: state.tracks,
+    currentIndex: state.currentIndex,
+    positionSeconds: state.positionSeconds,
+    durationSeconds: state.durationSeconds,
+    volume: state.volume,
+    muted: state.muted,
+    repeatMode: state.repeatMode,
+  }
+}
 
-  setStreamQuality: (streamQuality) => {
-    set({ streamQuality })
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(QUALITY_STORAGE_KEY, streamQuality)
-    }
-  },
+export const usePlayerStore = create<PlayerStoreState>((set, get) => {
+  const persistNow = () => {
+    const snap = snapshotFromState(get())
+    lastClockPersistedAt = Date.now()
+    lastClockPersistedPosition = snap.positionSeconds
+    savePersistedPlayerSession(snap)
+  }
 
-  playFromList: (tracks, startIndex, label) => {
-    if (tracks.length === 0) return
-    const clamped = Math.max(0, Math.min(startIndex, tracks.length - 1))
-    const target = tracks[clamped]
-    set({
-      tracks: [...tracks],
-      currentIndex: clamped,
-      playlistLabel: label,
-      isPlaying: true,
-      positionSeconds: 0,
-      durationSeconds: target?.durationSeconds ?? 0,
-    })
-  },
+  return {
+    outputTarget: resolveInitialOutputTarget(),
+    streamQuality: resolveInitialStreamQuality(),
+    playlistLabel: initialSession.playlistLabel,
+    tracks: initialSession.tracks,
+    currentIndex: initialSession.currentIndex,
+    isPlaying: false,
+    positionSeconds: initialSession.positionSeconds,
+    durationSeconds: initialSession.durationSeconds,
+    volume: initialSession.volume,
+    muted: initialSession.muted,
+    repeatMode: initialSession.repeatMode,
+    seekRequest: null,
+    immersiveOpen: false,
+    playlistDrawerOpen: false,
+    floatingLyricsOpen: resolveInitialFloatingLyricsOpen(),
 
-  insertPlayNext: (track) => {
-    const { tracks, currentIndex } = get()
-    if (tracks.length === 0 || currentIndex < 0) {
+    setOutputTarget: (outputTarget) => {
+      set({ outputTarget, isPlaying: false })
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(OUTPUT_STORAGE_KEY, outputTarget)
+      }
+    },
+
+    setStreamQuality: (streamQuality) => {
+      set({ streamQuality })
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(QUALITY_STORAGE_KEY, streamQuality)
+      }
+    },
+
+    playFromList: (tracks, startIndex, label) => {
+      if (tracks.length === 0) return
+      const clamped = Math.max(0, Math.min(startIndex, tracks.length - 1))
+      const target = tracks[clamped]
       set({
-        tracks: [track],
-        currentIndex: 0,
-        playlistLabel: '临时播放列表',
+        tracks: [...tracks],
+        currentIndex: clamped,
+        playlistLabel: label,
         isPlaying: true,
         positionSeconds: 0,
-        durationSeconds: track.durationSeconds ?? 0,
+        durationSeconds: target?.durationSeconds ?? 0,
       })
-      return
-    }
-    const nextTracks = [...tracks]
-    const insertAt = Math.min(currentIndex + 1, nextTracks.length)
-    nextTracks.splice(insertAt, 0, track)
-    set({ tracks: nextTracks })
-  },
+      persistNow()
+    },
 
-  selectIndex: (index) => {
-    const { tracks } = get()
-    if (index < 0 || index >= tracks.length) return
-    const target = tracks[index]
-    set({
-      currentIndex: index,
-      isPlaying: true,
-      positionSeconds: 0,
-      durationSeconds: target?.durationSeconds ?? 0,
-    })
-  },
+    insertPlayNext: (track) => {
+      const { tracks, currentIndex } = get()
+      if (tracks.length === 0 || currentIndex < 0) {
+        set({
+          tracks: [track],
+          currentIndex: 0,
+          playlistLabel: '临时播放列表',
+          isPlaying: true,
+          positionSeconds: 0,
+          durationSeconds: track.durationSeconds ?? 0,
+        })
+        persistNow()
+        return
+      }
+      const nextTracks = [...tracks]
+      const insertAt = Math.min(currentIndex + 1, nextTracks.length)
+      nextTracks.splice(insertAt, 0, track)
+      set({ tracks: nextTracks })
+      persistNow()
+    },
 
-  removeAt: (index) => {
-    const { tracks, currentIndex } = get()
-    if (index < 0 || index >= tracks.length) return
-    const nextTracks = tracks.filter((_, idx) => idx !== index)
-    if (nextTracks.length === 0) {
+    selectIndex: (index) => {
+      const { tracks } = get()
+      if (index < 0 || index >= tracks.length) return
+      const target = tracks[index]
+      set({
+        currentIndex: index,
+        isPlaying: true,
+        positionSeconds: 0,
+        durationSeconds: target?.durationSeconds ?? 0,
+      })
+      persistNow()
+    },
+
+    removeAt: (index) => {
+      const { tracks, currentIndex } = get()
+      if (index < 0 || index >= tracks.length) return
+      const nextTracks = tracks.filter((_, idx) => idx !== index)
+      if (nextTracks.length === 0) {
+        set({
+          tracks: [],
+          currentIndex: -1,
+          isPlaying: false,
+          positionSeconds: 0,
+          durationSeconds: 0,
+        })
+        persistNow()
+        return
+      }
+      let nextIndex = currentIndex
+      if (index < currentIndex) {
+        nextIndex = currentIndex - 1
+      } else if (index === currentIndex) {
+        nextIndex = Math.min(index, nextTracks.length - 1)
+      }
+      set({ tracks: nextTracks, currentIndex: nextIndex })
+      persistNow()
+    },
+
+    clearPlaylist: () => {
       set({
         tracks: [],
         currentIndex: -1,
@@ -218,150 +446,167 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         positionSeconds: 0,
         durationSeconds: 0,
       })
-      return
-    }
-    let nextIndex = currentIndex
-    if (index < currentIndex) {
-      nextIndex = currentIndex - 1
-    } else if (index === currentIndex) {
-      nextIndex = Math.min(index, nextTracks.length - 1)
-    }
-    set({ tracks: nextTracks, currentIndex: nextIndex })
-  },
+      persistNow()
+    },
 
-  clearPlaylist: () => {
-    set({
-      tracks: [],
-      currentIndex: -1,
-      isPlaying: false,
-      positionSeconds: 0,
-      durationSeconds: 0,
-    })
-  },
+    togglePlay: () => {
+      const { tracks, currentIndex, isPlaying } = get()
+      if (tracks.length === 0) return
+      if (currentIndex < 0) {
+        set({ currentIndex: 0, isPlaying: true })
+        persistNow()
+        return
+      }
+      set({ isPlaying: !isPlaying })
+      // 暂停瞬间立即保存精确播放秒数，刷新不丢进度
+      if (isPlaying) persistNow()
+    },
 
-  togglePlay: () => {
-    const { tracks, currentIndex, isPlaying } = get()
-    if (tracks.length === 0) return
-    if (currentIndex < 0) {
-      set({ currentIndex: 0, isPlaying: true })
-      return
-    }
-    set({ isPlaying: !isPlaying })
-  },
+    setPlaying: (isPlaying) => {
+      set({ isPlaying })
+      if (!isPlaying) persistNow()
+    },
 
-  setPlaying: (isPlaying) => set({ isPlaying }),
-
-  stepNext: (autoAdvance = false) => {
-    const { tracks, currentIndex, repeatMode, seekRequest } = get()
-    if (tracks.length === 0) return
-    if (autoAdvance && repeatMode === 'one') {
-      const nextSeq = (seekRequest?.seq ?? 0) + 1
-      set({
-        positionSeconds: 0,
-        isPlaying: true,
-        seekRequest: { seq: nextSeq, seconds: 0 },
-      })
-      return
-    }
-    let nextIndex: number
-    if (repeatMode === 'shuffle' && tracks.length > 1) {
-      nextIndex = Math.floor(Math.random() * tracks.length)
-      if (nextIndex === currentIndex) {
+    stepNext: (autoAdvance = false) => {
+      const { tracks, currentIndex, repeatMode, seekRequest } = get()
+      if (tracks.length === 0) return
+      if (autoAdvance && repeatMode === 'one') {
+        const nextSeq = (seekRequest?.seq ?? 0) + 1
+        set({
+          positionSeconds: 0,
+          isPlaying: true,
+          seekRequest: { seq: nextSeq, seconds: 0 },
+        })
+        persistNow()
+        return
+      }
+      let nextIndex: number
+      if (repeatMode === 'shuffle' && tracks.length > 1) {
+        nextIndex = Math.floor(Math.random() * tracks.length)
+        if (nextIndex === currentIndex) {
+          nextIndex = (currentIndex + 1) % tracks.length
+        }
+      } else {
         nextIndex = (currentIndex + 1) % tracks.length
       }
-    } else {
-      nextIndex = (currentIndex + 1) % tracks.length
-    }
-    const target = tracks[nextIndex]
-    set({
-      currentIndex: nextIndex,
-      isPlaying: true,
-      positionSeconds: 0,
-      durationSeconds: target?.durationSeconds ?? 0,
-    })
-  },
-
-  stepPrev: () => {
-    const { tracks, currentIndex, positionSeconds, seekRequest } = get()
-    if (tracks.length === 0) return
-    // 已播放超过 4 秒时，点「上一首」优先回到本曲开头，符合主流播放器习惯
-    if (positionSeconds > 4) {
-      const nextSeq = (seekRequest?.seq ?? 0) + 1
+      const target = tracks[nextIndex]
       set({
+        currentIndex: nextIndex,
+        isPlaying: true,
         positionSeconds: 0,
-        seekRequest: { seq: nextSeq, seconds: 0 },
+        durationSeconds: target?.durationSeconds ?? 0,
       })
-      return
-    }
-    const prevIndex = (currentIndex - 1 + tracks.length) % tracks.length
-    const target = tracks[prevIndex]
-    set({
-      currentIndex: prevIndex,
-      isPlaying: true,
-      positionSeconds: 0,
-      durationSeconds: target?.durationSeconds ?? 0,
-    })
-  },
+      persistNow()
+    },
 
-  seekTo: (seconds) => {
-    const clamped = Math.max(0, seconds)
-    const nextSeq = (get().seekRequest?.seq ?? 0) + 1
-    set({
-      positionSeconds: clamped,
-      seekRequest: { seq: nextSeq, seconds: clamped },
-    })
-  },
+    stepPrev: () => {
+      const { tracks, currentIndex, positionSeconds, seekRequest } = get()
+      if (tracks.length === 0) return
+      // 已播放超过 4 秒时，点「上一首」优先回到本曲开头，符合主流播放器习惯
+      if (positionSeconds > 4) {
+        const nextSeq = (seekRequest?.seq ?? 0) + 1
+        set({
+          positionSeconds: 0,
+          seekRequest: { seq: nextSeq, seconds: 0 },
+        })
+        persistNow()
+        return
+      }
+      const prevIndex = (currentIndex - 1 + tracks.length) % tracks.length
+      const target = tracks[prevIndex]
+      set({
+        currentIndex: prevIndex,
+        isPlaying: true,
+        positionSeconds: 0,
+        durationSeconds: target?.durationSeconds ?? 0,
+      })
+      persistNow()
+    },
 
-  syncClock: (positionSeconds, durationSeconds) => {
-    set((prev) => ({
-      positionSeconds,
-      durationSeconds:
-        durationSeconds != null &&
-        Number.isFinite(durationSeconds) &&
-        durationSeconds > 0
-          ? durationSeconds
-          : prev.durationSeconds,
-    }))
-  },
+    seekTo: (seconds) => {
+      const clamped = Math.max(0, seconds)
+      const nextSeq = (get().seekRequest?.seq ?? 0) + 1
+      set({
+        positionSeconds: clamped,
+        seekRequest: { seq: nextSeq, seconds: clamped },
+      })
+      persistNow()
+    },
 
-  setVolume: (volume) => {
-    set({
-      volume: Math.max(0, Math.min(100, Math.round(volume))),
-      muted: false,
-    })
-  },
+    syncClock: (positionSeconds, durationSeconds) => {
+      set((prev) => ({
+        positionSeconds,
+        durationSeconds:
+          durationSeconds != null &&
+          Number.isFinite(durationSeconds) &&
+          durationSeconds > 0
+            ? durationSeconds
+            : prev.durationSeconds,
+      }))
+      const now = Date.now()
+      if (
+        now - lastClockPersistedAt >= CLOCK_PERSIST_INTERVAL_MS ||
+        Math.abs(positionSeconds - lastClockPersistedPosition) >= 2
+      ) {
+        persistNow()
+      }
+    },
 
-  toggleMute: () => set((prev) => ({ muted: !prev.muted })),
+    setVolume: (volume) => {
+      set({
+        volume: Math.max(0, Math.min(100, Math.round(volume))),
+        muted: false,
+      })
+      persistNow()
+    },
 
-  cycleRepeatMode: () => {
-    const order: RepeatMode[] = ['list', 'one', 'shuffle']
-    const idx = order.indexOf(get().repeatMode)
-    set({ repeatMode: order[(idx + 1) % order.length] ?? 'list' })
-  },
+    toggleMute: () => {
+      set((prev) => ({ muted: !prev.muted }))
+      persistNow()
+    },
 
-  setImmersiveOpen: (immersiveOpen) => set({ immersiveOpen }),
-  setPlaylistDrawerOpen: (playlistDrawerOpen) => set({ playlistDrawerOpen }),
-  setFloatingLyricsOpen: (floatingLyricsOpen) => {
-    set({ floatingLyricsOpen })
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(
-        FLOATING_LYRICS_STORAGE_KEY,
-        floatingLyricsOpen ? '1' : '0',
-      )
-    }
-  },
-  patchTrackPreference: (songId, patch) =>
-    set((prev) => ({
-      tracks: prev.tracks.map((track) =>
-        track.id === songId
-          ? {
-              ...track,
-              ...(patch.isFavorite !== undefined
-                ? { isFavorite: patch.isFavorite }
-                : {}),
-              ...(patch.rating !== undefined ? { rating: patch.rating } : {}),
-            }
-          : track,
-      ),
-    })),
-}))
+    cycleRepeatMode: () => {
+      const order: RepeatMode[] = ['list', 'one', 'shuffle']
+      const idx = order.indexOf(get().repeatMode)
+      set({ repeatMode: order[(idx + 1) % order.length] ?? 'list' })
+      persistNow()
+    },
+
+    setImmersiveOpen: (immersiveOpen) => set({ immersiveOpen }),
+    setPlaylistDrawerOpen: (playlistDrawerOpen) => set({ playlistDrawerOpen }),
+    setFloatingLyricsOpen: (floatingLyricsOpen) => {
+      set({ floatingLyricsOpen })
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(
+          FLOATING_LYRICS_STORAGE_KEY,
+          floatingLyricsOpen ? '1' : '0',
+        )
+      }
+    },
+    patchTrackPreference: (songId, patch) => {
+      set((prev) => ({
+        tracks: prev.tracks.map((track) =>
+          track.id === songId
+            ? {
+                ...track,
+                ...(patch.isFavorite !== undefined
+                  ? { isFavorite: patch.isFavorite }
+                  : {}),
+                ...(patch.rating !== undefined ? { rating: patch.rating } : {}),
+              }
+            : track,
+        ),
+      }))
+      persistNow()
+    },
+  }
+})
+
+// 页面刷新或标签页隐藏前强制刷盘一次精确播放进度
+if (typeof window !== 'undefined') {
+  const flushOnLeave = () => {
+    savePersistedPlayerSession(snapshotFromState(usePlayerStore.getState()))
+  }
+  window.addEventListener('pagehide', flushOnLeave)
+  window.addEventListener('beforeunload', flushOnLeave)
+}
