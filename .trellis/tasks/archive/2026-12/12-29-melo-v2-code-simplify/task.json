@@ -1,0 +1,35 @@
+{
+  "id": "melo-v2-code-simplify",
+  "name": "melo-v2-code-simplify",
+  "title": "Melo v2 代码简化、废弃配置清理、热点模块拆分与规范同步",
+  "description": "落盘 code-simplifier 审查确认的 SAFE-1..5 与 SUGGEST-1..6：收敛重复 helper/错误构造、清理废弃 TUI 配置与死字段、拆分 api/library、daemon/serve 与 LibraryRootsPanel 热点文件，并同步更新过时的 .trellis/spec 文档",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-29",
+  "completedAt": "2026-12-29",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
