@@ -75,12 +75,7 @@ pub fn resolve_safe_audio_path(stored_path: &str) -> Result<PathBuf, ApiError> {
         });
     }
     if !path.exists() {
-        return Err(ApiError {
-            status: StatusCode::NOT_FOUND,
-            code: 1404,
-            msg: "stream_file_missing".into(),
-            data: None,
-        });
+        return Err(ApiError::not_found("stream_file_missing"));
     }
     Ok(path.to_owned())
 }
@@ -274,12 +269,7 @@ pub async fn stream_song(
         .track_content(song_id)
         .await
         .map_err(ApiError::from)?
-        .ok_or_else(|| ApiError {
-            status: StatusCode::NOT_FOUND,
-            code: 1404,
-            msg: format!("song_not_found:{song_id}"),
-            data: None,
-        })?;
+        .ok_or_else(|| ApiError::not_found(format!("song_not_found:{song_id}")))?;
 
     let (path, file) = tokio::task::spawn_blocking(move || {
         let path = resolve_safe_audio_path(&record.path)?;

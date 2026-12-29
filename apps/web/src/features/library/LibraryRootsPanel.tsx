@@ -1,12 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertTriangle,
-  ArrowUp,
   Folder,
   FolderOpen,
   FolderPlus,
   Lock,
-  Music,
   RefreshCw,
   ShieldCheck,
   Square,
@@ -19,26 +16,13 @@ import {
   type LibraryRootRecord,
   unwrapApiData,
 } from '../../api/client'
+import { formatScanDuration, ScanProgressBanner } from './ScanProgressBanner'
+import { ServerDirBrowser } from './ServerDirBrowser'
 
 interface LibraryRootsPanelProps {
   onNotify: (msg: string) => void
   onClose?: () => void
   compact?: boolean
-}
-
-/**
- * 格式化扫描耗时文本（毫秒转可读秒/毫秒）。
- *
- * # 参数
- * - `ms`：耗时毫秒数
- *
- * # 返回值
- * - `string`：格式化耗时
- */
-function formatScanDuration(ms: number | null | undefined): string {
-  if (ms == null) return '—'
-  if (ms < 1000) return `${ms}ms`
-  return `${(ms / 1000).toFixed(1)}s`
 }
 
 /**
@@ -66,8 +50,6 @@ export function LibraryRootsPanel({
   const [newName, setNewName] = useState('')
   const [newReadOnly, setNewReadOnly] = useState(true)
   const [browserOpen, setBrowserOpen] = useState(false)
-  const [browsePath, setBrowsePath] = useState<string>('')
-  const [showErrors, setShowErrors] = useState(false)
   const wasRunningRef = useRef(false)
 
   const { data: rootsData, isLoading: rootsLoading } = useQuery({
@@ -109,22 +91,6 @@ export function LibraryRootsPanel({
     }
     wasRunningRef.current = isRunning
   }, [scanStatus, queryClient, onNotify])
-
-  const {
-    data: browseData,
-    isFetching: browseLoading,
-    error: browseError,
-  } = useQuery({
-    queryKey: ['system-fs-browse', browsePath],
-    enabled: browserOpen,
-    queryFn: async () => {
-      const api = createApiClient()
-      const resp = await api.GET('/api/system/fs/browse', {
-        params: { query: browsePath ? { path: browsePath } : {} },
-      })
-      return unwrapApiData(resp)
-    },
-  })
 
   const addRootMutation = useMutation({
     mutationFn: async () => {
@@ -239,15 +205,6 @@ export function LibraryRootsPanel({
   const roots = rootsData?.items ?? []
   const job = scanStatus?.job ?? null
   const isRunning = Boolean(scanStatus?.running)
-  const percent =
-    job && job.discovered_count > 0
-      ? Math.min(
-          100,
-          Math.round((job.processed_count / job.discovered_count) * 100),
-        )
-      : isRunning
-        ? 10
-        : 100
 
   return (
     <div
@@ -332,108 +289,7 @@ export function LibraryRootsPanel({
         </div>
       </div>
 
-      {/* Active / Recent Scan Progress Banner */}
-      {job && (
-        <div
-          className="mb-3 rounded-lg border p-2.5 text-[11px]"
-          style={{
-            background: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-medium">
-              <span>
-                {job.status === 'running'
-                  ? `正在${job.mode === 'incremental' ? '增量' : '全量'}扫描…`
-                  : job.status === 'completed'
-                    ? '最近一次扫描已完成'
-                    : job.status === 'cancelled'
-                      ? '最近一次扫描已取消'
-                      : '扫描任务失败'}
-              </span>
-              <span
-                className="font-mono-num"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {job.processed_count}/{job.discovered_count} · +
-                {job.added_count} 新增 · ↻{job.updated_count} 更新 · ⏭
-                {job.skipped_count} 跳过
-                {job.pruned_count > 0 ? ` · 🧹${job.pruned_count} 清理` : ''}
-                {job.error_count > 0 ? ` · ⚠${job.error_count} 失败` : ''}
-              </span>
-            </div>
-            <span
-              className="font-mono-num"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              {formatScanDuration(job.duration_ms)}
-            </span>
-          </div>
-
-          {isRunning && (
-            <div className="mt-2">
-              <div
-                className="h-1.5 w-full overflow-hidden rounded-full"
-                style={{ background: 'var(--bg-hover)' }}
-              >
-                <div
-                  className="h-full rounded-full transition-all duration-300"
-                  style={{
-                    width: `${percent}%`,
-                    background: 'var(--accent-primary)',
-                  }}
-                />
-              </div>
-              {job.current_path && (
-                <div
-                  className="mt-1 truncate font-mono text-[10px]"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  {job.current_path}
-                </div>
-              )}
-            </div>
-          )}
-
-          {job.warnings.length > 0 && (
-            <div className="mt-2 flex items-start gap-1.5 rounded border border-amber-500/35 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-600 dark:text-amber-400">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <div className="space-y-0.5">
-                {job.warnings.map((w) => (
-                  <div key={w}>{w}</div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {job.errors.length > 0 && (
-            <div className="mt-2">
-              <button
-                type="button"
-                onClick={() => setShowErrors((prev) => !prev)}
-                className="text-[11px] text-red-500 underline-offset-2 hover:underline"
-              >
-                {showErrors
-                  ? '收起单曲失败明细'
-                  : `查看 ${job.errors.length} 条单曲读取失败明细`}
-              </button>
-              {showErrors && (
-                <div className="mt-1.5 max-h-32 space-y-1 overflow-y-auto rounded border border-red-400/30 bg-red-500/5 p-2 font-mono text-[10px]">
-                  {job.errors.map((errItem) => (
-                    <div key={`${errItem.path}-${errItem.error}`}>
-                      <span className="text-red-500">{errItem.error}</span> —{' '}
-                      <span style={{ color: 'var(--text-secondary)' }}>
-                        {errItem.path}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {job && <ScanProgressBanner job={job} isRunning={isRunning} />}
 
       {/* Registered Roots List */}
       <div className="mb-3 space-y-1.5">
@@ -640,116 +496,13 @@ export function LibraryRootsPanel({
         </button>
       </form>
 
-      {/* Server Directory Browser */}
       {browserOpen && (
-        <div
-          className="mt-2.5 rounded-lg border p-2.5 text-xs"
-          style={{
-            background: 'var(--bg-surface)',
-            borderColor: 'var(--border-subtle)',
+        <ServerDirBrowser
+          onSelectPath={(selected) => {
+            setNewPath(selected)
+            setBrowserOpen(false)
           }}
-        >
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5">
-              {browseData?.parent_path != null && (
-                <button
-                  type="button"
-                  onClick={() => setBrowsePath(browseData.parent_path ?? '')}
-                  className="inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] hover:bg-[var(--bg-hover)]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  <ArrowUp className="h-3 w-3" />
-                  <span>上级</span>
-                </button>
-              )}
-              <span
-                className="truncate font-mono text-[11px]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {browseData?.current_path || '允许浏览的根目录'}
-              </span>
-            </div>
-            {browseData?.current_path && (
-              <button
-                type="button"
-                onClick={() => {
-                  setNewPath(browseData.current_path)
-                  setBrowserOpen(false)
-                }}
-                className="rounded px-2.5 py-1 text-[11px] font-medium"
-                style={{
-                  background: 'var(--text-primary)',
-                  color: 'var(--bg-surface)',
-                }}
-              >
-                选定当前目录
-              </button>
-            )}
-          </div>
-
-          {browseLoading ? (
-            <div
-              className="py-3 text-center"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              正在读取服务端目录…
-            </div>
-          ) : browseError ? (
-            <div className="py-2 text-red-500">
-              目录读取失败：
-              {browseError instanceof Error
-                ? browseError.message
-                : String(browseError)}
-            </div>
-          ) : (browseData?.entries ?? []).length === 0 ? (
-            <div className="py-2" style={{ color: 'var(--text-muted)' }}>
-              当前目录下无可见子目录（可直接点击右上角「选定当前目录」）。
-            </div>
-          ) : (
-            <div className="grid max-h-44 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
-              {(browseData?.entries ?? []).map((entry) => (
-                <div
-                  key={entry.path}
-                  className="flex items-center justify-between gap-2 rounded border px-2 py-1.5 hover:bg-[var(--bg-hover)]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setBrowsePath(entry.path)}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                  >
-                    <Folder
-                      className="h-3.5 w-3.5 shrink-0"
-                      style={{ color: 'var(--accent-primary)' }}
-                    />
-                    <span className="truncate">{entry.name}</span>
-                    {entry.has_audio_hint && (
-                      <Music
-                        className="h-3 w-3 shrink-0"
-                        style={{ color: 'var(--signal-exclusive)' }}
-                        aria-label="包含音频文件"
-                      />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewPath(entry.path)
-                      setBrowserOpen(false)
-                    }}
-                    className="shrink-0 rounded border px-1.5 py-0.5 text-[10px]"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    选择
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        />
       )}
     </div>
   )

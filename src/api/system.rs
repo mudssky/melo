@@ -256,11 +256,8 @@ pub async fn browse_fs(
         }
     };
 
-    let target = std::fs::canonicalize(&raw_target).map_err(|_| ApiError {
-        status: StatusCode::NOT_FOUND,
-        code: 1404,
-        msg: format!("browse_path_not_found:{}", raw_target.display()),
-        data: None,
+    let target = std::fs::canonicalize(&raw_target).map_err(|_| {
+        ApiError::not_found(format!("browse_path_not_found:{}", raw_target.display()))
     })?;
 
     if !target.is_dir() {

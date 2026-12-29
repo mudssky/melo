@@ -54,6 +54,22 @@ impl ApiError {
         }
     }
 
+    /// 创建资源不存在错误（HTTP 404 / code=1404）。
+    ///
+    /// # 参数
+    /// - `msg`：稳定错误消息
+    ///
+    /// # 返回值
+    /// - `Self`：404 API 错误
+    pub(crate) fn not_found(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::NOT_FOUND,
+            code: 1404,
+            msg: msg.into(),
+            data: None,
+        }
+    }
+
     /// 创建内部错误。
     ///
     /// # 参数
@@ -197,12 +213,12 @@ impl From<MeloError> for ApiError {
                 msg: "queue_no_prev".to_string(),
                 data: None,
             },
-            err @ (MeloError::SongNotFound(_) | MeloError::AudioFileMissing) => Self {
-                status: StatusCode::NOT_FOUND,
-                code: 1404,
-                msg: err.to_string(),
-                data: None,
-            },
+            err @ (MeloError::SongNotFound(_) | MeloError::AudioFileMissing) => {
+                Self::not_found(err.to_string())
+            }
+            MeloError::Message(message) if message.starts_with("library_root_not_found:") => {
+                Self::not_found(message)
+            }
             MeloError::LibraryReadOnly => Self {
                 status: StatusCode::FORBIDDEN,
                 code: 1403,

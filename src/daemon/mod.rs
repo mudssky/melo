@@ -5,6 +5,7 @@ pub mod observe;
 pub mod playback_context;
 pub mod process;
 pub mod registry;
+pub mod serve;
 pub mod server;
 pub mod tasks;
 pub mod web_ui;

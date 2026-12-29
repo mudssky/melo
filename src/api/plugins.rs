@@ -116,12 +116,7 @@ fn map_plugin_error(err: PluginError) -> ApiError {
             msg: "plugin_runtime_busy".into(),
             data: None,
         },
-        PluginError::NotFound(msg) => ApiError {
-            status: StatusCode::NOT_FOUND,
-            code: 1404,
-            msg: format!("plugin_not_found: {msg}"),
-            data: None,
-        },
+        PluginError::NotFound(msg) => ApiError::not_found(format!("plugin_not_found: {msg}")),
         PluginError::Permission(msg) => ApiError {
             status: StatusCode::FORBIDDEN,
             code: 1403,

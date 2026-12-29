@@ -20,7 +20,6 @@ use crate::domain::library::metadata::{MetadataReader, NullMetadataReader};
 use crate::domain::library::repository::{
     ArtworkRefRecord, LibraryRepository, SongRecord, TrackContentRecord,
 };
-use crate::domain::plugin::PluginRegistry;
 
 /// 歌曲歌词查询结果（plain + timed）。
 #[derive(Debug, Clone)]
@@ -44,8 +43,6 @@ pub struct LibraryService {
     repository: LibraryRepository,
     /// 可选事件总线；未注入时关键写不广播。
     events: Option<EventBus>,
-    /// 可选 Wasm 插件注册表；未注入时 organize 仅走内置规则。
-    plugins: Option<Arc<PluginRegistry>>,
 }
 
 impl LibraryService {
@@ -94,7 +91,6 @@ impl LibraryService {
             reader,
             repository,
             events: None,
-            plugins: None,
         }
     }
 
@@ -112,18 +108,6 @@ impl LibraryService {
     /// - `Self`：挂载后的服务
     pub fn with_events(mut self, events: EventBus) -> Self {
         self.events = Some(events);
-        self
-    }
-
-    /// 挂载 Wasm 插件注册表，使 organize 等路径可调用 hook。
-    ///
-    /// # 参数
-    /// - `plugins`：共享插件注册表
-    ///
-    /// # 返回值
-    /// - `Self`：挂载后的服务
-    pub fn with_plugins(mut self, plugins: Arc<PluginRegistry>) -> Self {
-        self.plugins = Some(plugins);
         self
     }
 

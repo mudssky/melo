@@ -1,0 +1,654 @@
+mod artwork;
+mod roots;
+
+pub use artwork::*;
+pub use roots::*;
+
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+
+use crate::api::error::ApiError;
+use crate::api::response::ApiResponse;
+use crate::daemon::app::AppState;
+use crate::domain::library::repository::LibraryRepository;
+use crate::domain::library::scanner::{ScanMode, ScanOptions};
+use crate::domain::playlist::query::SmartQuery;
+
+/// 默认分页大小。
+const DEFAULT_LIMIT: u32 = 50;
+
+/// 扫描请求体。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryScanRequest {
+    /// 待扫描的根路径。
+    pub path: String,
+}
+
+/// 扫描响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryScanResponse {
+    /// 实际扫描的根路径。
+    pub path: String,
+    /// 扫描后库中的歌曲总数。
+    pub song_count: usize,
+}
+
+/// 分页查询参数。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema, IntoParams)]
+pub struct LibraryPageQuery {
+    /// 返回条数上限。
+    pub limit: Option<u32>,
+    /// 跳过条数。
+    pub offset: Option<u32>,
+}
+
+/// 搜索查询参数。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema, IntoParams)]
+pub struct LibrarySearchQuery {
+    /// SmartQuery 自由文本 / 字段过滤。
+    pub query: String,
+    /// 返回条数上限。
+    pub limit: Option<u32>,
+    /// 跳过条数。
+    pub offset: Option<u32>,
+}
+
+/// 最近播放查询参数。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema, IntoParams)]
+pub struct LibraryRecentQuery {
+    /// 返回条数上限（默认 50，最大 500）。
+    pub limit: Option<u32>,
+}
+
+/// 最近播放单项。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryRecentItem {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 标题。
+    pub title: String,
+    /// 艺术家。
+    pub artist: Option<String>,
+    /// 专辑。
+    pub album: Option<String>,
+    /// 最近播放时间。
+    pub played_at: String,
+    /// 时长秒。
+    pub duration_seconds: Option<f64>,
+    /// 文件路径。
+    pub path: String,
+    /// 可选来源。
+    pub source: Option<String>,
+}
+
+/// 最近播放列表响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryRecentResponse {
+    /// 按 played_at 倒序的条目。
+    pub items: Vec<LibraryRecentItem>,
+}
+
+/// 歌曲摘要。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibrarySongSummary {
+    /// 歌曲 ID。
+    pub id: i64,
+    /// 标题。
+    pub title: String,
+    /// 艺术家名（可能为空）。
+    pub artist: Option<String>,
+    /// 时长（秒）。
+    pub duration_seconds: Option<f64>,
+    /// 歌词来源类型。
+    pub lyrics_source_kind: String,
+}
+
+/// 歌曲详情。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibrarySongDetail {
+    /// 歌曲 ID。
+    pub id: i64,
+    /// 标题。
+    pub title: String,
+    /// 文件路径。
+    pub path: String,
+    /// 时长（秒）。
+    pub duration_seconds: Option<f64>,
+    /// 歌词原文。
+    pub lyrics: Option<String>,
+    /// 歌词来源类型。
+    pub lyrics_source_kind: String,
+}
+
+/// 分页歌曲列表。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibrarySongPage {
+    /// 当前页条目。
+    pub items: Vec<LibrarySongSummary>,
+    /// 命中总数。
+    pub total: usize,
+    /// 实际 limit。
+    pub limit: u32,
+    /// 实际 offset。
+    pub offset: u32,
+}
+
+/// 艺术家摘要。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryArtistItem {
+    /// 艺术家 ID。
+    pub id: i64,
+    /// 名称。
+    pub name: String,
+}
+
+/// 专辑摘要。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryAlbumItem {
+    /// 专辑 ID。
+    pub id: i64,
+    /// 标题。
+    pub title: String,
+    /// 年份。
+    pub year: Option<i32>,
+}
+
+/// 库统计。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryStatsResponse {
+    /// 歌曲数。
+    pub songs: u64,
+    /// 艺术家数。
+    pub artists: u64,
+    /// 专辑数。
+    pub albums: u64,
+}
+
+/// 时间轴歌词行。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct TimedLyricLineResponse {
+    /// 时间戳（秒）。
+    pub timestamp_seconds: f64,
+    /// 歌词文本。
+    pub text: String,
+}
+
+/// 歌词响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryLyricsResponse {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 纯文本歌词（兼容字段，等同 plain）。
+    pub lyrics: Option<String>,
+    /// 纯文本歌词。
+    pub plain: Option<String>,
+    /// 时间轴歌词。
+    pub timed: Vec<TimedLyricLineResponse>,
+    /// 歌词来源类型。
+    pub lyrics_source_kind: String,
+}
+
+/// 内嵌标签编辑请求（仅提供需要更新的字段；遵循 `library.read_only` 保护）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct UpdateSongTagsRequest {
+    /// 歌曲标题。
+    #[serde(default)]
+    pub title: Option<String>,
+    /// 艺人名。
+    #[serde(default)]
+    pub artist: Option<String>,
+    /// 专辑名。
+    #[serde(default)]
+    pub album: Option<String>,
+    /// 流派。
+    #[serde(default)]
+    pub genre: Option<String>,
+    /// 曲目号。
+    #[serde(default)]
+    pub track_no: Option<u32>,
+    /// 碟片号。
+    #[serde(default)]
+    pub disc_no: Option<u32>,
+    /// 歌词文本（支持带 `[mm:ss.xx]` 时间轴的 LRC 或纯文本）。
+    #[serde(default)]
+    pub lyrics: Option<String>,
+}
+
+/// 内嵌标签写回校验结果。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct UpdateSongTagsResponse {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 回读校验后的标题。
+    pub title: String,
+    /// 回读校验后的艺人。
+    pub artist: Option<String>,
+    /// 回读校验后的专辑。
+    pub album: Option<String>,
+    /// 回读校验后的流派。
+    pub genre: Option<String>,
+    /// 回读校验后的曲目号。
+    pub track_no: Option<u32>,
+    /// 回读校验后的碟片号。
+    pub disc_no: Option<u32>,
+    /// 是否包含内嵌歌词。
+    pub has_lyrics: bool,
+    /// 歌词来源标识。
+    pub lyrics_source_kind: String,
+}
+
+/// 规范化分页参数。
+///
+/// # 参数
+/// - `limit`：可选 limit
+/// - `offset`：可选 offset
+///
+/// # 返回值
+/// - `(u32, u32)`：规范化后的 (limit, offset)
+fn normalize_page(limit: Option<u32>, offset: Option<u32>) -> (u32, u32) {
+    let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, 500);
+    let offset = offset.unwrap_or(0);
+    (limit, offset)
+}
+
+/// 列表和搜索共享同一个 SQL 分页入口，摘要不装载歌词。
+async fn song_page(
+    state: &AppState,
+    query: Option<&SmartQuery>,
+    limit: u32,
+    offset: u32,
+) -> Result<Json<ApiResponse<LibrarySongPage>>, ApiError> {
+    let (rows, total) = state
+        .library
+        .repository()
+        .list_songs_page(query, limit, offset)
+        .await?;
+    let items = rows
+        .into_iter()
+        .map(|song| LibrarySongSummary {
+            id: song.id,
+            title: song.title,
+            artist: song.artist,
+            duration_seconds: song.duration_seconds,
+            lyrics_source_kind: song.lyrics_source_kind,
+        })
+        .collect();
+    Ok(Json(ApiResponse::ok(LibrarySongPage {
+        items,
+        total,
+        limit,
+        offset,
+    })))
+}
+
+/// 触发媒体库扫描。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `request`：扫描请求
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibraryScanResponse>>, ApiError>`：扫描结果
+#[utoipa::path(
+    post,
+    path = "/api/library/scan",
+    request_body = LibraryScanRequest,
+    responses(
+        (status = 400, description = "扫描目录无效"),
+        (status = 409, description = "扫描冲突"),
+        (status = 200, description = "扫描完成", body = crate::api::response::ApiResponse<LibraryScanResponse>)
+    )
+)]
+pub async fn scan(
+    State(state): State<AppState>,
+    Json(request): Json<LibraryScanRequest>,
+) -> Result<Json<ApiResponse<LibraryScanResponse>>, ApiError> {
+    let path = request.path.trim();
+    if path.is_empty() {
+        return Err(ApiError::invalid_request("scan_path_empty"));
+    }
+
+    let root = std::path::PathBuf::from(path);
+    if !root.is_dir() {
+        return Err(ApiError::invalid_request("scan_path_not_directory"));
+    }
+    let job = state
+        .scan_manager
+        .run_scan_and_wait(
+            state.library.clone(),
+            Some(state.runtime_tasks_store()),
+            vec![root.clone()],
+            ScanOptions {
+                mode: ScanMode::Full,
+                prune_missing: false,
+                concurrency: state.settings.library.scan_concurrency,
+            },
+        )
+        .await?;
+    job.ensure_success()?;
+    let song_count = state.library.repository().library_stats().await?.songs as usize;
+    Ok(Json(ApiResponse::ok(LibraryScanResponse {
+        path: root.to_string_lossy().into_owned(),
+        song_count,
+    })))
+}
+
+/// 分页列出歌曲。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `query`：分页参数
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibrarySongPage>>, ApiError>`：歌曲分页
+#[utoipa::path(
+    get,
+    path = "/api/library/songs",
+    params(LibraryPageQuery),
+    responses(
+        (status = 200, description = "歌曲分页列表", body = crate::api::response::ApiResponse<LibrarySongPage>)
+    )
+)]
+pub async fn list_songs(
+    State(state): State<AppState>,
+    Query(query): Query<LibraryPageQuery>,
+) -> Result<Json<ApiResponse<LibrarySongPage>>, ApiError> {
+    let (limit, offset) = normalize_page(query.limit, query.offset);
+    song_page(&state, None, limit, offset).await
+}
+
+/// 查询单曲详情。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `song_id`：歌曲 ID
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibrarySongDetail>>, ApiError>`：歌曲详情
+#[utoipa::path(
+    get,
+    path = "/api/library/songs/{id}",
+    params(
+        ("id" = i64, Path, description = "歌曲 ID")
+    ),
+    responses(
+        (status = 200, description = "歌曲详情", body = crate::api::response::ApiResponse<LibrarySongDetail>)
+    )
+)]
+pub async fn show_song(
+    State(state): State<AppState>,
+    Path(song_id): Path<i64>,
+) -> Result<Json<ApiResponse<LibrarySongDetail>>, ApiError> {
+    let repo = LibraryRepository::new(state.settings.clone());
+    let record = repo
+        .track_content(song_id)
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(|| ApiError::not_found(format!("song_not_found:{song_id}")))?;
+
+    Ok(Json(ApiResponse::ok(LibrarySongDetail {
+        id: record.song_id,
+        title: record.title,
+        path: record.path,
+        duration_seconds: record.duration_seconds,
+        lyrics: record.lyrics,
+        lyrics_source_kind: record.lyrics_source_kind,
+    })))
+}
+
+/// 列出艺术家。
+///
+/// # 参数
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<Vec<LibraryArtistItem>>>, ApiError>`：艺术家列表
+#[utoipa::path(
+    get,
+    path = "/api/library/artists",
+    responses(
+        (status = 200, description = "艺术家列表", body = crate::api::response::ApiResponse<Vec<LibraryArtistItem>>)
+    )
+)]
+pub async fn list_artists(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<LibraryArtistItem>>>, ApiError> {
+    let repo = LibraryRepository::new(state.settings.clone());
+    let items = repo
+        .list_artists()
+        .await
+        .map_err(ApiError::from)?
+        .into_iter()
+        .map(|model| LibraryArtistItem {
+            id: model.id,
+            name: model.name,
+        })
+        .collect();
+    Ok(Json(ApiResponse::ok(items)))
+}
+
+/// 列出专辑。
+///
+/// # 参数
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<Vec<LibraryAlbumItem>>>, ApiError>`：专辑列表
+#[utoipa::path(
+    get,
+    path = "/api/library/albums",
+    responses(
+        (status = 200, description = "专辑列表", body = crate::api::response::ApiResponse<Vec<LibraryAlbumItem>>)
+    )
+)]
+pub async fn list_albums(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<LibraryAlbumItem>>>, ApiError> {
+    let repo = LibraryRepository::new(state.settings.clone());
+    let items = repo
+        .list_albums()
+        .await
+        .map_err(ApiError::from)?
+        .into_iter()
+        .map(|model| LibraryAlbumItem {
+            id: model.id,
+            title: model.title,
+            year: model.year,
+        })
+        .collect();
+    Ok(Json(ApiResponse::ok(items)))
+}
+
+/// SmartQuery 搜索歌曲。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `query`：搜索参数
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibrarySongPage>>, ApiError>`：搜索分页结果
+#[utoipa::path(
+    get,
+    path = "/api/library/search",
+    params(LibrarySearchQuery),
+    responses(
+        (status = 200, description = "搜索结果", body = crate::api::response::ApiResponse<LibrarySongPage>)
+    )
+)]
+pub async fn search(
+    State(state): State<AppState>,
+    Query(query): Query<LibrarySearchQuery>,
+) -> Result<Json<ApiResponse<LibrarySongPage>>, ApiError> {
+    let (limit, offset) = normalize_page(query.limit, query.offset);
+    let smart = SmartQuery::parse(&query.query)
+        .map_err(|_| ApiError::invalid_request("invalid_search_query"))?;
+    song_page(&state, Some(&smart), limit, offset).await
+}
+
+/// 返回库统计。
+///
+/// # 参数
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibraryStatsResponse>>, ApiError>`：统计结果
+#[utoipa::path(
+    get,
+    path = "/api/library/stats",
+    responses(
+        (status = 200, description = "库统计", body = crate::api::response::ApiResponse<LibraryStatsResponse>)
+    )
+)]
+pub async fn stats(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<LibraryStatsResponse>>, ApiError> {
+    let repo = LibraryRepository::new(state.settings.clone());
+    let stats = repo.library_stats().await.map_err(ApiError::from)?;
+
+    Ok(Json(ApiResponse::ok(LibraryStatsResponse {
+        songs: stats.songs,
+        artists: stats.artists,
+        albums: stats.albums,
+    })))
+}
+
+/// 列出最近播放（按 played_at 倒序）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `query`：limit
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibraryRecentResponse>>, ApiError>`：最近列表
+#[utoipa::path(
+    get,
+    path = "/api/library/recent",
+    params(LibraryRecentQuery),
+    responses(
+        (status = 200, description = "最近播放列表", body = crate::api::response::ApiResponse<LibraryRecentResponse>)
+    )
+)]
+pub async fn list_recent(
+    State(state): State<AppState>,
+    Query(query): Query<LibraryRecentQuery>,
+) -> Result<Json<ApiResponse<LibraryRecentResponse>>, ApiError> {
+    let limit = query.limit.unwrap_or(DEFAULT_LIMIT) as usize;
+    let repo =
+        crate::domain::library::play_history::PlayHistoryRepository::new(state.settings.clone());
+    let items = repo
+        .list_recent(limit)
+        .await
+        .map_err(ApiError::from)?
+        .into_iter()
+        .map(|item| LibraryRecentItem {
+            song_id: item.song_id,
+            title: item.title,
+            artist: item.artist,
+            album: item.album,
+            played_at: item.played_at,
+            duration_seconds: item.duration_seconds,
+            path: item.path,
+            source: item.source,
+        })
+        .collect();
+    Ok(Json(ApiResponse::ok(LibraryRecentResponse { items })))
+}
+
+/// 返回歌曲歌词。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `song_id`：歌曲 ID
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibraryLyricsResponse>>, ApiError>`：歌词结果
+#[utoipa::path(
+    get,
+    path = "/api/library/songs/{id}/lyrics",
+    params(
+        ("id" = i64, Path, description = "歌曲 ID")
+    ),
+    responses(
+        (status = 404, description = "歌曲不存在"),
+        (status = 200, description = "歌曲歌词", body = crate::api::response::ApiResponse<LibraryLyricsResponse>)
+    )
+)]
+pub async fn song_lyrics(
+    State(state): State<AppState>,
+    Path(song_id): Path<i64>,
+) -> Result<Json<ApiResponse<LibraryLyricsResponse>>, ApiError> {
+    let view = state.library.song_lyrics(song_id).await?;
+
+    Ok(Json(ApiResponse::ok(LibraryLyricsResponse {
+        song_id: view.song_id,
+        lyrics: view.plain.clone(),
+        plain: view.plain,
+        timed: view
+            .timed
+            .into_iter()
+            .map(|line| TimedLyricLineResponse {
+                timestamp_seconds: line.timestamp_seconds,
+                text: line.text,
+            })
+            .collect(),
+        lyrics_source_kind: view.lyrics_source_kind,
+    })))
+}
+
+/// 原子写回歌曲音频文件本体的内嵌标签与 LRC 歌词，并同步更新曲库索引。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `song_id`：目标歌曲 ID
+/// - `req`：内嵌标签补丁
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError>`：回读验证后的最新标签摘要
+#[utoipa::path(
+    patch,
+    path = "/api/library/songs/{id}/tags",
+    params(
+        ("id" = i64, Path, description = "歌曲 ID")
+    ),
+    request_body = UpdateSongTagsRequest,
+    responses(
+        (status = 403, description = "曲库只读"),
+        (status = 404, description = "歌曲或文件不存在"),
+        (status = 409, description = "写入期间文件发生变化"),
+        (status = 200, description = "原子写回并回读校验后的最新标签摘要", body = crate::api::response::ApiResponse<UpdateSongTagsResponse>)
+    )
+)]
+pub async fn update_song_tags(
+    State(state): State<AppState>,
+    Path(song_id): Path<i64>,
+    Json(req): Json<UpdateSongTagsRequest>,
+) -> Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError> {
+    let patch = crate::domain::library::tag_writer::EmbeddedTagPatch {
+        title: req.title,
+        artist: req.artist,
+        album: req.album,
+        genre: req.genre,
+        track_no: req.track_no,
+        disc_no: req.disc_no,
+        lyrics: req.lyrics,
+        cover: None,
+    };
+
+    let verified = state.library.update_embedded_tags(song_id, &patch).await?;
+
+    Ok(Json(ApiResponse::ok(UpdateSongTagsResponse {
+        song_id,
+        title: verified.title,
+        artist: verified.artist,
+        album: verified.album,
+        genre: verified.genre,
+        track_no: verified.track_no,
+        disc_no: verified.disc_no,
+        has_lyrics: verified.lyrics.is_some(),
+        lyrics_source_kind: verified.lyrics_source_kind.as_str().to_string(),
+    })))
+}

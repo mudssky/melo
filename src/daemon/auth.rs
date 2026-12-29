@@ -432,7 +432,7 @@ fn media_query(request: &Request) -> Option<String> {
     extract_query_token(request.uri())
 }
 
-/// 从 URI query 中提取 `token` 参数（支持基础 percent-decode）。
+/// 从 URI query 中提取 `token` 参数（复用 `reqwest::Url::query_pairs` 解码）。
 ///
 /// # 参数
 /// - `uri`：请求 URI
@@ -441,61 +441,17 @@ fn media_query(request: &Request) -> Option<String> {
 /// - `Option<String>`：存在且非空时返回
 pub fn extract_query_token(uri: &axum::http::Uri) -> Option<String> {
     let query = uri.query()?;
-    for pair in query.split('&') {
-        let mut parts = pair.splitn(2, '=');
-        let key = parts.next().unwrap_or("");
+    let url = reqwest::Url::parse(&format!("http://localhost/?{query}")).ok()?;
+    for (key, value) in url.query_pairs() {
         if key != "token" {
             continue;
         }
-        let raw = parts.next().unwrap_or("");
-        let decoded = percent_decode_query_component(raw);
-        let token = decoded.trim();
+        let token = value.trim();
         if !token.is_empty() {
             return Some(token.to_string());
         }
     }
     None
-}
-
-/// 基础 query 组件解码（`+` → 空格，`%HH` 十六进制）。
-fn percent_decode_query_component(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0usize;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'+' => {
-                out.push(b' ');
-                i += 1;
-            }
-            b'%' if i + 2 < bytes.len() => {
-                let hi = from_hex_digit(bytes[i + 1]);
-                let lo = from_hex_digit(bytes[i + 2]);
-                if let (Some(h), Some(l)) = (hi, lo) {
-                    out.push((h << 4) | l);
-                    i += 3;
-                } else {
-                    out.push(bytes[i]);
-                    i += 1;
-                }
-            }
-            b => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
-}
-
-/// 解析单个十六进制半字节。
-fn from_hex_digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
 }
 
 /// 个人单 Token HTTP 鉴权中间件。

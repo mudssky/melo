@@ -174,12 +174,7 @@ pub struct PlaylistMutationResponse {
 fn map_playlist_error(err: crate::core::error::MeloError) -> ApiError {
     match err {
         crate::core::error::MeloError::Message(message) if message == "playlist_not_found" => {
-            ApiError {
-                status: axum::http::StatusCode::NOT_FOUND,
-                code: 1404,
-                msg: "playlist_not_found".to_string(),
-                data: None,
-            }
+            ApiError::not_found("playlist_not_found")
         }
         crate::core::error::MeloError::Message(message) if message == "playlist_conflict" => {
             ApiError {
@@ -285,12 +280,7 @@ pub async fn show(
         .resolve_kind(&name)
         .await
         .map_err(map_playlist_error)?
-        .ok_or_else(|| ApiError {
-            status: axum::http::StatusCode::NOT_FOUND,
-            code: 1404,
-            msg: "playlist_not_found".to_string(),
-            data: None,
-        })?;
+        .ok_or_else(|| ApiError::not_found("playlist_not_found"))?;
 
     let songs = state
         .playlists

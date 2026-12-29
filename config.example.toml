@@ -111,8 +111,6 @@ cwd_dir = true
 
 [tui]
 show_footer_hints = true
-mouse_enabled = true
-lyrics_resume_delay_ms = 3000
 
 [plugins]
 # 是否启用 rquickjs 沙盒插件加载（单目录 plugins/<id>/manifest.json + index.js）。

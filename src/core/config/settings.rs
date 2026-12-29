@@ -323,16 +323,6 @@ impl Default for PlayerSettings {
     }
 }
 
-/// TUI 按键绑定配置项。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum TuiBindingSpec {
-    /// 单个按键或组合键。
-    Chord(String),
-    /// 多步按键序列。
-    Sequence(Vec<String>),
-}
-
 /// CLI 相关配置。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -347,21 +337,12 @@ pub struct CliSettings {
 pub struct TuiSettings {
     /// 是否显示底部帮助提示。
     pub show_footer_hints: bool,
-    /// 是否启用鼠标输入。
-    pub mouse_enabled: bool,
-    /// 歌词手动浏览后恢复自动跟随的延迟毫秒数。
-    pub lyrics_resume_delay_ms: u64,
-    /// TUI 动作到按键绑定的覆盖配置。
-    pub keymap: BTreeMap<String, Vec<TuiBindingSpec>>,
 }
 
 impl Default for TuiSettings {
     fn default() -> Self {
         Self {
             show_footer_hints: true,
-            mouse_enabled: true,
-            lyrics_resume_delay_ms: 3000,
-            keymap: BTreeMap::new(),
         }
     }
 }
