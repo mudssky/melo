@@ -83,8 +83,8 @@ OpenAPI：
 |------|------|
 | 只在巨大模块 EOF 写单元测试 | 违反 AGENTS 布局，污染 git 历史 |
 | 会写文件的 `qa`（`biome --write`、无 check 的 `cargo fmt`） | 破坏只读门禁契约 |
-| 新 `/api/*` 不走响应壳 | 破坏 CLI/TUI 客户端 |
-| 忽略 macOS 上 `libmpv` 链接需求 | 未装 Homebrew mpv + `.cargo/config.toml` rustflags 时 `cargo test` 链接失败 |
+| 新 `/api/*` 不走响应壳 | 破坏 CLI/TUI/Web 客户端与 OpenAPI 契约 |
+| 直接修改用户真实曲库音频文件 | 违反只读保护与安全红线；测试必须复制样本到临时目录 |
 | 测试失败后残留 daemon 进程 | 端口冲突 / 套件挂起 |
 
 ---

@@ -9,9 +9,9 @@
 
 | 界面 | 路径 | 技术栈 | 产品定位 |
 |------|------|--------|----------|
-| Web SPA | `apps/web/` | React 19 + Vite 7 + React Router 7 | 图形一等 UI |
+| Web SPA | `apps/web/` | React 19 + Vite 7 + Tailwind CSS 4 | 图形一等 UI |
 | Desktop | `src-tauri/` | Tauri v2；WebView + sidecar daemon | 桌面一等分发 |
-| TUI | `src/tui/` | ratatui + crossterm | **终端一等 UI** |
+| TUI | `src/tui/` | `iocraft` + `crossterm` | **终端一等 UI** |
 | CLI | `src/cli/` | clap + reqwest `ApiClient` | **控制面；单独打包** |
 | Dev wrapper | `bin/melo-dev.cjs`、`scripts/dev-cli/` | Node | 仅开发者体验 |
 
@@ -103,22 +103,19 @@ TUI 是完整产品交互面：曲库浏览、播放控制、歌单、keymap、�
 ```text
 src/tui/
 ├── mod.rs
-├── app.rs              # App 状态机（视图、焦点、pending 动作）
-├── run.rs              # 终端生命周期 + 事件循环
-├── client.rs           # HTTP bootstrap + WebSocket 订阅
-├── ws_client.rs
-├── event.rs / keymap.rs / mouse.rs
-├── viewports.rs / playback_clock.rs
-├── lyrics.rs / cover.rs / theme.rs
-└── ui/                 # 纯渲染 helper（状态在 App，绘制在 ui）
+├── app.rs              # iocraft 声明式组件树与界面布局
+├── run.rs              # 终端生命周期与输入事件循环
+├── state.rs            # TUI 状态模型与播放/列表状态归约
+├── client.rs           # HTTP bootstrap 与控制请求封装
+└── tests.rs            # TUI 单元测试
 ```
 
 ### 组织规则（TUI）
 
-1. **渲染留在 `ui/`** — 纯 widget；IO / 订阅在 `run` / `client`。
-2. **状态在 `App`** — 视图、焦点、viewport、pending 切歌等。
+1. **声明式组件留在 `app.rs`** — 渲染树只依赖状态快照，不直接做阻塞 IO。
+2. **状态归约在 `state.rs`** — 视图切换、列表选中与播放状态合并。
 3. **经 `ApiClient` 谈 daemon** — 与 CLI 共享 `src/cli/client.rs` 时保持契约稳定。
-4. **新屏幕**扩展 `ActiveView` / focus 与 layout，而不是另起终端框架。
+4. **单页轻量演进** — 保持组件简洁，不引入沉重自研布局/按键映射框架。
 
 ---
 
@@ -161,7 +158,7 @@ tests/dev-cli/*.test.ts
 - 在 `src-tauri` 实现业务曲库逻辑（业务在 melo daemon）
 - 前端、TUI 或壳进程直接打开 SQLite
 - 把 TUI 当可抛弃原型，只在 Web 实现长期能力（或反过来只做 TUI 永久丢掉 Web）
-- 让 CLI 链接 TUI/ratatui，破坏单独打包
+- 让 CLI 链接 TUI/`iocraft`，破坏单独打包
 - 用 `bin/melo-dev.cjs` 冒充产品 CLI 分发面
 
 ---
@@ -170,5 +167,5 @@ tests/dev-cli/*.test.ts
 
 - `pnpm-workspace.yaml`、`package.json`（`web:*` / `desktop:*`）
 - `apps/web/`、`src-tauri/`
-- `src/tui/app.rs`、`src/tui/run.rs`、`src/tui/ui/`
+- `src/tui/app.rs`、`src/tui/run.rs`、`src/tui/state.rs`
 - `src/cli/client.rs`、`src/cli/run.rs`

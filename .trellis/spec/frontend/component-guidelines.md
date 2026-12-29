@@ -1,7 +1,7 @@
 # 组件规范
 
 > 产品 UI 有两套**并列**组件模型：  
-> **Web** = React 组件（`apps/web`）；**TUI** = ratatui 面板与绘制 helper（`src/tui`）。  
+> **Web** = React 组件（`apps/web`）；**TUI** = `iocraft` 声明式终端组件（`src/tui`）。  
 > 改能力时默认两边都要能落地（任务声明单侧除外）。
 
 ---
@@ -11,7 +11,7 @@
 | 面 | 构建块 | 位置 |
 |----|--------|------|
 | Web | 页面 / feature 组件 / 共享展示件 | `apps/web/src/{app,features,components}/` |
-| TUI | Layout / 面板 widget / 主题 | `src/tui/ui/` + `src/tui/app.rs` 状态 |
+| TUI | 声明式终端组件 / 状态归约 | `src/tui/app.rs` + `src/tui/state.rs` |
 
 ---
 
@@ -50,34 +50,32 @@
 
 ---
 
-## TUI 组件（ratatui · 一等终端 UI）
+## TUI 组件（`iocraft` · 轻量声明式终端 UI）
 
-TUI「组件」是**每帧绘制的 widget / helper**，由 `run.rs` 驱动；状态在 `App`，**不是** React 树。
+TUI 采用 **`iocraft` 声明式组件树**，由 `run.rs` 启动并接入 `crossterm` 键盘事件；状态统一收口在 `state.rs`。
 
 | 类型 | 位置 | 角色 |
 |------|------|------|
-| Layout | `src/tui/ui/layout.rs` | 区域划分（`AppLayout`） |
-| 面板 | `playlist.rs`、`sidebar.rs`、`content.rs`、`details.rs`、`playbar.rs`、`popup.rs` 等 | 区域 widget |
-| 主题 | `src/tui/theme.rs` | 颜色 / 边框 |
-| 状态驱动视图 | `src/tui/app.rs` | `ActiveView`、`FocusArea`、pending |
+| 组件树与布局 | `src/tui/app.rs` | `iocraft` 组件定义与终端渲染 |
+| 状态模型 | `src/tui/state.rs` | 列表、焦点、播放状态与动作归约 |
+| 运行入口 | `src/tui/run.rs` | 启动上下文与事件循环 |
+| HTTP 客户端 | `src/tui/client.rs` | 与 daemon 交互的轻量客户端 |
 
 ### 模式
 
-1. **状态与绘制分离** — `App` 持交互与 snapshot 合并；`ui::*` 只接收状态 + `Frame`/`Rect` 绘制。
-2. **视图 + 焦点枚举** — 新屏幕扩展枚举与 layout，而不是并行再造一套导航。
-3. **Viewport** — 列表滚动复用 `src/tui/viewports.rs` 的 `follow_selection`。
-4. **输入 → Action** — 键盘/鼠标归一为 `Action`（`event.rs`、`keymap.rs`、`mouse.rs`）；keymap 可配置。
-5. **与 Web 能力对齐** — 用户可感知的新能力（播放、歌单、库浏览）优先两边都能完成；允许交互形态不同，不允许长期只剩一侧。
+1. **状态与渲染分离** — `state.rs` 负责状态归约与 snapshot 合并；`app.rs` 仅按当前状态声明式渲染。
+2. **输入归一** — 键盘事件在组件事件处理中转换为明确状态更新或异步 daemon 请求。
+3. **经 API 通信** — 与 Web 共享 daemon HTTP/WS 契约，不绕过服务端直连数据库。
+4. **聚焦核心交互** — 保持 TUI 轻量、可维护，复杂曲库管理与视觉皮肤优先在 Web / Desktop 承载。
 
 ### 反模式（TUI）
 
-- 在 `ui/` 里发 HTTP / 开 SQLite
-- 每面板手写滚动与选中跟踪，无视 `ViewportState`
-- 为「对齐 Web」引入 React 或在 TUI 进程嵌 WebView
-- 绘制循环里做长时间扫描或阻塞 IO
+- 在组件渲染路径里做同步阻塞 IO 或直接打开 SQLite
+- 为 TUI 引入 React / WebView 或重型自定义按键配置框架
+- 在绘制循环里做长时间扫描
 
 ### 锚点（TUI）
 
-- `src/tui/app.rs`、`src/tui/run.rs`
-- `src/tui/ui/`、`src/tui/viewports.rs`
-- `src/tui/keymap.rs`、`src/tui/event.rs`
+- `src/tui/app.rs`、`src/tui/state.rs`
+- `src/tui/run.rs`、`src/tui/client.rs`
+- `src/tui/tests.rs`

@@ -9,9 +9,9 @@
 
 | 客户端 | 路径 | 技术栈 | 角色 |
 |--------|------|--------|------|
-| Web SPA | `apps/web`（`@melo/web`） | React 19、Vite 7、React Router 7、TanStack Query、Zustand、CSS Modules | 浏览器与桌面 WebView 共用的图形 UI |
-| Desktop shell | `src-tauri/` | Tauri v2 + sidecar `melo` | 托管 WebView 与本地 daemon |
-| TUI | `src/tui/` | ratatui + crossterm | **终端一等 UI**（完整交互面，非附属 demo） |
+| Web SPA | `apps/web`（`@melo/web`） | React 19、Vite 7、Tailwind CSS 4、TanStack Query、Zustand、`openapi-fetch` | 浏览器与桌面 WebView 共用的图形 UI（构建后内嵌进单二进制） |
+| Desktop shell | `src-tauri/` | Tauri v2 + sidecar `melo` | 托管 WebView 与本地/远端 daemon |
+| TUI | `src/tui/` | `iocraft` + `crossterm` | **终端一等 UI**（轻量声明式终端界面） |
 | CLI | `src/cli/` | clap + `ApiClient` | **一等控制面**；面向单独打包与脚本/自动化 |
 | Dev wrapper | `bin/melo-dev.cjs`、`scripts/dev-cli/` | Node | 仅开发者体验，非产品分发 |
 
@@ -32,7 +32,7 @@
 | 指南 | 说明 | 状态 |
 |------|------|------|
 | [目录结构](./directory-structure.md) | monorepo、`apps/web`、`src-tauri`、TUI、CLI 打包边界 | 已对齐 |
-| [组件规范](./component-guidelines.md) | Web React 组件 **与** TUI ratatui 面板（并列两章） | 已对齐 |
+| [组件规范](./component-guidelines.md) | Web React 组件 **与** TUI `iocraft` 组件（并列两章） | 已对齐 |
 | [Hook 规范](./hook-guidelines.md) | Web hooks/Query **与** TUI 组合模块（并列两章） | 已对齐 |
 | [状态管理](./state-management.md) | daemon 真相 + Web 缓存 + TUI `App` + CLI | 已对齐 |
 | [类型安全](./type-safety.md) | Web TS + Rust DTO（TUI/CLI 共用契约） | 已对齐 |

@@ -24,7 +24,7 @@
 | API | `src/api/` | Axum handler、`ApiResponse` 响应壳、OpenAPI |
 | Daemon | `src/daemon/` | 进程生命周期、`AppState`、HTTP 路由、注册表 |
 | CLI | `src/cli/` | clap 参数、分发、HTTP 客户端、daemon 管理 |
-| TUI | `src/tui/` | ratatui 界面（见 frontend 规范） |
+| TUI | `src/tui/` | `iocraft` 声明式终端界面（见 frontend 规范） |
 | 测试支持 | `src/test_support.rs` | 集成测试共享 harness |
 | 二进制 | `src/bin/` | 额外 binary（如 `export_openapi`） |
 
@@ -39,21 +39,23 @@ src/
 ├── bin/
 │   └── export_openapi.rs   # OpenAPI JSON 导出，供 docs:api 使用
 ├── core/
-│   ├── config/             # Settings 加载与路径解析
-│   ├── db/                 # connection、bootstrap、entities、migrations
+│   ├── config/             # Settings 加载与路径解析（MELO_DATA_DIR）
+│   ├── db/                 # connection（共享池）、bootstrap、maintenance、traits
 │   ├── error.rs            # MeloError / MeloResult
 │   ├── logging.rs          # tracing 初始化 + StructuredLogLayer
 │   ├── model/              # 共享 DTO / snapshot
 │   └── runtime_templates/  # 扫描文案模板
 ├── domain/
-│   ├── library/            # repository + lyrics + scan
+│   ├── library/            # repository/、scanner、cover_cache、tag_writer、lyrics
 │   ├── open/               # direct-open 格式与 service
-│   ├── player/             # backend、queue、session、factory
-│   └── playlist/           # playlist service + repository
-├── api/                    # 仅 HTTP 面（薄封装 domain）
-├── daemon/                 # AppState、server 路由、manager、registry
+│   ├── player/             # 纯 Rust audio_engine、queue、session、output_lock
+│   ├── playlist/           # playlist service + repository
+│   └── plugin/             # rquickjs 沙盒运行时、HTTP 桥与 SSRF 防护
+├── api/                    # 仅 HTTP 面（薄封装 domain，如 library/{mod,artwork,roots}.rs）
+├── daemon/                 # AppState、serve（主循环/自动扫描）、server 路由、auth、web_ui
 ├── cli/                    # 面向用户的命令（通常作为 daemon 的 HTTP 客户端）
-└── tui/                    # 终端 UI（daemon 客户端）
+└── tui/                    # iocraft 终端 UI（daemon 客户端）
+migrations/sqlite/          # sqlx SQL migrations
 tests/                      # 集成测试（公开 API）
 scripts/                    # Node/Python 工具（含 desktop sidecar 准备）
 apps/web/                   # 产品 Web UI（非 Rust）
@@ -78,7 +80,7 @@ src-tauri/                  # 桌面壳（独立 Cargo package）
 典型业务能力建议按下列顺序落位：
 
 1. 模型 / DTO → `src/core/model/`（若 API/多客户端共享）
-2. 持久化 → `src/core/db/entities/` + migrations
+2. 持久化 → `migrations/sqlite/*.sql` + 对应 `domain/<feature>/repository`
 3. 逻辑 → `src/domain/<feature>/`
 4. HTTP → `src/api/<feature>.rs`，并在 `src/daemon/server.rs` 注册
 5. 客户端（按需）→ `apps/web` feature / `src/cli` / `src/tui`

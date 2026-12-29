@@ -6,7 +6,7 @@
 
 ## 概述
 
-Melo **后端运行时**是仓库根上的 **单个 Rust package `melo`**，按 `core` / `domain` / `api` / `daemon` 分层；`cli` / `tui` 同 crate 内作为客户端。持久化使用 SQLite + SeaORM；Axum 暴露命令型 HTTP API，统一 `code/msg/data` 响应壳。
+Melo **后端运行时**是仓库根上的 **单个 Rust package `melo`**，按 `core` / `domain` / `api` / `daemon` 分层；`cli` / `tui` 同 crate 内作为客户端。持久化使用 SQLite + `sqlx`；音频播放使用纯 Rust 引擎（`symphonia` + `rubato` + `cpal`）；插件运行在 `rquickjs` 沙盒内；Axum 暴露命令型 HTTP API，统一 `code/msg/data` 响应壳。
 
 仓库另有 **`apps/web`（React）** 与 **`src-tauri`（Tauri 壳）**——它们是客户端 / 壳，**不是** domain 实现处；UI 约定见 [frontend 规范](../frontend/index.md)。目录边界见 [目录结构](./directory-structure.md)。
 
@@ -19,7 +19,7 @@ Melo **后端运行时**是仓库根上的 **单个 Rust package `melo`**，按 
 | 指南 | 说明 | 状态 |
 |------|------|------|
 | [目录结构](./directory-structure.md) | 模块布局与分层 | 已填充 |
-| [数据库规范](./database-guidelines.md) | SeaORM、SQLite、migration | 已填充 |
+| [数据库规范](./database-guidelines.md) | `sqlx`、SQLite、SQL migration | 已填充 |
 | [错误处理](./error-handling.md) | MeloError + ApiResponse 响应壳 | 已填充 |
 | [日志规范](./logging-guidelines.md) | tracing、CLI/Daemon 组件 | 已填充 |
 | [质量规范](./quality-guidelines.md) | tests.rs 布局、qa/verify | 已填充 |
