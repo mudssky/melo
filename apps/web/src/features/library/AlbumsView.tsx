@@ -52,16 +52,16 @@ const VIEW_MODE_OPTIONS: readonly {
   icon: typeof LayoutGrid
 }[] = [
   {
-    id: 'grid',
-    label: '标准封面墙',
-    hint: '标准封面墙（默认）',
-    icon: LayoutGrid,
-  },
-  {
     id: 'poster',
     label: '纯封面海报',
-    hint: '纯封面海报墙（高密度拼贴）',
+    hint: '纯封面海报墙（默认 · 高密度拼贴）',
     icon: SquareStack,
+  },
+  {
+    id: 'grid',
+    label: '标准封面墙',
+    hint: '标准封面墙（带外框信息卡）',
+    icon: LayoutGrid,
   },
   {
     id: 'list',
@@ -680,7 +680,7 @@ export function AlbumsView({
   const deferredSearch = useDeferredValue(searchText)
 
   const [viewMode, setViewMode] = useState<AlbumWallViewMode>(() => {
-    if (typeof window === 'undefined') return 'grid'
+    if (typeof window === 'undefined') return 'poster'
     return parseAlbumWallViewMode(
       window.localStorage.getItem(ALBUM_WALL_VIEW_STORAGE_KEY),
     )
@@ -939,6 +939,52 @@ export function AlbumsView({
           />
         </div>
       </div>
+
+      {/* 详情列表视图表头（列宽与 ListAlbumRow 严格 1:1 对齐，支持点击表头切排序） */}
+      {viewMode === 'list' && !isLoading && visibleAlbums.length > 0 && (
+        <div
+          className="flex shrink-0 items-center gap-3 border-b px-[26px] py-2 text-[11px] font-medium select-none"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            background: 'var(--bg-canvas)',
+            color: 'var(--text-muted)',
+          }}
+        >
+          <span className="w-10 shrink-0 text-center">封面</span>
+          <button
+            type="button"
+            onClick={() => handleChangeSort('title')}
+            className="min-w-0 flex-[2] truncate text-left transition hover:text-[var(--text-primary)]"
+            style={{
+              color: wallSort === 'title' ? 'var(--accent-primary)' : undefined,
+            }}
+          >
+            专辑{wallSort === 'title' ? ' ↓' : ''}
+          </button>
+          <span className="hidden min-w-0 flex-1 truncate sm:block">艺人</span>
+          <button
+            type="button"
+            onClick={() => handleChangeSort('year')}
+            className="hidden w-14 shrink-0 text-right transition hover:text-[var(--text-primary)] md:block"
+            style={{
+              color: wallSort === 'year' ? 'var(--accent-primary)' : undefined,
+            }}
+          >
+            年份{wallSort === 'year' ? ' ↓' : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleChangeSort('count')}
+            className="w-14 shrink-0 text-right transition hover:text-[var(--text-primary)]"
+            style={{
+              color: wallSort === 'count' ? 'var(--accent-primary)' : undefined,
+            }}
+          >
+            曲目数{wallSort === 'count' ? ' ↓' : ''}
+          </button>
+          <span className="w-7 shrink-0 text-center">播放</span>
+        </div>
+      )}
 
       {/* 虚拟滚动专辑画布 */}
       <div

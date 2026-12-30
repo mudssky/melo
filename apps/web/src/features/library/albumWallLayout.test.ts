@@ -24,10 +24,10 @@ function makeAlbum(overrides: Partial<AlbumItem> & { id: number }): AlbumItem {
 }
 
 describe('albumWallLayout', () => {
-  it('parses persisted view mode and sort safely with grid/recent defaults', () => {
-    expect(parseAlbumWallViewMode(null)).toBe('grid')
-    expect(parseAlbumWallViewMode('unknown')).toBe('grid')
-    expect(parseAlbumWallViewMode('poster')).toBe('poster')
+  it('parses persisted view mode and sort safely with poster/recent defaults', () => {
+    expect(parseAlbumWallViewMode(null)).toBe('poster')
+    expect(parseAlbumWallViewMode('unknown')).toBe('poster')
+    expect(parseAlbumWallViewMode('grid')).toBe('grid')
     expect(parseAlbumWallViewMode('list')).toBe('list')
     expect(parseAlbumWallViewMode('masonry')).toBe('masonry')
 

@@ -16,7 +16,7 @@ const zhCollator = new Intl.Collator('zh-Hans-CN', {
 })
 
 /**
- * 校验并规范化持久化的专辑墙视图模式，非法值安全回落为默认 `grid`（标准封面墙）。
+ * 校验并规范化持久化的专辑墙视图模式，非法值安全回落为默认 `poster`（纯封面海报墙）。
  */
 export function parseAlbumWallViewMode(raw: string | null): AlbumWallViewMode {
   if (
@@ -27,7 +27,7 @@ export function parseAlbumWallViewMode(raw: string | null): AlbumWallViewMode {
   ) {
     return raw
   }
-  return 'grid'
+  return 'poster'
 }
 
 /**
