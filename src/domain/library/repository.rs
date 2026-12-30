@@ -43,6 +43,9 @@ pub struct SongRecord {
     pub title: String,
     /// 艺术家名（可能为空）。
     pub artist: Option<String>,
+    /// 专辑名（可能为空）。
+    #[serde(default)]
+    pub album: Option<String>,
     /// 时长（秒）。
     pub duration_seconds: Option<f64>,
     /// 歌词文本。
@@ -99,6 +102,25 @@ pub struct ArtistSummaryRecord {
     pub id: i64,
     /// 艺术家名称。
     pub name: String,
+    /// 艺人曲目总数。
+    pub song_count: u64,
+    /// 艺人名下专辑数。
+    pub album_count: u64,
+    /// 用于读取艺人代表封面的曲目 ID（优先选择已有封面记录的曲目）。
+    pub cover_song_id: Option<i64>,
+    /// 艺人曲目最近入库时间（RFC3339）。
+    pub latest_added_at: Option<String>,
+}
+
+/// 单个艺术家详情（元信息 + 专辑列表 + 全部曲目列表）。
+#[derive(Debug, Clone)]
+pub struct ArtistDetailRecord {
+    /// 艺术家摘要信息。
+    pub artist: ArtistSummaryRecord,
+    /// 该艺术家的专辑列表（按名称排序）。
+    pub albums: Vec<AlbumSummaryRecord>,
+    /// 该艺术家的全部曲目列表（按专辑/碟号/曲目号排序）。
+    pub songs: Vec<SongRecord>,
 }
 
 /// 专辑摘要记录。
@@ -775,11 +797,12 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         let rows = sqlx::query(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
-                    songs.duration_seconds, artists.name AS artist,
+                    songs.duration_seconds, artists.name AS artist, albums.title AS album,
                     songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
                     songs.relative_path
              FROM songs
              LEFT JOIN artists ON artists.id = songs.artist_id
+             LEFT JOIN albums ON albums.id = songs.album_id
              ORDER BY songs.id ASC",
         )
         .fetch_all(&pool)
@@ -792,6 +815,7 @@ impl LibraryRepository {
                     id: row.try_get("id")?,
                     title: row.try_get("title")?,
                     artist: row.try_get("artist")?,
+                    album: row.try_get("album")?,
                     duration_seconds: row.try_get("duration_seconds")?,
                     lyrics: row.try_get("lyrics")?,
                     lyrics_source_kind: row.try_get("lyrics_source_kind")?,
@@ -806,23 +830,156 @@ impl LibraryRepository {
             .map_err(|err| MeloError::Message(err.to_string()))
     }
 
-    /// 列出全部艺术家摘要。
+    /// 列出全部有曲目的艺术家摘要（聚合曲目数、专辑数、代表封面曲目 ID 与最近加入时间）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `MeloResult<Vec<ArtistSummaryRecord>>`：艺术家聚合列表
     pub async fn list_artists(&self) -> MeloResult<Vec<ArtistSummaryRecord>> {
         let pool = connect(&self.settings).await?;
-        let rows = sqlx::query("SELECT id, name FROM artists ORDER BY name ASC")
-            .fetch_all(&pool)
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let rows = sqlx::query(
+            "SELECT a.id, a.name,
+                    COUNT(DISTINCT s.id) AS song_count,
+                    COUNT(DISTINCT s.album_id) AS album_count,
+                    COALESCE(
+                        MAX(CASE WHEN ar.id IS NOT NULL THEN s.id END),
+                        MIN(s.id)
+                    ) AS cover_song_id,
+                    MAX(s.added_at) AS latest_added_at
+             FROM artists a
+             JOIN songs s ON s.artist_id = a.id
+             LEFT JOIN artwork_refs ar ON ar.owner_kind = 'song' AND ar.owner_id = s.id
+             GROUP BY a.id
+             HAVING COUNT(s.id) > 0
+             ORDER BY LOWER(a.name) ASC, a.id ASC",
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
 
         rows.into_iter()
             .map(|row| {
                 Ok(ArtistSummaryRecord {
                     id: row.try_get("id")?,
                     name: row.try_get("name")?,
+                    song_count: row.try_get::<i64, _>("song_count")? as u64,
+                    album_count: row.try_get::<i64, _>("album_count")? as u64,
+                    cover_song_id: row.try_get("cover_song_id")?,
+                    latest_added_at: row.try_get("latest_added_at")?,
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
             .map_err(|err| MeloError::Message(err.to_string()))
+    }
+
+    /// 按艺术家 ID 查询单艺人详情（聚合元信息 + 该艺人的专辑列表 + 全部曲目列表）。
+    ///
+    /// # 参数
+    /// - `artist_id`：艺术家主键 ID
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<ArtistDetailRecord>>`：命中时返回艺人详情、专辑与曲目清单
+    pub async fn artist_detail(&self, artist_id: i64) -> MeloResult<Option<ArtistDetailRecord>> {
+        let pool = connect(&self.settings).await?;
+        let header = sqlx::query(
+            "SELECT a.id, a.name,
+                    COUNT(DISTINCT s.id) AS song_count,
+                    COUNT(DISTINCT s.album_id) AS album_count,
+                    COALESCE(
+                        MAX(CASE WHEN ar.id IS NOT NULL THEN s.id END),
+                        MIN(s.id)
+                    ) AS cover_song_id,
+                    MAX(s.added_at) AS latest_added_at
+             FROM artists a
+             LEFT JOIN songs s ON s.artist_id = a.id
+             LEFT JOIN artwork_refs ar ON ar.owner_kind = 'song' AND ar.owner_id = s.id
+             WHERE a.id = ?
+             GROUP BY a.id",
+        )
+        .bind(artist_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(db_error)?;
+
+        let Some(row) = header else {
+            return Ok(None);
+        };
+
+        let artist = ArtistSummaryRecord {
+            id: row.try_get("id").map_err(db_error)?,
+            name: row.try_get("name").map_err(db_error)?,
+            song_count: row.try_get::<i64, _>("song_count").map_err(db_error)? as u64,
+            album_count: row.try_get::<i64, _>("album_count").map_err(db_error)? as u64,
+            cover_song_id: row.try_get("cover_song_id").map_err(db_error)?,
+            latest_added_at: row.try_get("latest_added_at").map_err(db_error)?,
+        };
+
+        let album_rows = sqlx::query(
+            "SELECT al.id, al.title, al.year,
+                    COALESCE(aa.name, MIN(sa.name)) AS artist,
+                    COUNT(DISTINCT s.id) AS song_count,
+                    COALESCE(
+                        MAX(CASE WHEN ar.id IS NOT NULL THEN s.id END),
+                        MIN(s.id)
+                    ) AS cover_song_id,
+                    MAX(s.added_at) AS latest_added_at
+             FROM albums al
+             JOIN songs s ON s.album_id = al.id
+             LEFT JOIN artists aa ON aa.id = al.album_artist_id
+             LEFT JOIN artists sa ON sa.id = s.artist_id
+             LEFT JOIN artwork_refs ar ON ar.owner_kind = 'song' AND ar.owner_id = s.id
+             WHERE s.artist_id = ?
+             GROUP BY al.id
+             ORDER BY COALESCE(al.year, 0) DESC, LOWER(al.title) ASC, al.id ASC",
+        )
+        .bind(artist_id)
+        .fetch_all(&pool)
+        .await
+        .map_err(db_error)?;
+
+        let albums = album_rows
+            .into_iter()
+            .map(|arow| {
+                Ok(AlbumSummaryRecord {
+                    id: arow.try_get("id")?,
+                    title: arow.try_get("title")?,
+                    year: arow.try_get("year")?,
+                    artist: arow.try_get("artist")?,
+                    song_count: arow.try_get::<i64, _>("song_count")? as u64,
+                    cover_song_id: arow.try_get("cover_song_id")?,
+                    latest_added_at: arow.try_get("latest_added_at")?,
+                    preview_tracks: Vec::new(),
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()
+            .map_err(db_error)?;
+
+        let songs: Vec<SongRecord> = sqlx::query_as(
+            "SELECT songs.id, songs.title, NULL AS lyrics, songs.lyrics_source_kind,
+                    songs.duration_seconds, artists.name AS artist, albums.title AS album,
+                    songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
+                    songs.relative_path
+             FROM songs
+             LEFT JOIN artists ON artists.id = songs.artist_id
+             LEFT JOIN albums ON albums.id = songs.album_id
+             WHERE songs.artist_id = ?
+             ORDER BY LOWER(COALESCE(albums.title, '')) ASC,
+                      COALESCE(songs.disc_no, 1) ASC,
+                      COALESCE(songs.track_no, 99999) ASC,
+                      songs.id ASC",
+        )
+        .bind(artist_id)
+        .fetch_all(&pool)
+        .await
+        .map_err(db_error)?;
+
+        Ok(Some(ArtistDetailRecord {
+            artist,
+            albums,
+            songs,
+        }))
     }
 
     /// 列出全部专辑摘要（聚合艺人、曲目数、封面代表曲目 ID 与最近加入时间）。
@@ -933,11 +1090,12 @@ impl LibraryRepository {
         };
         let songs: Vec<SongRecord> = sqlx::query_as(
             "SELECT songs.id, songs.title, NULL AS lyrics, songs.lyrics_source_kind,
-                    songs.duration_seconds, artists.name AS artist,
+                    songs.duration_seconds, artists.name AS artist, albums.title AS album,
                     songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
                     songs.relative_path
              FROM songs
              LEFT JOIN artists ON artists.id = songs.artist_id
+             LEFT JOIN albums ON albums.id = songs.album_id
              WHERE songs.album_id = ?
              ORDER BY COALESCE(songs.disc_no, 1) ASC, COALESCE(songs.track_no, 99999) ASC, songs.id ASC",
         )
@@ -1062,10 +1220,13 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         sqlx::query_as(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
-            songs.duration_seconds, artists.name AS artist,
+            songs.duration_seconds, artists.name AS artist, albums.title AS album,
             songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
             songs.relative_path
-            FROM songs LEFT JOIN artists ON artists.id = songs.artist_id WHERE songs.id = ?",
+            FROM songs
+            LEFT JOIN artists ON artists.id = songs.artist_id
+            LEFT JOIN albums ON albums.id = songs.album_id
+            WHERE songs.id = ?",
         )
         .bind(song_id)
         .fetch_optional(&pool)
@@ -1388,7 +1549,8 @@ impl LibraryRepository {
         let order_sql = build_song_order_sql(sort_by, sort_order);
         let sql = format!(
             "SELECT songs.id, songs.title, NULL AS lyrics, songs.lyrics_source_kind,
-              songs.duration_seconds, artists.name AS artist, songs.is_favorite, songs.rating,
+              songs.duration_seconds, artists.name AS artist, albums.title AS album,
+              songs.is_favorite, songs.rating,
               songs.added_at, songs.file_mtime, songs.relative_path{source} ORDER BY {order_sql} LIMIT ? OFFSET ?"
         );
         let mut q = sqlx::query_as(sqlx::AssertSqlSafe(sql));
@@ -1480,7 +1642,8 @@ impl LibraryRepository {
         let (source, params) = Self::query_source(query);
         let sql = format!(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
-              songs.duration_seconds, artists.name AS artist, songs.is_favorite, songs.rating,
+              songs.duration_seconds, artists.name AS artist, albums.title AS album,
+              songs.is_favorite, songs.rating,
               songs.added_at, songs.file_mtime, songs.relative_path{source} ORDER BY songs.id"
         );
         let mut q = sqlx::query_as(sqlx::AssertSqlSafe(sql));
@@ -1531,22 +1694,34 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         if term.chars().count() < 3 {
             let pattern = format!("%{term}%");
-            return sqlx::query_as("SELECT s.id, s.title, s.lyrics, s.lyrics_source_kind,
-                s.duration_seconds, a.name AS artist, s.is_favorite, s.rating,
-                s.added_at, s.file_mtime, s.relative_path FROM songs s LEFT JOIN artists a ON s.artist_id=a.id
-                WHERE s.title LIKE ? OR s.lyrics LIKE ? OR s.genre LIKE ? ORDER BY s.id LIMIT ?")
-                .bind(&pattern).bind(&pattern).bind(&pattern).bind(limit.clamp(1,500) as i64)
-                .fetch_all(&pool).await.map_err(db_error);
+            return sqlx::query_as(
+                "SELECT s.id, s.title, s.lyrics, s.lyrics_source_kind,
+                s.duration_seconds, a.name AS artist, al.title AS album,
+                s.is_favorite, s.rating, s.added_at, s.file_mtime, s.relative_path
+                FROM songs s
+                LEFT JOIN artists a ON s.artist_id=a.id
+                LEFT JOIN albums al ON s.album_id=al.id
+                WHERE s.title LIKE ? OR s.lyrics LIKE ? OR s.genre LIKE ? ORDER BY s.id LIMIT ?",
+            )
+            .bind(&pattern)
+            .bind(&pattern)
+            .bind(&pattern)
+            .bind(limit.clamp(1, 500) as i64)
+            .fetch_all(&pool)
+            .await
+            .map_err(db_error);
         }
         // 用双引号转义 FTS5 特殊字符，避免用户输入连字符/冒号触发语法错误。
         let escaped = format!("\"{}\"", term.replace('"', "\"\""));
         let rows = sqlx::query(
             "SELECT s.id, s.title, s.lyrics, s.lyrics_source_kind,
-                    s.duration_seconds, a.name AS artist, s.is_favorite, s.rating,
+                    s.duration_seconds, a.name AS artist, al.title AS album,
+                    s.is_favorite, s.rating,
                     s.added_at, s.file_mtime, s.relative_path
              FROM songs_fts f
              JOIN songs s ON s.id = f.rowid
              LEFT JOIN artists a ON a.id = s.artist_id
+             LEFT JOIN albums al ON al.id = s.album_id
              WHERE songs_fts MATCH ?
              ORDER BY bm25(songs_fts), s.id ASC
              LIMIT ?",
@@ -1563,6 +1738,7 @@ impl LibraryRepository {
                     id: row.try_get("id")?,
                     title: row.try_get("title")?,
                     artist: row.try_get("artist")?,
+                    album: row.try_get("album")?,
                     duration_seconds: row.try_get("duration_seconds")?,
                     lyrics: row.try_get("lyrics")?,
                     lyrics_source_kind: row.try_get("lyrics_source_kind")?,

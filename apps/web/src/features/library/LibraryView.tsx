@@ -1,14 +1,52 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { FolderPlus, Heart, Search } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Disc3,
+  FolderPlus,
+  Heart,
+  ListMusic,
+  Search,
+  UserRound,
+} from 'lucide-react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
 import type { components } from '../../api/schema.d.ts'
 import { usePlayerStore } from '../player/playerStore'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import { LibraryRootsPanel } from './LibraryRootsPanel'
 import type { TagEditTarget } from './TagEditorDrawer'
-import { TrackSortBar, TrackTable, trackRowToPlayable } from './TrackTable'
+import {
+  TrackGroupBar,
+  TrackSortBar,
+  TrackTable,
+  type TrackTableRow,
+  trackRowToPlayable,
+} from './TrackTable'
+import {
+  buildGroupedTrackRows,
+  loadTrackGroupMode,
+  saveTrackGroupMode,
+  type TrackGroupMode,
+} from './trackGrouping'
 import { useViewSortPreference } from './useViewSortPreference'
+
+const LazyAlbumsView = lazy(() =>
+  import('./AlbumsView').then((m) => ({ default: m.AlbumsView })),
+)
+const LazyArtistsView = lazy(() =>
+  import('./ArtistsView').then((m) => ({ default: m.ArtistsView })),
+)
+
+type LibraryBrowseDimension = 'songs' | 'artists' | 'albums'
+
+const MAX_AUTO_GROUP_LOAD = 3000
 
 interface LibraryViewProps {
   /** 视图预设：`'all'` 为全部歌曲，`'favorites'` 为「我喜欢的音乐」快捷视图。 */
@@ -49,6 +87,41 @@ export function LibraryView({
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [minRating, setMinRating] = useState(0)
   const [scanOpen, setScanOpen] = useState(false)
+  const [dimension, setDimension] = useState<LibraryBrowseDimension>('songs')
+  const [selectedAlbumId, setSelectedAlbumId] = useState<number | null>(null)
+  const [groupMode, setGroupMode] = useState<TrackGroupMode>(() =>
+    preset === 'favorites' ? loadTrackGroupMode('favorites') : 'flat',
+  )
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
+    () => new Set(),
+  )
+
+  useEffect(() => {
+    if (preset === 'favorites') {
+      setDimension('songs')
+      setSelectedAlbumId(null)
+      setGroupMode(loadTrackGroupMode('favorites'))
+      setCollapsedGroups(new Set())
+    } else {
+      setGroupMode('flat')
+      setCollapsedGroups(new Set())
+    }
+  }, [preset])
+
+  const handleChangeGroupMode = useCallback((next: TrackGroupMode) => {
+    setGroupMode(next)
+    setCollapsedGroups(new Set())
+    saveTrackGroupMode('favorites', next)
+  }, [])
+
+  const handleToggleGroupCollapse = useCallback((groupKey: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(groupKey)) next.delete(groupKey)
+      else next.add(groupKey)
+      return next
+    })
+  }, [])
 
   const viewKey = preset === 'favorites' ? 'favorites' : 'library'
   const { sortBy, sortOrder, setSort, toggleOrder, toggleColumnSort } =
@@ -146,6 +219,68 @@ export function LibraryView({
     }
   }, [hasNextPage, isFetching, isError, fetchNextPage])
 
+  const activeGroupMode: TrackGroupMode =
+    preset === 'favorites' ? groupMode : 'flat'
+
+  // 「我喜欢的音乐」切入分组模式时，在安全上限内自动补齐分页以完整归组
+  useEffect(() => {
+    if (
+      preset === 'favorites' &&
+      activeGroupMode !== 'flat' &&
+      hasNextPage &&
+      !isFetching &&
+      !isError &&
+      visibleSongs.length < MAX_AUTO_GROUP_LOAD
+    ) {
+      void fetchNextPage()
+    }
+  }, [
+    preset,
+    activeGroupMode,
+    hasNextPage,
+    isFetching,
+    isError,
+    visibleSongs.length,
+    fetchNextPage,
+  ])
+
+  const groupedPreview = useMemo(
+    () => buildGroupedTrackRows(visibleSongs, activeGroupMode, collapsedGroups),
+    [visibleSongs, activeGroupMode, collapsedGroups],
+  )
+
+  const allCollapsed =
+    groupedPreview.groups.length > 0 &&
+    groupedPreview.groups.every((g) => collapsedGroups.has(g.key))
+
+  const handleToggleCollapseAll = useCallback(() => {
+    if (allCollapsed) {
+      setCollapsedGroups(new Set())
+    } else {
+      setCollapsedGroups(new Set(groupedPreview.groups.map((g) => g.key)))
+    }
+  }, [allCollapsed, groupedPreview.groups])
+
+  const handlePlayGroup = useCallback(
+    (groupSongs: TrackTableRow[], groupLabel: string) => {
+      const list = groupSongs.map(trackRowToPlayable)
+      if (list.length === 0) return
+      playFromList(list, 0, `我喜欢的音乐 · ${groupLabel}`)
+      onNotify(`开始播放分组「${groupLabel}」（${list.length} 首）`)
+    },
+    [playFromList, onNotify],
+  )
+
+  const handlePlayGroupedTrack = useCallback(
+    (orderedSongs: TrackTableRow[], orderedIndex: number) => {
+      const list = orderedSongs.map(trackRowToPlayable)
+      if (list.length === 0) return
+      const label = trimmedQuery ? `搜索「${trimmedQuery}」` : '我喜欢的音乐'
+      playFromList(list, orderedIndex, label)
+    },
+    [playFromList, trimmedQuery],
+  )
+
   // 只有明确从「全部/搜索」播放时才补齐尚未滚动到的页面，避免截短播放队列。
   const handlePlayRow = async (index: number) => {
     const seq = ++playSeq.current
@@ -203,126 +338,181 @@ export function LibraryView({
         }}
       >
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              playSeq.current++
-              setLyricsOnly(false)
-              if (preset === 'all') setFavoritesOnly(false)
-            }}
-            className="rounded-full border px-3 py-1 text-xs transition"
-            style={{
-              background:
-                !lyricsOnly && (preset === 'favorites' || !favoritesOnly)
-                  ? 'var(--bg-surface)'
-                  : 'transparent',
-              borderColor:
-                !lyricsOnly && (preset === 'favorites' || !favoritesOnly)
-                  ? 'var(--border-strong)'
-                  : 'var(--border-subtle)',
-              color:
-                !lyricsOnly && (preset === 'favorites' || !favoritesOnly)
-                  ? 'var(--text-primary)'
-                  : 'var(--text-secondary)',
-              fontWeight:
-                !lyricsOnly && (preset === 'favorites' || !favoritesOnly)
-                  ? 500
-                  : 400,
-            }}
-          >
-            {preset === 'favorites' ? '我喜欢的' : '全部'} (
-            {songPages?.pages[0]?.total ?? visibleSongs.length})
-          </button>
-
+          {/* 「全部歌曲」顶栏三维分段器：歌曲（后端分页大表）/ 艺人（后端聚合墙）/ 专辑（虚拟专辑墙） */}
           {preset === 'all' && (
-            <button
-              type="button"
-              onClick={() => {
-                playSeq.current++
-                setFavoritesOnly((prev) => !prev)
-              }}
-              className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition"
+            <fieldset
+              aria-label="曲库浏览维度"
+              className="mr-1 inline-flex h-8 items-center rounded-md border p-0.5"
               style={{
-                background: favoritesOnly
-                  ? 'rgba(229, 72, 109, 0.1)'
-                  : 'transparent',
-                borderColor: favoritesOnly
-                  ? 'rgba(229, 72, 109, 0.45)'
-                  : 'var(--border-subtle)',
-                color: favoritesOnly ? '#e5486d' : 'var(--text-secondary)',
-                fontWeight: favoritesOnly ? 500 : 400,
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
               }}
             >
-              <Heart
-                className="h-3 w-3"
-                fill={favoritesOnly ? 'currentColor' : 'none'}
-              />
-              <span>仅喜欢</span>
-            </button>
+              {(
+                [
+                  ['songs', '歌曲', ListMusic],
+                  ['artists', '艺人', UserRound],
+                  ['albums', '专辑', Disc3],
+                ] as const
+              ).map(([dim, label, Icon]) => {
+                const active = dimension === dim
+                return (
+                  <button
+                    key={dim}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setDimension(dim)}
+                    className="inline-flex h-7 items-center gap-1 rounded px-2.5 text-xs font-medium transition"
+                    style={{
+                      background: active ? 'var(--accent-soft)' : 'transparent',
+                      color: active
+                        ? 'var(--accent-primary)'
+                        : 'var(--text-secondary)',
+                    }}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
+                  </button>
+                )
+              })}
+            </fieldset>
           )}
 
-          <select
-            value={minRating}
-            onChange={(e) => {
-              playSeq.current++
-              setMinRating(Number(e.target.value))
-            }}
-            aria-label="按最低星级筛选"
-            className="h-7 cursor-pointer rounded-full border px-2.5 text-xs outline-none transition hover:border-[var(--border-strong)]"
-            style={{
-              background:
-                minRating > 0 ? 'var(--accent-soft)' : 'var(--bg-surface)',
-              borderColor:
-                minRating > 0
-                  ? 'var(--accent-primary)'
-                  : 'var(--border-subtle)',
-              color:
-                minRating > 0
-                  ? 'var(--accent-primary)'
-                  : 'var(--text-secondary)',
-            }}
-          >
-            {MIN_RATING_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          {(preset === 'favorites' || dimension === 'songs') && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  playSeq.current++
+                  setLyricsOnly(false)
+                  if (preset === 'all') setFavoritesOnly(false)
+                }}
+                className="rounded-full border px-3 py-1 text-xs transition"
+                style={{
+                  background:
+                    !lyricsOnly && (preset === 'favorites' || !favoritesOnly)
+                      ? 'var(--bg-surface)'
+                      : 'transparent',
+                  borderColor:
+                    !lyricsOnly && (preset === 'favorites' || !favoritesOnly)
+                      ? 'var(--border-strong)'
+                      : 'var(--border-subtle)',
+                  color:
+                    !lyricsOnly && (preset === 'favorites' || !favoritesOnly)
+                      ? 'var(--text-primary)'
+                      : 'var(--text-secondary)',
+                  fontWeight:
+                    !lyricsOnly && (preset === 'favorites' || !favoritesOnly)
+                      ? 500
+                      : 400,
+                }}
+              >
+                {preset === 'favorites' ? '我喜欢的' : '全部'} (
+                {songPages?.pages[0]?.total ?? visibleSongs.length})
+              </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              playSeq.current++
-              setLyricsOnly((prev) => !prev)
-            }}
-            className="rounded-full border px-3 py-1 text-xs transition"
-            style={{
-              background: lyricsOnly ? 'var(--bg-surface)' : 'transparent',
-              borderColor: lyricsOnly
-                ? 'var(--border-strong)'
-                : 'var(--border-subtle)',
-              color: lyricsOnly
-                ? 'var(--text-primary)'
-                : 'var(--text-secondary)',
-              fontWeight: lyricsOnly ? 500 : 400,
-            }}
-          >
-            含内嵌歌词
-          </button>
+              {preset === 'all' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSeq.current++
+                    setFavoritesOnly((prev) => !prev)
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition"
+                  style={{
+                    background: favoritesOnly
+                      ? 'rgba(229, 72, 109, 0.1)'
+                      : 'transparent',
+                    borderColor: favoritesOnly
+                      ? 'rgba(229, 72, 109, 0.45)'
+                      : 'var(--border-subtle)',
+                    color: favoritesOnly ? '#e5486d' : 'var(--text-secondary)',
+                    fontWeight: favoritesOnly ? 500 : 400,
+                  }}
+                >
+                  <Heart
+                    className="h-3 w-3"
+                    fill={favoritesOnly ? 'currentColor' : 'none'}
+                  />
+                  <span>仅喜欢</span>
+                </button>
+              )}
 
-          <TrackSortBar
-            sortBy={sortBy}
-            sortOrder={sortOrder}
-            onChangeSort={(next) => {
-              playSeq.current++
-              setSort(next)
-            }}
-            onToggleOrder={() => {
-              playSeq.current++
-              toggleOrder()
-            }}
-            compact
-          />
+              <select
+                value={minRating}
+                onChange={(e) => {
+                  playSeq.current++
+                  setMinRating(Number(e.target.value))
+                }}
+                aria-label="按最低星级筛选"
+                className="h-7 cursor-pointer rounded-full border px-2.5 text-xs outline-none transition hover:border-[var(--border-strong)]"
+                style={{
+                  background:
+                    minRating > 0 ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                  borderColor:
+                    minRating > 0
+                      ? 'var(--accent-primary)'
+                      : 'var(--border-subtle)',
+                  color:
+                    minRating > 0
+                      ? 'var(--accent-primary)'
+                      : 'var(--text-secondary)',
+                }}
+              >
+                {MIN_RATING_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playSeq.current++
+                  setLyricsOnly((prev) => !prev)
+                }}
+                className="rounded-full border px-3 py-1 text-xs transition"
+                style={{
+                  background: lyricsOnly ? 'var(--bg-surface)' : 'transparent',
+                  borderColor: lyricsOnly
+                    ? 'var(--border-strong)'
+                    : 'var(--border-subtle)',
+                  color: lyricsOnly
+                    ? 'var(--text-primary)'
+                    : 'var(--text-secondary)',
+                  fontWeight: lyricsOnly ? 500 : 400,
+                }}
+              >
+                含内嵌歌词
+              </button>
+
+              {preset === 'favorites' && (
+                <TrackGroupBar
+                  groupMode={groupMode}
+                  onChangeGroupMode={handleChangeGroupMode}
+                  groupCount={groupedPreview.groups.length}
+                  allCollapsed={allCollapsed}
+                  onToggleCollapseAll={handleToggleCollapseAll}
+                  compact
+                />
+              )}
+
+              <TrackSortBar
+                sortBy={sortBy}
+                sortOrder={sortOrder}
+                onChangeSort={(next) => {
+                  playSeq.current++
+                  setSort(next)
+                }}
+                onToggleOrder={() => {
+                  playSeq.current++
+                  toggleOrder()
+                }}
+                compact
+              />
+            </>
+          )}
 
           {preset === 'all' && (
             <button
@@ -340,29 +530,31 @@ export function LibraryView({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative flex items-center">
-            <Search
-              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5"
-              style={{ color: 'var(--text-muted)' }}
-            />
-            <input
-              type="search"
-              value={searchText}
-              onChange={(e) => {
-                playSeq.current++
-                setSearchText(e.target.value)
-              }}
-              placeholder="搜索曲目、艺人或 rating>=4.5…"
-              className="h-8 w-52 rounded-md border pr-3 pl-8 text-xs outline-none focus:border-[var(--accent-primary)] lg:w-60"
-              style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
-            />
+        {(preset === 'favorites' || dimension === 'songs') && (
+          <div className="flex items-center gap-2">
+            <div className="relative flex items-center">
+              <Search
+                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5"
+                style={{ color: 'var(--text-muted)' }}
+              />
+              <input
+                type="search"
+                value={searchText}
+                onChange={(e) => {
+                  playSeq.current++
+                  setSearchText(e.target.value)
+                }}
+                placeholder="搜索曲目、艺人或 rating>=4.5…"
+                className="h-8 w-52 rounded-md border pr-3 pl-8 text-xs outline-none focus:border-[var(--accent-primary)] lg:w-60"
+                style={{
+                  background: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Library Roots & Background Incremental Scan Panel */}
@@ -374,30 +566,81 @@ export function LibraryView({
         />
       )}
 
-      {/* 统一虚拟滚动曲目表格 */}
-      <TrackTable
-        songs={visibleSongs}
-        sortBy={sortBy}
-        sortOrder={sortOrder}
-        onToggleColumnSort={(col) => {
-          playSeq.current++
-          toggleColumnSort(col)
-        }}
-        onPlayRow={(idx) => void handlePlayRow(idx)}
-        onEditTags={onEditTags}
-        onInspectSong={onInspectSong}
-        onNotify={onNotify}
-        isLoading={isLoading}
-        loadingText="正在加载曲库索引…"
-        errorText={
-          isError
-            ? `无法连接 Melo daemon（${error instanceof Error ? error.message : '网络错误'}），请在「设置」检查地址或 Bearer Token。`
-            : null
-        }
-        emptyText={emptyText}
-        onNearEnd={handleNearEnd}
-        footerHint={isFetching && !isLoading ? '正在加载更多曲目…' : null}
-      />
+      {/* 主体：全部歌曲支持 歌曲 / 艺人 / 专辑 三维切换；我喜欢的音乐支持虚拟折叠分组 */}
+      {preset === 'all' && dimension === 'artists' ? (
+        <Suspense
+          fallback={
+            <div
+              className="flex flex-1 items-center justify-center text-xs"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              正在加载艺人视图…
+            </div>
+          }
+        >
+          <LazyArtistsView
+            onEditTags={onEditTags}
+            onInspectSong={onInspectSong}
+            onNotify={onNotify}
+          />
+        </Suspense>
+      ) : preset === 'all' && dimension === 'albums' ? (
+        <Suspense
+          fallback={
+            <div
+              className="flex flex-1 items-center justify-center text-xs"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              正在加载专辑视图…
+            </div>
+          }
+        >
+          <LazyAlbumsView
+            selectedAlbumId={selectedAlbumId}
+            onSelectAlbum={setSelectedAlbumId}
+            onEditTags={onEditTags}
+            onInspectSong={onInspectSong}
+            onNotify={onNotify}
+          />
+        </Suspense>
+      ) : (
+        <TrackTable
+          songs={visibleSongs}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          onToggleColumnSort={(col) => {
+            playSeq.current++
+            toggleColumnSort(col)
+          }}
+          onPlayRow={(idx) => void handlePlayRow(idx)}
+          groupMode={activeGroupMode}
+          collapsedGroups={collapsedGroups}
+          onToggleGroupCollapse={handleToggleGroupCollapse}
+          onPlayGroup={handlePlayGroup}
+          onPlayGroupedTrack={handlePlayGroupedTrack}
+          onEditTags={onEditTags}
+          onInspectSong={onInspectSong}
+          onNotify={onNotify}
+          isLoading={isLoading}
+          loadingText="正在加载曲库索引…"
+          errorText={
+            isError
+              ? `无法连接 Melo daemon（${error instanceof Error ? error.message : '网络错误'}），请在「设置」检查地址或 Bearer Token。`
+              : null
+          }
+          emptyText={emptyText}
+          onNearEnd={handleNearEnd}
+          footerHint={
+            isFetching && !isLoading
+              ? '正在加载更多曲目…'
+              : preset === 'favorites' &&
+                  activeGroupMode !== 'flat' &&
+                  hasNextPage
+                ? `当前已按前 ${visibleSongs.length} 首分组，继续下滑可加载更多`
+                : null
+          }
+        />
+      )}
     </section>
   )
 }

@@ -530,3 +530,119 @@ async fn library_albums_return_cover_song_id_and_album_detail_tracks() {
         .unwrap();
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn library_artists_aggregation_detail_and_song_album_field() {
+    let harness = melo::test_support::TestHarness::new().await;
+    harness
+        .seed_song("Kataomoi", "Aimer", "daydream", 2016)
+        .await;
+    harness
+        .seed_song("Chouchou Musubi", "Aimer", "daydream", 2016)
+        .await;
+    harness
+        .seed_song("Ref:rain", "Aimer", "Sun Dance", 2019)
+        .await;
+    harness
+        .seed_song("Lemon", "Kenshi Yonezu", "STRAY SHEEP", 2020)
+        .await;
+
+    // 复用同专辑 album_id，模拟真实扫描器对同艺人同名专辑的去重归并
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE songs SET album_id = (SELECT album_id FROM songs WHERE id = 1) WHERE id = 2",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+
+    // 1. /api/library/songs 返回 album 字段，支撑前端歌单/收藏按专辑分组
+    let songs_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/songs?limit=10&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(songs_resp.status(), StatusCode::OK);
+    let songs_page = data_from_body(&to_bytes(songs_resp.into_body(), usize::MAX).await.unwrap());
+    let song_items = songs_page["items"].as_array().unwrap();
+    assert_eq!(song_items.len(), 4);
+    assert!(
+        song_items
+            .iter()
+            .any(|item| item["title"] == "Kataomoi" && item["album"] == "daydream")
+    );
+
+    // 2. /api/library/artists 返回聚合计数、代表封面曲目与最近加入时间，按曲目数降序
+    let list_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/artists")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_resp.status(), StatusCode::OK);
+    let artists = data_from_body(&to_bytes(list_resp.into_body(), usize::MAX).await.unwrap());
+    let arr = artists.as_array().unwrap();
+    assert_eq!(arr.len(), 2);
+    assert_eq!(arr[0]["name"], "Aimer");
+    assert_eq!(arr[0]["song_count"], 3);
+    assert_eq!(arr[0]["album_count"], 2);
+    assert!(arr[0]["cover_song_id"].as_i64().is_some());
+    assert!(arr[0]["latest_added_at"].as_str().is_some());
+    assert_eq!(arr[1]["name"], "Kenshi Yonezu");
+    assert_eq!(arr[1]["song_count"], 1);
+    assert_eq!(arr[1]["album_count"], 1);
+
+    let aimer_id = arr[0]["id"].as_i64().unwrap();
+
+    // 3. /api/library/artists/{id} 返回该艺人摘要、专辑列表与全部曲目
+    let detail_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/artists/{aimer_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(detail_resp.status(), StatusCode::OK);
+    let detail = data_from_body(&to_bytes(detail_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(detail["name"], "Aimer");
+    assert_eq!(detail["song_count"], 3);
+    assert_eq!(detail["album_count"], 2);
+    assert_eq!(detail["albums"].as_array().unwrap().len(), 2);
+    assert_eq!(detail["songs"].as_array().unwrap().len(), 3);
+    assert!(
+        detail["songs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["album"].as_str().is_some())
+    );
+
+    // 4. 不存在的艺人返回 404
+    let missing = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/artists/999999")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}

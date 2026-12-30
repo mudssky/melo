@@ -133,6 +133,9 @@ pub struct LibrarySongSummary {
     pub title: String,
     /// 艺术家名（可能为空）。
     pub artist: Option<String>,
+    /// 专辑名（可能为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
     /// 时长（秒）。
     pub duration_seconds: Option<f64>,
     /// 歌词来源类型。
@@ -276,6 +279,41 @@ pub struct LibraryArtistItem {
     pub id: i64,
     /// 名称。
     pub name: String,
+    /// 该艺人名下曲目数。
+    #[serde(default)]
+    pub song_count: u64,
+    /// 该艺人名下专辑数。
+    #[serde(default)]
+    pub album_count: u64,
+    /// 代表封面曲目 ID（用于前端直接加载 `/api/library/songs/{id}/artwork`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_song_id: Option<i64>,
+    /// 该艺人曲目最新加入时间（RFC3339）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_added_at: Option<String>,
+}
+
+/// 单个艺术家详情响应（元信息 + 专辑列表 + 全部曲目列表）。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct LibraryArtistDetailResponse {
+    /// 艺术家 ID。
+    pub id: i64,
+    /// 名称。
+    pub name: String,
+    /// 曲目数。
+    pub song_count: u64,
+    /// 专辑数。
+    pub album_count: u64,
+    /// 代表封面曲目 ID。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_song_id: Option<i64>,
+    /// 最新加入时间（RFC3339）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_added_at: Option<String>,
+    /// 该艺人的专辑列表。
+    pub albums: Vec<LibraryAlbumItem>,
+    /// 该艺人的全部曲目清单。
+    pub songs: Vec<LibrarySongSummary>,
 }
 
 /// 专辑摘要。
@@ -467,6 +505,7 @@ async fn song_page(
             id: song.id,
             title: song.title,
             artist: song.artist,
+            album: song.album,
             duration_seconds: song.duration_seconds,
             lyrics_source_kind: song.lyrics_source_kind,
             is_favorite: song.is_favorite,
@@ -722,9 +761,85 @@ pub async fn list_artists(
         .map(|model| LibraryArtistItem {
             id: model.id,
             name: model.name,
+            song_count: model.song_count,
+            album_count: model.album_count,
+            cover_song_id: model.cover_song_id,
+            latest_added_at: model.latest_added_at,
         })
         .collect();
     Ok(Json(ApiResponse::ok(items)))
+}
+
+/// 查询单个艺术家详情、名下专辑与全部曲目。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `artist_id`：艺术家 ID
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibraryArtistDetailResponse>>, ApiError>`：艺术家详情
+#[utoipa::path(
+    get,
+    path = "/api/library/artists/{id}",
+    params(
+        ("id" = i64, Path, description = "艺术家 ID")
+    ),
+    responses(
+        (status = 200, description = "艺术家详情、专辑与曲目清单", body = crate::api::response::ApiResponse<LibraryArtistDetailResponse>),
+        (status = 404, description = "艺术家不存在")
+    )
+)]
+pub async fn show_artist(
+    State(state): State<AppState>,
+    Path(artist_id): Path<i64>,
+) -> Result<Json<ApiResponse<LibraryArtistDetailResponse>>, ApiError> {
+    let repo = LibraryRepository::new(state.settings.clone());
+    let detail = repo
+        .artist_detail(artist_id)
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(|| ApiError::not_found(format!("artist_not_found:{artist_id}")))?;
+    let albums = detail
+        .albums
+        .into_iter()
+        .map(|model| LibraryAlbumItem {
+            id: model.id,
+            title: model.title,
+            year: model.year,
+            artist: model.artist,
+            song_count: model.song_count,
+            cover_song_id: model.cover_song_id,
+            latest_added_at: model.latest_added_at,
+            preview_tracks: model.preview_tracks,
+        })
+        .collect();
+    let songs = detail
+        .songs
+        .into_iter()
+        .map(|song| LibrarySongSummary {
+            id: song.id,
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            duration_seconds: song.duration_seconds,
+            lyrics_source_kind: song.lyrics_source_kind,
+            is_favorite: song.is_favorite,
+            rating: song.rating,
+            added_at: song.added_at,
+            file_mtime: song.file_mtime,
+            relative_path: song.relative_path,
+        })
+        .collect();
+    Ok(Json(ApiResponse::ok(LibraryArtistDetailResponse {
+        id: detail.artist.id,
+        name: detail.artist.name,
+        song_count: detail.artist.song_count,
+        album_count: detail.artist.album_count,
+        cover_song_id: detail.artist.cover_song_id,
+        latest_added_at: detail.artist.latest_added_at,
+        albums,
+        songs,
+    })))
 }
 
 /// 列出专辑。
@@ -800,6 +915,7 @@ pub async fn show_album(
             id: song.id,
             title: song.title,
             artist: song.artist,
+            album: song.album,
             duration_seconds: song.duration_seconds,
             lyrics_source_kind: song.lyrics_source_kind,
             is_favorite: song.is_favorite,

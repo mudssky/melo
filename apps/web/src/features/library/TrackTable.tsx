@@ -4,12 +4,19 @@ import {
   ArrowUp,
   ArrowUpDown,
   BarChart3,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Disc3,
+  List,
   ListPlus,
   Pause,
   Play,
   Tag,
+  UserRound,
 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import {
   buildSongArtworkUrl,
   type SortOrder,
@@ -23,7 +30,9 @@ import {
   HalfStarRating,
   useSongPreferenceMutation,
 } from './PreferenceControls'
+import { formatTotalDuration } from './playlistWallLayout'
 import type { TagEditTarget } from './TagEditorDrawer'
+import { buildGroupedTrackRows, type TrackGroupMode } from './trackGrouping'
 import { formatTrackDate, TRACK_SORT_OPTIONS } from './useViewSortPreference'
 
 /** 统一曲目表格可渲染的标准曲目行结构。 */
@@ -31,6 +40,7 @@ export interface TrackTableRow {
   id: number
   title: string
   artist?: string | null
+  album?: string | null
   duration_seconds?: number | null
   lyrics_source_kind?: string | null
   is_favorite?: boolean
@@ -58,8 +68,122 @@ export function trackRowToPlayable(row: TrackTableRow): PlayableTrack {
     lyricsSourceKind: row.lyrics_source_kind ?? 'none',
     isFavorite: Boolean(row.is_favorite),
     rating: row.rating ?? 0,
-    fileMtime: row.file_mtime ?? null,
   }
+}
+
+interface TrackGroupBarProps {
+  /** 当前分组模式。 */
+  groupMode: TrackGroupMode
+  /** 切换分组模式回调。 */
+  onChangeGroupMode: (mode: TrackGroupMode) => void
+  /** 可选：限制允许展示的模式列表（如单艺人详情页仅展示平铺与按专辑）。 */
+  allowedModes?: readonly TrackGroupMode[]
+  /** 当前分组总数（仅分组模式下生效）。 */
+  groupCount?: number
+  /** 是否全部已折叠。 */
+  allCollapsed?: boolean
+  /** 一键全部折叠/全部展开回调。 */
+  onToggleCollapseAll?: () => void
+  /** 是否使用紧凑高度。 */
+  compact?: boolean
+}
+
+const GROUP_MODE_OPTIONS: readonly {
+  id: TrackGroupMode
+  label: string
+  icon: typeof List
+}[] = [
+  { id: 'flat', label: '平铺', icon: List },
+  { id: 'album', label: '按专辑', icon: Disc3 },
+  { id: 'artist', label: '按艺人', icon: UserRound },
+]
+
+/**
+ * 曲目分组维度切换条（平铺 / 按专辑 / 按艺人）+ 分组模式下一键「全部折叠 / 全部展开」。
+ *
+ * # 参数
+ * - `props`：`TrackGroupBarProps`
+ *
+ * # 返回值
+ * - `JSX.Element`
+ */
+export function TrackGroupBar({
+  groupMode,
+  onChangeGroupMode,
+  allowedModes = ['flat', 'album', 'artist'],
+  groupCount = 0,
+  allCollapsed = false,
+  onToggleCollapseAll,
+  compact = false,
+}: TrackGroupBarProps) {
+  const heightClass = compact ? 'h-7' : 'h-8'
+  const btnHeightClass = compact ? 'h-6' : 'h-7'
+  const options = GROUP_MODE_OPTIONS.filter((opt) =>
+    allowedModes.includes(opt.id),
+  )
+
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      <fieldset
+        aria-label="曲目分组方式"
+        className={`inline-flex ${heightClass} items-center rounded-md border p-0.5`}
+        style={{
+          background: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        {options.map((opt) => {
+          const Icon = opt.icon
+          const active = groupMode === opt.id
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChangeGroupMode(opt.id)}
+              className={`inline-flex ${btnHeightClass} items-center gap-1 rounded px-2 text-[11.5px] font-medium transition`}
+              style={{
+                background: active ? 'var(--accent-soft)' : 'transparent',
+                color: active
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-secondary)',
+              }}
+            >
+              <Icon className="h-3 w-3 shrink-0" />
+              <span>{opt.label}</span>
+            </button>
+          )
+        })}
+      </fieldset>
+
+      {groupMode !== 'flat' && groupCount > 0 && onToggleCollapseAll && (
+        <button
+          type="button"
+          onClick={onToggleCollapseAll}
+          title={allCollapsed ? '展开全部分组' : '折叠全部分组'}
+          aria-label={allCollapsed ? '全部展开' : '全部折叠'}
+          className={`melo-pressable inline-flex ${heightClass} items-center gap-1 rounded-md border px-2 text-[11.5px] hover:bg-[var(--bg-hover)]`}
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          {allCollapsed ? (
+            <>
+              <ChevronsUpDown className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">全部展开</span>
+            </>
+          ) : (
+            <>
+              <ChevronsDownUp className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">全部折叠</span>
+            </>
+          )}
+        </button>
+      )}
+    </div>
+  )
 }
 
 interface TrackSortBarProps {
@@ -187,6 +311,8 @@ function SortHeaderButton({
   )
 }
 
+const EMPTY_COLLAPSED_SET: ReadonlySet<string> = new Set()
+
 interface TrackTableProps {
   /** 要展示的曲目列表。 */
   songs: TrackTableRow[]
@@ -196,8 +322,21 @@ interface TrackTableProps {
   sortOrder: SortOrder
   /** 点击表头列切换排序回调。 */
   onToggleColumnSort: (column: TrackSortBy) => void
-  /** 点击某行或序号起播回调。 */
+  /** 点击某行或序号起播回调（平铺模式下使用原始索引）。 */
   onPlayRow: (index: number) => void
+  /** 可选：分组维度（默认 `'flat'` 平铺）。 */
+  groupMode?: TrackGroupMode
+  /** 可选：已折叠的分组键集合。 */
+  collapsedGroups?: ReadonlySet<string>
+  /** 可选：切换单个分组折叠状态回调。 */
+  onToggleGroupCollapse?: (groupKey: string) => void
+  /** 可选：点击分组头「播放此分组」回调（只播该分组曲目）。 */
+  onPlayGroup?: (songs: TrackTableRow[], groupLabel: string) => void
+  /** 可选：分组模式下点击组内单曲回调（按分组展示顺序装入整个列表队列并从所点曲目起播）。 */
+  onPlayGroupedTrack?: (
+    orderedSongs: TrackTableRow[],
+    orderedIndex: number,
+  ) => void
   /** 可选：打开「编辑歌曲信息」抽屉回调。 */
   onEditTags?: (target: TagEditTarget) => void
   /** 可选：打开单曲听歌足迹抽屉回调。 */
@@ -225,8 +364,8 @@ interface TrackTableProps {
 }
 
 /**
- * 统一虚拟滚动曲目表格组件（粘性可点击排序表头 + 红心喜欢 + 半星评分 + 加入时间 + 操作栏）：
- * 统一复用于「全部歌曲」「我喜欢的音乐」「文件夹」「歌单详情」，保证数千首曲目 60fps 流畅滚动。
+ * 统一虚拟滚动曲目表格组件（支持平铺 / 按专辑分组 / 按艺人分组、粘性可点击排序表头、折叠分组头、红心喜欢与半星评分）：
+ * 统一复用于「全部歌曲」「我喜欢的音乐」「文件夹」「歌单详情」「专辑/艺人详情」，保证数千首曲目 60fps 流畅滚动。
  *
  * # 参数
  * - `props`：`TrackTableProps`
@@ -240,6 +379,11 @@ export function TrackTable({
   sortOrder,
   onToggleColumnSort,
   onPlayRow,
+  groupMode = 'flat',
+  collapsedGroups = EMPTY_COLLAPSED_SET,
+  onToggleGroupCollapse,
+  onPlayGroup,
+  onPlayGroupedTrack,
   onEditTags,
   onInspectSong,
   onNotify,
@@ -265,22 +409,43 @@ export function TrackTable({
       ? tracks[currentIndex]?.id
       : null
 
-  const rowHeight = variant === 'compact' ? 46 : 44
+  const grouped = useMemo(
+    () => buildGroupedTrackRows(songs, groupMode, collapsedGroups),
+    [songs, groupMode, collapsedGroups],
+  )
+
+  const trackRowHeight = variant === 'compact' ? 46 : 44
+  const groupHeaderHeight = 46
+
   const rowVirtualizer = useVirtualizer({
-    count: songs.length,
+    count: grouped.virtualItems.length,
     getScrollElement: () => scrollContainerRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: (index) =>
+      grouped.virtualItems[index]?.type === 'header'
+        ? groupHeaderHeight
+        : trackRowHeight,
+    getItemKey: (index) => grouped.virtualItems[index]?.key ?? index,
     overscan: 10,
   })
+
+  useEffect(() => {
+    if (groupMode && trackRowHeight > 0) {
+      rowVirtualizer.measure()
+    }
+  }, [groupMode, trackRowHeight, rowVirtualizer])
 
   const virtualRows = rowVirtualizer.getVirtualItems()
   const lastRow = virtualRows.at(-1)?.index ?? -1
 
   useEffect(() => {
-    if (onNearEnd && songs.length > 0 && lastRow >= songs.length - 12) {
+    if (
+      onNearEnd &&
+      grouped.virtualItems.length > 0 &&
+      lastRow >= grouped.virtualItems.length - 12
+    ) {
       onNearEnd()
     }
-  }, [onNearEnd, songs.length, lastRow])
+  }, [onNearEnd, grouped.virtualItems.length, lastRow])
 
   const timeColumn: TrackSortBy =
     sortBy === 'file_mtime' ? 'file_mtime' : 'added_at'
@@ -403,8 +568,96 @@ export function TrackTable({
           style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
         >
           {virtualRows.map((vRow) => {
-            const song = songs[vRow.index]
-            if (!song) return null
+            const item = grouped.virtualItems[vRow.index]
+            if (!item) return null
+
+            if (item.type === 'header') {
+              const { group, collapsed } = item
+              const isArtistGroup = group.kind === 'artist'
+              return (
+                <div
+                  key={vRow.key}
+                  data-group-header={group.key}
+                  className="group absolute right-0 left-0 flex items-center justify-between gap-2 border-b px-3 sm:px-4"
+                  style={{
+                    height: `${groupHeaderHeight}px`,
+                    transform: `translateY(${vRow.start}px)`,
+                    background: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onToggleGroupCollapse?.(group.key)}
+                    aria-expanded={!collapsed}
+                    aria-label={`${collapsed ? '展开' : '折叠'}分组 ${group.label}`}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  >
+                    <span
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded transition hover:bg-[var(--bg-hover)]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {collapsed ? (
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </span>
+
+                    <div
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden text-[10px] font-semibold text-white ${
+                        isArtistGroup ? 'rounded-full' : 'rounded-[5px]'
+                      }`}
+                      style={{ background: coverFallbackGradient(group.label) }}
+                    >
+                      <img
+                        src={buildSongArtworkUrl(group.coverSongId, 'thumb')}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none'
+                        }}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+
+                    <div className="flex min-w-0 items-baseline gap-2">
+                      <span className="truncate text-xs font-semibold">
+                        {group.label}
+                      </span>
+                      <span
+                        className="font-mono-num shrink-0 text-[11px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {group.count} 首 ·{' '}
+                        {formatTotalDuration(group.totalDurationSeconds)}
+                      </span>
+                    </div>
+                  </button>
+
+                  {onPlayGroup && (
+                    <button
+                      type="button"
+                      onClick={() => onPlayGroup(group.songs, group.label)}
+                      title={`播放此分组「${group.label}」`}
+                      aria-label={`播放分组 ${group.label}`}
+                      className="melo-pressable inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition hover:border-[var(--accent-primary)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+                      style={{
+                        background: 'var(--bg-surface)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      <span>播放此分组</span>
+                    </button>
+                  )}
+                </div>
+              )
+            }
+
+            const { song, originalIndex, orderedIndex, indexInGroup } = item
             const active = song.id === currentSongId
             const isFavorite = Boolean(song.is_favorite)
             const rating = song.rating ?? 0
@@ -413,13 +666,20 @@ export function TrackTable({
               song.file_mtime,
               sortBy,
             )
+            const triggerPlay = () => {
+              if (groupMode !== 'flat' && onPlayGroupedTrack) {
+                onPlayGroupedTrack(grouped.orderedSongs, orderedIndex)
+              } else {
+                onPlayRow(originalIndex)
+              }
+            }
 
             return (
               <div
                 key={vRow.key}
-                className={`group absolute left-0 right-0 grid ${gridClass} items-center gap-1 border-b px-3 transition hover:bg-[var(--bg-hover)] sm:px-4`}
+                className={`group absolute right-0 left-0 grid ${gridClass} items-center gap-1 border-b px-3 transition hover:bg-[var(--bg-hover)] sm:px-4`}
                 style={{
-                  height: `${rowHeight}px`,
+                  height: `${trackRowHeight}px`,
                   transform: `translateY(${vRow.start}px)`,
                   borderColor: 'var(--border-subtle)',
                   background: active ? 'var(--accent-soft)' : undefined,
@@ -428,7 +688,7 @@ export function TrackTable({
                 {variant === 'full' && (
                   <button
                     type="button"
-                    onClick={() => onPlayRow(vRow.index)}
+                    onClick={triggerPlay}
                     className="font-mono-num hidden h-full items-center text-left text-[11px] md:flex"
                     style={{
                       color: active
@@ -445,14 +705,14 @@ export function TrackTable({
                         <Play className="h-3.5 w-3.5" />
                       )
                     ) : (
-                      vRow.index + 1
+                      indexInGroup
                     )}
                   </button>
                 )}
 
                 <button
                   type="button"
-                  onClick={() => onPlayRow(vRow.index)}
+                  onClick={triggerPlay}
                   className="flex min-w-0 items-center gap-2.5 pr-2 text-left"
                 >
                   {variant === 'full' && (
@@ -464,6 +724,7 @@ export function TrackTable({
                         src={buildSongArtworkUrl(song.id, 'thumb')}
                         alt=""
                         loading="lazy"
+                        decoding="async"
                         onError={(e) => {
                           e.currentTarget.style.display = 'none'
                         }}
@@ -489,6 +750,17 @@ export function TrackTable({
                       <span className="truncate">
                         {song.artist || '未知艺人'}
                       </span>
+                      {groupMode !== 'album' && song.album && (
+                        <>
+                          <span className="opacity-40">·</span>
+                          <span
+                            className="truncate text-[10.5px]"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {song.album}
+                          </span>
+                        </>
+                      )}
                       {showRelativePath && song.relative_path && (
                         <>
                           <span className="opacity-40">·</span>
@@ -605,6 +877,7 @@ export function TrackTable({
                             id: song.id,
                             title: song.title,
                             artist: song.artist ?? '',
+                            album: song.album ?? null,
                           })
                         }
                         className="inline-flex h-6 w-6 items-center justify-center rounded border hover:border-[var(--border-strong)]"

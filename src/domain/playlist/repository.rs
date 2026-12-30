@@ -669,13 +669,14 @@ impl PlaylistRepository {
         let pool = connect(&self.settings).await?;
         let rows = sqlx::query(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
-                    songs.duration_seconds, artists.name AS artist,
+                    songs.duration_seconds, artists.name AS artist, albums.title AS album,
                     songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
                     songs.relative_path
              FROM playlists
              JOIN playlist_entries ON playlist_entries.playlist_id = playlists.id
              JOIN songs ON songs.id = playlist_entries.song_id
              LEFT JOIN artists ON artists.id = songs.artist_id
+             LEFT JOIN albums ON albums.id = songs.album_id
              WHERE playlists.name = ?
              ORDER BY playlist_entries.position ASC",
         )
@@ -690,6 +691,7 @@ impl PlaylistRepository {
                     id: row.try_get("id")?,
                     title: row.try_get("title")?,
                     artist: row.try_get("artist")?,
+                    album: row.try_get("album")?,
                     duration_seconds: row.try_get("duration_seconds")?,
                     lyrics: row.try_get("lyrics")?,
                     lyrics_source_kind: row.try_get("lyrics_source_kind")?,

@@ -320,6 +320,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/artists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询单个艺术家详情、名下专辑与全部曲目。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `artist_id`：艺术家 ID
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<LibraryArtistDetailResponse>>, ApiError>`：艺术家详情
+         */
+        get: operations["show_artist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/artwork/{owner_kind}/{owner_id}": {
         parameters: {
             query?: never;
@@ -3797,6 +3822,55 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_LibraryArtistDetailResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 单个艺术家详情响应（元信息 + 专辑列表 + 全部曲目列表）。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 专辑数。
+                 */
+                album_count: number;
+                /** @description 该艺人的专辑列表。 */
+                albums: components["schemas"]["LibraryAlbumItem"][];
+                /**
+                 * Format: int64
+                 * @description 代表封面曲目 ID。
+                 */
+                cover_song_id?: number | null;
+                /**
+                 * Format: int64
+                 * @description 艺术家 ID。
+                 */
+                id: number;
+                /** @description 最新加入时间（RFC3339）。 */
+                latest_added_at?: string | null;
+                /** @description 名称。 */
+                name: string;
+                /**
+                 * Format: int64
+                 * @description 曲目数。
+                 */
+                song_count: number;
+                /** @description 该艺人的全部曲目清单。 */
+                songs: components["schemas"]["LibrarySongSummary"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_LibraryArtworkResponse: {
             /**
              * Format: int32
@@ -5817,11 +5891,28 @@ export interface components {
             data?: {
                 /**
                  * Format: int64
+                 * @description 该艺人名下专辑数。
+                 */
+                album_count?: number;
+                /**
+                 * Format: int64
+                 * @description 代表封面曲目 ID（用于前端直接加载 `/api/library/songs/{id}/artwork`）。
+                 */
+                cover_song_id?: number | null;
+                /**
+                 * Format: int64
                  * @description 艺术家 ID。
                  */
                 id: number;
+                /** @description 该艺人曲目最新加入时间（RFC3339）。 */
+                latest_added_at?: string | null;
                 /** @description 名称。 */
                 name: string;
+                /**
+                 * Format: int64
+                 * @description 该艺人名下曲目数。
+                 */
+                song_count?: number;
             }[];
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -6570,6 +6661,8 @@ export interface components {
         FolderSongSummary: {
             /** @description 加入时间（RFC3339）。 */
             added_at?: string;
+            /** @description 专辑名。 */
+            album?: string | null;
             /** @description 艺人名。 */
             artist?: string | null;
             /**
@@ -6788,15 +6881,63 @@ export interface components {
              */
             year?: number | null;
         };
-        /** @description 艺术家摘要。 */
-        LibraryArtistItem: {
+        /** @description 单个艺术家详情响应（元信息 + 专辑列表 + 全部曲目列表）。 */
+        LibraryArtistDetailResponse: {
+            /**
+             * Format: int64
+             * @description 专辑数。
+             */
+            album_count: number;
+            /** @description 该艺人的专辑列表。 */
+            albums: components["schemas"]["LibraryAlbumItem"][];
+            /**
+             * Format: int64
+             * @description 代表封面曲目 ID。
+             */
+            cover_song_id?: number | null;
             /**
              * Format: int64
              * @description 艺术家 ID。
              */
             id: number;
+            /** @description 最新加入时间（RFC3339）。 */
+            latest_added_at?: string | null;
             /** @description 名称。 */
             name: string;
+            /**
+             * Format: int64
+             * @description 曲目数。
+             */
+            song_count: number;
+            /** @description 该艺人的全部曲目清单。 */
+            songs: components["schemas"]["LibrarySongSummary"][];
+        };
+        /** @description 艺术家摘要。 */
+        LibraryArtistItem: {
+            /**
+             * Format: int64
+             * @description 该艺人名下专辑数。
+             */
+            album_count?: number;
+            /**
+             * Format: int64
+             * @description 代表封面曲目 ID（用于前端直接加载 `/api/library/songs/{id}/artwork`）。
+             */
+            cover_song_id?: number | null;
+            /**
+             * Format: int64
+             * @description 艺术家 ID。
+             */
+            id: number;
+            /** @description 该艺人曲目最新加入时间（RFC3339）。 */
+            latest_added_at?: string | null;
+            /** @description 名称。 */
+            name: string;
+            /**
+             * Format: int64
+             * @description 该艺人名下曲目数。
+             */
+            song_count?: number;
         };
         /** @description 封面引用响应。 */
         LibraryArtworkResponse: {
@@ -7173,6 +7314,8 @@ export interface components {
         LibrarySongSummary: {
             /** @description 加入时间（RFC3339；存量老曲库已按文件修改时间回填）。 */
             added_at?: string;
+            /** @description 专辑名（可能为空）。 */
+            album?: string | null;
             /** @description 艺术家名（可能为空）。 */
             artist?: string | null;
             /**
@@ -7875,6 +8018,8 @@ export interface components {
         PlaylistPreviewSong: {
             /** @description 加入时间（RFC3339）。 */
             added_at?: string;
+            /** @description 专辑名。 */
+            album?: string | null;
             /** @description 艺人名。 */
             artist?: string | null;
             /**
@@ -8647,6 +8792,8 @@ export interface components {
         SongRecord: {
             /** @description 加入时间（RFC3339；存量老曲库已由 migration 回填为文件修改时间）。 */
             added_at?: string;
+            /** @description 专辑名（可能为空）。 */
+            album?: string | null;
             /** @description 艺术家名（可能为空）。 */
             artist?: string | null;
             /**
@@ -9381,6 +9528,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Vec_LibraryArtistItem"];
                 };
+            };
+        };
+    };
+    show_artist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 艺术家 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 艺术家详情、专辑与曲目清单 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LibraryArtistDetailResponse"];
+                };
+            };
+            /** @description 艺术家不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

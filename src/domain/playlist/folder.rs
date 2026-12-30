@@ -132,6 +132,9 @@ pub struct FolderSongSummary {
     pub title: String,
     /// 艺人名。
     pub artist: Option<String>,
+    /// 专辑名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
     /// 时长（秒）。
     pub duration_seconds: Option<f64>,
     /// 歌词来源类型。
@@ -205,12 +208,13 @@ async fn fetch_root_songs(
 ) -> MeloResult<Vec<RootSongEntry>> {
     let root_obj = Path::new(root_path);
     let rows = sqlx::query(
-        "SELECT s.id, s.path, s.relative_path, s.title, a.name AS artist,
+        "SELECT s.id, s.path, s.relative_path, s.title, a.name AS artist, al.title AS album,
                 s.duration_seconds, s.lyrics_source_kind, s.is_favorite, s.rating,
                 s.added_at, s.file_mtime, s.album_id,
                 ar.id AS artwork_id, ar.hash AS artwork_hash
          FROM songs s
          LEFT JOIN artists a ON a.id = s.artist_id
+         LEFT JOIN albums al ON al.id = s.album_id
          LEFT JOIN artwork_refs ar ON ar.owner_kind = 'song' AND ar.owner_id = s.id
          WHERE s.root_id = ?
          ORDER BY COALESCE(s.relative_path, s.path) ASC, s.id ASC",
@@ -249,6 +253,7 @@ async fn fetch_root_songs(
             id: song_id,
             title: row.try_get("title").map_err(db_error)?,
             artist: row.try_get("artist").map_err(db_error)?,
+            album: row.try_get("album").map_err(db_error)?,
             duration_seconds: row.try_get("duration_seconds").map_err(db_error)?,
             lyrics_source_kind: row.try_get("lyrics_source_kind").map_err(db_error)?,
             is_favorite: row.try_get::<i64, _>("is_favorite").map_err(db_error)? != 0,
@@ -472,6 +477,7 @@ pub async fn list_songs_for_folder(
                 id: s.id,
                 title: s.title,
                 artist: s.artist,
+                album: s.album,
                 duration_seconds: s.duration_seconds,
                 lyrics: None,
                 lyrics_source_kind: s.lyrics_source_kind,

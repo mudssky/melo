@@ -40,6 +40,9 @@ pub struct PlaylistPreviewSong {
     /// 艺人名。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artist: Option<String>,
+    /// 专辑名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
     /// 时长（秒）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_seconds: Option<f64>,
@@ -387,6 +390,7 @@ pub async fn show(
             id: song.id,
             title: song.title,
             artist: song.artist,
+            album: song.album,
             duration_seconds: song.duration_seconds,
             is_favorite: song.is_favorite,
             rating: song.rating,
@@ -722,6 +726,7 @@ pub async fn preview(
             id: song.id,
             title: song.title,
             artist: song.artist,
+            album: song.album,
             duration_seconds: song.duration_seconds,
             is_favorite: song.is_favorite,
             rating: song.rating,

@@ -16,7 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildPlaylistCoverUrl,
   createApiClient,
@@ -30,7 +30,19 @@ import { usePlayerStore } from '../player/playerStore'
 import { ContextStatsStrip } from '../stats/ContextStatsStrip'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import type { TagEditTarget } from './TagEditorDrawer'
-import { TrackSortBar, TrackTable, trackRowToPlayable } from './TrackTable'
+import {
+  TrackGroupBar,
+  TrackSortBar,
+  TrackTable,
+  type TrackTableRow,
+  trackRowToPlayable,
+} from './TrackTable'
+import {
+  buildGroupedTrackRows,
+  loadTrackGroupMode,
+  saveTrackGroupMode,
+  type TrackGroupMode,
+} from './trackGrouping'
 import { sortTrackItems, useViewSortPreference } from './useViewSortPreference'
 
 /** 歌单全宽详情页的目标来源：已持久化歌单（静态/智能/已固定）或直接打开的曲库文件夹歌单。 */
@@ -83,6 +95,36 @@ export function PlaylistDetailView({
 
   const { sortBy, sortOrder, setSort, toggleOrder, toggleColumnSort } =
     useViewSortPreference(viewKey, defaultSortBy, defaultSortOrder)
+
+  const [groupMode, setGroupMode] = useState<TrackGroupMode>(() =>
+    loadTrackGroupMode(viewKey),
+  )
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
+    () => new Set(),
+  )
+
+  useEffect(() => {
+    setGroupMode(loadTrackGroupMode(viewKey))
+    setCollapsedGroups(new Set())
+  }, [viewKey])
+
+  const handleChangeGroupMode = useCallback(
+    (next: TrackGroupMode) => {
+      setGroupMode(next)
+      setCollapsedGroups(new Set())
+      saveTrackGroupMode(viewKey, next)
+    },
+    [viewKey],
+  )
+
+  const handleToggleGroupCollapse = useCallback((groupKey: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(groupKey)) next.delete(groupKey)
+      else next.add(groupKey)
+      return next
+    })
+  }, [])
 
   const {
     data: storedDetail,
@@ -251,6 +293,23 @@ export function PlaylistDetailView({
     [rawSongs, sortBy, sortOrder],
   )
 
+  const groupedPreview = useMemo(
+    () => buildGroupedTrackRows(sortedSongs, groupMode, collapsedGroups),
+    [sortedSongs, groupMode, collapsedGroups],
+  )
+
+  const allCollapsed =
+    groupedPreview.groups.length > 0 &&
+    groupedPreview.groups.every((g) => collapsedGroups.has(g.key))
+
+  const handleToggleCollapseAll = useCallback(() => {
+    if (allCollapsed) {
+      setCollapsedGroups(new Set())
+    } else {
+      setCollapsedGroups(new Set(groupedPreview.groups.map((g) => g.key)))
+    }
+  }, [allCollapsed, groupedPreview.groups])
+
   const displayTitle = useMemo(() => {
     if (target.type === 'stored') return target.name
     if (target.label) return target.label
@@ -270,12 +329,14 @@ export function PlaylistDetailView({
   }, [target])
 
   const handlePlayAll = (startIndex = 0) => {
-    if (sortedSongs.length === 0) {
+    const sourceSongs =
+      groupMode === 'flat' ? sortedSongs : groupedPreview.orderedSongs
+    if (sourceSongs.length === 0) {
       onNotify(`「${displayTitle}」当前暂无歌曲`)
       return
     }
     playFromList(
-      sortedSongs.map(trackRowToPlayable),
+      sourceSongs.map(trackRowToPlayable),
       startIndex,
       `歌单 · ${displayTitle}`,
       {
@@ -284,6 +345,39 @@ export function PlaylistDetailView({
       },
     )
   }
+
+  const handlePlayGroupedTrack = useCallback(
+    (orderedSongs: TrackTableRow[], orderedIndex: number) => {
+      if (orderedSongs.length === 0) return
+      playFromList(
+        orderedSongs.map(trackRowToPlayable),
+        orderedIndex,
+        `歌单 · ${displayTitle}`,
+        {
+          kind: target.type === 'stored' ? 'playlist' : 'folder',
+          key: viewKey,
+        },
+      )
+    },
+    [displayTitle, playFromList, target.type, viewKey],
+  )
+
+  const handlePlayGroup = useCallback(
+    (groupSongs: TrackTableRow[], groupLabel: string) => {
+      if (groupSongs.length === 0) return
+      playFromList(
+        groupSongs.map(trackRowToPlayable),
+        0,
+        `${displayTitle} · ${groupLabel}`,
+        {
+          kind: target.type === 'stored' ? 'playlist' : 'folder',
+          key: viewKey,
+        },
+      )
+      onNotify(`开始播放分组「${groupLabel}」（${groupSongs.length} 首）`)
+    },
+    [displayTitle, onNotify, playFromList, target.type, viewKey],
+  )
 
   const handleExport = async (
     name: string,
@@ -549,6 +643,13 @@ export function PlaylistDetailView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <TrackGroupBar
+            groupMode={groupMode}
+            onChangeGroupMode={handleChangeGroupMode}
+            groupCount={groupedPreview.groups.length}
+            allCollapsed={allCollapsed}
+            onToggleCollapseAll={handleToggleCollapseAll}
+          />
           <TrackSortBar
             sortBy={sortBy}
             sortOrder={sortOrder}
@@ -877,13 +978,18 @@ export function PlaylistDetailView({
         </div>
       )}
 
-      {/* 全宽统一可排序虚拟滚动曲目表 */}
+      {/* 全宽统一可排序虚拟滚动曲目表（支持平铺 / 按专辑 / 按艺人折叠分组） */}
       <TrackTable
         songs={sortedSongs}
         sortBy={sortBy}
         sortOrder={sortOrder}
         onToggleColumnSort={toggleColumnSort}
         onPlayRow={handlePlayAll}
+        groupMode={groupMode}
+        collapsedGroups={collapsedGroups}
+        onToggleGroupCollapse={handleToggleGroupCollapse}
+        onPlayGroup={handlePlayGroup}
+        onPlayGroupedTrack={handlePlayGroupedTrack}
         onEditTags={onEditTags}
         onInspectSong={onInspectSong}
         onNotify={onNotify}
