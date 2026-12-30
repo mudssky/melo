@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-plugin-sources-and-metadata-workbench",
+  "name": "melo-v2-plugin-sources-and-metadata-workbench",
+  "title": "类书源 QuickJS 平台插件生态与元数据/歌词聚合刮削工作台",
+  "description": "围绕国内音乐平台（QQ 音乐、网易云音乐、汽水音乐等）完善类阅读 App 书源模式的 QuickJS 无头插件生态：宿主预制发现页、聚合搜索与元数据/歌词一站式刮削工作台 UI，插件只提供标准化数据源（底层保留 metadata/lyrics 分离与两段式拉取、声明式配置与可选加密桥接）。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": "feat/plugin-sources-workbench",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
