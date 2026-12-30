@@ -1,4 +1,5 @@
 pub mod events;
+pub mod fonts;
 
 pub mod library;
 pub mod open;

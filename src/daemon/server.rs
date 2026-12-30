@@ -599,6 +599,33 @@ pub fn router(state: AppState) -> Router {
             axum::routing::put(crate::api::library::upsert_view_preference),
         )
         .route(
+            "/api/user/preferences/{namespace}",
+            axum::routing::get(crate::api::fonts::get_user_preference)
+                .put(crate::api::fonts::upsert_user_preference),
+        )
+        .route(
+            "/api/fonts",
+            axum::routing::get(crate::api::fonts::list_fonts).post(
+                axum::routing::post(crate::api::fonts::upload_font).layer(
+                    axum::extract::DefaultBodyLimit::max(
+                        crate::domain::fonts::MAX_CUSTOM_FONT_BYTES,
+                    ),
+                ),
+            ),
+        )
+        .route(
+            "/api/fonts/{id}",
+            axum::routing::delete(crate::api::fonts::delete_font),
+        )
+        .route(
+            "/api/fonts/{id}/file",
+            axum::routing::get(crate::api::fonts::serve_font_file),
+        )
+        .route(
+            "/api/fonts/catalog/{key}/install",
+            axum::routing::post(crate::api::fonts::install_catalog_font),
+        )
+        .route(
             "/api/stats/play-events",
             axum::routing::post(crate::api::stats::record_play_event),
         )

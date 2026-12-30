@@ -347,6 +347,230 @@
         ]
       }
     },
+    "/api/fonts": {
+      "get": {
+        "tags": [
+          "crate::api::fonts"
+        ],
+        "summary": "列出所有已入库的自定义字体及可按需拉取的精选免费开源字体目录。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<CustomFontListResponse>>, ApiError>`：已入库字体与开源目录",
+        "operationId": "fonts_list",
+        "responses": {
+          "200": {
+            "description": "自定义字体与精选开源目录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CustomFontListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "crate::api::fonts"
+        ],
+        "summary": "上传个人歌词字体（支持 `.woff2` / `.ttf` / `.otf`，严格魔数校验，最大 32 MiB，内容寻址存入 `BlobStore`）。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：可选显示名与文件名\n- `bytes`：字体原始字节流\n\n# 返回值\n- `Result<Json<ApiResponse<CustomFontRecord>>, ApiError>`：已保存的自定义字体记录",
+        "operationId": "fonts_upload",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "可选自定义展示名（留空时自动从 `filename` 推导）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "可选原始文件名（用于推导展示名）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "字体文件原始二进制（.woff2 / .ttf / .otf，最大 32 MiB）",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "字体上传并入库成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CustomFontRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "字体格式不受支持、空文件或超过大小上限"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/fonts/catalog/{key}/install": {
+      "post": {
+        "tags": [
+          "crate::api::fonts"
+        ],
+        "summary": "从内置白名单精选开源目录按需拉取字体并存入本地 `BlobStore`。",
+        "description": "# 参数\n- `state`：应用状态\n- `key`：开源目录键（如 `lxgw-wenkai` / `noto-serif-sc` / `smiley-sans`）\n\n# 返回值\n- `Result<Json<ApiResponse<CustomFontRecord>>, ApiError>`：入库后的字体记录",
+        "operationId": "fonts_install_catalog",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "精选开源字体目录键",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "开源字体拉取并入库成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CustomFontRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "下载失败或校验未通过"
+          },
+          "404": {
+            "description": "目录项不存在"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/fonts/{id}": {
+      "delete": {
+        "tags": [
+          "crate::api::fonts"
+        ],
+        "summary": "删除指定自定义字体（底层无引用 Blob 将由孤儿 GC 安全回收）。",
+        "description": "# 参数\n- `state`：应用状态\n- `id`：自定义字体 ID\n\n# 返回值\n- `Result<Json<ApiResponse<DeleteCustomFontResponse>>, ApiError>`：删除结果",
+        "operationId": "fonts_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "自定义字体 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "自定义字体已删除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeleteCustomFontResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "字体不存在"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/fonts/{id}/file": {
+      "get": {
+        "tags": [
+          "crate::api::fonts"
+        ],
+        "summary": "读取已入库自定义字体的原始字节（不可变强缓存 + `ETag` / `304` 协商）。",
+        "description": "# 参数\n- `state`：应用状态\n- `id`：自定义字体 ID\n- `headers`：请求头（读取 `If-None-Match`）\n\n# 返回值\n- `Result<Response, ApiError>`：字体二进制流或 `304 Not Modified`",
+        "operationId": "fonts_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "自定义字体 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "字体文件二进制流",
+            "content": {
+              "font/woff2": {}
+            }
+          },
+          "304": {
+            "description": "命中强缓存 ETag 未变更"
+          },
+          "404": {
+            "description": "字体不存在"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/library/albums": {
       "get": {
         "tags": [
@@ -6102,6 +6326,96 @@
         }
       }
     },
+    "/api/user/preferences/{namespace}": {
+      "get": {
+        "tags": [
+          "crate::api::fonts"
+        ],
+        "summary": "读取指定命名空间的通用跨端用户偏好（如 `player_skin`）。",
+        "description": "# 参数\n- `state`：应用状态\n- `namespace`：偏好命名空间\n\n# 返回值\n- `Result<Json<ApiResponse<UserPreferenceResponse>>, ApiError>`：偏好查询结果",
+        "operationId": "user_preferences_get",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "偏好命名空间（如 player_skin）",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "用户偏好快照（未保存时 found=false）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UserPreferenceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "命名空间格式非法"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "crate::api::fonts"
+        ],
+        "summary": "保存或更新指定命名空间的通用跨端用户偏好 JSON。",
+        "description": "# 参数\n- `state`：应用状态\n- `namespace`：偏好命名空间\n- `req`：偏好 JSON 对象载荷\n\n# 返回值\n- `Result<Json<ApiResponse<UserPreferenceRecord>>, ApiError>`：保存后的偏好记录",
+        "operationId": "user_preferences_upsert",
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "description": "偏好命名空间（如 player_skin）",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertUserPreferenceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "用户偏好已保存",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UserPreferenceRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "命名空间或载荷非法"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/user/view-preferences": {
       "get": {
         "tags": [
@@ -7168,6 +7482,131 @@
           }
         }
       },
+      "ApiResponse_CustomFontListResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "`GET /api/fonts` 返回体：已入库字体列表 + 精选开源字体目录。",
+            "required": [
+              "fonts",
+              "catalog"
+            ],
+            "properties": {
+              "catalog": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogFontItem"
+                },
+                "description": "可按需拉取的精选免费商用开源字体目录。"
+              },
+              "fonts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CustomFontRecord"
+                },
+                "description": "已上传或已拉取的自定义字体列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_CustomFontRecord": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "已入库的自定义字体元数据记录。",
+            "required": [
+              "id",
+              "name",
+              "family",
+              "format",
+              "source",
+              "blob_sha256",
+              "size_bytes",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "blob_sha256": {
+                "type": "string",
+                "description": "内容寻址 SHA-256 摘要（同时作为强 `ETag`）。"
+              },
+              "catalog_key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "若来自精选开源目录，对应稳定目录键。"
+              },
+              "created_at": {
+                "type": "string",
+                "description": "创建时间（RFC3339）。"
+              },
+              "family": {
+                "type": "string",
+                "description": "动态注册到 `FontFace` 时使用的稳定字体族名。"
+              },
+              "format": {
+                "type": "string",
+                "description": "字体文件格式（`woff2` / `ttf` / `otf`）。"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "自增 ID。"
+              },
+              "name": {
+                "type": "string",
+                "description": "用户可读字体名称（如 `霞鹜文楷`）。"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "文件字节大小。",
+                "minimum": 0
+              },
+              "source": {
+                "type": "string",
+                "description": "来源类别（`upload` / `catalog`）。"
+              },
+              "updated_at": {
+                "type": "string",
+                "description": "更新时间（RFC3339）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_DaemonStatusResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -7223,6 +7662,44 @@
               "version": {
                 "type": "string",
                 "description": "当前 Melo 版本。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_DeleteCustomFontResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "删除自定义字体响应体。",
+            "required": [
+              "id",
+              "deleted"
+            ],
+            "properties": {
+              "deleted": {
+                "type": "boolean",
+                "description": "是否实际删除成功。"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已删除的字体 ID。"
               }
             }
           },
@@ -12310,6 +12787,90 @@
           }
         }
       },
+      "ApiResponse_UserPreferenceRecord": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "通用跨端用户偏好记录（按命名空间存储 JSON）。",
+            "required": [
+              "namespace",
+              "payload",
+              "updated_at"
+            ],
+            "properties": {
+              "namespace": {
+                "type": "string",
+                "description": "偏好命名空间（如 `player_skin`）。"
+              },
+              "payload": {
+                "description": "结构化偏好 JSON 载荷。"
+              },
+              "updated_at": {
+                "type": "string",
+                "description": "最近更新时间（RFC3339）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_UserPreferenceResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "查询通用跨端用户偏好响应体（未配置时返回 `found: false`，避免控制台 404 噪音）。",
+            "required": [
+              "found"
+            ],
+            "properties": {
+              "found": {
+                "type": "boolean",
+                "description": "该命名空间是否已持久化偏好。"
+              },
+              "preference": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/UserPreferenceRecord",
+                    "description": "已保存的偏好快照（未保存时为 `null`）。"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_Value": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -13823,6 +14384,52 @@
           }
         }
       },
+      "CatalogFontItem": {
+        "type": "object",
+        "description": "精选免费商用开源字体目录条目（安装包不内嵌大体积字体，按需一键拉取并存入本地 `BlobStore`）。",
+        "required": [
+          "key",
+          "name",
+          "description",
+          "license",
+          "approx_size",
+          "installed"
+        ],
+        "properties": {
+          "approx_size": {
+            "type": "string",
+            "description": "预计下载体积说明。"
+          },
+          "description": {
+            "type": "string",
+            "description": "风格简介与适用曲风。"
+          },
+          "installed": {
+            "type": "boolean",
+            "description": "是否已拉取并存入本机 `BlobStore`。"
+          },
+          "installed_font_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "已安装时对应的自定义字体 ID。"
+          },
+          "key": {
+            "type": "string",
+            "description": "稳定目录标识键。"
+          },
+          "license": {
+            "type": "string",
+            "description": "开源许可证名称（如 `OFL-1.1`）。"
+          },
+          "name": {
+            "type": "string",
+            "description": "展示名称。"
+          }
+        }
+      },
       "ClientBootstrapSnapshot": {
         "type": "object",
         "description": "新客户端初始化所需的低频 bootstrap 快照。",
@@ -14218,6 +14825,93 @@
           }
         }
       },
+      "CustomFontListResponse": {
+        "type": "object",
+        "description": "`GET /api/fonts` 返回体：已入库字体列表 + 精选开源字体目录。",
+        "required": [
+          "fonts",
+          "catalog"
+        ],
+        "properties": {
+          "catalog": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogFontItem"
+            },
+            "description": "可按需拉取的精选免费商用开源字体目录。"
+          },
+          "fonts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomFontRecord"
+            },
+            "description": "已上传或已拉取的自定义字体列表。"
+          }
+        }
+      },
+      "CustomFontRecord": {
+        "type": "object",
+        "description": "已入库的自定义字体元数据记录。",
+        "required": [
+          "id",
+          "name",
+          "family",
+          "format",
+          "source",
+          "blob_sha256",
+          "size_bytes",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "blob_sha256": {
+            "type": "string",
+            "description": "内容寻址 SHA-256 摘要（同时作为强 `ETag`）。"
+          },
+          "catalog_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "若来自精选开源目录，对应稳定目录键。"
+          },
+          "created_at": {
+            "type": "string",
+            "description": "创建时间（RFC3339）。"
+          },
+          "family": {
+            "type": "string",
+            "description": "动态注册到 `FontFace` 时使用的稳定字体族名。"
+          },
+          "format": {
+            "type": "string",
+            "description": "字体文件格式（`woff2` / `ttf` / `otf`）。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "自增 ID。"
+          },
+          "name": {
+            "type": "string",
+            "description": "用户可读字体名称（如 `霞鹜文楷`）。"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "文件字节大小。",
+            "minimum": 0
+          },
+          "source": {
+            "type": "string",
+            "description": "来源类别（`upload` / `catalog`）。"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "更新时间（RFC3339）。"
+          }
+        }
+      },
       "DaemonStatusResponse": {
         "type": "object",
         "description": "daemon 系统状态响应。",
@@ -14260,6 +14954,25 @@
           "version": {
             "type": "string",
             "description": "当前 Melo 版本。"
+          }
+        }
+      },
+      "DeleteCustomFontResponse": {
+        "type": "object",
+        "description": "删除自定义字体响应体。",
+        "required": [
+          "id",
+          "deleted"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "description": "是否实际删除成功。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已删除的字体 ID。"
           }
         }
       },
@@ -22781,6 +23494,64 @@
               "null"
             ],
             "description": "可选 MIME 提示。"
+          }
+        }
+      },
+      "UpsertUserPreferenceRequest": {
+        "type": "object",
+        "description": "更新通用跨端用户偏好请求体。",
+        "required": [
+          "payload"
+        ],
+        "properties": {
+          "payload": {
+            "description": "JSON 对象载荷（如 `player_skin` 完整外观与歌词字体设置）。"
+          }
+        }
+      },
+      "UserPreferenceRecord": {
+        "type": "object",
+        "description": "通用跨端用户偏好记录（按命名空间存储 JSON）。",
+        "required": [
+          "namespace",
+          "payload",
+          "updated_at"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "description": "偏好命名空间（如 `player_skin`）。"
+          },
+          "payload": {
+            "description": "结构化偏好 JSON 载荷。"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "最近更新时间（RFC3339）。"
+          }
+        }
+      },
+      "UserPreferenceResponse": {
+        "type": "object",
+        "description": "查询通用跨端用户偏好响应体（未配置时返回 `found: false`，避免控制台 404 噪音）。",
+        "required": [
+          "found"
+        ],
+        "properties": {
+          "found": {
+            "type": "boolean",
+            "description": "该命名空间是否已持久化偏好。"
+          },
+          "preference": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserPreferenceRecord",
+                "description": "已保存的偏好快照（未保存时为 `null`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

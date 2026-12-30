@@ -68,6 +68,7 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_set_desktop_lyrics_locked,
             commands::desktop_sync_lyrics_overlay,
             commands::desktop_emit_media_action,
+            commands::desktop_list_system_fonts,
         ])
         .events(collect_events![
             DesktopMediaActionEvent,

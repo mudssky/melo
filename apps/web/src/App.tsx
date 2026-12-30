@@ -59,8 +59,10 @@ import {
   type AudioPopoverAnchor,
   AudioStatusPopover,
 } from './features/player/AudioStatusPopover'
+import { ensureCustomLyricsFontLoaded } from './features/player/lyricsFontLoader'
 import { PlayerBar } from './features/player/PlayerBar'
 import { PlaylistDrawer } from './features/player/PlaylistDrawer'
+import { usePlayerSkinStore } from './features/player/playerSkinStore'
 import { usePlayerStore } from './features/player/playerStore'
 import type { SongFootprintTarget } from './features/stats/SongFootprintDrawer'
 import { SkinCenterPopover } from './features/theme/SkinCenterPopover'
@@ -190,6 +192,9 @@ function isSamePlaylistTarget(
 export function App() {
   const queryClient = useQueryClient()
   const hydrateSkin = useSkinStore((s) => s.hydrate)
+  const syncPlayerSkinFromServer = usePlayerSkinStore((s) => s.syncFromServer)
+  const lyricsFontFamily = usePlayerSkinStore((s) => s.lyricsFontFamily)
+  const lyricsFontId = usePlayerSkinStore((s) => s.lyricsFontId)
   const immersiveOpen = usePlayerStore((s) => s.immersiveOpen)
   const floatingLyricsOpen = usePlayerStore((s) => s.floatingLyricsOpen)
   const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
@@ -327,7 +332,14 @@ export function App() {
 
   useEffect(() => {
     hydrateSkin()
-  }, [hydrateSkin])
+    void syncPlayerSkinFromServer()
+  }, [hydrateSkin, syncPlayerSkinFromServer])
+
+  // 选中服务端自定义字体时，在主文档后台通过鉴权 fetch 加载并注册到 document.fonts
+  useEffect(() => {
+    if (lyricsFontId == null || !lyricsFontFamily) return
+    void ensureCustomLyricsFontLoaded(lyricsFontId, lyricsFontFamily, document)
+  }, [lyricsFontId, lyricsFontFamily])
 
   useEffect(() => {
     if (!toast) return
@@ -471,7 +483,12 @@ export function App() {
   }, [section, activePlaylist])
 
   return (
-    <AuthGate onAuthenticated={() => notify('✓ 已解锁 Melo 会话')}>
+    <AuthGate
+      onAuthenticated={() => {
+        notify('✓ 已解锁 Melo 会话')
+        void syncPlayerSkinFromServer()
+      }}
+    >
       <div className="flex h-dvh w-screen flex-col overflow-hidden">
         <AudioPlaybackBridge />
         {isTauriDesktop() && (

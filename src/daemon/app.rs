@@ -190,6 +190,8 @@ pub struct AppState {
     pub stats: crate::domain::stats::ListeningStatsService,
     /// 基于 OpenDAL 的统一非音轨真源 Blob 存储服务。
     pub blobs: crate::domain::storage::BlobStore,
+    /// 自定义歌词字体与通用跨端用户偏好仓储。
+    pub fonts: crate::domain::fonts::FontRepository,
     /// 直接打开服务。
     pub open: Arc<crate::domain::open::service::OpenService>,
     /// 库/歌单领域事件总线。
@@ -317,6 +319,7 @@ impl AppState {
         let playlists = PlaylistService::new(settings.clone()).with_events(events.clone());
         let stats = crate::domain::stats::ListeningStatsService::new(settings.clone());
         let blobs = crate::domain::storage::BlobStore::from_settings(&settings);
+        let fonts = crate::domain::fonts::FontRepository::new(settings.clone(), blobs.clone());
         let runtime_tasks = Arc::new(crate::daemon::tasks::RuntimeTaskStore::new());
         let playback_context =
             Arc::new(crate::daemon::playback_context::PlayingPlaylistStore::default());
@@ -344,6 +347,7 @@ impl AppState {
             playlists,
             stats,
             blobs,
+            fonts,
             open,
             events,
             plugins,

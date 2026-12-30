@@ -498,7 +498,9 @@ impl BlobStore {
         let referenced_rows = sqlx::query_scalar::<_, String>(
             "SELECT blob_sha256 FROM song_asset_overlays
              UNION
-             SELECT cover_blob_sha256 FROM playlists WHERE cover_blob_sha256 IS NOT NULL AND cover_blob_sha256 != ''",
+             SELECT cover_blob_sha256 FROM playlists WHERE cover_blob_sha256 IS NOT NULL AND cover_blob_sha256 != ''
+             UNION
+             SELECT blob_sha256 FROM custom_fonts",
         )
         .fetch_all(&pool)
         .await
@@ -599,6 +601,9 @@ impl BlobStore {
              )
              AND NOT EXISTS (
                  SELECT 1 FROM playlists p WHERE p.cover_blob_sha256 = b.sha256
+             )
+             AND NOT EXISTS (
+                 SELECT 1 FROM custom_fonts f WHERE f.blob_sha256 = b.sha256
              )",
         )
         .fetch_all(&pool)

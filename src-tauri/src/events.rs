@@ -54,6 +54,15 @@ pub struct DesktopLyricsSyncEvent {
     pub synced: bool,
     /// 是否播放中。
     pub is_playing: bool,
+    /// 可选歌词专用字体族名（系统字体或动态注册的自定义字体族名）。
+    #[serde(default)]
+    pub lyrics_font_family: Option<String>,
+    /// 可选服务端自定义字体 ID（用于在独立桌面歌词 WebView 内拉取并注册 `FontFace`）。
+    #[serde(default)]
+    pub lyrics_font_id: Option<i64>,
+    /// 可选歌词字重（`400` / `500` / `600`）。
+    #[serde(default)]
+    pub lyrics_font_weight: Option<u16>,
 }
 
 /// 独立桌面悬浮歌词窗口的鼠标穿透锁定状态变化事件（主窗/托盘/歌词窗三端同步）。

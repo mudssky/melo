@@ -10,6 +10,7 @@ import {
   unwrapApiData,
 } from '../api/client'
 import { resolveFloatingLyricPair } from '../features/player/FloatingLyricsSurface'
+import { usePlayerSkinStore } from '../features/player/playerSkinStore'
 import { usePlayerStore } from '../features/player/playerStore'
 import { useSongLyrics } from '../features/player/useSongLyrics'
 import { parseRichLyrics } from '../lib/lyrics'
@@ -61,6 +62,9 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
   const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
   const activeProfileId = useDesktopOfflineStore((s) => s.activeProfileId)
   const desktopLyricsOpen = useDesktopOfflineStore((s) => s.desktopLyricsOpen)
+  const lyricsFontFamily = usePlayerSkinStore((s) => s.lyricsFontFamily)
+  const lyricsFontId = usePlayerSkinStore((s) => s.lyricsFontId)
+  const lyricsFontWeight = usePlayerSkinStore((s) => s.lyricsFontWeight)
 
   const currentTrack =
     currentIndex >= 0 && currentIndex < tracks.length
@@ -319,12 +323,18 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
       secondary_line: overlayPair.secondary,
       synced: overlayPair.synced,
       is_playing: isPlaying,
+      lyrics_font_family: lyricsFontFamily,
+      lyrics_font_id: lyricsFontId,
+      lyrics_font_weight: lyricsFontWeight,
     })
   }, [
     currentTrack?.artist,
     currentTrack?.title,
     desktopLyricsOpen,
     isPlaying,
+    lyricsFontFamily,
+    lyricsFontId,
+    lyricsFontWeight,
     overlayPair.primary,
     overlayPair.secondary,
     overlayPair.synced,

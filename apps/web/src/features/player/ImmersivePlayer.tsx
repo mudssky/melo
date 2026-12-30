@@ -47,6 +47,10 @@ import {
   extractCoverPalette,
   fallbackCoverPalette,
 } from './coverPalette'
+import {
+  buildLyricsFontStack,
+  ensureCustomLyricsFontLoaded,
+} from './lyricsFontLoader'
 import { PlayerSkinDrawer } from './PlayerSkinDrawer'
 import { getPlayerSkinPreset, usePlayerSkinStore } from './playerSkinStore'
 import { usePlayerStore } from './playerStore'
@@ -115,6 +119,10 @@ export function ImmersivePlayer({
   const lyricsAlign = usePlayerSkinStore((s) => s.lyricsAlign)
   const lyricsMotion = usePlayerSkinStore((s) => s.lyricsMotion)
   const lyricsBlur = usePlayerSkinStore((s) => s.lyricsBlur)
+  const lyricsFontFamily = usePlayerSkinStore((s) => s.lyricsFontFamily)
+  const lyricsFontId = usePlayerSkinStore((s) => s.lyricsFontId)
+  const lyricsFontWeight = usePlayerSkinStore((s) => s.lyricsFontWeight)
+  const lyricsFontSize = usePlayerSkinStore((s) => s.lyricsFontSize)
   const spectrumStyle = usePlayerSkinStore((s) => s.spectrumStyle)
   const spectrumHeight = usePlayerSkinStore((s) => s.spectrumHeight)
   const spectrumIntensity = usePlayerSkinStore((s) => s.spectrumIntensity)
@@ -178,6 +186,12 @@ export function ImmersivePlayer({
       setSkinDrawerOpen(false)
     }
   }, [open, skinDrawerOpen])
+
+  // 打开沉浸页或切换自定义字体时，幂等预热注册自定义 FontFace
+  useEffect(() => {
+    if (!open || lyricsFontId == null || !lyricsFontFamily) return
+    void ensureCustomLyricsFontLoaded(lyricsFontId, lyricsFontFamily, document)
+  }, [open, lyricsFontId, lyricsFontFamily])
 
   const { data: lyricsData } = useSongLyrics(current?.id, open)
 
@@ -276,6 +290,10 @@ export function ImmersivePlayer({
   const effectiveLyricsMotion = lyricsMotion
 
   const effectiveLyricsBlur = lyricsBlur
+  const lyricsFontStack = buildLyricsFontStack(lyricsFontFamily)
+  // 激活行较非激活行保持高一档字重以稳住视觉聚焦（常规 500 对应 600/400，与历史默认一致）
+  const activeLyricsWeight = Math.min(700, lyricsFontWeight + 100)
+  const inactiveLyricsWeight = lyricsFontWeight === 600 ? 500 : 400
 
   // 浅色柔光 vs 深色沉浸自适应语义色阶（所有底栏与顶栏控件统一透明融底，按需叠加封面主色）
   const fgPrimary = isLightSurface ? '#18202c' : '#f3f6f9'
@@ -937,7 +955,10 @@ export function ImmersivePlayer({
                   )}
                 </div>
 
-                <div className="lyrics-mask flex-1 space-y-4 overflow-x-hidden overflow-y-auto py-3 pr-2">
+                <div
+                  data-lyrics-font-family={lyricsFontFamily ?? 'default'}
+                  className="lyrics-mask flex-1 space-y-4 overflow-x-hidden overflow-y-auto py-3 pr-2"
+                >
                   {timedLines.length > 0 ? (
                     timedLines.map((line, idx) => {
                       const active = idx === activeLyricIdx
@@ -968,8 +989,11 @@ export function ImmersivePlayer({
                               : 'justify-between text-left'
                           }`}
                           style={{
-                            fontSize: '17px',
-                            fontWeight: active ? 600 : 400,
+                            fontFamily: lyricsFontStack,
+                            fontSize: `${lyricsFontSize}px`,
+                            fontWeight: active
+                              ? activeLyricsWeight
+                              : inactiveLyricsWeight,
                             transformOrigin:
                               effectiveLyricsAlign === 'center'
                                 ? 'center center'
@@ -1019,12 +1043,17 @@ export function ImmersivePlayer({
                     })
                   ) : lyricsData?.plain ? (
                     <div
-                      className={`space-y-2.5 text-[15px] leading-relaxed whitespace-pre-wrap ${
+                      className={`space-y-2.5 leading-relaxed whitespace-pre-wrap ${
                         effectiveLyricsAlign === 'center'
                           ? 'text-center'
                           : 'text-left'
                       }`}
-                      style={{ color: fgSecondary }}
+                      style={{
+                        color: fgSecondary,
+                        fontFamily: lyricsFontStack,
+                        fontSize: `${Math.max(13, lyricsFontSize - 2)}px`,
+                        fontWeight: inactiveLyricsWeight,
+                      }}
                     >
                       {lyricsData.plain}
                     </div>

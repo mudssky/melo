@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as apiClient from '../../api/client'
 import {
-  buildDefaultSkinConfigs,
+  buildDefaultPlayerSkinState,
   countSkinOverrides,
-  DEFAULT_SPECTRUM_HEIGHT,
-  DEFAULT_SPECTRUM_INTENSITY,
-  DEFAULT_SPECTRUM_OPACITY,
+  DEFAULT_LYRICS_FONT_SIZE,
+  DEFAULT_LYRICS_FONT_WEIGHT,
   getPlayerSkinPreset,
   PLAYER_SKINS,
   resolveAdaptiveSpectrumHeight,
@@ -13,26 +13,9 @@ import {
 
 describe('playerSkinStore', () => {
   beforeEach(() => {
+    vi.restoreAllMocks()
     window.localStorage.clear()
-    usePlayerSkinStore.setState({
-      skinId: 'classic-vinyl',
-      skinConfigs: buildDefaultSkinConfigs(),
-      globalLyricsMotion: 'glow',
-      globalLyricsBlur: 0.6,
-      globalSpectrumStyle: 'hills',
-      globalSpectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
-      globalSpectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
-      globalSpectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
-      followAppTheme: false,
-      bgTone: 'light',
-      lyricsAlign: 'left',
-      lyricsMotion: 'glow',
-      lyricsBlur: 0.6,
-      spectrumStyle: 'hills',
-      spectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
-      spectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
-      spectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
-    })
+    usePlayerSkinStore.setState(buildDefaultPlayerSkinState())
   })
 
   it('默认启用经典黑胶、浅色柔光与山峦极光波频谱', () => {
@@ -159,5 +142,74 @@ describe('playerSkinStore', () => {
     expect(usePlayerSkinStore.getState().spectrumHeight).toBe(180)
     store.updateSkinAppearance('lyric-cinema', { spectrumHeight: null })
     expect(usePlayerSkinStore.getState().spectrumHeight).toBe('auto')
+  })
+
+  it('支持歌词字体、字重与基准字号的全局设置、单皮肤覆写、自定义字体引用清理与跨端同步', async () => {
+    const store = usePlayerSkinStore.getState()
+    expect(store.lyricsFontFamily).toBeNull()
+    expect(store.lyricsFontWeight).toBe(DEFAULT_LYRICS_FONT_WEIGHT)
+    expect(store.lyricsFontSize).toBe(DEFAULT_LYRICS_FONT_SIZE)
+
+    // 全局设置自定义字体、字重与越界字号钳位
+    store.setLyricsFont({
+      family: 'MeloCustomFont-111',
+      label: '霞鹜文楷',
+      customFontId: 42,
+    })
+    store.setLyricsFontWeight(600)
+    store.setLyricsFontSize(99)
+
+    expect(usePlayerSkinStore.getState().lyricsFontFamily).toBe(
+      'MeloCustomFont-111',
+    )
+    expect(usePlayerSkinStore.getState().lyricsFontId).toBe(42)
+    expect(usePlayerSkinStore.getState().lyricsFontWeight).toBe(600)
+    expect(usePlayerSkinStore.getState().lyricsFontSize).toBe(24)
+
+    // 单皮肤覆写字体、字重与字号
+    store.setSkinId('retro-tape')
+    store.updateSkinAppearance('retro-tape', {
+      lyricsFontOverride: {
+        family: 'Songti SC',
+        label: '宋体',
+        customFontId: null,
+      },
+      lyricsFontWeight: 400,
+      lyricsFontSize: 15,
+    })
+    expect(usePlayerSkinStore.getState().lyricsFontFamily).toBe('Songti SC')
+    expect(usePlayerSkinStore.getState().lyricsFontId).toBeNull()
+    expect(usePlayerSkinStore.getState().lyricsFontWeight).toBe(400)
+    expect(usePlayerSkinStore.getState().lyricsFontSize).toBe(15)
+    expect(
+      countSkinOverrides(
+        usePlayerSkinStore.getState().skinConfigs['retro-tape'],
+      ),
+    ).toBe(3)
+
+    // 切回经典黑胶继续继承全局自定义字体；删除字体 42 后自动清理全局失效引用
+    store.setSkinId('classic-vinyl')
+    expect(usePlayerSkinStore.getState().lyricsFontId).toBe(42)
+    store.clearCustomFontReference(42)
+    expect(usePlayerSkinStore.getState().lyricsFontId).toBeNull()
+    expect(usePlayerSkinStore.getState().lyricsFontFamily).toBeNull()
+
+    // 服务端跨端同步拉取远端配置并覆盖当前状态
+    vi.spyOn(apiClient, 'fetchUserPreference').mockResolvedValue({
+      skinId: 'lyric-cinema',
+      globalLyricsFont: {
+        family: 'LXGW WenKai',
+        label: '霞鹜文楷',
+        customFontId: null,
+      },
+      globalLyricsFontWeight: 400,
+      globalLyricsFontSize: 20,
+    })
+    await usePlayerSkinStore.getState().syncFromServer()
+    const synced = usePlayerSkinStore.getState()
+    expect(synced.skinId).toBe('lyric-cinema')
+    expect(synced.lyricsFontFamily).toBe('LXGW WenKai')
+    expect(synced.lyricsFontWeight).toBe(400)
+    expect(synced.lyricsFontSize).toBe(20)
   })
 })

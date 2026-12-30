@@ -22,6 +22,7 @@ mod config_loading;
 mod db_bootstrap;
 mod direct_open_background_scan;
 mod ephemeral_playlists;
+mod fonts_api;
 mod http_mcp_api;
 mod library_api;
 mod library_scan;

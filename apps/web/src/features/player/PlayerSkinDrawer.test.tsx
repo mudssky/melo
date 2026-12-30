@@ -1,36 +1,21 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as apiClient from '../../api/client'
 import { PlayerSkinDrawer } from './PlayerSkinDrawer'
 import {
-  buildDefaultSkinConfigs,
-  DEFAULT_SPECTRUM_HEIGHT,
-  DEFAULT_SPECTRUM_INTENSITY,
-  DEFAULT_SPECTRUM_OPACITY,
+  buildDefaultPlayerSkinState,
   usePlayerSkinStore,
 } from './playerSkinStore'
 
 describe('PlayerSkinDrawer', () => {
   beforeEach(() => {
-    window.localStorage.clear()
-    usePlayerSkinStore.setState({
-      skinId: 'classic-vinyl',
-      skinConfigs: buildDefaultSkinConfigs(),
-      globalLyricsMotion: 'glow',
-      globalLyricsBlur: 0.6,
-      globalSpectrumStyle: 'hills',
-      globalSpectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
-      globalSpectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
-      globalSpectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
-      followAppTheme: false,
-      bgTone: 'light',
-      lyricsAlign: 'left',
-      lyricsMotion: 'glow',
-      lyricsBlur: 0.6,
-      spectrumStyle: 'hills',
-      spectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
-      spectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
-      spectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
+    vi.restoreAllMocks()
+    vi.spyOn(apiClient, 'listCustomFonts').mockResolvedValue({
+      fonts: [],
+      catalog: [],
     })
+    window.localStorage.clear()
+    usePlayerSkinStore.setState(buildDefaultPlayerSkinState())
   })
 
   it('uses top dual tabs for skin gallery vs global appearance and supports per-skin overrides', () => {
@@ -97,5 +82,45 @@ describe('PlayerSkinDrawer', () => {
     fireEvent.change(skinHeight, { target: { value: '140' } })
     expect(usePlayerSkinStore.getState().spectrumHeight).toBe(140)
     expect(usePlayerSkinStore.getState().globalSpectrumHeight).toBe('auto')
+  })
+
+  it('supports global and per-skin lyrics font, weight, and font size customization', () => {
+    render(<PlayerSkinDrawer open onClose={vi.fn()} />)
+
+    // 在「全局表现」中切换系统预设字体、字重与基准字号
+    fireEvent.click(screen.getByRole('tab', { name: '全局表现' }))
+    fireEvent.click(screen.getByRole('button', { name: '霞鹜文楷' }))
+    fireEvent.click(screen.getByRole('button', { name: '醒目' }))
+    fireEvent.change(screen.getByLabelText('全局歌词基准字号'), {
+      target: { value: '20' },
+    })
+
+    expect(usePlayerSkinStore.getState().globalLyricsFont.family).toBe(
+      'LXGW WenKai',
+    )
+    expect(usePlayerSkinStore.getState().lyricsFontFamily).toBe('LXGW WenKai')
+    expect(usePlayerSkinStore.getState().lyricsFontWeight).toBe(600)
+    expect(usePlayerSkinStore.getState().lyricsFontSize).toBe(20)
+
+    // 切到「复古磁带」单皮肤定制，独立覆写手动字体与轻盈字重
+    fireEvent.click(screen.getByRole('tab', { name: '皮肤' }))
+    fireEvent.click(screen.getByRole('button', { name: '定制 复古磁带' }))
+    const manualInput = screen.getByLabelText('复古磁带 手动输入歌词字体名')
+    fireEvent.change(manualInput, { target: { value: 'Source Han Serif SC' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用' }))
+    fireEvent.click(screen.getByRole('button', { name: '轻盈' }))
+
+    expect(usePlayerSkinStore.getState().lyricsFontFamily).toBe(
+      'Source Han Serif SC',
+    )
+    expect(usePlayerSkinStore.getState().lyricsFontWeight).toBe(400)
+    expect(usePlayerSkinStore.getState().globalLyricsFont.family).toBe(
+      'LXGW WenKai',
+    )
+    expect(usePlayerSkinStore.getState().globalLyricsFontWeight).toBe(600)
+
+    // 返回皮肤画廊可见「专属 · 2」角标
+    fireEvent.click(screen.getByRole('button', { name: '返回皮肤画廊' }))
+    expect(screen.getByText('专属 · 2')).toBeTruthy()
   })
 })

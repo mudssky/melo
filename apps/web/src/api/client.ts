@@ -47,6 +47,13 @@ export type BatchImportServerDirResponse =
 export type TrackSortBy = components['schemas']['TrackSortBy']
 export type SortOrder = components['schemas']['SortOrder']
 export type ViewPreferenceRecord = components['schemas']['ViewPreferenceRecord']
+export type CustomFontRecord = components['schemas']['CustomFontRecord']
+export type CatalogFontItem = components['schemas']['CatalogFontItem']
+export type CustomFontListResponse =
+  components['schemas']['CustomFontListResponse']
+export type UserPreferenceRecord = components['schemas']['UserPreferenceRecord']
+export type UserPreferenceResponse =
+  components['schemas']['UserPreferenceResponse']
 
 /** 支持导出/导入的 5 种歌单格式元数据。 */
 export const PLAYLIST_EXPORT_FORMATS: {
@@ -677,6 +684,173 @@ export function buildPlaylistCoverUrl(
   }
   const qs = params.toString()
   return `${base}/api/playlists/${encodeURIComponent(playlistName)}/cover${qs ? `?${qs}` : ''}`
+}
+
+/**
+ * 查询已入库自定义字体列表与精选免费开源字体目录。
+ *
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `Promise<CustomFontListResponse>`：自定义字体列表与目录
+ */
+export async function listCustomFonts(): Promise<CustomFontListResponse> {
+  const api = createApiClient()
+  const resp = await api.GET('/api/fonts')
+  return unwrapApiData(resp)
+}
+
+/**
+ * 上传个人歌词字体文件（`.woff2` / `.ttf` / `.otf`，最大 32 MiB，走原始二进制流避免 Base64 膨胀）。
+ *
+ * # 参数
+ * - `file`：待上传字体文件
+ * - `name`：可选展示名（默认从文件名推导）
+ *
+ * # 返回值
+ * - `Promise<CustomFontRecord>`：已入库的自定义字体记录
+ */
+export async function uploadCustomFont(
+  file: File,
+  name?: string,
+): Promise<CustomFontRecord> {
+  const base = getApiBaseUrl()
+  const token = getApiToken()
+  const params = new URLSearchParams()
+  if (name?.trim()) params.set('name', name.trim())
+  if (file.name) params.set('filename', file.name)
+  const qs = params.toString()
+  const url = `${base}/api/fonts${qs ? `?${qs}` : ''}`
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: file,
+  })
+  const parsed = (await resp.json().catch(() => null)) as {
+    data?: CustomFontRecord
+    error?: { message?: string }
+  } | null
+  if (!resp.ok || !parsed?.data) {
+    throw new Error(
+      parsed?.error?.message ?? `上传字体失败 (HTTP ${resp.status})`,
+    )
+  }
+  return parsed.data
+}
+
+/**
+ * 从后端拉取已入库自定义字体的原始字节（带 Bearer Token 鉴权，并享受后端不可变强缓存）。
+ *
+ * # 参数
+ * - `fontId`：自定义字体 ID
+ *
+ * # 返回值
+ * - `Promise<ArrayBuffer>`：字体文件原始二进制
+ */
+export async function fetchCustomFontBinary(
+  fontId: number,
+): Promise<ArrayBuffer> {
+  const base = getApiBaseUrl()
+  const token = getApiToken()
+  const url = `${base}/api/fonts/${fontId}/file`
+  const resp = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  })
+  if (!resp.ok) {
+    throw new Error(`加载自定义字体失败 (HTTP ${resp.status})`)
+  }
+  return await resp.arrayBuffer()
+}
+
+/**
+ * 删除指定已入库自定义字体。
+ *
+ * # 参数
+ * - `fontId`：自定义字体 ID
+ *
+ * # 返回值
+ * - `Promise<void>`
+ */
+export async function deleteCustomFont(fontId: number): Promise<void> {
+  const api = createApiClient()
+  const resp = await api.DELETE('/api/fonts/{id}', {
+    params: { path: { id: fontId } },
+  })
+  unwrapApiData(resp)
+}
+
+/**
+ * 触发服务端从内置白名单开源目录拉取精选字体并入库 `BlobStore`。
+ *
+ * # 参数
+ * - `catalogKey`：目录键（如 `lxgw-wenkai` / `noto-serif-sc` / `smiley-sans`）
+ *
+ * # 返回值
+ * - `Promise<CustomFontRecord>`：已入库字体记录
+ */
+export async function installCatalogFont(
+  catalogKey: string,
+): Promise<CustomFontRecord> {
+  const api = createApiClient()
+  const resp = await api.POST('/api/fonts/catalog/{key}/install', {
+    params: { path: { key: catalogKey } },
+  })
+  return unwrapApiData(resp)
+}
+
+/**
+ * 读取指定命名空间的跨端服务端偏好（未配置时返回 `null`）。
+ *
+ * # 参数
+ * - `namespace`：偏好命名空间（如 `player_skin`）
+ *
+ * # 返回值
+ * - `Promise<Record<string, unknown> | null>`：JSON 对象或 `null`
+ */
+export async function fetchUserPreference(
+  namespace: string,
+): Promise<Record<string, unknown> | null> {
+  const api = createApiClient()
+  const resp = await api.GET('/api/user/preferences/{namespace}', {
+    params: { path: { namespace } },
+  })
+  const data = unwrapApiData(resp)
+  if (
+    !data.found ||
+    !data.preference ||
+    typeof data.preference.payload !== 'object' ||
+    data.preference.payload === null ||
+    Array.isArray(data.preference.payload)
+  ) {
+    return null
+  }
+  return data.preference.payload as Record<string, unknown>
+}
+
+/**
+ * 保存指定命名空间的跨端服务端偏好 JSON。
+ *
+ * # 参数
+ * - `namespace`：偏好命名空间（如 `player_skin`）
+ * - `payload`：待持久化对象
+ *
+ * # 返回值
+ * - `Promise<void>`
+ */
+export async function saveUserPreference(
+  namespace: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  const api = createApiClient()
+  const resp = await api.PUT('/api/user/preferences/{namespace}', {
+    params: { path: { namespace } },
+    body: { payload },
+  })
+  unwrapApiData(resp)
 }
 
 /**

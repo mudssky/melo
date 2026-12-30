@@ -431,6 +431,24 @@ export async function subscribeDesktopFilesDropped(
 }
 
 /**
+ * 枚举本机操作系统已安装的字体家族名（仅 Tauri 桌面端原生枚举，Web 端返回 `null`）。
+ *
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `Promise<string[] | null>`：去重排序后的本机字体族名列表
+ */
+export async function listDesktopSystemFonts(): Promise<string[] | null> {
+  if (!isTauriDesktop()) return null
+  try {
+    return await commands.desktopListSystemFonts()
+  } catch {
+    return null
+  }
+}
+
+/**
  * 将桌面端播控动作映射执行到前端播放器状态机（便于纯逻辑单元测试）。
  *
  * # 参数

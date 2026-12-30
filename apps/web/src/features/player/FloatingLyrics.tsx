@@ -18,6 +18,11 @@ import {
   resolveFloatingLyricPair,
   stepFloatingFontSize,
 } from './FloatingLyricsSurface'
+import {
+  buildLyricsFontStack,
+  ensureCustomLyricsFontLoaded,
+} from './lyricsFontLoader'
+import { usePlayerSkinStore } from './playerSkinStore'
 import { usePlayerStore } from './playerStore'
 import { useSongLyrics } from './useSongLyrics'
 
@@ -197,6 +202,8 @@ function paintLyricsToPipCanvas(
     synced: boolean
     activeRichLine: RichLyricLine | null
     liveTimeSeconds: number
+    lyricsFontStack: string
+    lyricsFontWeight: number
   },
 ): void {
   const ctx = canvas.getContext('2d')
@@ -228,8 +235,9 @@ function paintLyricsToPipCanvas(
 
   // 主行逐字柔滑扫色歌词
   const mainY = params.twoLine && params.secondary ? 104 : 118
-  const primaryFont =
-    '600 34px system-ui, -apple-system, "PingFang SC", sans-serif'
+  const primaryWeight = Math.min(700, params.lyricsFontWeight + 100)
+  const secondaryWeight = params.lyricsFontWeight === 600 ? 500 : 400
+  const primaryFont = `${primaryWeight} 34px ${params.lyricsFontStack}`
   ctx.font = primaryFont
 
   const rich = params.activeRichLine
@@ -279,7 +287,7 @@ function paintLyricsToPipCanvas(
   // 次行下一句预览
   if (params.twoLine && params.secondary) {
     ctx.textAlign = 'center'
-    ctx.font = '400 22px system-ui, -apple-system, "PingFang SC", sans-serif'
+    ctx.font = `${secondaryWeight} 22px ${params.lyricsFontStack}`
     ctx.fillStyle = 'rgba(255, 255, 255, 0.54)'
     ctx.fillText(params.secondary, w / 2, 162, w - 64)
   }
@@ -295,6 +303,12 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const stepPrev = usePlayerStore((s) => s.stepPrev)
   const stepNext = usePlayerStore((s) => s.stepNext)
+  const lyricsFontFamily = usePlayerSkinStore((s) => s.lyricsFontFamily)
+  const lyricsFontId = usePlayerSkinStore((s) => s.lyricsFontId)
+  const lyricsFontWeight = usePlayerSkinStore((s) => s.lyricsFontWeight)
+  const lyricsFontStack =
+    buildLyricsFontStack(lyricsFontFamily) ??
+    'system-ui, -apple-system, "PingFang SC", sans-serif'
 
   const [prefs, setPrefs] = useState<FloatingPrefs>(readInitialPrefs)
   const [size, setSize] = useState<{ width: number; height: number }>(
@@ -405,6 +419,19 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
       setPipWindow(null)
     }
   }, [open, pipWindow])
+
+  // 当使用服务端自定义字体时，同时向主文档与已弹出的 Document PiP 窗口注入 FontFace
+  useEffect(() => {
+    if (!open || lyricsFontId == null || !lyricsFontFamily) return
+    void ensureCustomLyricsFontLoaded(lyricsFontId, lyricsFontFamily, document)
+    if (pipWindow && !pipWindow.closed) {
+      void ensureCustomLyricsFontLoaded(
+        lyricsFontId,
+        lyricsFontFamily,
+        pipWindow.document,
+      )
+    }
+  }, [open, lyricsFontId, lyricsFontFamily, pipWindow])
 
   // 组件卸载时确保不留僵尸 PiP 窗口
   useEffect(() => {
@@ -527,6 +554,8 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
       synced: resolvedLyrics.synced,
       activeRichLine,
       liveTimeSeconds,
+      lyricsFontStack,
+      lyricsFontWeight,
     })
   }, [
     videoPipActive,
@@ -535,6 +564,8 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     prefs.twoLine,
     activeRichLine,
     liveTimeSeconds,
+    lyricsFontStack,
+    lyricsFontWeight,
   ])
 
   const closeVideoPip = useCallback(() => {
@@ -611,6 +642,8 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
           synced: resolvedLyrics.synced,
           activeRichLine,
           liveTimeSeconds,
+          lyricsFontStack,
+          lyricsFontWeight,
         })
 
         let video = pipVideoRef.current
@@ -651,6 +684,8 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     activeRichLine,
     liveTimeSeconds,
     fontSize: prefs.fontSize,
+    lyricsFontFamily,
+    lyricsFontWeight,
     twoLine: prefs.twoLine,
     locked: prefs.locked,
     canPopoutPip,

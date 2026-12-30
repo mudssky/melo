@@ -12,6 +12,7 @@ import {
   FloatingLyricsSurface,
   stepFloatingFontSize,
 } from './FloatingLyricsSurface'
+import { ensureCustomLyricsFontLoaded } from './lyricsFontLoader'
 
 /**
  * 独立透明穿透桌面悬浮歌词窗口入口（挂载于 `/?window=desktop-lyrics`）：
@@ -33,6 +34,9 @@ export function DesktopLyricsWindow() {
     secondary_line: '可在托盘菜单或主窗口锁定/解锁穿透',
     synced: false,
     is_playing: false,
+    lyrics_font_family: null,
+    lyrics_font_id: null,
+    lyrics_font_weight: null,
   })
   const [locked, setLocked] = useState(false)
   const [twoLine, setTwoLine] = useState(true)
@@ -65,6 +69,16 @@ export function DesktopLyricsWindow() {
     }
   }, [])
 
+  // 独立桌面歌词窗口收到自定义字体 ID 时，同步载入该窗口自身的 document.fonts
+  useEffect(() => {
+    if (payload.lyrics_font_id == null || !payload.lyrics_font_family) return
+    void ensureCustomLyricsFontLoaded(
+      payload.lyrics_font_id,
+      payload.lyrics_font_family,
+      document,
+    )
+  }, [payload.lyrics_font_id, payload.lyrics_font_family])
+
   return (
     <div
       data-tauri-drag-region={!locked ? true : undefined}
@@ -85,6 +99,8 @@ export function DesktopLyricsWindow() {
             synced: payload.synced,
           }}
           fontSize={fontSize}
+          lyricsFontFamily={payload.lyrics_font_family ?? null}
+          lyricsFontWeight={payload.lyrics_font_weight ?? 500}
           twoLine={twoLine}
           locked={locked}
           onPrev={() => void emitDesktopMediaAction('previous')}

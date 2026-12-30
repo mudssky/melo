@@ -548,3 +548,30 @@ pub fn desktop_emit_media_action(action: DesktopMediaAction, app: AppHandle) -> 
         .emit(&app)
         .map_err(|err| format!("emit media action failed: {err}"))
 }
+
+/// 枚举本机操作系统已安装的字体家族名称（纯 Rust `fontdb` 跨平台扫描，去重排序）。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `Result<Vec<String>, String>`：去重排序后的系统字体家族名列表
+#[tauri::command]
+pub async fn desktop_list_system_fonts() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        let mut families = std::collections::BTreeSet::new();
+        for face in db.faces() {
+            for (family_name, _lang) in &face.families {
+                let trimmed = family_name.trim();
+                if !trimmed.is_empty() && !trimmed.starts_with('.') {
+                    families.insert(trimmed.to_string());
+                }
+            }
+        }
+        families.into_iter().collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|err| format!("list system fonts join failed: {err}"))
+}

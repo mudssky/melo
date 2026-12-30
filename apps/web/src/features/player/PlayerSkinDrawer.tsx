@@ -14,6 +14,7 @@ import {
   MotionTabIndicator,
   RangeSlider,
 } from '../../components/MotionPrimitives'
+import { LyricsTypographySection } from './LyricsTypographySection'
 import {
   countSkinOverrides,
   DEFAULT_SPECTRUM_HEIGHT,
@@ -584,6 +585,11 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
   const skinConfigs = usePlayerSkinStore((s) => s.skinConfigs)
   const globalLyricsMotion = usePlayerSkinStore((s) => s.globalLyricsMotion)
   const globalLyricsBlur = usePlayerSkinStore((s) => s.globalLyricsBlur)
+  const globalLyricsFont = usePlayerSkinStore((s) => s.globalLyricsFont)
+  const globalLyricsFontWeight = usePlayerSkinStore(
+    (s) => s.globalLyricsFontWeight,
+  )
+  const globalLyricsFontSize = usePlayerSkinStore((s) => s.globalLyricsFontSize)
   const globalSpectrumStyle = usePlayerSkinStore((s) => s.globalSpectrumStyle)
   const globalSpectrumHeight = usePlayerSkinStore((s) => s.globalSpectrumHeight)
   const globalSpectrumIntensity = usePlayerSkinStore(
@@ -598,6 +604,9 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
   const resetSkinConfig = usePlayerSkinStore((s) => s.resetSkinConfig)
   const setLyricsMotion = usePlayerSkinStore((s) => s.setLyricsMotion)
   const setLyricsBlur = usePlayerSkinStore((s) => s.setLyricsBlur)
+  const setLyricsFont = usePlayerSkinStore((s) => s.setLyricsFont)
+  const setLyricsFontWeight = usePlayerSkinStore((s) => s.setLyricsFontWeight)
+  const setLyricsFontSize = usePlayerSkinStore((s) => s.setLyricsFontSize)
   const setSpectrumStyle = usePlayerSkinStore((s) => s.setSpectrumStyle)
   const setSpectrumHeight = usePlayerSkinStore((s) => s.setSpectrumHeight)
   const setSpectrumIntensity = usePlayerSkinStore((s) => s.setSpectrumIntensity)
@@ -1001,6 +1010,17 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
               </div>
             </div>
 
+            {/* 全局歌词字体、字重与基准字号 */}
+            <LyricsTypographySection
+              scopeLabel="全局"
+              font={globalLyricsFont}
+              fontWeight={globalLyricsFontWeight}
+              fontSize={globalLyricsFontSize}
+              onChangeFont={setLyricsFont}
+              onChangeWeight={setLyricsFontWeight}
+              onChangeSize={setLyricsFontSize}
+            />
+
             {/* 全局音频频谱 */}
             <div>
               <div
@@ -1231,7 +1251,7 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
                 />
                 <span>
                   「{editingSkin.name}
-                  」采用专属暗色舞台版式；下方仍可为它单独覆写歌词动效、模糊度与音频频谱。
+                  」采用专属暗色舞台版式；下方仍可为它单独覆写歌词动效、字体排版、模糊度与音频频谱。
                 </span>
               </div>
             )}
@@ -1400,6 +1420,52 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
                 </span>
               </div>
             </div>
+
+            {/* 单皮肤按需覆写区：歌词字体、字重与基准字号 */}
+            <LyricsTypographySection
+              scopeLabel={`${editingSkin.name} `}
+              font={editingConfig.lyricsFontOverride ?? globalLyricsFont}
+              fontWeight={
+                editingConfig.lyricsFontWeight ?? globalLyricsFontWeight
+              }
+              fontSize={editingConfig.lyricsFontSize ?? globalLyricsFontSize}
+              fontOverridden={editingConfig.lyricsFontOverride != null}
+              weightOverridden={editingConfig.lyricsFontWeight != null}
+              sizeOverridden={editingConfig.lyricsFontSize != null}
+              showInheritanceTag
+              globalFontFallback={globalLyricsFont}
+              allowManageLibrary={false}
+              onChangeFont={(nextFont) =>
+                updateSkinAppearance(editingSkinId, {
+                  lyricsFontOverride: nextFont,
+                })
+              }
+              onChangeWeight={(nextWeight) =>
+                updateSkinAppearance(editingSkinId, {
+                  lyricsFontWeight: nextWeight,
+                })
+              }
+              onChangeSize={(nextSize) =>
+                updateSkinAppearance(editingSkinId, {
+                  lyricsFontSize: nextSize,
+                })
+              }
+              onResetFont={() =>
+                updateSkinAppearance(editingSkinId, {
+                  lyricsFontOverride: null,
+                })
+              }
+              onResetWeight={() =>
+                updateSkinAppearance(editingSkinId, {
+                  lyricsFontWeight: null,
+                })
+              }
+              onResetSize={() =>
+                updateSkinAppearance(editingSkinId, {
+                  lyricsFontSize: null,
+                })
+              }
+            />
 
             {/* 单皮肤按需覆写区：音频频谱 */}
             <div>

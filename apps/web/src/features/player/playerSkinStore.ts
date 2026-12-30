@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { fetchUserPreference, saveUserPreference } from '../../api/client'
 
 /** 沉浸播放页内置皮肤 ID（后续支持平滑扩展新皮肤）。 */
 export type PlayerSkinId =
@@ -12,6 +13,43 @@ export type PlayerLyricsAlign = 'left' | 'center'
 
 /** 歌词高亮动效风格（逐字轻盈渐变 / 逐字微弹 / 柔光渐显 / 简约）。 */
 export type PlayerLyricsMotion = 'glow' | 'bounce' | 'fade' | 'simple'
+
+/** 歌词字重选项（400 轻盈 / 500 常规 / 600 醒目）。 */
+export type LyricsFontWeight = 400 | 500 | 600
+
+export interface LyricsFontWeightOption {
+  value: LyricsFontWeight
+  label: string
+}
+
+export const LYRICS_FONT_WEIGHT_OPTIONS: readonly LyricsFontWeightOption[] = [
+  { value: 400, label: '轻盈' },
+  { value: 500, label: '常规' },
+  { value: 600, label: '醒目' },
+] as const
+
+export const DEFAULT_LYRICS_FONT_WEIGHT: LyricsFontWeight = 500
+
+/** 沉浸播放页歌词基准字号约束（px，默认 17px 与既有基准一致）。 */
+export const LYRICS_FONT_SIZE_MIN = 14
+export const LYRICS_FONT_SIZE_MAX = 24
+export const DEFAULT_LYRICS_FONT_SIZE = 17
+
+/** 歌词专用字体选择（支持「跟随默认」「系统字体」「服务端 BlobStore 自定义字体」三种来源）。 */
+export interface LyricsFontSelection {
+  /** 生效 CSS 字体族名（`null` 表示跟随界面默认字体）。 */
+  family: string | null
+  /** 人类可读字体名称（如 `霞鹜文楷`，缺省回退 `family`）。 */
+  label: string | null
+  /** 若来自服务端 `BlobStore` 自定义字体，记录其 ID 供动态鉴权加载；系统字体为 `null`。 */
+  customFontId: number | null
+}
+
+export const DEFAULT_LYRICS_FONT: LyricsFontSelection = {
+  family: null,
+  label: null,
+  customFontId: null,
+}
 
 /** 实时音频频谱样式（对齐 5 档可视化）。 */
 export type SpectrumStyle = 'none' | 'bars' | 'wave' | 'fine-bars' | 'hills'
@@ -63,8 +101,7 @@ export const DEFAULT_SPECTRUM_OPACITY = 0.7
 /**
  * 跟随具体皮肤独立记忆的配置：
  * - `followAppTheme` / `bgTone` / `lyricsAlign`：单皮肤固有舞台外观；
- * - `lyricsMotion` / `lyricsBlur` / `spectrumStyle` / `spectrumHeight` / `spectrumIntensity` / `spectrumOpacity`：
- *   可选单皮肤覆写，为 `null` 或缺省时自动继承全局默认。
+ * - 其余字段均为可选单皮肤覆写，为 `null` 或缺省时自动继承全局默认。
  */
 export interface PerSkinAppearance {
   followAppTheme: boolean
@@ -74,6 +111,12 @@ export interface PerSkinAppearance {
   lyricsMotion?: PlayerLyricsMotion | null
   /** 覆写全局歌词模糊度（`0..=4` px，`null`/`undefined` 表示跟随全局）。 */
   lyricsBlur?: number | null
+  /** 覆写全局歌词专用字体（`null`/`undefined` 表示跟随全局；对象内 `family: null` 表示单皮肤显式回到默认字体）。 */
+  lyricsFontOverride?: LyricsFontSelection | null
+  /** 覆写全局歌词字重（`400`/`500`/`600`，`null`/`undefined` 表示跟随全局）。 */
+  lyricsFontWeight?: LyricsFontWeight | null
+  /** 覆写全局沉浸页歌词基准字号（`14..=24` px，`null`/`undefined` 表示跟随全局）。 */
+  lyricsFontSize?: number | null
   /** 覆写全局频谱样式（`null`/`undefined` 表示跟随全局）。 */
   spectrumStyle?: SpectrumStyle | null
   /** 覆写全局频谱高度（`'auto'` 或 `36..=280` px，`null`/`undefined` 表示跟随全局）。 */
@@ -88,7 +131,7 @@ export interface PlayerSkinPreset {
   id: PlayerSkinId
   name: string
   tagline: string
-  /** 是否开放背景浅深与版式定制（所有皮肤均可通过编辑入口覆写歌词动效、模糊度与频谱）。 */
+  /** 是否开放背景浅深与版式定制（所有皮肤均可通过编辑入口覆写歌词动效、字体、模糊度与频谱）。 */
   configurable: boolean
   /** 是否自带独立动效视觉（如旋转唱片、流动光斑、磁带卷轴）。 */
   animated: boolean
@@ -114,6 +157,9 @@ export const PLAYER_SKINS: readonly PlayerSkinPreset[] = [
       lyricsAlign: 'left',
       lyricsMotion: null,
       lyricsBlur: null,
+      lyricsFontOverride: null,
+      lyricsFontWeight: null,
+      lyricsFontSize: null,
       spectrumStyle: null,
     },
   },
@@ -131,6 +177,9 @@ export const PLAYER_SKINS: readonly PlayerSkinPreset[] = [
       lyricsAlign: 'left',
       lyricsMotion: null,
       lyricsBlur: null,
+      lyricsFontOverride: null,
+      lyricsFontWeight: null,
+      lyricsFontSize: null,
       spectrumStyle: null,
     },
   },
@@ -148,6 +197,9 @@ export const PLAYER_SKINS: readonly PlayerSkinPreset[] = [
       lyricsAlign: 'center',
       lyricsMotion: null,
       lyricsBlur: null,
+      lyricsFontOverride: null,
+      lyricsFontWeight: null,
+      lyricsFontSize: null,
       spectrumStyle: null,
     },
   },
@@ -165,6 +217,9 @@ export const PLAYER_SKINS: readonly PlayerSkinPreset[] = [
       lyricsAlign: 'left',
       lyricsMotion: null,
       lyricsBlur: null,
+      lyricsFontOverride: null,
+      lyricsFontWeight: null,
+      lyricsFontSize: null,
       spectrumStyle: null,
     },
   },
@@ -205,6 +260,13 @@ export function getLyricsMotionLabel(motion: PlayerLyricsMotion): string {
   )
 }
 
+export function getLyricsFontDisplayName(
+  font: LyricsFontSelection | null | undefined,
+): string {
+  if (!font?.family) return '跟随界面默认'
+  return font.label?.trim() || font.family
+}
+
 export interface SpectrumStyleOption {
   id: SpectrumStyle
   label: string
@@ -225,11 +287,14 @@ export function getSpectrumStyleLabel(style: SpectrumStyle): string {
   )
 }
 
-/** 统计单款皮肤相对于全局默认所启用的覆写项数量（歌词动效 / 模糊度 / 频谱样式与参数）。 */
+/** 统计单款皮肤相对于全局默认所启用的覆写项数量（歌词动效/模糊度/字体/字重/字号/频谱）。 */
 export function countSkinOverrides(config: PerSkinAppearance): number {
   let count = 0
   if (config.lyricsMotion != null) count += 1
   if (config.lyricsBlur != null) count += 1
+  if (config.lyricsFontOverride != null) count += 1
+  if (config.lyricsFontWeight != null) count += 1
+  if (config.lyricsFontSize != null) count += 1
   if (config.spectrumStyle != null) count += 1
   if (config.spectrumHeight != null) count += 1
   if (config.spectrumIntensity != null) count += 1
@@ -238,6 +303,7 @@ export function countSkinOverrides(config: PerSkinAppearance): number {
 }
 
 const STORAGE_KEY = 'melo.v2.playerSkin'
+const SERVER_PREF_NAMESPACE = 'player_skin'
 
 export type SkinAppearanceMap = Record<PlayerSkinId, PerSkinAppearance>
 
@@ -245,13 +311,16 @@ export type SkinAppearanceMap = Record<PlayerSkinId, PerSkinAppearance>
  * 持久化数据结构：
  * - `global*`：跨全部皮肤共享的全局默认表现；
  * - `skinConfigs`：按皮肤独立记忆的固有外观与可选单皮肤覆写；
- * - 其余扁平字段为当前激活皮肤解析后的最终生效值（单皮肤覆写优先，缺省继承全局默认），供 `ImmersivePlayer` 直接订阅。
+ * - 其余扁平字段为当前激活皮肤解析后的最终生效值（单皮肤覆写优先，缺省继承全局默认），供 `ImmersivePlayer` 等组件直接订阅。
  */
 export interface PersistedPlayerSkin {
   skinId: PlayerSkinId
   skinConfigs: SkinAppearanceMap
   globalLyricsMotion: PlayerLyricsMotion
   globalLyricsBlur: number
+  globalLyricsFont: LyricsFontSelection
+  globalLyricsFontWeight: LyricsFontWeight
+  globalLyricsFontSize: number
   globalSpectrumStyle: SpectrumStyle
   globalSpectrumHeight: SpectrumHeightSetting
   globalSpectrumIntensity: number
@@ -261,6 +330,11 @@ export interface PersistedPlayerSkin {
   lyricsAlign: PlayerLyricsAlign
   lyricsMotion: PlayerLyricsMotion
   lyricsBlur: number
+  lyricsFontFamily: string | null
+  lyricsFontLabel: string | null
+  lyricsFontId: number | null
+  lyricsFontWeight: LyricsFontWeight
+  lyricsFontSize: number
   spectrumStyle: SpectrumStyle
   spectrumHeight: SpectrumHeightSetting
   spectrumIntensity: number
@@ -273,12 +347,23 @@ function isLyricsMotion(val: unknown): val is PlayerLyricsMotion {
   )
 }
 
+function isLyricsFontWeight(val: unknown): val is LyricsFontWeight {
+  return val === 400 || val === 500 || val === 600
+}
+
 function isSpectrumStyle(val: unknown): val is SpectrumStyle {
   return SPECTRUM_STYLE_OPTIONS.some((s) => s.id === val)
 }
 
 function clampBlur(val: number): number {
   return Math.max(0, Math.min(4, Math.round(val * 10) / 10))
+}
+
+function clampLyricsFontSize(val: number): number {
+  return Math.max(
+    LYRICS_FONT_SIZE_MIN,
+    Math.min(LYRICS_FONT_SIZE_MAX, Math.round(val)),
+  )
 }
 
 function clampSpectrumHeight(val: number): number {
@@ -308,6 +393,27 @@ function clampSpectrumOpacity(val: number): number {
     SPECTRUM_OPACITY_MIN,
     Math.min(SPECTRUM_OPACITY_MAX, Math.round(val * 100) / 100),
   )
+}
+
+function sanitizeFontSelection(raw: unknown): LyricsFontSelection | null {
+  if (!raw || typeof raw !== 'object') return null
+  const candidate = raw as Partial<LyricsFontSelection>
+  const family =
+    typeof candidate.family === 'string' && candidate.family.trim().length > 0
+      ? candidate.family.trim().slice(0, 120)
+      : null
+  const label =
+    family && typeof candidate.label === 'string' && candidate.label.trim()
+      ? candidate.label.trim().slice(0, 80)
+      : family
+  const customFontId =
+    family &&
+    typeof candidate.customFontId === 'number' &&
+    Number.isInteger(candidate.customFontId) &&
+    candidate.customFontId > 0
+      ? candidate.customFontId
+      : null
+  return { family, label, customFontId }
 }
 
 export function buildDefaultSkinConfigs(): SkinAppearanceMap {
@@ -347,6 +453,18 @@ function sanitizeAppearance(
       typeof raw?.lyricsBlur === 'number' && Number.isFinite(raw.lyricsBlur)
         ? clampBlur(raw.lyricsBlur)
         : null,
+    lyricsFontOverride:
+      raw?.lyricsFontOverride !== undefined
+        ? sanitizeFontSelection(raw.lyricsFontOverride)
+        : null,
+    lyricsFontWeight: isLyricsFontWeight(raw?.lyricsFontWeight)
+      ? raw.lyricsFontWeight
+      : null,
+    lyricsFontSize:
+      typeof raw?.lyricsFontSize === 'number' &&
+      Number.isFinite(raw.lyricsFontSize)
+        ? clampLyricsFontSize(raw.lyricsFontSize)
+        : null,
     spectrumStyle: isSpectrumStyle(raw?.spectrumStyle)
       ? raw.spectrumStyle
       : null,
@@ -369,6 +487,9 @@ function projectState(base: {
   skinConfigs: SkinAppearanceMap
   globalLyricsMotion: PlayerLyricsMotion
   globalLyricsBlur: number
+  globalLyricsFont: LyricsFontSelection
+  globalLyricsFontWeight: LyricsFontWeight
+  globalLyricsFontSize: number
   globalSpectrumStyle: SpectrumStyle
   globalSpectrumHeight: SpectrumHeightSetting
   globalSpectrumIntensity: number
@@ -377,11 +498,15 @@ function projectState(base: {
   const active =
     base.skinConfigs[base.skinId] ??
     getPlayerSkinPreset(base.skinId).defaultAppearance
+  const resolvedFont = active.lyricsFontOverride ?? base.globalLyricsFont
   return {
     skinId: base.skinId,
     skinConfigs: base.skinConfigs,
     globalLyricsMotion: base.globalLyricsMotion,
     globalLyricsBlur: base.globalLyricsBlur,
+    globalLyricsFont: base.globalLyricsFont,
+    globalLyricsFontWeight: base.globalLyricsFontWeight,
+    globalLyricsFontSize: base.globalLyricsFontSize,
     globalSpectrumStyle: base.globalSpectrumStyle,
     globalSpectrumHeight: base.globalSpectrumHeight,
     globalSpectrumIntensity: base.globalSpectrumIntensity,
@@ -391,6 +516,11 @@ function projectState(base: {
     lyricsAlign: active.lyricsAlign,
     lyricsMotion: active.lyricsMotion ?? base.globalLyricsMotion,
     lyricsBlur: active.lyricsBlur ?? base.globalLyricsBlur,
+    lyricsFontFamily: resolvedFont.family,
+    lyricsFontLabel: resolvedFont.label,
+    lyricsFontId: resolvedFont.customFontId,
+    lyricsFontWeight: active.lyricsFontWeight ?? base.globalLyricsFontWeight,
+    lyricsFontSize: active.lyricsFontSize ?? base.globalLyricsFontSize,
     spectrumStyle: active.spectrumStyle ?? base.globalSpectrumStyle,
     spectrumHeight: active.spectrumHeight ?? base.globalSpectrumHeight,
     spectrumIntensity: active.spectrumIntensity ?? base.globalSpectrumIntensity,
@@ -398,12 +528,15 @@ function projectState(base: {
   }
 }
 
-function buildDefaultState(): PersistedPlayerSkin {
+export function buildDefaultPlayerSkinState(): PersistedPlayerSkin {
   return projectState({
     skinId: 'classic-vinyl',
     skinConfigs: buildDefaultSkinConfigs(),
     globalLyricsMotion: 'glow',
     globalLyricsBlur: 0.6,
+    globalLyricsFont: { ...DEFAULT_LYRICS_FONT },
+    globalLyricsFontWeight: DEFAULT_LYRICS_FONT_WEIGHT,
+    globalLyricsFontSize: DEFAULT_LYRICS_FONT_SIZE,
     globalSpectrumStyle: 'hills',
     globalSpectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
     globalSpectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
@@ -411,73 +544,109 @@ function buildDefaultState(): PersistedPlayerSkin {
   })
 }
 
+/**
+ * 将来自 `localStorage` 或服务端 `/api/user/preferences/player_skin` 的原始 JSON 对象安全规整为合法状态快照。
+ *
+ * # 参数
+ * - `parsed`：原始部分配置对象
+ *
+ * # 返回值
+ * - `PersistedPlayerSkin`：完整且经过钳位校验的皮肤状态
+ */
+export function parsePersistedPlayerSkin(
+  parsed: Partial<PersistedPlayerSkin> | null | undefined,
+): PersistedPlayerSkin {
+  const defaults = buildDefaultPlayerSkinState()
+  if (!parsed || typeof parsed !== 'object') return defaults
+
+  const skinOk = PLAYER_SKINS.some((s) => s.id === parsed.skinId)
+  const skinId: PlayerSkinId =
+    skinOk && parsed.skinId ? parsed.skinId : defaults.skinId
+
+  const skinConfigs = buildDefaultSkinConfigs()
+  if (parsed.skinConfigs && typeof parsed.skinConfigs === 'object') {
+    for (const preset of PLAYER_SKINS) {
+      skinConfigs[preset.id] = sanitizeAppearance(
+        parsed.skinConfigs[preset.id],
+        preset.defaultAppearance,
+      )
+    }
+  } else {
+    // 兼容旧版扁平快照：将历史背景/版式迁移到当前激活的可定制皮肤
+    skinConfigs[skinId] = sanitizeAppearance(
+      {
+        followAppTheme: parsed.followAppTheme,
+        bgTone: parsed.bgTone,
+        lyricsAlign: parsed.lyricsAlign,
+      },
+      skinConfigs[skinId],
+    )
+  }
+
+  const rawGlobalMotion = parsed.globalLyricsMotion ?? parsed.lyricsMotion
+  const rawGlobalBlur = parsed.globalLyricsBlur ?? parsed.lyricsBlur
+  const rawGlobalFont =
+    sanitizeFontSelection(parsed.globalLyricsFont) ??
+    (parsed.lyricsFontFamily
+      ? sanitizeFontSelection({
+          family: parsed.lyricsFontFamily,
+          label: parsed.lyricsFontLabel,
+          customFontId: parsed.lyricsFontId,
+        })
+      : null)
+  const rawGlobalWeight =
+    parsed.globalLyricsFontWeight ?? parsed.lyricsFontWeight
+  const rawGlobalSize = parsed.globalLyricsFontSize ?? parsed.lyricsFontSize
+  const rawGlobalSpectrum = parsed.globalSpectrumStyle ?? parsed.spectrumStyle
+  const rawGlobalHeight = parsed.globalSpectrumHeight ?? parsed.spectrumHeight
+  const rawGlobalIntensity =
+    parsed.globalSpectrumIntensity ?? parsed.spectrumIntensity
+  const rawGlobalOpacity =
+    parsed.globalSpectrumOpacity ?? parsed.spectrumOpacity
+
+  return projectState({
+    skinId,
+    skinConfigs,
+    globalLyricsMotion: isLyricsMotion(rawGlobalMotion)
+      ? rawGlobalMotion
+      : defaults.globalLyricsMotion,
+    globalLyricsBlur:
+      typeof rawGlobalBlur === 'number' && Number.isFinite(rawGlobalBlur)
+        ? clampBlur(rawGlobalBlur)
+        : defaults.globalLyricsBlur,
+    globalLyricsFont: rawGlobalFont ?? defaults.globalLyricsFont,
+    globalLyricsFontWeight: isLyricsFontWeight(rawGlobalWeight)
+      ? rawGlobalWeight
+      : defaults.globalLyricsFontWeight,
+    globalLyricsFontSize:
+      typeof rawGlobalSize === 'number' && Number.isFinite(rawGlobalSize)
+        ? clampLyricsFontSize(rawGlobalSize)
+        : defaults.globalLyricsFontSize,
+    globalSpectrumStyle: isSpectrumStyle(rawGlobalSpectrum)
+      ? rawGlobalSpectrum
+      : defaults.globalSpectrumStyle,
+    globalSpectrumHeight:
+      sanitizeSpectrumHeight(rawGlobalHeight) ?? defaults.globalSpectrumHeight,
+    globalSpectrumIntensity:
+      typeof rawGlobalIntensity === 'number' &&
+      Number.isFinite(rawGlobalIntensity)
+        ? clampSpectrumIntensity(rawGlobalIntensity)
+        : defaults.globalSpectrumIntensity,
+    globalSpectrumOpacity:
+      typeof rawGlobalOpacity === 'number' && Number.isFinite(rawGlobalOpacity)
+        ? clampSpectrumOpacity(rawGlobalOpacity)
+        : defaults.globalSpectrumOpacity,
+  })
+}
+
 function loadPersisted(): PersistedPlayerSkin {
-  const defaults = buildDefaultState()
+  const defaults = buildDefaultPlayerSkinState()
   if (typeof window === 'undefined') return defaults
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return defaults
     const parsed = JSON.parse(raw) as Partial<PersistedPlayerSkin>
-    const skinOk = PLAYER_SKINS.some((s) => s.id === parsed.skinId)
-    const skinId: PlayerSkinId =
-      skinOk && parsed.skinId ? parsed.skinId : defaults.skinId
-
-    const skinConfigs = buildDefaultSkinConfigs()
-    if (parsed.skinConfigs && typeof parsed.skinConfigs === 'object') {
-      for (const preset of PLAYER_SKINS) {
-        skinConfigs[preset.id] = sanitizeAppearance(
-          parsed.skinConfigs[preset.id],
-          preset.defaultAppearance,
-        )
-      }
-    } else {
-      // 兼容旧版扁平快照：将历史背景/版式迁移到当前激活的可定制皮肤
-      skinConfigs[skinId] = sanitizeAppearance(
-        {
-          followAppTheme: parsed.followAppTheme,
-          bgTone: parsed.bgTone,
-          lyricsAlign: parsed.lyricsAlign,
-        },
-        skinConfigs[skinId],
-      )
-    }
-
-    const rawGlobalMotion = parsed.globalLyricsMotion ?? parsed.lyricsMotion
-    const rawGlobalBlur = parsed.globalLyricsBlur ?? parsed.lyricsBlur
-    const rawGlobalSpectrum = parsed.globalSpectrumStyle ?? parsed.spectrumStyle
-    const rawGlobalHeight = parsed.globalSpectrumHeight ?? parsed.spectrumHeight
-    const rawGlobalIntensity =
-      parsed.globalSpectrumIntensity ?? parsed.spectrumIntensity
-    const rawGlobalOpacity =
-      parsed.globalSpectrumOpacity ?? parsed.spectrumOpacity
-
-    return projectState({
-      skinId,
-      skinConfigs,
-      globalLyricsMotion: isLyricsMotion(rawGlobalMotion)
-        ? rawGlobalMotion
-        : defaults.globalLyricsMotion,
-      globalLyricsBlur:
-        typeof rawGlobalBlur === 'number' && Number.isFinite(rawGlobalBlur)
-          ? clampBlur(rawGlobalBlur)
-          : defaults.globalLyricsBlur,
-      globalSpectrumStyle: isSpectrumStyle(rawGlobalSpectrum)
-        ? rawGlobalSpectrum
-        : defaults.globalSpectrumStyle,
-      globalSpectrumHeight:
-        sanitizeSpectrumHeight(rawGlobalHeight) ??
-        defaults.globalSpectrumHeight,
-      globalSpectrumIntensity:
-        typeof rawGlobalIntensity === 'number' &&
-        Number.isFinite(rawGlobalIntensity)
-          ? clampSpectrumIntensity(rawGlobalIntensity)
-          : defaults.globalSpectrumIntensity,
-      globalSpectrumOpacity:
-        typeof rawGlobalOpacity === 'number' &&
-        Number.isFinite(rawGlobalOpacity)
-          ? clampSpectrumOpacity(rawGlobalOpacity)
-          : defaults.globalSpectrumOpacity,
-    })
+    return parsePersistedPlayerSkin(parsed)
   } catch {
     return defaults
   }
@@ -490,6 +659,25 @@ function savePersisted(next: PersistedPlayerSkin): void {
   } catch {
     // 忽略受限存储
   }
+}
+
+let serverSyncEnabled = false
+let serverSyncTimer: number | null = null
+
+function scheduleServerPush(next: PersistedPlayerSkin): void {
+  if (!serverSyncEnabled || typeof window === 'undefined') return
+  if (serverSyncTimer != null) {
+    window.clearTimeout(serverSyncTimer)
+  }
+  serverSyncTimer = window.setTimeout(() => {
+    serverSyncTimer = null
+    void saveUserPreference(
+      SERVER_PREF_NAMESPACE,
+      next as unknown as Record<string, unknown>,
+    ).catch(() => {
+      // 离线或服务端未就绪时保留 localStorage 本地副本，不打断用户交互
+    })
+  }, 450)
 }
 
 interface PlayerSkinStoreState extends PersistedPlayerSkin {
@@ -506,24 +694,37 @@ interface PlayerSkinStoreState extends PersistedPlayerSkin {
   setLyricsMotion: (motion: PlayerLyricsMotion) => void
   /** 设置全局默认歌词模糊度（所有未单独覆写的皮肤同步生效）。 */
   setLyricsBlur: (blur: number) => void
+  /** 设置全局默认歌词专用字体（系统字体 / 服务端自定义字体 / 跟随界面默认）。 */
+  setLyricsFont: (font: LyricsFontSelection) => void
+  /** 设置全局默认歌词字重（`400` / `500` / `600`）。 */
+  setLyricsFontWeight: (weight: LyricsFontWeight) => void
+  /** 设置全局默认沉浸页歌词基准字号（`14..=24` px）。 */
+  setLyricsFontSize: (size: number) => void
+  /** 删除某款自定义字体后，清理全局与各皮肤中对该字体 ID 的失效引用。 */
+  clearCustomFontReference: (fontId: number) => void
   /** 设置全局默认频谱样式（所有未单独覆写的皮肤同步生效）。 */
   setSpectrumStyle: (style: SpectrumStyle) => void
   /** 设置全局默认频谱高度（`'auto'` 自适应或 `36..=280` px）。 */
   setSpectrumHeight: (height: SpectrumHeightSetting) => void
-  /** 设置全局默认频谱跳动幅度（`0.3..=1.4`）。 */
+  /** 设置全局默认频谱跳动幅度（`0.3..=1.6`）。 */
   setSpectrumIntensity: (intensity: number) => void
   /** 设置全局默认频谱透明度（`0.2..=1.0`）。 */
   setSpectrumOpacity: (opacity: number) => void
   /** 将全局频谱高度、幅度与透明度恢复为默认克制值。 */
   resetGlobalSpectrumTuning: () => void
+  /** 从服务端拉取并同步 `player_skin` 跨端偏好；若服务端尚未保存则将本地偏好上行同步一次。 */
+  syncFromServer: () => Promise<void>
 }
 
 const initial = loadPersisted()
 
 export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
-  const commit = (next: PersistedPlayerSkin) => {
+  const commit = (next: PersistedPlayerSkin, pushToServer = true) => {
     set(next)
     savePersisted(next)
+    if (pushToServer) {
+      scheduleServerPush(next)
+    }
   }
 
   const projectFromCurrent = (
@@ -532,6 +733,9 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       skinConfigs: SkinAppearanceMap
       globalLyricsMotion: PlayerLyricsMotion
       globalLyricsBlur: number
+      globalLyricsFont: LyricsFontSelection
+      globalLyricsFontWeight: LyricsFontWeight
+      globalLyricsFontSize: number
       globalSpectrumStyle: SpectrumStyle
       globalSpectrumHeight: SpectrumHeightSetting
       globalSpectrumIntensity: number
@@ -546,6 +750,11 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
         globalLyricsMotion:
           overrides.globalLyricsMotion ?? curr.globalLyricsMotion,
         globalLyricsBlur: overrides.globalLyricsBlur ?? curr.globalLyricsBlur,
+        globalLyricsFont: overrides.globalLyricsFont ?? curr.globalLyricsFont,
+        globalLyricsFontWeight:
+          overrides.globalLyricsFontWeight ?? curr.globalLyricsFontWeight,
+        globalLyricsFontSize:
+          overrides.globalLyricsFontSize ?? curr.globalLyricsFontSize,
         globalSpectrumStyle:
           overrides.globalSpectrumStyle ?? curr.globalSpectrumStyle,
         globalSpectrumHeight:
@@ -577,6 +786,24 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
           ? clampBlur(partial.lyricsBlur)
           : null
         : (base.lyricsBlur ?? null)
+    const nextLyricsFontOverride =
+      'lyricsFontOverride' in partial
+        ? partial.lyricsFontOverride != null
+          ? sanitizeFontSelection(partial.lyricsFontOverride)
+          : null
+        : (base.lyricsFontOverride ?? null)
+    const nextLyricsFontWeight =
+      'lyricsFontWeight' in partial
+        ? isLyricsFontWeight(partial.lyricsFontWeight)
+          ? partial.lyricsFontWeight
+          : null
+        : (base.lyricsFontWeight ?? null)
+    const nextLyricsFontSize =
+      'lyricsFontSize' in partial
+        ? partial.lyricsFontSize != null
+          ? clampLyricsFontSize(partial.lyricsFontSize)
+          : null
+        : (base.lyricsFontSize ?? null)
     const nextSpectrumStyle =
       'spectrumStyle' in partial
         ? (partial.spectrumStyle ?? null)
@@ -606,6 +833,9 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       lyricsAlign: partial.lyricsAlign ?? base.lyricsAlign,
       lyricsMotion: nextLyricsMotion,
       lyricsBlur: nextLyricsBlur,
+      lyricsFontOverride: nextLyricsFontOverride,
+      lyricsFontWeight: nextLyricsFontWeight,
+      lyricsFontSize: nextLyricsFontSize,
       spectrumStyle: nextSpectrumStyle,
       spectrumHeight: nextSpectrumHeight,
       spectrumIntensity: nextSpectrumIntensity,
@@ -632,6 +862,9 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       const preset = getPlayerSkinPreset(targetSkinId)
       updateAppearanceFor(targetSkinId, {
         ...preset.defaultAppearance,
+        lyricsFontOverride: null,
+        lyricsFontWeight: null,
+        lyricsFontSize: null,
         spectrumHeight: null,
         spectrumIntensity: null,
         spectrumOpacity: null,
@@ -641,6 +874,48 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       projectFromCurrent({ globalLyricsMotion }),
     setLyricsBlur: (blur) =>
       projectFromCurrent({ globalLyricsBlur: clampBlur(blur) }),
+    setLyricsFont: (font) =>
+      projectFromCurrent({
+        globalLyricsFont: sanitizeFontSelection(font) ?? {
+          ...DEFAULT_LYRICS_FONT,
+        },
+      }),
+    setLyricsFontWeight: (weight) =>
+      projectFromCurrent({
+        globalLyricsFontWeight: isLyricsFontWeight(weight)
+          ? weight
+          : DEFAULT_LYRICS_FONT_WEIGHT,
+      }),
+    setLyricsFontSize: (size) =>
+      projectFromCurrent({
+        globalLyricsFontSize: clampLyricsFontSize(size),
+      }),
+    clearCustomFontReference: (fontId) => {
+      const curr = get()
+      let changed = false
+      let nextGlobalFont = curr.globalLyricsFont
+      if (curr.globalLyricsFont.customFontId === fontId) {
+        changed = true
+        nextGlobalFont = { ...DEFAULT_LYRICS_FONT }
+      }
+      const nextSkinConfigs: SkinAppearanceMap = { ...curr.skinConfigs }
+      for (const preset of PLAYER_SKINS) {
+        const cfg = nextSkinConfigs[preset.id]
+        if (cfg?.lyricsFontOverride?.customFontId === fontId) {
+          changed = true
+          nextSkinConfigs[preset.id] = {
+            ...cfg,
+            lyricsFontOverride: null,
+          }
+        }
+      }
+      if (changed) {
+        projectFromCurrent({
+          globalLyricsFont: nextGlobalFont,
+          skinConfigs: nextSkinConfigs,
+        })
+      }
+    },
     setSpectrumStyle: (globalSpectrumStyle) =>
       projectFromCurrent({ globalSpectrumStyle }),
     setSpectrumHeight: (height) =>
@@ -662,5 +937,39 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
         globalSpectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
         globalSpectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
       }),
+    syncFromServer: async () => {
+      serverSyncEnabled = true
+      try {
+        const remote = await fetchUserPreference(SERVER_PREF_NAMESPACE)
+        if (remote) {
+          const merged = parsePersistedPlayerSkin(
+            remote as Partial<PersistedPlayerSkin>,
+          )
+          commit(merged, false)
+        } else {
+          // 服务端尚无快照时，将当前本地外观偏好作为初始基线上行持久化一次
+          const curr = get()
+          const snapshot = projectState({
+            skinId: curr.skinId,
+            skinConfigs: curr.skinConfigs,
+            globalLyricsMotion: curr.globalLyricsMotion,
+            globalLyricsBlur: curr.globalLyricsBlur,
+            globalLyricsFont: curr.globalLyricsFont,
+            globalLyricsFontWeight: curr.globalLyricsFontWeight,
+            globalLyricsFontSize: curr.globalLyricsFontSize,
+            globalSpectrumStyle: curr.globalSpectrumStyle,
+            globalSpectrumHeight: curr.globalSpectrumHeight,
+            globalSpectrumIntensity: curr.globalSpectrumIntensity,
+            globalSpectrumOpacity: curr.globalSpectrumOpacity,
+          })
+          await saveUserPreference(
+            SERVER_PREF_NAMESPACE,
+            snapshot as unknown as Record<string, unknown>,
+          ).catch(() => {})
+        }
+      } catch {
+        // 离线或尚未鉴权时保持本地缓存
+      }
+    },
   }
 })

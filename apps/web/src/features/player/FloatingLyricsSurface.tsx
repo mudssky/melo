@@ -19,6 +19,7 @@ import {
   type TimedLyricLine,
 } from '../../lib/lyrics'
 import { AnimatedLyricLine } from './AnimatedLyricLine'
+import { buildLyricsFontStack } from './lyricsFontLoader'
 
 /** 悬浮歌词字号档位。 */
 export type FloatingLyricsFontSize = 'sm' | 'md' | 'lg'
@@ -174,6 +175,10 @@ export interface FloatingLyricsSurfaceProps {
   liveTimeSeconds?: number
   /** 字号档位。 */
   fontSize: FloatingLyricsFontSize
+  /** 歌词专用字体族（`null`/`undefined` 表示跟随界面默认字体）。 */
+  lyricsFontFamily?: string | null
+  /** 歌词专用字重（`400` / `500` / `600`，缺省采用常规 500）。 */
+  lyricsFontWeight?: number
   /** 是否双行展示（关闭则为极简单行）。 */
   twoLine: boolean
   /** 是否锁定位置（桌面端可映射为鼠标穿透）。 */
@@ -213,6 +218,8 @@ export function FloatingLyricsSurface({
   activeRichLine,
   liveTimeSeconds = 0,
   fontSize,
+  lyricsFontFamily = null,
+  lyricsFontWeight = 500,
   twoLine,
   locked,
   hostMode = 'inline',
@@ -243,6 +250,9 @@ export function FloatingLyricsSurface({
 
   const isPip = hostMode === 'pip'
   const isDesktop = hostMode === 'desktop'
+  const lyricsFontStack = buildLyricsFontStack(lyricsFontFamily)
+  const primaryWeight = Math.min(700, lyricsFontWeight + 100)
+  const secondaryWeight = lyricsFontWeight === 600 ? 500 : 400
 
   return (
     <div
@@ -413,10 +423,15 @@ export function FloatingLyricsSurface({
       </div>
 
       {/* 主/副歌词文本区 */}
-      <div className="flex flex-col items-center justify-center gap-1 py-0.5 text-center">
+      <div
+        data-lyrics-font-family={lyricsFontFamily ?? 'default'}
+        className="flex flex-col items-center justify-center gap-1 py-0.5 text-center"
+      >
         <div
-          className={`w-full truncate font-semibold tracking-wide transition-all duration-200 ${primarySizeClass}`}
+          className={`w-full truncate tracking-wide transition-all duration-200 ${primarySizeClass}`}
           style={{
+            fontFamily: lyricsFontStack,
+            fontWeight: primaryWeight,
             color: lyrics.synced ? '#fff4d6' : '#f1f3f5',
             textShadow: '0 2px 10px rgba(0, 0, 0, 0.55)',
           }}
@@ -438,8 +453,10 @@ export function FloatingLyricsSurface({
         </div>
         {twoLine && lyrics.secondary && (
           <div
-            className={`w-full truncate font-normal transition-all duration-200 ${secondarySizeClass}`}
+            className={`w-full truncate transition-all duration-200 ${secondarySizeClass}`}
             style={{
+              fontFamily: lyricsFontStack,
+              fontWeight: secondaryWeight,
               color: 'rgba(255, 255, 255, 0.62)',
               textShadow: '0 1px 6px rgba(0, 0, 0, 0.45)',
             }}

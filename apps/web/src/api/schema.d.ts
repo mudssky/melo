@@ -247,6 +247,116 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/fonts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出所有已入库的自定义字体及可按需拉取的精选免费开源字体目录。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<CustomFontListResponse>>, ApiError>`：已入库字体与开源目录
+         */
+        get: operations["fonts_list"];
+        put?: never;
+        /**
+         * 上传个人歌词字体（支持 `.woff2` / `.ttf` / `.otf`，严格魔数校验，最大 32 MiB，内容寻址存入 `BlobStore`）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `query`：可选显示名与文件名
+         *     - `bytes`：字体原始字节流
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<CustomFontRecord>>, ApiError>`：已保存的自定义字体记录
+         */
+        post: operations["fonts_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fonts/catalog/{key}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 从内置白名单精选开源目录按需拉取字体并存入本地 `BlobStore`。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `key`：开源目录键（如 `lxgw-wenkai` / `noto-serif-sc` / `smiley-sans`）
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<CustomFontRecord>>, ApiError>`：入库后的字体记录
+         */
+        post: operations["fonts_install_catalog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fonts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 删除指定自定义字体（底层无引用 Blob 将由孤儿 GC 安全回收）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `id`：自定义字体 ID
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<DeleteCustomFontResponse>>, ApiError>`：删除结果
+         */
+        delete: operations["fonts_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/fonts/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取已入库自定义字体的原始字节（不可变强缓存 + `ETag` / `304` 协商）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `id`：自定义字体 ID
+         *     - `headers`：请求头（读取 `If-None-Match`）
+         *
+         *     # 返回值
+         *     - `Result<Response, ApiError>`：字体二进制流或 `304 Not Modified`
+         */
+        get: operations["fonts_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/albums": {
         parameters: {
             query?: never;
@@ -3346,6 +3456,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/user/preferences/{namespace}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取指定命名空间的通用跨端用户偏好（如 `player_skin`）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `namespace`：偏好命名空间
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<UserPreferenceResponse>>, ApiError>`：偏好查询结果
+         */
+        get: operations["user_preferences_get"];
+        /**
+         * 保存或更新指定命名空间的通用跨端用户偏好 JSON。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `namespace`：偏好命名空间
+         *     - `req`：偏好 JSON 对象载荷
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<UserPreferenceRecord>>, ApiError>`：保存后的偏好记录
+         */
+        put: operations["user_preferences_upsert"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/user/view-preferences": {
         parameters: {
             query?: never;
@@ -4093,6 +4238,78 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_CustomFontListResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description `GET /api/fonts` 返回体：已入库字体列表 + 精选开源字体目录。 */
+            data?: {
+                /** @description 可按需拉取的精选免费商用开源字体目录。 */
+                catalog: components["schemas"]["CatalogFontItem"][];
+                /** @description 已上传或已拉取的自定义字体列表。 */
+                fonts: components["schemas"]["CustomFontRecord"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_CustomFontRecord: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 已入库的自定义字体元数据记录。 */
+            data?: {
+                /** @description 内容寻址 SHA-256 摘要（同时作为强 `ETag`）。 */
+                blob_sha256: string;
+                /** @description 若来自精选开源目录，对应稳定目录键。 */
+                catalog_key?: string | null;
+                /** @description 创建时间（RFC3339）。 */
+                created_at: string;
+                /** @description 动态注册到 `FontFace` 时使用的稳定字体族名。 */
+                family: string;
+                /** @description 字体文件格式（`woff2` / `ttf` / `otf`）。 */
+                format: string;
+                /**
+                 * Format: int64
+                 * @description 自增 ID。
+                 */
+                id: number;
+                /** @description 用户可读字体名称（如 `霞鹜文楷`）。 */
+                name: string;
+                /**
+                 * Format: int64
+                 * @description 文件字节大小。
+                 */
+                size_bytes: number;
+                /** @description 来源类别（`upload` / `catalog`）。 */
+                source: string;
+                /** @description 更新时间（RFC3339）。 */
+                updated_at: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_DaemonStatusResponse: {
             /**
              * Format: int32
@@ -4118,6 +4335,34 @@ export interface components {
                 started_at: string;
                 /** @description 当前 Melo 版本。 */
                 version: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_DeleteCustomFontResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 删除自定义字体响应体。 */
+            data?: {
+                /** @description 是否实际删除成功。 */
+                deleted: boolean;
+                /**
+                 * Format: int64
+                 * @description 已删除的字体 ID。
+                 */
+                id: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -7006,6 +7251,57 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_UserPreferenceRecord: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 通用跨端用户偏好记录（按命名空间存储 JSON）。 */
+            data?: {
+                /** @description 偏好命名空间（如 `player_skin`）。 */
+                namespace: string;
+                /** @description 结构化偏好 JSON 载荷。 */
+                payload: unknown;
+                /** @description 最近更新时间（RFC3339）。 */
+                updated_at: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_UserPreferenceResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 查询通用跨端用户偏好响应体（未配置时返回 `found: false`，避免控制台 404 噪音）。 */
+            data?: {
+                /** @description 该命名空间是否已持久化偏好。 */
+                found: boolean;
+                preference?: components["schemas"]["UserPreferenceRecord"] | null;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_Value: {
             /**
              * Format: int32
@@ -7725,6 +8021,26 @@ export interface components {
             /** @description 是否成功向运行中的任务发出取消信号。 */
             cancelled: boolean;
         };
+        /** @description 精选免费商用开源字体目录条目（安装包不内嵌大体积字体，按需一键拉取并存入本地 `BlobStore`）。 */
+        CatalogFontItem: {
+            /** @description 预计下载体积说明。 */
+            approx_size: string;
+            /** @description 风格简介与适用曲风。 */
+            description: string;
+            /** @description 是否已拉取并存入本机 `BlobStore`。 */
+            installed: boolean;
+            /**
+             * Format: int64
+             * @description 已安装时对应的自定义字体 ID。
+             */
+            installed_font_id?: number | null;
+            /** @description 稳定目录标识键。 */
+            key: string;
+            /** @description 开源许可证名称（如 `OFL-1.1`）。 */
+            license: string;
+            /** @description 展示名称。 */
+            name: string;
+        };
         /** @description 新客户端初始化所需的低频 bootstrap 快照。 */
         ClientBootstrapSnapshot: {
             /** @description 初始化时当前播放来源引用。 */
@@ -7896,6 +8212,42 @@ export interface components {
             /** @description 按曲目使用频次倒序排列的自定义字段键与高频示例值。 */
             items: components["schemas"]["CustomFieldKeySummary"][];
         };
+        /** @description `GET /api/fonts` 返回体：已入库字体列表 + 精选开源字体目录。 */
+        CustomFontListResponse: {
+            /** @description 可按需拉取的精选免费商用开源字体目录。 */
+            catalog: components["schemas"]["CatalogFontItem"][];
+            /** @description 已上传或已拉取的自定义字体列表。 */
+            fonts: components["schemas"]["CustomFontRecord"][];
+        };
+        /** @description 已入库的自定义字体元数据记录。 */
+        CustomFontRecord: {
+            /** @description 内容寻址 SHA-256 摘要（同时作为强 `ETag`）。 */
+            blob_sha256: string;
+            /** @description 若来自精选开源目录，对应稳定目录键。 */
+            catalog_key?: string | null;
+            /** @description 创建时间（RFC3339）。 */
+            created_at: string;
+            /** @description 动态注册到 `FontFace` 时使用的稳定字体族名。 */
+            family: string;
+            /** @description 字体文件格式（`woff2` / `ttf` / `otf`）。 */
+            format: string;
+            /**
+             * Format: int64
+             * @description 自增 ID。
+             */
+            id: number;
+            /** @description 用户可读字体名称（如 `霞鹜文楷`）。 */
+            name: string;
+            /**
+             * Format: int64
+             * @description 文件字节大小。
+             */
+            size_bytes: number;
+            /** @description 来源类别（`upload` / `catalog`）。 */
+            source: string;
+            /** @description 更新时间（RFC3339）。 */
+            updated_at: string;
+        };
         /** @description daemon 系统状态响应。 */
         DaemonStatusResponse: {
             /** @description 当前后端名。 */
@@ -7915,6 +8267,16 @@ export interface components {
             started_at: string;
             /** @description 当前 Melo 版本。 */
             version: string;
+        };
+        /** @description 删除自定义字体响应体。 */
+        DeleteCustomFontResponse: {
+            /** @description 是否实际删除成功。 */
+            deleted: boolean;
+            /**
+             * Format: int64
+             * @description 已删除的字体 ID。
+             */
+            id: number;
         };
         /** @description 删除设备响应。 */
         DeleteDeviceResponse: {
@@ -11430,6 +11792,26 @@ export interface components {
             /** @description 可选 MIME 提示。 */
             cover_mime?: string | null;
         };
+        /** @description 更新通用跨端用户偏好请求体。 */
+        UpsertUserPreferenceRequest: {
+            /** @description JSON 对象载荷（如 `player_skin` 完整外观与歌词字体设置）。 */
+            payload: unknown;
+        };
+        /** @description 通用跨端用户偏好记录（按命名空间存储 JSON）。 */
+        UserPreferenceRecord: {
+            /** @description 偏好命名空间（如 `player_skin`）。 */
+            namespace: string;
+            /** @description 结构化偏好 JSON 载荷。 */
+            payload: unknown;
+            /** @description 最近更新时间（RFC3339）。 */
+            updated_at: string;
+        };
+        /** @description 查询通用跨端用户偏好响应体（未配置时返回 `found: false`，避免控制台 404 噪音）。 */
+        UserPreferenceResponse: {
+            /** @description 该命名空间是否已持久化偏好。 */
+            found: boolean;
+            preference?: components["schemas"]["UserPreferenceRecord"] | null;
+        };
         /** @description 视图级排序偏好持久化记录（保存在 SQLite `view_preferences` 表）。 */
         ViewPreferenceRecord: {
             /** @description 排序维度。 */
@@ -11715,6 +12097,167 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_DeleteDeviceResponse"];
                 };
+            };
+        };
+    };
+    fonts_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自定义字体与精选开源目录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CustomFontListResponse"];
+                };
+            };
+        };
+    };
+    fonts_upload: {
+        parameters: {
+            query?: {
+                /** @description 可选自定义展示名（留空时自动从 `filename` 推导）。 */
+                name?: string | null;
+                /** @description 可选原始文件名（用于推导展示名）。 */
+                filename?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 字体文件原始二进制（.woff2 / .ttf / .otf，最大 32 MiB） */
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description 字体上传并入库成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CustomFontRecord"];
+                };
+            };
+            /** @description 字体格式不受支持、空文件或超过大小上限 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fonts_install_catalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 精选开源字体目录键 */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 开源字体拉取并入库成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CustomFontRecord"];
+                };
+            };
+            /** @description 下载失败或校验未通过 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 目录项不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fonts_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 自定义字体 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自定义字体已删除 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeleteCustomFontResponse"];
+                };
+            };
+            /** @description 字体不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fonts_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 自定义字体 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 字体文件二进制流 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "font/woff2": unknown;
+                };
+            };
+            /** @description 命中强缓存 ETag 未变更 */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 字体不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -16028,6 +16571,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Value"];
                 };
+            };
+        };
+    };
+    user_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 偏好命名空间（如 player_skin） */
+                namespace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 用户偏好快照（未保存时 found=false） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_UserPreferenceResponse"];
+                };
+            };
+            /** @description 命名空间格式非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    user_preferences_upsert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 偏好命名空间（如 player_skin） */
+                namespace: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertUserPreferenceRequest"];
+            };
+        };
+        responses: {
+            /** @description 用户偏好已保存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_UserPreferenceRecord"];
+                };
+            };
+            /** @description 命名空间或载荷非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

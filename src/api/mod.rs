@@ -3,6 +3,7 @@ pub mod auth;
 pub mod bootstrap;
 pub mod docs;
 pub mod error;
+pub mod fonts;
 pub mod library;
 pub mod library_stream;
 pub mod open;

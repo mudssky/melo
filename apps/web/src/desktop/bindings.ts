@@ -352,6 +352,16 @@ export const commands = {
 	 * - `Result<(), String>`：派发结果
 	 */
 	desktopEmitMediaAction: (action: DesktopMediaAction, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_emit_media_action", { action }, options),
+	/**
+	 * 枚举本机操作系统已安装的字体家族名称（纯 Rust `fontdb` 跨平台扫描，去重排序）。
+	 *
+	 * # 参数
+	 * - 无
+	 *
+	 * # 返回值
+	 * - `Result<Vec<String>, String>`：去重排序后的系统字体家族名列表
+	 */
+	desktopListSystemFonts: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("desktop_list_system_fonts", undefined, options),
 };
 
 /** Events */
@@ -495,6 +505,12 @@ export type DesktopLyricsSyncEvent_Deserialize = {
 	synced: boolean,
 	/**  是否播放中。 */
 	is_playing: boolean,
+	/**  可选歌词专用字体族名（系统字体或动态注册的自定义字体族名）。 */
+	lyrics_font_family?: string | null,
+	/**  可选服务端自定义字体 ID（用于在独立桌面歌词 WebView 内拉取并注册 `FontFace`）。 */
+	lyrics_font_id?: number | null,
+	/**  可选歌词字重（`400` / `500` / `600`）。 */
+	lyrics_font_weight?: number | null,
 };
 
 /**  独立桌面悬浮歌词窗口的实时歌词快照同步事件。 */
@@ -511,6 +527,12 @@ export type DesktopLyricsSyncEvent_Serialize = {
 	synced: boolean,
 	/**  是否播放中。 */
 	is_playing: boolean,
+	/**  可选歌词专用字体族名（系统字体或动态注册的自定义字体族名）。 */
+	lyrics_font_family: string | null,
+	/**  可选服务端自定义字体 ID（用于在独立桌面歌词 WebView 内拉取并注册 `FontFace`）。 */
+	lyrics_font_id: number | null,
+	/**  可选歌词字重（`400` / `500` / `600`）。 */
+	lyrics_font_weight: number | null,
 };
 
 /**  系统托盘、全局媒体键与 OS 媒体控制统一映射后的播控动作。 */
