@@ -49,7 +49,7 @@ export function ScanProgressBanner({
 
   return (
     <div
-      className="mb-3 rounded-lg border p-2.5 text-[11px]"
+      className="melo-view-enter mb-3 rounded-lg border p-2.5 text-[11px]"
       style={{
         background: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',

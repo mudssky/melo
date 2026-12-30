@@ -26,6 +26,7 @@ import {
   createApiClient,
   unwrapApiData,
 } from '../../api/client'
+import { MotionTabIndicator } from '../../components/MotionPrimitives'
 import { usePlayerStore } from '../player/playerStore'
 import { ContextStatsStrip } from '../stats/ContextStatsStrip'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
@@ -199,7 +200,7 @@ function AlbumDetailView({
   }
 
   return (
-    <section className="flex flex-1 flex-col overflow-hidden">
+    <section className="melo-view-enter flex flex-1 flex-col overflow-hidden">
       {/* 专辑详情顶栏 */}
       <div
         className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-3"
@@ -340,7 +341,7 @@ const GridAlbumCard = memo(function GridAlbumCard({
   const titleText = album.title.trim() || '未知专辑'
   return (
     <div
-      className="group relative flex h-full flex-col rounded-[10px] border p-2.5 transition hover:border-[var(--border-strong)]"
+      className="melo-card-lift group relative flex h-full flex-col rounded-[10px] border p-2.5 hover:border-[var(--border-strong)]"
       style={{
         background: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
@@ -369,7 +370,7 @@ const GridAlbumCard = memo(function GridAlbumCard({
           }}
           title={`播放专辑「${titleText}」`}
           aria-label={`播放专辑 ${titleText}`}
-          className="melo-pressable absolute right-2 bottom-2 flex h-9 w-9 items-center justify-center rounded-full opacity-0 shadow-md transition group-hover:opacity-100 focus:opacity-100"
+          className="melo-pressable absolute right-2 bottom-2 flex h-9 w-9 translate-y-1.5 items-center justify-center rounded-full opacity-0 shadow-md transition duration-200 group-hover:translate-y-0 group-hover:opacity-100 focus:translate-y-0 focus:opacity-100"
           style={{
             background: 'var(--accent-primary)',
             color: '#fff',
@@ -552,7 +553,7 @@ const MasonryAlbumCard = memo(function MasonryAlbumCard({
 
   return (
     <div
-      className="group relative flex h-full flex-col overflow-hidden rounded-[12px] border transition hover:border-[var(--border-strong)]"
+      className="melo-card-lift group relative flex h-full flex-col overflow-hidden rounded-[12px] border hover:border-[var(--border-strong)]"
       style={{
         background: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
@@ -581,7 +582,7 @@ const MasonryAlbumCard = memo(function MasonryAlbumCard({
           }}
           title={`播放专辑「${titleText}」`}
           aria-label={`播放专辑 ${titleText}`}
-          className="melo-pressable absolute right-2.5 bottom-2.5 flex h-9 w-9 items-center justify-center rounded-full opacity-0 shadow-md transition group-hover:opacity-100 focus:opacity-100"
+          className="melo-pressable absolute right-2.5 bottom-2.5 flex h-9 w-9 translate-y-1.5 items-center justify-center rounded-full opacity-0 shadow-md transition duration-200 group-hover:translate-y-0 group-hover:opacity-100 focus:translate-y-0 focus:opacity-100"
           style={{
             background: 'var(--accent-primary)',
             color: '#fff',
@@ -904,16 +905,24 @@ export function AlbumsView({
                   aria-label={opt.label}
                   title={opt.hint}
                   onClick={() => handleChangeViewMode(opt.id)}
-                  className="inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium transition"
+                  className="relative inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors"
                   style={{
-                    background: active ? 'var(--accent-soft)' : 'transparent',
                     color: active
                       ? 'var(--accent-primary)'
                       : 'var(--text-muted)',
                   }}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline">{opt.label}</span>
+                  {active && (
+                    <MotionTabIndicator
+                      layoutId="album-wall-view-mode"
+                      className="rounded"
+                      style={{ background: 'var(--accent-soft)' }}
+                    />
+                  )}
+                  <Icon className="relative z-10 h-3.5 w-3.5" />
+                  <span className="relative z-10 hidden lg:inline">
+                    {opt.label}
+                  </span>
                 </button>
               )
             })}

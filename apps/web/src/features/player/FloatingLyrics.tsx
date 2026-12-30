@@ -1,6 +1,8 @@
+import { AnimatePresence, m } from 'motion/react'
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { MOTION_DURATION, MOTION_EASE } from '../../components/MotionPrimitives'
 import {
   computeWordProgress,
   findActiveLyricIndex,
@@ -639,8 +641,6 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     onNotify('当前浏览器不支持系统级画中画小窗，已保持页内悬浮歌词')
   }
 
-  if (!open) return null
-
   const canPopoutPip = getDocumentPipApi() != null || supportsVideoPip()
 
   const surfaceProps = {
@@ -675,63 +675,71 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
   }
 
   // 已弹出浏览器原生 Document PiP 独立顶层小窗
-  if (pipWindow && !pipWindow.closed) {
+  if (open && pipWindow && !pipWindow.closed) {
     return createPortal(
       <FloatingLyricsSurface {...surfaceProps} hostMode="pip" />,
       pipWindow.document.body,
     )
   }
 
-  // 已弹出系统级 Video 画中画时，隐藏页内重复悬浮条
-  if (videoPipActive) return null
+  const showInline = open && !videoPipActive
 
   return (
-    <div
-      ref={containerRef}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
-      className="group/resize fixed z-[58]"
-      style={{
-        left: `${pos.x}px`,
-        top: `${pos.y}px`,
-        width: `${size.width}px`,
-        height: `${size.height}px`,
-      }}
-    >
-      <FloatingLyricsSurface
-        {...surfaceProps}
-        hostMode="inline"
-        onDragHandlePointerDown={handleDragPointerDown}
-      />
+    <AnimatePresence>
+      {showInline && (
+        <m.div
+          key="floating-lyrics-inline"
+          ref={containerRef}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          initial={{ opacity: 0, y: 12, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 10, scale: 0.96 }}
+          transition={{ duration: MOTION_DURATION.base, ease: MOTION_EASE }}
+          className="group/resize fixed z-[58]"
+          style={{
+            left: `${pos.x}px`,
+            top: `${pos.y}px`,
+            width: `${size.width}px`,
+            height: `${size.height}px`,
+          }}
+        >
+          <FloatingLyricsSurface
+            {...surfaceProps}
+            hostMode="inline"
+            onDragHandlePointerDown={handleDragPointerDown}
+          />
 
-      {/* 未锁定时提供左/右/底/右下角自由拖动缩放句柄 */}
-      {!prefs.locked && (
-        <>
-          <div
-            onPointerDown={(e) => handleResizePointerDown('w', e)}
-            title="拖动调节宽度"
-            className="absolute inset-y-2 left-0 w-2 cursor-ew-resize"
-          />
-          <div
-            onPointerDown={(e) => handleResizePointerDown('e', e)}
-            title="拖动调节宽度"
-            className="absolute inset-y-2 right-0 w-2 cursor-ew-resize"
-          />
-          <div
-            onPointerDown={(e) => handleResizePointerDown('s', e)}
-            title="拖动调节高度"
-            className="absolute inset-x-3 bottom-0 h-2 cursor-ns-resize"
-          />
-          <div
-            onPointerDown={(e) => handleResizePointerDown('se', e)}
-            title="拖动调节宽高"
-            className="absolute right-0.5 bottom-0.5 flex h-4 w-4 cursor-nwse-resize items-end justify-end p-1 opacity-0 transition-opacity group-hover/resize:opacity-80"
-          >
-            <span className="block h-2 w-2 rounded-br border-r-2 border-b-2 border-white/55" />
-          </div>
-        </>
+          {/* 未锁定时提供左/右/底/右下角自由拖动缩放句柄 */}
+          {!prefs.locked && (
+            <>
+              <div
+                onPointerDown={(e) => handleResizePointerDown('w', e)}
+                title="拖动调节宽度"
+                className="absolute inset-y-2 left-0 w-2 cursor-ew-resize"
+              />
+              <div
+                onPointerDown={(e) => handleResizePointerDown('e', e)}
+                title="拖动调节宽度"
+                className="absolute inset-y-2 right-0 w-2 cursor-ew-resize"
+              />
+              <div
+                onPointerDown={(e) => handleResizePointerDown('s', e)}
+                title="拖动调节高度"
+                className="absolute inset-x-3 bottom-0 h-2 cursor-ns-resize"
+              />
+              <div
+                onPointerDown={(e) => handleResizePointerDown('se', e)}
+                title="拖动调节宽高"
+                className="absolute right-0.5 bottom-0.5 flex h-4 w-4 cursor-nwse-resize items-end justify-end p-1 opacity-0 transition-opacity group-hover/resize:opacity-80"
+              >
+                <span className="block h-2 w-2 rounded-br border-r-2 border-b-2 border-white/55" />
+              </div>
+            </>
+          )}
+        </m.div>
       )}
-    </div>
+    </AnimatePresence>
   )
 }

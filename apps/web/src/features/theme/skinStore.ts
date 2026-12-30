@@ -13,6 +13,22 @@ export type UiFontScale = 90 | 100 | 110 | 120 | 130
 /** 界面字体风格预设（避免中英文混排高度参差）。 */
 export type UiFontPreset = 'default' | 'wenkai' | 'serif'
 
+/** 全局动效偏好模式：跟随系统 / 强制完整动效 / 减弱动效。 */
+export type MotionMode = 'system' | 'full' | 'reduced'
+
+export interface MotionModeOption {
+  id: MotionMode
+  name: string
+  description: string
+}
+
+/** 外观中心可选的三档全局动效模式。 */
+export const MOTION_MODE_OPTIONS: readonly MotionModeOption[] = [
+  { id: 'system', name: '跟随系统', description: '尊重系统减弱动效设置' },
+  { id: 'full', name: '标准', description: '始终启用精致交互动效' },
+  { id: 'reduced', name: '减弱', description: '最小化过渡与循环动画' },
+] as const
+
 export interface SkinPreset {
   id: SkinId
   name: string
@@ -110,6 +126,7 @@ interface PersistedSkin {
   vinylCover: boolean
   fontScale: UiFontScale
   fontPreset: UiFontPreset
+  motionMode: MotionMode
 }
 
 function isFontScale(value: unknown): value is UiFontScale {
@@ -124,6 +141,10 @@ function isFontScale(value: unknown): value is UiFontScale {
 
 function isFontPreset(value: unknown): value is UiFontPreset {
   return value === 'default' || value === 'wenkai' || value === 'serif'
+}
+
+function isMotionMode(value: unknown): value is MotionMode {
+  return value === 'system' || value === 'full' || value === 'reduced'
 }
 
 /**
@@ -142,6 +163,7 @@ function loadPersistedSkin(): PersistedSkin {
     vinylCover: false,
     fontScale: 100,
     fontPreset: 'default',
+    motionMode: 'system',
   }
   if (typeof window === 'undefined') return fallback
   try {
@@ -163,6 +185,9 @@ function loadPersistedSkin(): PersistedSkin {
       fontPreset: isFontPreset(parsed.fontPreset)
         ? parsed.fontPreset
         : fallback.fontPreset,
+      motionMode: isMotionMode(parsed.motionMode)
+        ? parsed.motionMode
+        : fallback.motionMode,
     }
   } catch {
     return fallback
@@ -170,13 +195,14 @@ function loadPersistedSkin(): PersistedSkin {
 }
 
 /**
- * 将当前皮肤、强调色、字号缩放与字体栈应用到 `document.documentElement` CSS Variables。
+ * 将当前皮肤、强调色、字号缩放、字体栈与动效模式应用到 `document.documentElement`。
  *
  * # 参数
  * - `skinId`：皮肤预设 ID
  * - `customAccent`：可选自定义十六进制强调色
  * - `fontScale`：界面整体字号缩放百分比（90..=130）
  * - `fontPreset`：界面字体预设 ID
+ * - `motionMode`：全局动效模式（`system` / `full` / `reduced`）
  *
  * # 返回值
  * - 无
@@ -186,6 +212,7 @@ export function applySkinToDocument(
   customAccent: string | null,
   fontScale: UiFontScale = 100,
   fontPreset: UiFontPreset = 'default',
+  motionMode: MotionMode = 'system',
 ): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
@@ -207,6 +234,12 @@ export function applySkinToDocument(
   const preset =
     UI_FONT_PRESETS.find((item) => item.id === fontPreset) ?? UI_FONT_PRESETS[0]
   root.style.setProperty('--font-sans', preset.stack)
+
+  if (motionMode === 'system') {
+    root.removeAttribute('data-motion')
+  } else {
+    root.setAttribute('data-motion', motionMode)
+  }
 }
 
 interface SkinStoreState {
@@ -215,11 +248,13 @@ interface SkinStoreState {
   vinylCover: boolean
   fontScale: UiFontScale
   fontPreset: UiFontPreset
+  motionMode: MotionMode
   setSkin: (skinId: SkinId) => void
   setCustomAccent: (hex: string | null) => void
   toggleVinylCover: () => void
   setFontScale: (scale: UiFontScale) => void
   setFontPreset: (preset: UiFontPreset) => void
+  setMotionMode: (mode: MotionMode) => void
   hydrate: () => void
 }
 
@@ -229,27 +264,42 @@ export const useSkinStore = create<SkinStoreState>((set, get) => ({
   ...initial,
 
   setSkin: (skinId) => {
-    const { vinylCover, fontScale, fontPreset } = get()
+    const { vinylCover, fontScale, fontPreset, motionMode } = get()
     set({ skinId, customAccent: null })
-    applySkinToDocument(skinId, null, fontScale, fontPreset)
+    applySkinToDocument(skinId, null, fontScale, fontPreset, motionMode)
     persistSkin({
       skinId,
       customAccent: null,
       vinylCover,
       fontScale,
       fontPreset,
+      motionMode,
     })
   },
 
   setCustomAccent: (customAccent) => {
-    const { skinId, vinylCover, fontScale, fontPreset } = get()
+    const { skinId, vinylCover, fontScale, fontPreset, motionMode } = get()
     set({ customAccent })
-    applySkinToDocument(skinId, customAccent, fontScale, fontPreset)
-    persistSkin({ skinId, customAccent, vinylCover, fontScale, fontPreset })
+    applySkinToDocument(skinId, customAccent, fontScale, fontPreset, motionMode)
+    persistSkin({
+      skinId,
+      customAccent,
+      vinylCover,
+      fontScale,
+      fontPreset,
+      motionMode,
+    })
   },
 
   toggleVinylCover: () => {
-    const { skinId, customAccent, vinylCover, fontScale, fontPreset } = get()
+    const {
+      skinId,
+      customAccent,
+      vinylCover,
+      fontScale,
+      fontPreset,
+      motionMode,
+    } = get()
     const next = !vinylCover
     set({ vinylCover: next })
     persistSkin({
@@ -258,21 +308,50 @@ export const useSkinStore = create<SkinStoreState>((set, get) => ({
       vinylCover: next,
       fontScale,
       fontPreset,
+      motionMode,
     })
   },
 
   setFontScale: (fontScale) => {
-    const { skinId, customAccent, vinylCover, fontPreset } = get()
+    const { skinId, customAccent, vinylCover, fontPreset, motionMode } = get()
     set({ fontScale })
-    applySkinToDocument(skinId, customAccent, fontScale, fontPreset)
-    persistSkin({ skinId, customAccent, vinylCover, fontScale, fontPreset })
+    applySkinToDocument(skinId, customAccent, fontScale, fontPreset, motionMode)
+    persistSkin({
+      skinId,
+      customAccent,
+      vinylCover,
+      fontScale,
+      fontPreset,
+      motionMode,
+    })
   },
 
   setFontPreset: (fontPreset) => {
-    const { skinId, customAccent, vinylCover, fontScale } = get()
+    const { skinId, customAccent, vinylCover, fontScale, motionMode } = get()
     set({ fontPreset })
-    applySkinToDocument(skinId, customAccent, fontScale, fontPreset)
-    persistSkin({ skinId, customAccent, vinylCover, fontScale, fontPreset })
+    applySkinToDocument(skinId, customAccent, fontScale, fontPreset, motionMode)
+    persistSkin({
+      skinId,
+      customAccent,
+      vinylCover,
+      fontScale,
+      fontPreset,
+      motionMode,
+    })
+  },
+
+  setMotionMode: (motionMode) => {
+    const { skinId, customAccent, vinylCover, fontScale, fontPreset } = get()
+    set({ motionMode })
+    applySkinToDocument(skinId, customAccent, fontScale, fontPreset, motionMode)
+    persistSkin({
+      skinId,
+      customAccent,
+      vinylCover,
+      fontScale,
+      fontPreset,
+      motionMode,
+    })
   },
 
   hydrate: () => {
@@ -283,6 +362,7 @@ export const useSkinStore = create<SkinStoreState>((set, get) => ({
       loaded.customAccent,
       loaded.fontScale,
       loaded.fontPreset,
+      loaded.motionMode,
     )
   },
 }))

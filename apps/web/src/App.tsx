@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BarChart3,
-  ChevronDown,
   ChevronRight,
   Disc,
   Folder,
@@ -21,6 +20,7 @@ import {
   Subtitles,
   Unlock,
 } from 'lucide-react'
+import { AnimatePresence, m } from 'motion/react'
 import {
   lazy,
   Suspense,
@@ -33,7 +33,13 @@ import {
 import { createApiClient, isTauriDesktop, unwrapApiData } from './api/client'
 import { BrandMark } from './components/BrandMark'
 import type { NavSection } from './components/CommandPalette'
-import { PopoverShell } from './components/MotionPrimitives'
+import {
+  CollapsibleSection,
+  MOTION_DURATION,
+  MOTION_EASE,
+  MotionTabIndicator,
+  PopoverShell,
+} from './components/MotionPrimitives'
 import {
   enterDesktopMiniMode,
   setDesktopLyricsLocked,
@@ -614,18 +620,21 @@ export function App() {
                       <button
                         type="button"
                         onClick={toggleSidebarPlaylistsOpen}
-                        className="flex shrink-0 items-center justify-between px-2.5 pb-1 text-[11px] font-medium hover:text-[var(--text-primary)]"
+                        className="flex shrink-0 items-center justify-between px-2.5 pb-1 text-[11px] font-medium transition-colors hover:text-[var(--text-primary)]"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         <span>歌单直达 ({sidebarPlaylists.length})</span>
-                        {sidebarPlaylistsOpen ? (
-                          <ChevronDown className="h-3 w-3" />
-                        ) : (
-                          <ChevronRight className="h-3 w-3" />
-                        )}
+                        <ChevronRight
+                          className={`h-3 w-3 transition-transform duration-200 ${
+                            sidebarPlaylistsOpen ? 'rotate-90' : ''
+                          }`}
+                        />
                       </button>
-                      {sidebarPlaylistsOpen && (
-                        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-0.5">
+                      <CollapsibleSection
+                        open={sidebarPlaylistsOpen}
+                        className="min-h-0 flex-1"
+                      >
+                        <div className="max-h-full space-y-0.5 overflow-y-auto pr-0.5">
                           {sidebarPlaylists.map((pl) => {
                             const isActive =
                               section === 'playlists' &&
@@ -636,18 +645,22 @@ export function App() {
                                 type="button"
                                 onClick={() => openPlaylistDirect(pl.target)}
                                 title={`${pl.name} (${pl.count} 首)`}
-                                className="melo-pressable flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[var(--bg-hover)]"
+                                className="melo-pressable relative flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[12.5px] hover:bg-[var(--bg-hover)]"
                                 style={{
-                                  background: isActive
-                                    ? 'var(--accent-soft)'
-                                    : undefined,
                                   color: isActive
                                     ? 'var(--accent-primary)'
                                     : 'var(--text-secondary)',
                                   fontWeight: isActive ? 600 : 400,
                                 }}
                               >
-                                <span className="flex min-w-0 items-center gap-2">
+                                {isActive && (
+                                  <MotionTabIndicator
+                                    layoutId="sidebar-nav-pill"
+                                    className="rounded-md"
+                                    style={{ background: 'var(--accent-soft)' }}
+                                  />
+                                )}
+                                <span className="relative z-10 flex min-w-0 items-center gap-2">
                                   {pl.kind === 'folder' ? (
                                     <Folder className="h-3.5 w-3.5 shrink-0 opacity-75" />
                                   ) : pl.kind === 'smart' ? (
@@ -658,7 +671,7 @@ export function App() {
                                   <span className="truncate">{pl.name}</span>
                                 </span>
                                 <span
-                                  className="font-mono-num ml-1.5 shrink-0 text-[10.5px]"
+                                  className="font-mono-num relative z-10 ml-1.5 shrink-0 text-[10.5px]"
                                   style={{ color: 'var(--text-muted)' }}
                                 >
                                   {pl.count}
@@ -667,7 +680,7 @@ export function App() {
                             )
                           })}
                         </div>
-                      )}
+                      </CollapsibleSection>
                     </div>
                   )}
 
@@ -1008,6 +1021,7 @@ export function App() {
               open={mobileNavOpen}
               onClose={() => setMobileNavOpen(false)}
               ariaLabel="页面导航"
+              origin="top-left"
               className="fixed top-14 left-4 w-56"
             >
               <div className="space-y-0.5">
@@ -1104,18 +1118,33 @@ export function App() {
               </Suspense>
             )}
 
-            {toast && (
-              <div
-                className="melo-toast-enter fixed bottom-24 left-1/2 z-[70] -translate-x-1/2 rounded-full px-4 py-2 text-xs shadow-lg"
-                style={{
-                  background: 'var(--text-primary)',
-                  color: 'var(--bg-surface)',
-                }}
-                role="status"
-              >
-                {toast}
-              </div>
-            )}
+            <AnimatePresence>
+              {toast && (
+                <div
+                  key="toast-host"
+                  className="pointer-events-none fixed bottom-24 left-1/2 z-[70] -translate-x-1/2"
+                >
+                  <m.div
+                    key={toast}
+                    initial={{ opacity: 0, y: 12, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                    transition={{
+                      duration: MOTION_DURATION.base,
+                      ease: MOTION_EASE,
+                    }}
+                    className="rounded-full px-4 py-2 text-xs shadow-lg"
+                    style={{
+                      background: 'var(--text-primary)',
+                      color: 'var(--bg-surface)',
+                    }}
+                    role="status"
+                  >
+                    {toast}
+                  </m.div>
+                </div>
+              )}
+            </AnimatePresence>
           </>
         )}
       </div>
@@ -1157,22 +1186,28 @@ function NavButton({
       onClick={onClick}
       title={collapsed ? (badge ? `${label} (${badge})` : label) : undefined}
       aria-label={label}
-      className={`melo-pressable flex w-full items-center rounded-md py-1.5 text-left text-[13px] hover:bg-[var(--bg-hover)] ${
+      className={`melo-pressable relative flex w-full items-center rounded-md py-1.5 text-left text-[13px] hover:bg-[var(--bg-hover)] ${
         collapsed ? 'justify-center px-0' : 'justify-between px-2.5'
       }`}
       style={{
-        background: active ? 'var(--accent-soft)' : undefined,
         color: active ? 'var(--accent-primary)' : 'var(--text-secondary)',
         fontWeight: active ? 600 : 400,
       }}
     >
-      <span className="flex min-w-0 items-center gap-2">
+      {active && (
+        <MotionTabIndicator
+          layoutId="sidebar-nav-pill"
+          className="rounded-md"
+          style={{ background: 'var(--accent-soft)' }}
+        />
+      )}
+      <span className="relative z-10 flex min-w-0 items-center gap-2">
         {icon}
         {!collapsed && <span className="truncate">{label}</span>}
       </span>
       {!collapsed && badge && (
         <span
-          className="font-mono-num text-[11px]"
+          className="font-mono-num relative z-10 text-[11px]"
           style={{ color: 'var(--text-muted)' }}
         >
           {badge}

@@ -1,5 +1,12 @@
 import { Fingerprint, FolderPlus, X } from 'lucide-react'
+import { m } from 'motion/react'
 import { useEffect, useState } from 'react'
+import {
+  MOTION_DURATION,
+  MOTION_EASE,
+  ModalShell,
+  MotionTabIndicator,
+} from '../../components/MotionPrimitives'
 import { DuplicatesWorkspacePanel } from './DuplicatesWorkspacePanel'
 import { LibraryRootsPanel } from './LibraryRootsPanel'
 
@@ -40,112 +47,100 @@ export function LibraryMaintenanceModal({
     }
   }, [open, initialTab])
 
-  useEffect(() => {
-    if (!open) return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [open, onClose])
-
-  if (!open) return null
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="曲库维护与跨格式查重"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      ariaLabel="曲库维护与跨格式查重"
+      backdropAriaLabel="关闭曲库维护弹窗"
+      zIndexClassName="z-50"
+      panelClassName="flex max-h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
+      panelStyle={{ background: 'var(--bg-canvas)' }}
     >
-      {/* 半透明毛玻璃遮罩（按钮语义，满足无障碍规范） */}
-      <button
-        type="button"
-        aria-label="关闭曲库维护弹窗"
-        onClick={onClose}
-        className="fixed inset-0 cursor-default bg-black/45 backdrop-blur-[2px]"
-      />
-
-      {/* 居中宽卡片主体 */}
+      {/* 顶栏双 Tab 切换与关闭按钮 */}
       <div
-        className="relative z-10 flex max-h-[86vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-3"
         style={{
-          background: 'var(--bg-canvas)',
-          borderColor: 'var(--border-strong)',
+          background: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
         }}
       >
-        {/* 顶栏双 Tab 切换与关闭按钮 */}
-        <div
-          className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-5 py-3"
+        <fieldset
+          aria-label="曲库维护功能页签"
+          className="inline-flex items-center rounded-lg border p-0.5"
           style={{
-            background: 'var(--bg-surface)',
+            background: 'var(--bg-canvas)',
             borderColor: 'var(--border-subtle)',
           }}
         >
-          <fieldset
-            aria-label="曲库维护功能页签"
-            className="inline-flex items-center rounded-lg border p-0.5"
-            style={{
-              background: 'var(--bg-canvas)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <button
-              type="button"
-              aria-pressed={activeTab === 'roots'}
-              onClick={() => setActiveTab('roots')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition"
-              style={{
-                background:
-                  activeTab === 'roots' ? 'var(--accent-soft)' : 'transparent',
-                color:
-                  activeTab === 'roots'
-                    ? 'var(--accent-primary)'
-                    : 'var(--text-secondary)',
-              }}
-            >
-              <FolderPlus className="h-3.5 w-3.5" />
-              <span>目录与后台扫描</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={activeTab === 'duplicates'}
-              onClick={() => setActiveTab('duplicates')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition"
-              style={{
-                background:
-                  activeTab === 'duplicates'
-                    ? 'var(--accent-soft)'
-                    : 'transparent',
-                color:
-                  activeTab === 'duplicates'
-                    ? 'var(--accent-primary)'
-                    : 'var(--text-secondary)',
-              }}
-            >
-              <Fingerprint className="h-3.5 w-3.5" />
-              <span>声学指纹与跨格式查重</span>
-            </button>
-          </fieldset>
-
           <button
             type="button"
-            onClick={onClose}
-            aria-label="关闭窗口"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md border transition hover:bg-[var(--bg-hover)]"
+            aria-pressed={activeTab === 'roots'}
+            onClick={() => setActiveTab('roots')}
+            className="relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors"
             style={{
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
+              color:
+                activeTab === 'roots'
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-secondary)',
             }}
           >
-            <X className="h-4 w-4" />
+            {activeTab === 'roots' && (
+              <MotionTabIndicator
+                layoutId="maintenance-modal-tab"
+                className="rounded-md"
+                style={{ background: 'var(--accent-soft)' }}
+              />
+            )}
+            <FolderPlus className="relative z-10 h-3.5 w-3.5" />
+            <span className="relative z-10">目录与后台扫描</span>
           </button>
-        </div>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'duplicates'}
+            onClick={() => setActiveTab('duplicates')}
+            className="relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors"
+            style={{
+              color:
+                activeTab === 'duplicates'
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-secondary)',
+            }}
+          >
+            {activeTab === 'duplicates' && (
+              <MotionTabIndicator
+                layoutId="maintenance-modal-tab"
+                className="rounded-md"
+                style={{ background: 'var(--accent-soft)' }}
+              />
+            )}
+            <Fingerprint className="relative z-10 h-3.5 w-3.5" />
+            <span className="relative z-10">声学指纹与跨格式查重</span>
+          </button>
+        </fieldset>
 
-        {/* 内部滚动内容区 */}
-        <div className="flex-1 overflow-y-auto p-5">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭窗口"
+          className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-md border transition hover:bg-[var(--bg-hover)]"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* 内部滚动内容区 */}
+      <div className="flex-1 overflow-y-auto p-5">
+        <m.div
+          key={activeTab}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+        >
           {activeTab === 'roots' ? (
             <LibraryRootsPanel onNotify={onNotify} />
           ) : (
@@ -155,8 +150,8 @@ export function LibraryMaintenanceModal({
               onOpenRootsTab={() => setActiveTab('roots')}
             />
           )}
-        </div>
+        </m.div>
       </div>
-    </div>
+    </ModalShell>
   )
 }

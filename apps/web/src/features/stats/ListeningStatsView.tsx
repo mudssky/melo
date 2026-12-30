@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
+import { MotionTabIndicator } from '../../components/MotionPrimitives'
 import { formatDuration } from '../../lib/format'
 import { usePlayerStore } from '../player/playerStore'
 import { formatListenedDuration, formatLocalDateTime } from './deviceIdentity'
@@ -93,16 +94,24 @@ export function ListeningStatsView({ onInspectSong }: ListeningStatsViewProps) {
                 key={opt.id}
                 type="button"
                 onClick={() => setRange(opt.id)}
-                className="rounded-md px-3 py-1 text-xs font-medium transition"
+                className="relative rounded-md px-3 py-1 text-xs font-medium transition-colors"
                 style={{
-                  background: active ? 'var(--bg-surface)' : 'transparent',
                   color: active
                     ? 'var(--accent-primary)'
                     : 'var(--text-secondary)',
-                  boxShadow: active ? 'var(--shadow-xs)' : undefined,
                 }}
               >
-                {opt.label}
+                {active && (
+                  <MotionTabIndicator
+                    layoutId="listening-stats-range"
+                    className="rounded-md"
+                    style={{
+                      background: 'var(--bg-surface)',
+                      boxShadow: 'var(--shadow-xs)',
+                    }}
+                  />
+                )}
+                <span className="relative z-10">{opt.label}</span>
               </button>
             )
           })}

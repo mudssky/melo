@@ -1,45 +1,85 @@
 import {
+  AnimatePresence,
+  domLayout,
+  LazyMotion,
+  MotionConfig,
+  m,
+} from 'motion/react'
+import {
   type CSSProperties,
   type ReactNode,
   useEffect,
   useRef,
   useState,
 } from 'react'
+import { useSkinStore } from '../features/theme/skinStore'
+
+/** 克制精致标准缓动曲线（Apple Music / Linear 风格的柔和阻尼感）。 */
+export const MOTION_EASE = [0.22, 1, 0.36, 1] as const
+
+/** 退场缓动曲线（轻快收束不拖沓）。 */
+export const MOTION_EASE_EXIT = [0.4, 0, 1, 1] as const
+
+/** 统一动效时长（秒）。 */
+export const MOTION_DURATION = {
+  instant: 0.12,
+  fast: 0.16,
+  base: 0.22,
+  slow: 0.3,
+} as const
+
+/** 利落微弹簧（按钮/红心/徽章微反馈，克制无夸张弹跳）。 */
+export const MOTION_SPRING_SNAPPY = {
+  type: 'spring' as const,
+  stiffness: 480,
+  damping: 32,
+  mass: 0.78,
+}
+
+/** 分段 Tab / 导航滑动指示器专用阻尼弹簧。 */
+export const MOTION_SPRING_TAB = {
+  type: 'spring' as const,
+  stiffness: 520,
+  damping: 38,
+  mass: 0.75,
+}
+
+/** 柔顺大表面弹簧（抽屉/沉浸页/封面状态切换）。 */
+export const MOTION_SPRING_GENTLE = {
+  type: 'spring' as const,
+  stiffness: 340,
+  damping: 34,
+  mass: 0.9,
+}
 
 /**
- * 极薄零依赖进退场挂载 Hook：打开时立刻挂载并在下一帧切入 `visible=true` 触发 CSS 入场过渡，
- * 关闭时保持挂载 `exitMs` 毫秒播完退场动画后再卸载。
+ * 全局动效上下文提供者：
+ * - 统一挂载 `<LazyMotion features={domLayout}>`（包含进退场、手势与 `layoutId` 滑块，剔除重型拖拽引擎）；
+ * - 订阅 `skinStore.motionMode`，把「跟随系统 / 标准 / 减弱」实时同步到 `<MotionConfig reducedMotion>`。
  *
  * # 参数
- * - `open`：逻辑开关状态
- * - `exitMs`：退场过渡时长（毫秒，默认 `220`）
+ * - `children`：子树节点
  *
  * # 返回值
- * - `{ mounted: boolean; visible: boolean }`：渲染挂载态与视觉展开态
+ * - `JSX.Element`
  */
-export function useAnimatedPresence(
-  open: boolean,
-  exitMs = 220,
-): { mounted: boolean; visible: boolean } {
-  const [mounted, setMounted] = useState(open)
-  const [visible, setVisible] = useState(open)
+export function AppMotionProvider({ children }: { children: ReactNode }) {
+  const motionMode = useSkinStore((s) => s.motionMode)
+  const reducedMotion =
+    motionMode === 'reduced'
+      ? 'always'
+      : motionMode === 'full'
+        ? 'never'
+        : 'user'
 
-  useEffect(() => {
-    if (open) {
-      setMounted(true)
-      const raf = window.requestAnimationFrame(() => {
-        setVisible(true)
-      })
-      return () => window.cancelAnimationFrame(raf)
-    }
-    setVisible(false)
-    const timer = window.setTimeout(() => {
-      setMounted(false)
-    }, exitMs)
-    return () => window.clearTimeout(timer)
-  }, [open, exitMs])
-
-  return { mounted: open || mounted, visible }
+  return (
+    <MotionConfig
+      reducedMotion={reducedMotion}
+      transition={{ duration: MOTION_DURATION.base, ease: MOTION_EASE }}
+    >
+      <LazyMotion features={domLayout}>{children}</LazyMotion>
+    </MotionConfig>
+  )
 }
 
 interface DrawerShellProps {
@@ -47,57 +87,184 @@ interface DrawerShellProps {
   onClose: () => void
   ariaLabel: string
   widthClassName?: string
+  zIndexClassName?: string
   children: ReactNode
 }
 
 /**
- * 统一右侧顶层抽屉壳（`z-[60]`，可平稳叠在主工作台与 `z-50` 沉浸歌词页之上，支持点遮罩关闭与平滑滑入滑出）。
+ * 统一右侧顶层抽屉壳（基于 `motion/react` 的 `AnimatePresence`，彻底解决懒加载首次打开跳帧问题）：
+ * - 遮罩柔和淡入淡出 + 右侧面板轻阻尼滑入；
+ * - 支持点遮罩关闭，可平稳叠在主工作台与 `z-50` 沉浸歌词页之上。
  *
  * # 参数
  * - `open`：是否开启
  * - `onClose`：关闭回调
  * - `ariaLabel`：无障碍标题
  * - `widthClassName`：可选宽度类名（默认 `w-96 max-w-[94vw]`）
+ * - `zIndexClassName`：可选层级类名（默认 `z-[60]`）
  * - `children`：抽屉内容
  *
  * # 返回值
- * - `JSX.Element | null`
+ * - `JSX.Element`
  */
 export function DrawerShell({
   open,
   onClose,
   ariaLabel,
   widthClassName = 'w-96 max-w-[94vw]',
+  zIndexClassName = 'z-[60]',
   children,
 }: DrawerShellProps) {
-  const { mounted, visible } = useAnimatedPresence(open, 220)
-  if (!mounted) return null
-
-  const state = visible ? 'open' : 'closed'
   return (
-    <div className="fixed inset-0 z-[60] flex justify-end">
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label={`关闭${ariaLabel}遮罩`}
-        data-state={state}
-        className="melo-backdrop fixed inset-0 bg-black/30 backdrop-blur-[1px]"
-      />
-      <aside
-        data-state={state}
-        className={`melo-drawer-right relative z-10 flex h-full ${widthClassName} flex-col border-l`}
-        style={{
-          background: 'var(--bg-surface)',
-          borderColor: 'var(--border-strong)',
-          boxShadow: 'var(--shadow-overlay)',
-        }}
-        aria-label={ariaLabel}
-      >
-        {children}
-      </aside>
-    </div>
+    <AnimatePresence>
+      {open && (
+        <div
+          key="drawer-shell"
+          className={`fixed inset-0 ${zIndexClassName} flex justify-end`}
+        >
+          <m.button
+            type="button"
+            onClick={onClose}
+            aria-label={`关闭${ariaLabel}遮罩`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: MOTION_DURATION.base, ease: MOTION_EASE }}
+            className="fixed inset-0 bg-black/32 backdrop-blur-[2px]"
+          />
+          <m.aside
+            initial={{ opacity: 0, x: 36 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 28 }}
+            transition={{
+              x: { duration: 0.24, ease: MOTION_EASE },
+              opacity: { duration: 0.16, ease: MOTION_EASE },
+            }}
+            className={`relative z-10 flex h-full ${widthClassName} flex-col border-l`}
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-strong)',
+              boxShadow: 'var(--shadow-overlay)',
+            }}
+            aria-label={ariaLabel}
+          >
+            {children}
+          </m.aside>
+        </div>
+      )}
+    </AnimatePresence>
   )
 }
+
+interface ModalShellProps {
+  open: boolean
+  onClose: () => void
+  ariaLabel: string
+  /** 弹窗对齐方式：`center` 居中弹窗，`top` 偏上命令面板式弹窗。 */
+  align?: 'center' | 'top'
+  zIndexClassName?: string
+  panelClassName?: string
+  panelStyle?: CSSProperties
+  backdropAriaLabel?: string
+  /** 是否在弹窗打开时响应 `Escape` 关闭（默认 `true`）。 */
+  closeOnEsc?: boolean
+  children: ReactNode
+}
+
+/**
+ * 统一模态弹窗壳（居中维护/导入/新建弹窗与偏上命令面板共用）：
+ * - 基于 `AnimatePresence` 保证首次挂载与重复打开均有柔和的微缩放+位移入场与收束退场；
+ * - 内置 `Esc` 键关闭与无障碍对话框语义。
+ *
+ * # 参数
+ * - `open`：是否展示弹窗
+ * - `onClose`：关闭回调
+ * - `ariaLabel`：无障碍对话框标题
+ * - `align`：对齐方式（`'center'` 或 `'top'`）
+ * - `zIndexClassName`：可选层级类名（默认 `z-[62]`）
+ * - `panelClassName`：面板主体样式类名
+ * - `panelStyle`：面板内联样式覆盖
+ * - `backdropAriaLabel`：遮罩按钮无障碍标签
+ * - `closeOnEsc`：是否开启 Esc 关闭
+ * - `children`：弹窗正文
+ *
+ * # 返回值
+ * - `JSX.Element`
+ */
+export function ModalShell({
+  open,
+  onClose,
+  ariaLabel,
+  align = 'center',
+  zIndexClassName = 'z-[62]',
+  panelClassName = 'w-[520px] max-w-[92vw] overflow-hidden rounded-[14px] border',
+  panelStyle,
+  backdropAriaLabel,
+  closeOnEsc = true,
+  children,
+}: ModalShellProps) {
+  useEffect(() => {
+    if (!open || !closeOnEsc) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [open, closeOnEsc, onClose])
+
+  const initialY = align === 'top' ? -12 : 12
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <div
+          key="modal-shell"
+          role="dialog"
+          aria-modal="true"
+          aria-label={ariaLabel}
+          className={`fixed inset-0 ${zIndexClassName} flex justify-center p-4 ${
+            align === 'top' ? 'items-start pt-[12vh]' : 'items-center'
+          }`}
+        >
+          <m.button
+            type="button"
+            onClick={onClose}
+            aria-label={backdropAriaLabel ?? `关闭${ariaLabel}遮罩`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18, ease: MOTION_EASE }}
+            className="fixed inset-0 cursor-default bg-black/42 backdrop-blur-[2px]"
+          />
+          <m.div
+            initial={{ opacity: 0, y: initialY, scale: 0.965 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: align === 'top' ? -8 : 8, scale: 0.975 }}
+            transition={{
+              duration: 0.2,
+              ease: MOTION_EASE,
+            }}
+            className={`relative z-10 ${panelClassName}`}
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-strong)',
+              boxShadow: 'var(--shadow-overlay)',
+              ...panelStyle,
+            }}
+          >
+            {children}
+          </m.div>
+        </div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+export type PopoverOrigin =
+  'top-right' | 'top-left' | 'bottom-center' | 'bottom-right'
 
 interface PopoverShellProps {
   open: boolean
@@ -105,11 +272,23 @@ interface PopoverShellProps {
   ariaLabel: string
   className?: string
   style?: CSSProperties
+  /** 弹出方向锚点：上方浮窗向下展开，底栏浮窗向上展开。 */
+  origin?: PopoverOrigin
   children: ReactNode
 }
 
+const POPOVER_ORIGIN_CONFIG: Record<
+  PopoverOrigin,
+  { transformOrigin: string; initialY: number }
+> = {
+  'top-right': { transformOrigin: 'top right', initialY: -7 },
+  'top-left': { transformOrigin: 'top left', initialY: -7 },
+  'bottom-center': { transformOrigin: 'bottom center', initialY: 8 },
+  'bottom-right': { transformOrigin: 'bottom right', initialY: 8 },
+}
+
 /**
- * 统一浮层壳（`z-[60]`，带透明外部点击拦截层与微缩放淡入淡出过渡）。
+ * 统一浮层壳（`z-[60]`，带透明外部点击拦截层与按方向锚定的微缩放淡入淡出过渡）。
  *
  * # 参数
  * - `open`：是否展示
@@ -117,10 +296,11 @@ interface PopoverShellProps {
  * - `ariaLabel`：无障碍标题
  * - `className`：定位与尺寸类名
  * - `style`：可选附加内联样式（用于按按钮坐标动态锚定位置）
+ * - `origin`：缩放锚点与位移方向（默认 `'top-right'`）
  * - `children`：浮层正文
  *
  * # 返回值
- * - `JSX.Element | null`
+ * - `JSX.Element`
  */
 export function PopoverShell({
   open,
@@ -128,35 +308,167 @@ export function PopoverShell({
   ariaLabel,
   className = 'fixed top-14 right-4 w-80',
   style,
+  origin = 'top-right',
   children,
 }: PopoverShellProps) {
-  const { mounted, visible } = useAnimatedPresence(open, 160)
-  if (!mounted) return null
+  const { transformOrigin, initialY } = POPOVER_ORIGIN_CONFIG[origin]
 
-  const state = visible ? 'open' : 'closed'
   return (
-    <div className="fixed inset-0 z-[60]">
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label={`关闭${ariaLabel}`}
-        className="fixed inset-0 cursor-default bg-transparent"
+    <AnimatePresence>
+      {open && (
+        <div key="popover-shell" className="fixed inset-0 z-[60]">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={`关闭${ariaLabel}`}
+            className="fixed inset-0 cursor-default bg-transparent"
+          />
+          <m.div
+            initial={{ opacity: 0, y: initialY, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: initialY * 0.65, scale: 0.97 }}
+            transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+            className={`${className} z-10 rounded-[10px] border p-3.5`}
+            style={{
+              transformOrigin,
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-strong)',
+              boxShadow: 'var(--shadow-overlay)',
+              ...style,
+            }}
+            role="dialog"
+            aria-label={ariaLabel}
+          >
+            {children}
+          </m.div>
+        </div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+interface CollapsibleSectionProps {
+  open: boolean
+  className?: string
+  children: ReactNode
+}
+
+/**
+ * 平滑折叠展开容器（`height: 0 <-> auto` + 透明度柔顺过渡），适用于侧栏分组与提示条显隐。
+ *
+ * # 参数
+ * - `open`：是否展开
+ * - `className`：容器附加类名
+ * - `children`：折叠正文
+ *
+ * # 返回值
+ * - `JSX.Element`
+ */
+export function CollapsibleSection({
+  open,
+  className = '',
+  children,
+}: CollapsibleSectionProps) {
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <m.div
+          key="collapsible-content"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: 'auto', opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={{ duration: 0.2, ease: MOTION_EASE }}
+          className={`overflow-hidden ${className}`}
+        >
+          {children}
+        </m.div>
+      )}
+    </AnimatePresence>
+  )
+}
+
+interface MotionTabIndicatorProps {
+  layoutId: string
+  className?: string
+  style?: CSSProperties
+}
+
+/**
+ * 共享布局滑动高亮背景（基于 `layoutId` + 克制阻尼弹簧），用于侧栏导航与全站分段 Tab 切换。
+ *
+ * # 参数
+ * - `layoutId`：同一组导航/Tab 共享的唯一标识
+ * - `className`：圆角/边框等视觉类名
+ * - `style`：自定义底色或阴影
+ *
+ * # 返回值
+ * - `JSX.Element`
+ */
+export function MotionTabIndicator({
+  layoutId,
+  className = 'rounded-md',
+  style,
+}: MotionTabIndicatorProps) {
+  return (
+    <m.span
+      layoutId={layoutId}
+      aria-hidden="true"
+      transition={MOTION_SPRING_TAB}
+      className={`pointer-events-none absolute inset-0 ${className}`}
+      style={style}
+    />
+  )
+}
+
+interface PlayingEqualizerProps {
+  /** 当前是否处于播放态（暂停时平稳回落定格）。 */
+  playing: boolean
+  color?: string
+  className?: string
+}
+
+/**
+ * 轻量三柱音频律动指示器（用于曲目列表当前播放行）：
+ * - 仅驱动 `scaleY` 合成层动画，零布局重排；
+ * - 暂停态平滑定格，减弱动效模式自动静默。
+ *
+ * # 参数
+ * - `playing`：是否播放中
+ * - `color`：柱条颜色（默认 `var(--accent-primary)`）
+ * - `className`：附加类名
+ *
+ * # 返回值
+ * - `JSX.Element`
+ */
+export function PlayingEqualizer({
+  playing,
+  color = 'var(--accent-primary)',
+  className = '',
+}: PlayingEqualizerProps) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex h-3.5 w-3.5 items-end justify-center gap-[2px] ${className}`}
+    >
+      <span
+        className={`melo-eq-bar h-3 w-[2.5px] rounded-full ${
+          playing ? 'melo-eq-bar-1' : 'melo-eq-bar-paused'
+        }`}
+        style={{ background: color }}
       />
-      <div
-        data-state={state}
-        className={`melo-popover ${className} z-10 rounded-[10px] border p-3.5`}
-        style={{
-          background: 'var(--bg-surface)',
-          borderColor: 'var(--border-strong)',
-          boxShadow: 'var(--shadow-overlay)',
-          ...style,
-        }}
-        role="dialog"
-        aria-label={ariaLabel}
-      >
-        {children}
-      </div>
-    </div>
+      <span
+        className={`melo-eq-bar h-3 w-[2.5px] rounded-full ${
+          playing ? 'melo-eq-bar-2' : 'melo-eq-bar-paused'
+        }`}
+        style={{ background: color }}
+      />
+      <span
+        className={`melo-eq-bar h-3 w-[2.5px] rounded-full ${
+          playing ? 'melo-eq-bar-3' : 'melo-eq-bar-paused'
+        }`}
+        style={{ background: color }}
+      />
+    </span>
   )
 }
 
@@ -282,7 +594,7 @@ export function RangeSlider({
 
       {/* 视觉手柄（拖拽与悬停时平滑放大，仅用内联 transform 避免与 Tailwind v4 translate 属性叠加双倍偏移） */}
       <div
-        className="pointer-events-none absolute top-1/2 rounded-full border-2 shadow-xs transition-transform duration-150"
+        className="pointer-events-none absolute top-1/2 rounded-full border-2 shadow-xs transition-[width,height,transform,opacity,box-shadow] duration-150"
         style={{
           left: `${percent}%`,
           width: dragging ? 14 : hovered ? 12 : 10,
@@ -299,21 +611,31 @@ export function RangeSlider({
       />
 
       {/* 拖拽或悬停时的轻量浮动数值气泡 */}
-      {formatTooltip && (dragging || hovered) && (
-        <div
-          className="font-mono-num pointer-events-none absolute -top-6 -translate-x-1/2 rounded px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap shadow-sm"
-          style={{
-            left: `${Math.max(10, Math.min(90, percent))}%`,
-            background:
-              tone === 'dark'
-                ? 'rgba(15, 23, 42, 0.92)'
-                : 'var(--text-primary)',
-            color: tone === 'dark' ? '#f8fafc' : 'var(--bg-surface)',
-          }}
-        >
-          {formatTooltip(clamped)}
-        </div>
-      )}
+      <AnimatePresence>
+        {formatTooltip && (dragging || hovered) && (
+          <m.div
+            key="slider-tooltip"
+            initial={{ opacity: 0, y: 4, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 3, scale: 0.94 }}
+            transition={{
+              duration: MOTION_DURATION.instant,
+              ease: MOTION_EASE,
+            }}
+            className="font-mono-num pointer-events-none absolute -top-6 -translate-x-1/2 rounded px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap shadow-sm"
+            style={{
+              left: `${Math.max(10, Math.min(90, percent))}%`,
+              background:
+                tone === 'dark'
+                  ? 'rgba(15, 23, 42, 0.92)'
+                  : 'var(--text-primary)',
+              color: tone === 'dark' ? '#f8fafc' : 'var(--bg-surface)',
+            }}
+          >
+            {formatTooltip(clamped)}
+          </m.div>
+        )}
+      </AnimatePresence>
 
       {/* 原生 range 保留完整键盘无障碍与跨端指针拖拽能力 */}
       <input

@@ -24,6 +24,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import { AnimatePresence, m } from 'motion/react'
 import {
   useCallback,
   useDeferredValue,
@@ -43,6 +44,12 @@ import {
   type PlaylistSummary,
   unwrapApiData,
 } from '../../api/client'
+import {
+  MOTION_DURATION,
+  MOTION_EASE,
+  ModalShell,
+  MotionTabIndicator,
+} from '../../components/MotionPrimitives'
 import { usePlayerStore } from '../player/playerStore'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import { PlaylistCoverCollage } from './PlaylistCoverCollage'
@@ -732,179 +739,194 @@ export function PlaylistsView({
           <MoreHorizontal className="h-4 w-4" />
         </button>
 
-        {menuOpen && (
-          <div
-            role="menu"
-            aria-label={`${card.name} 快捷菜单`}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-            className={`absolute right-0 z-40 w-52 rounded-lg border p-1.5 text-xs shadow-lg ${
-              alignBottom ? 'bottom-9' : 'top-9'
-            }`}
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-strong)',
-              boxShadow: 'var(--shadow-overlay)',
-            }}
-          >
-            {exportSubmenuOpen && stored ? (
-              <div>
-                <div
-                  className="mb-1.5 flex items-center justify-between border-b px-1.5 pb-1.5 text-[11px]"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setExportSubmenuOpen(false)}
-                    className="font-medium hover:underline"
-                    style={{ color: 'var(--accent-primary)' }}
+        <AnimatePresence>
+          {menuOpen && (
+            <m.div
+              key="playlist-card-menu"
+              role="menu"
+              aria-label={`${card.name} 快捷菜单`}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              initial={{ opacity: 0, y: alignBottom ? 6 : -6, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: alignBottom ? 4 : -4, scale: 0.96 }}
+              transition={{
+                duration: MOTION_DURATION.instant,
+                ease: MOTION_EASE,
+              }}
+              className={`absolute right-0 z-40 w-52 rounded-lg border p-1.5 text-xs shadow-lg ${
+                alignBottom ? 'bottom-9' : 'top-9'
+              }`}
+              style={{
+                transformOrigin: alignBottom ? 'bottom right' : 'top right',
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-strong)',
+                boxShadow: 'var(--shadow-overlay)',
+              }}
+            >
+              {exportSubmenuOpen && stored ? (
+                <div>
+                  <div
+                    className="mb-1.5 flex items-center justify-between border-b px-1.5 pb-1.5 text-[11px]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
                   >
-                    ← 返回
-                  </button>
-                  <div className="flex gap-1">
-                    {(
-                      [
-                        ['relative', '相对'],
-                        ['absolute', '绝对'],
-                      ] as const
-                    ).map(([mode, label]) => (
+                    <button
+                      type="button"
+                      onClick={() => setExportSubmenuOpen(false)}
+                      className="font-medium hover:underline"
+                      style={{ color: 'var(--accent-primary)' }}
+                    >
+                      ← 返回
+                    </button>
+                    <div className="flex gap-1">
+                      {(
+                        [
+                          ['relative', '相对'],
+                          ['absolute', '绝对'],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setExportPathMode(mode)}
+                          className="rounded px-1.5 py-0.5 text-[10px]"
+                          style={{
+                            background:
+                              exportPathMode === mode
+                                ? 'var(--accent-soft)'
+                                : 'var(--bg-elevated)',
+                            color:
+                              exportPathMode === mode
+                                ? 'var(--accent-primary)'
+                                : 'var(--text-muted)',
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-0.5">
+                    {PLAYLIST_EXPORT_FORMATS.map((opt) => (
                       <button
-                        key={mode}
+                        key={opt.format}
                         type="button"
-                        onClick={() => setExportPathMode(mode)}
-                        className="rounded px-1.5 py-0.5 text-[10px]"
-                        style={{
-                          background:
-                            exportPathMode === mode
-                              ? 'var(--accent-soft)'
-                              : 'var(--bg-elevated)',
-                          color:
-                            exportPathMode === mode
-                              ? 'var(--accent-primary)'
-                              : 'var(--text-muted)',
-                        }}
+                        onClick={() =>
+                          void handleExport(
+                            stored.name,
+                            opt.format,
+                            exportPathMode,
+                          )
+                        }
+                        className="flex w-full flex-col rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]"
                       >
-                        {label}
+                        <span className="font-medium">{opt.label}</span>
+                        <span
+                          className="text-[10px]"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {opt.description}
+                        </span>
                       </button>
                     ))}
                   </div>
                 </div>
+              ) : (
                 <div className="space-y-0.5">
-                  {PLAYLIST_EXPORT_FORMATS.map((opt) => (
-                    <button
-                      key={opt.format}
-                      type="button"
-                      onClick={() =>
-                        void handleExport(
-                          stored.name,
-                          opt.format,
-                          exportPathMode,
-                        )
-                      }
-                      className="flex w-full flex-col rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]"
-                    >
-                      <span className="font-medium">{opt.label}</span>
-                      <span
-                        className="text-[10px]"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        {opt.description}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-0.5">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => void handlePlayCard(card)}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]"
-                >
-                  <Play className="h-3.5 w-3.5 opacity-80" />
-                  <span>立即播放</span>
-                </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handlePlayCard(card)}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]"
+                  >
+                    <Play className="h-3.5 w-3.5 opacity-80" />
+                    <span>立即播放</span>
+                  </button>
 
-                {stored && (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={uploadCoverMutation.isPending}
-                      onClick={() => triggerCoverUpload(stored.name)}
-                      className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                    >
-                      <ImagePlus className="h-3.5 w-3.5 opacity-80" />
-                      <span>
-                        {stored.cover_blob_sha256
-                          ? '更换封面'
-                          : '上传自定义封面'}
-                      </span>
-                    </button>
-
-                    {stored.cover_blob_sha256 && (
+                  {stored && (
+                    <>
                       <button
                         type="button"
                         role="menuitem"
-                        disabled={removeCoverMutation.isPending}
-                        onClick={() => removeCoverMutation.mutate(stored.name)}
+                        disabled={uploadCoverMutation.isPending}
+                        onClick={() => triggerCoverUpload(stored.name)}
                         className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)] disabled:opacity-50"
                       >
-                        <ImageOff className="h-3.5 w-3.5 opacity-80" />
-                        <span>清除自定义封面</span>
+                        <ImagePlus className="h-3.5 w-3.5 opacity-80" />
+                        <span>
+                          {stored.cover_blob_sha256
+                            ? '更换封面'
+                            : '上传自定义封面'}
+                        </span>
                       </button>
-                    )}
 
-                    {(stored.kind === 'folder' || stored.kind === 'smart') && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={snapshotMutation.isPending}
-                        onClick={() => snapshotMutation.mutate(stored.name)}
-                        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                      >
-                        <Copy className="h-3.5 w-3.5 opacity-80" />
-                        <span>另存为静态歌单</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => setExportSubmenuOpen(true)}
-                      className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <Download className="h-3.5 w-3.5 opacity-80" />
-                        <span>导出歌单</span>
-                      </span>
-                      <ChevronRight className="h-3 w-3 opacity-60" />
-                    </button>
-
-                    {(stored.kind === 'static' || stored.kind === 'folder') && (
-                      <div
-                        className="mt-1 border-t pt-1"
-                        style={{ borderColor: 'var(--border-subtle)' }}
-                      >
+                      {stored.cover_blob_sha256 && (
                         <button
                           type="button"
                           role="menuitem"
-                          disabled={deleteMutation.isPending}
-                          onClick={() => deleteMutation.mutate(stored.name)}
-                          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-red-500 hover:bg-red-500/10 disabled:opacity-50"
+                          disabled={removeCoverMutation.isPending}
+                          onClick={() =>
+                            removeCoverMutation.mutate(stored.name)
+                          }
+                          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)] disabled:opacity-50"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>删除歌单</span>
+                          <ImageOff className="h-3.5 w-3.5 opacity-80" />
+                          <span>清除自定义封面</span>
                         </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+                      )}
+
+                      {(stored.kind === 'folder' ||
+                        stored.kind === 'smart') && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={snapshotMutation.isPending}
+                          onClick={() => snapshotMutation.mutate(stored.name)}
+                          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                        >
+                          <Copy className="h-3.5 w-3.5 opacity-80" />
+                          <span>另存为静态歌单</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => setExportSubmenuOpen(true)}
+                        className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left hover:bg-[var(--bg-hover)]"
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Download className="h-3.5 w-3.5 opacity-80" />
+                          <span>导出歌单</span>
+                        </span>
+                        <ChevronRight className="h-3 w-3 opacity-60" />
+                      </button>
+
+                      {(stored.kind === 'static' ||
+                        stored.kind === 'folder') && (
+                        <div
+                          className="mt-1 border-t pt-1"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={deleteMutation.isPending}
+                            onClick={() => deleteMutation.mutate(stored.name)}
+                            className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-red-500 hover:bg-red-500/10 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>删除歌单</span>
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </m.div>
+          )}
+        </AnimatePresence>
       </div>
     )
   }
@@ -1055,15 +1077,21 @@ export function PlaylistsView({
                   aria-label={opt.label}
                   aria-pressed={active}
                   onClick={() => handleSelectViewMode(opt.id)}
-                  className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs transition"
+                  className="relative inline-flex h-7 items-center gap-1 rounded px-2 text-xs transition-colors"
                   style={{
-                    background: active ? 'var(--accent-soft)' : 'transparent',
                     color: active
                       ? 'var(--accent-primary)'
                       : 'var(--text-muted)',
                   }}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  {active && (
+                    <MotionTabIndicator
+                      layoutId="playlist-wall-view-mode"
+                      className="rounded"
+                      style={{ background: 'var(--accent-soft)' }}
+                    />
+                  )}
+                  <Icon className="relative z-10 h-3.5 w-3.5" />
                 </button>
               )
             })}
@@ -1329,7 +1357,7 @@ export function PlaylistsView({
                   {rowCards.map((card) => (
                     <div
                       key={card.key}
-                      className="group relative flex flex-col rounded-[12px] border p-2.5 transition hover:border-[var(--border-strong)]"
+                      className="melo-card-lift group relative flex flex-col rounded-[12px] border p-2.5 hover:border-[var(--border-strong)]"
                       style={{
                         background: 'var(--bg-surface)',
                         borderColor: 'var(--border-subtle)',
@@ -1408,115 +1436,106 @@ export function PlaylistsView({
         )}
       </div>
 
-      {/* 居中新建歌单弹窗（平时隐藏，点击「新建歌单」才出现） */}
-      {createOpen && (
-        <div className="fixed inset-0 z-[65] flex items-center justify-center p-4">
-          <button
-            type="button"
-            aria-label="关闭新建歌单弹窗"
-            onClick={() => setCreateOpen(false)}
-            className="fixed inset-0 bg-black/40 backdrop-blur-xs"
-          />
-          <form
-            role="dialog"
-            aria-label="新建歌单"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (newName.trim()) createMutation.mutate()
-            }}
-            className="relative z-10 w-[420px] max-w-full overflow-hidden rounded-[14px] border"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-strong)',
-              boxShadow: 'var(--shadow-overlay)',
-            }}
+      {/* 居中新建歌单弹窗（接入统一 ModalShell 进退场） */}
+      <ModalShell
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        ariaLabel="新建歌单"
+        backdropAriaLabel="关闭新建歌单弹窗"
+        zIndexClassName="z-[65]"
+        panelClassName="w-[420px] max-w-full overflow-hidden rounded-[14px] border"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (newName.trim()) createMutation.mutate()
+          }}
+        >
+          <div
+            className="flex items-center justify-between border-b px-4 py-3"
+            style={{ borderColor: 'var(--border-subtle)' }}
           >
-            <div
-              className="flex items-center justify-between border-b px-4 py-3"
-              style={{ borderColor: 'var(--border-subtle)' }}
+            <h3 className="text-sm font-semibold">新建歌单</h3>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              aria-label="关闭"
+              className="rounded p-1 hover:bg-[var(--bg-hover)]"
             >
-              <h3 className="text-sm font-semibold">新建歌单</h3>
-              <button
-                type="button"
-                onClick={() => setCreateOpen(false)}
-                aria-label="关闭"
-                className="rounded p-1 hover:bg-[var(--bg-hover)]"
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="space-y-3 p-4">
+            <div>
+              <label
+                htmlFor="new-playlist-name"
+                className="mb-1 block text-xs"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="space-y-3 p-4">
-              <div>
-                <label
-                  htmlFor="new-playlist-name"
-                  className="mb-1 block text-xs"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  歌单名称
-                </label>
-                <input
-                  id="new-playlist-name"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="例如：深夜听歌、运动精选"
-                  className="h-9 w-full rounded-md border px-3 text-xs outline-none focus:border-[var(--accent-primary)]"
-                  style={{
-                    background: 'var(--bg-elevated)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-primary)',
-                  }}
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="new-playlist-desc"
-                  className="mb-1 block text-xs"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  歌单简介（可选）
-                </label>
-                <textarea
-                  id="new-playlist-desc"
-                  rows={2}
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                  placeholder="写点备注或心情…"
-                  className="w-full rounded-md border px-3 py-2 text-xs outline-none focus:border-[var(--accent-primary)]"
-                  style={{
-                    background: 'var(--bg-elevated)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-primary)',
-                  }}
-                />
-              </div>
-            </div>
-            <div
-              className="flex justify-end gap-2 border-t px-4 py-3"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <button
-                type="button"
-                onClick={() => setCreateOpen(false)}
-                className="rounded-md border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                disabled={createMutation.isPending || !newName.trim()}
-                className="rounded-md px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
+                歌单名称
+              </label>
+              <input
+                id="new-playlist-name"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="例如：深夜听歌、运动精选"
+                className="h-9 w-full rounded-md border px-3 text-xs outline-none focus:border-[var(--accent-primary)]"
                 style={{
-                  background: 'var(--accent-primary)',
-                  color: '#fff',
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
                 }}
-              >
-                {createMutation.isPending ? '创建中…' : '创建'}
-              </button>
+              />
             </div>
-          </form>
-        </div>
-      )}
+            <div>
+              <label
+                htmlFor="new-playlist-desc"
+                className="mb-1 block text-xs"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                歌单简介（可选）
+              </label>
+              <textarea
+                id="new-playlist-desc"
+                rows={2}
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+                placeholder="写点备注或心情…"
+                className="w-full rounded-md border px-3 py-2 text-xs outline-none focus:border-[var(--accent-primary)]"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </div>
+          </div>
+          <div
+            className="flex justify-end gap-2 border-t px-4 py-3"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="rounded-md border px-3 py-1.5 text-xs hover:bg-[var(--bg-hover)]"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={createMutation.isPending || !newName.trim()}
+              className="rounded-md px-3.5 py-1.5 text-xs font-medium disabled:opacity-50"
+              style={{
+                background: 'var(--accent-primary)',
+                color: '#fff',
+              }}
+            >
+              {createMutation.isPending ? '创建中…' : '创建'}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
 
       <PlaylistImportModal
         open={importOpen}

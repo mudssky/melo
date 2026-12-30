@@ -12,6 +12,7 @@ import {
   SkipForward,
   Speaker,
 } from 'lucide-react'
+import { AnimatePresence, m } from 'motion/react'
 import { useState } from 'react'
 import {
   buildSongArtworkUrl,
@@ -19,7 +20,11 @@ import {
   fetchSystemStreamCapabilities,
   formatStreamQualityLabel,
 } from '../../api/client'
-import { RangeSlider } from '../../components/MotionPrimitives'
+import {
+  MOTION_DURATION,
+  MOTION_EASE,
+  RangeSlider,
+} from '../../components/MotionPrimitives'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import {
   FavoriteButton,
@@ -130,38 +135,61 @@ export function PlayerBar({
         />
       </div>
 
-      {/* Left: Cover + Track Info */}
+      {/* Left: Cover + Track Info（切歌柔和过渡） */}
       <div className="flex min-w-0 flex-1 items-center gap-2.5 md:flex-none md:gap-3">
         <button
           type="button"
           onClick={() => setImmersiveOpen(true)}
-          className="group relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-semibold text-white transition hover:scale-105 md:h-12 md:w-12"
+          className="melo-pressable group relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-semibold text-white transition hover:scale-105 md:h-12 md:w-12"
           style={{
             background: coverFallbackGradient(current?.title ?? 'Melo'),
           }}
           title="点击进入沉浸歌词播放页 (L)"
           aria-label="打开沉浸歌词播放页"
         >
-          {current && imgFailedId !== current.id ? (
-            <img
-              src={buildSongArtworkUrl(current.id, 'thumb')}
-              alt={current.title}
-              onError={() => setImgFailedId(current.id)}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <span>{(current?.title ?? 'M').slice(0, 2)}</span>
-          )}
-          <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition group-hover:opacity-100">
+          <AnimatePresence mode="popLayout" initial={false}>
+            <m.span
+              key={current?.id ?? 'empty'}
+              initial={{ opacity: 0, scale: 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 1.04 }}
+              transition={{ duration: MOTION_DURATION.base, ease: MOTION_EASE }}
+              className="absolute inset-0 flex items-center justify-center"
+            >
+              {current && imgFailedId !== current.id ? (
+                <img
+                  src={buildSongArtworkUrl(current.id, 'thumb')}
+                  alt={current.title}
+                  onError={() => setImgFailedId(current.id)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span>{(current?.title ?? 'M').slice(0, 2)}</span>
+              )}
+            </m.span>
+          </AnimatePresence>
+          <span className="absolute inset-0 z-10 flex items-center justify-center bg-black/45 opacity-0 transition group-hover:opacity-100">
             <Maximize2 className="h-4 w-4 text-white" />
           </span>
         </button>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 overflow-hidden">
           <div className="flex items-center gap-1.5">
-            <span className="truncate font-medium">
-              {current?.title ?? '未在播放 — 点击曲目开始聆听'}
-            </span>
+            <AnimatePresence mode="wait" initial={false}>
+              <m.span
+                key={`title-${current?.id ?? 'empty'}`}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{
+                  duration: MOTION_DURATION.fast,
+                  ease: MOTION_EASE,
+                }}
+                className="truncate font-medium"
+              >
+                {current?.title ?? '未在播放 — 点击曲目开始聆听'}
+              </m.span>
+            </AnimatePresence>
             {current && (
               <FavoriteButton
                 isFavorite={Boolean(current.isFavorite)}
@@ -176,16 +204,26 @@ export function PlayerBar({
             )}
           </div>
           <div className="flex items-center gap-2">
-            <span
-              className="truncate text-[11.5px]"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              {current
-                ? `${current.artist || '未知艺人'}${current.album ? ` · ${current.album}` : ''}`
-                : outputTarget === 'browser'
-                  ? '当前出声：本机浏览器音频'
-                  : '当前出声：Daemon 纯 Rust 引擎'}
-            </span>
+            <AnimatePresence mode="wait" initial={false}>
+              <m.span
+                key={`meta-${current?.id ?? outputTarget}`}
+                initial={{ opacity: 0, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -3 }}
+                transition={{
+                  duration: MOTION_DURATION.fast,
+                  ease: MOTION_EASE,
+                }}
+                className="truncate text-[11.5px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {current
+                  ? `${current.artist || '未知艺人'}${current.album ? ` · ${current.album}` : ''}`
+                  : outputTarget === 'browser'
+                    ? '当前出声：本机浏览器音频'
+                    : '当前出声：Daemon 纯 Rust 引擎'}
+              </m.span>
+            </AnimatePresence>
             {current && (
               <span className="hidden shrink-0 xl:inline-flex">
                 <HalfStarRating
@@ -226,13 +264,27 @@ export function PlayerBar({
             }
             aria-label="切换循环模式"
           >
-            {repeatMode === 'one' ? (
-              <Repeat1 className="h-4 w-4" />
-            ) : repeatMode === 'shuffle' ? (
-              <Shuffle className="h-4 w-4" />
-            ) : (
-              <Repeat className="h-4 w-4" />
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              <m.span
+                key={repeatMode}
+                initial={{ opacity: 0, scale: 0.72, rotate: -18 }}
+                animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                exit={{ opacity: 0, scale: 0.72, rotate: 18 }}
+                transition={{
+                  duration: MOTION_DURATION.instant,
+                  ease: MOTION_EASE,
+                }}
+                className="inline-flex items-center justify-center"
+              >
+                {repeatMode === 'one' ? (
+                  <Repeat1 className="h-4 w-4" />
+                ) : repeatMode === 'shuffle' ? (
+                  <Shuffle className="h-4 w-4" />
+                ) : (
+                  <Repeat className="h-4 w-4" />
+                )}
+              </m.span>
+            </AnimatePresence>
           </button>
 
           <button
@@ -254,11 +306,25 @@ export function PlayerBar({
             }}
             aria-label={isPlaying ? '暂停' : '播放'}
           >
-            {isPlaying ? (
-              <Pause className="h-4 w-4" />
-            ) : (
-              <Play className="h-4 w-4 translate-x-0.5" />
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              <m.span
+                key={isPlaying ? 'pause' : 'play'}
+                initial={{ opacity: 0, scale: 0.72 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.72 }}
+                transition={{
+                  duration: MOTION_DURATION.instant,
+                  ease: MOTION_EASE,
+                }}
+                className="inline-flex items-center justify-center"
+              >
+                {isPlaying ? (
+                  <Pause className="h-4 w-4" />
+                ) : (
+                  <Play className="h-4 w-4 translate-x-0.5" />
+                )}
+              </m.span>
+            </AnimatePresence>
           </button>
 
           <button

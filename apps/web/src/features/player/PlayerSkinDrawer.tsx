@@ -9,7 +9,11 @@ import {
   X,
 } from 'lucide-react'
 import { useState } from 'react'
-import { DrawerShell, RangeSlider } from '../../components/MotionPrimitives'
+import {
+  DrawerShell,
+  MotionTabIndicator,
+  RangeSlider,
+} from '../../components/MotionPrimitives'
 import {
   countSkinOverrides,
   getLyricsMotionLabel,
@@ -395,44 +399,52 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
               role="tab"
               aria-selected={activeTab === 'skins'}
               onClick={() => setActiveTab('skins')}
-              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition"
+              className="relative inline-flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition-colors"
               style={{
-                background:
-                  activeTab === 'skins' ? 'var(--bg-surface)' : 'transparent',
                 color:
                   activeTab === 'skins'
                     ? 'var(--accent-primary)'
                     : 'var(--text-secondary)',
-                boxShadow:
-                  activeTab === 'skins'
-                    ? '0 1px 2px rgba(15, 23, 42, 0.08)'
-                    : undefined,
               }}
             >
-              <Palette className="h-3.5 w-3.5" />
-              <span>皮肤</span>
+              {activeTab === 'skins' && (
+                <MotionTabIndicator
+                  layoutId="player-skin-drawer-tab"
+                  className="rounded-md"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
+                  }}
+                />
+              )}
+              <Palette className="relative z-10 h-3.5 w-3.5" />
+              <span className="relative z-10">皮肤</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'global'}
               onClick={() => setActiveTab('global')}
-              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition"
+              className="relative inline-flex h-8 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition-colors"
               style={{
-                background:
-                  activeTab === 'global' ? 'var(--bg-surface)' : 'transparent',
                 color:
                   activeTab === 'global'
                     ? 'var(--accent-primary)'
                     : 'var(--text-secondary)',
-                boxShadow:
-                  activeTab === 'global'
-                    ? '0 1px 2px rgba(15, 23, 42, 0.08)'
-                    : undefined,
               }}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>全局表现</span>
+              {activeTab === 'global' && (
+                <MotionTabIndicator
+                  layoutId="player-skin-drawer-tab"
+                  className="rounded-md"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
+                  }}
+                />
+              )}
+              <SlidersHorizontal className="relative z-10 h-3.5 w-3.5" />
+              <span className="relative z-10">全局表现</span>
             </button>
           </div>
         </div>
@@ -457,7 +469,7 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
               return (
                 <div
                   key={skin.id}
-                  className="group relative flex flex-col overflow-hidden rounded-xl border transition"
+                  className="melo-card-lift group relative flex flex-col overflow-hidden rounded-xl border"
                   style={{
                     borderColor: selected
                       ? 'var(--accent-primary)'

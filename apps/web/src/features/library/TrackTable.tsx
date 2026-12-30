@@ -4,7 +4,6 @@ import {
   ArrowUp,
   ArrowUpDown,
   BarChart3,
-  ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -16,12 +15,16 @@ import {
   Tag,
   UserRound,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useId, useMemo, useRef } from 'react'
 import {
   buildSongArtworkUrl,
   type SortOrder,
   type TrackSortBy,
 } from '../../api/client'
+import {
+  MotionTabIndicator,
+  PlayingEqualizer,
+} from '../../components/MotionPrimitives'
 import { coverFallbackGradient, formatDuration } from '../../lib/format'
 import { type PlayableTrack, usePlayerStore } from '../player/playerStore'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
@@ -116,6 +119,7 @@ export function TrackGroupBar({
   onToggleCollapseAll,
   compact = false,
 }: TrackGroupBarProps) {
+  const indicatorId = useId()
   const heightClass = compact ? 'h-7' : 'h-8'
   const btnHeightClass = compact ? 'h-6' : 'h-7'
   const options = GROUP_MODE_OPTIONS.filter((opt) =>
@@ -141,16 +145,22 @@ export function TrackGroupBar({
               type="button"
               aria-pressed={active}
               onClick={() => onChangeGroupMode(opt.id)}
-              className={`inline-flex ${btnHeightClass} items-center gap-1 rounded px-2 text-[11.5px] font-medium transition`}
+              className={`relative inline-flex ${btnHeightClass} items-center gap-1 rounded px-2 text-[11.5px] font-medium transition-colors`}
               style={{
-                background: active ? 'var(--accent-soft)' : 'transparent',
                 color: active
                   ? 'var(--accent-primary)'
                   : 'var(--text-secondary)',
               }}
             >
-              <Icon className="h-3 w-3 shrink-0" />
-              <span>{opt.label}</span>
+              {active && (
+                <MotionTabIndicator
+                  layoutId={`track-group-${indicatorId}`}
+                  className="rounded"
+                  style={{ background: 'var(--accent-soft)' }}
+                />
+              )}
+              <Icon className="relative z-10 h-3 w-3 shrink-0" />
+              <span className="relative z-10">{opt.label}</span>
             </button>
           )
         })}
@@ -594,14 +604,14 @@ export function TrackTable({
                     className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                   >
                     <span
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded transition hover:bg-[var(--bg-hover)]"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-[var(--bg-hover)]"
                       style={{ color: 'var(--text-muted)' }}
                     >
-                      {collapsed ? (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      )}
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                          collapsed ? '' : 'rotate-90'
+                        }`}
+                      />
                     </span>
 
                     <div
@@ -677,7 +687,7 @@ export function TrackTable({
             return (
               <div
                 key={vRow.key}
-                className={`group absolute right-0 left-0 grid ${gridClass} items-center gap-1 border-b px-3 transition hover:bg-[var(--bg-hover)] sm:px-4`}
+                className={`group absolute right-0 left-0 grid ${gridClass} items-center gap-1 border-b px-3 transition-colors hover:bg-[var(--bg-hover)] sm:px-4`}
                 style={{
                   height: `${trackRowHeight}px`,
                   transform: `translateY(${vRow.start}px)`,
@@ -699,13 +709,25 @@ export function TrackTable({
                     aria-label={`播放 ${song.title}`}
                   >
                     {active ? (
-                      isPlaying ? (
-                        <Pause className="h-3.5 w-3.5" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5" />
-                      )
+                      <>
+                        <span className="inline-flex group-hover:hidden">
+                          <PlayingEqualizer playing={isPlaying} />
+                        </span>
+                        <span className="hidden group-hover:inline-flex">
+                          {isPlaying ? (
+                            <Pause className="h-3.5 w-3.5" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                      </>
                     ) : (
-                      indexInGroup
+                      <>
+                        <span className="group-hover:hidden">
+                          {indexInGroup}
+                        </span>
+                        <Play className="hidden h-3 w-3 fill-current group-hover:inline-flex" />
+                      </>
                     )}
                   </button>
                 )}

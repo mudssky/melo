@@ -471,7 +471,7 @@ export function PlaylistDetailView({
     target.type === 'stored' ? target.name : pinnedName
 
   return (
-    <section className="flex flex-1 flex-col overflow-hidden">
+    <section className="melo-view-enter flex flex-1 flex-col overflow-hidden">
       {/* 顶部歌单信息与操作栏 */}
       <div
         className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"

@@ -20,6 +20,7 @@ import {
 } from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
 import type { components } from '../../api/schema.d.ts'
+import { MotionTabIndicator } from '../../components/MotionPrimitives'
 import { usePlayerStore } from '../player/playerStore'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import type { LibraryMaintenanceTab } from './LibraryMaintenanceModal'
@@ -395,16 +396,22 @@ export function LibraryView({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setDimension(dim)}
-                    className="inline-flex h-7 items-center gap-1 rounded px-2.5 text-xs font-medium transition"
+                    className="relative inline-flex h-7 items-center gap-1 rounded px-2.5 text-xs font-medium transition-colors"
                     style={{
-                      background: active ? 'var(--accent-soft)' : 'transparent',
                       color: active
                         ? 'var(--accent-primary)'
                         : 'var(--text-secondary)',
                     }}
                   >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{label}</span>
+                    {active && (
+                      <MotionTabIndicator
+                        layoutId="library-dimension-tab"
+                        className="rounded"
+                        style={{ background: 'var(--accent-soft)' }}
+                      />
+                    )}
+                    <Icon className="relative z-10 h-3.5 w-3.5" />
+                    <span className="relative z-10">{label}</span>
                   </button>
                 )
               })}

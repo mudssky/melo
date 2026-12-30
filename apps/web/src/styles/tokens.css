@@ -23,6 +23,7 @@
   --signal-warn-soft: rgba(194, 118, 26, 0.12);
   --signal-danger: #c93b3b;
   --shadow-overlay: 0 20px 56px rgba(18, 20, 23, 0.16);
+  --shadow-card-lift: 0 10px 24px -14px rgba(15, 23, 42, 0.24);
   --ui-font-scale: 1;
   --font-sans:
     -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
@@ -87,6 +88,7 @@ html[data-skin="studio-obsidian"] {
   --signal-warn-soft: rgba(229, 154, 60, 0.15);
   --signal-danger: #e25b5b;
   --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --shadow-card-lift: 0 12px 28px -12px rgba(0, 0, 0, 0.56);
 }
 
 html[data-skin="midnight-ocean"] {
@@ -107,6 +109,7 @@ html[data-skin="midnight-ocean"] {
   --signal-warn-soft: rgba(240, 164, 75, 0.15);
   --signal-danger: #f87171;
   --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --shadow-card-lift: 0 12px 28px -12px rgba(0, 0, 0, 0.62);
 }
 
 * {
@@ -173,70 +176,13 @@ body,
 }
 
 /* ==========================================================================
-   零依赖微动效原语（Surface 进退场 / 侧栏折叠 / 按钮微按压 / Reduced Motion）
+   微动效原语与双轨减弱动效守卫（与 motion/react + html[data-motion] 协同）
    ========================================================================== */
-
-.melo-backdrop {
-  opacity: 0;
-  transition: opacity var(--motion-base) var(--ease-standard);
-}
-.melo-backdrop[data-state="open"] {
-  opacity: 1;
-}
-
-.melo-drawer-right {
-  opacity: 0;
-  transform: translateX(28px);
-  transition:
-    transform var(--motion-base) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
-}
-.melo-drawer-right[data-state="open"] {
-  opacity: 1;
-  transform: translateX(0);
-}
-
-.melo-sheet-up {
-  opacity: 0;
-  transform: translateY(24px) scale(0.985);
-  transition:
-    transform var(--motion-slow) var(--ease-standard),
-    opacity var(--motion-base) var(--ease-standard);
-}
-.melo-sheet-up[data-state="open"] {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
-
-.melo-popover {
-  opacity: 0;
-  transform: translateY(-6px) scale(0.97);
-  transform-origin: top right;
-  transition:
-    transform var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
-}
-.melo-popover[data-state="open"] {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
-
-.melo-modal {
-  opacity: 0;
-  transform: translateY(-10px) scale(0.97);
-  transition:
-    transform var(--motion-base) var(--ease-standard),
-    opacity var(--motion-fast) var(--ease-standard);
-}
-.melo-modal[data-state="open"] {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
 
 @keyframes melo-view-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -245,22 +191,7 @@ body,
 }
 
 .melo-view-enter {
-  animation: melo-view-in var(--motion-fast) var(--ease-standard);
-}
-
-@keyframes melo-toast-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 10px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
-  }
-}
-
-.melo-toast-enter {
-  animation: melo-toast-in var(--motion-base) var(--ease-standard);
+  animation: melo-view-in var(--motion-base) var(--ease-standard);
 }
 
 .melo-pressable {
@@ -269,10 +200,83 @@ body,
     background-color var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard),
     color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard),
     opacity var(--motion-fast) var(--ease-standard);
 }
 .melo-pressable:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
+}
+
+/* 封面墙/歌单墙卡片克制抬升微交互（仅作用在卡片自身，绝不用于虚拟滚动 translateY 定位容器） */
+.melo-card-lift {
+  transition:
+    transform var(--motion-base) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard),
+    background-color var(--motion-fast) var(--ease-standard);
+}
+.melo-card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-lift);
+}
+
+/* 播放中曲目三柱轻量音频律动指示器（纯 transform 合成层动画，零重排） */
+@keyframes melo-eq-bar-1 {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  45% {
+    transform: scaleY(0.95);
+  }
+  75% {
+    transform: scaleY(0.45);
+  }
+}
+
+@keyframes melo-eq-bar-2 {
+  0%,
+  100% {
+    transform: scaleY(0.9);
+  }
+  38% {
+    transform: scaleY(0.32);
+  }
+  70% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes melo-eq-bar-3 {
+  0%,
+  100% {
+    transform: scaleY(0.48);
+  }
+  32% {
+    transform: scaleY(0.88);
+  }
+  66% {
+    transform: scaleY(0.24);
+  }
+}
+
+.melo-eq-bar {
+  transform-origin: bottom center;
+  will-change: transform;
+  transition: transform 200ms var(--ease-standard);
+}
+.melo-eq-bar-1 {
+  animation: melo-eq-bar-1 0.86s ease-in-out infinite;
+}
+.melo-eq-bar-2 {
+  animation: melo-eq-bar-2 0.72s ease-in-out infinite;
+}
+.melo-eq-bar-3 {
+  animation: melo-eq-bar-3 0.94s ease-in-out infinite;
+}
+.melo-eq-bar-paused {
+  animation: none;
+  transform: scaleY(0.32);
 }
 
 /* 经典唱机播放态唱臂微摆动效：模拟黑胶旋转偏心与声轨自然律动 */
@@ -296,23 +300,63 @@ body,
   animation: melo-tonearm-sway 3.6s ease-in-out infinite;
 }
 
+/* 流动歌词背景极光缓慢呼吸 */
+@keyframes melo-aurora-breathe {
+  0%,
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+    opacity: 0.3;
+  }
+  50% {
+    transform: scale(1.08) translate3d(14px, -10px, 0);
+    opacity: 0.42;
+  }
+}
+
+.melo-aurora-breathe {
+  animation: melo-aurora-breathe 8s ease-in-out infinite;
+}
+
+/* 强制减弱动效（手动选择「减弱」） */
+html[data-motion="reduced"] {
+  --motion-fast: 1ms;
+  --motion-base: 1ms;
+  --motion-slow: 1ms;
+}
+html[data-motion="reduced"] .melo-view-enter,
+html[data-motion="reduced"] .melo-pressable,
+html[data-motion="reduced"] .melo-card-lift,
+html[data-motion="reduced"] .melo-tonearm-sway,
+html[data-motion="reduced"] .melo-aurora-breathe,
+html[data-motion="reduced"] .melo-eq-bar,
+html[data-motion="reduced"] .vinyl-spin {
+  animation: none;
+  transition-duration: 1ms;
+}
+html[data-motion="reduced"] .melo-pressable:active,
+html[data-motion="reduced"] .melo-card-lift:hover {
+  transform: none;
+}
+
+/* 跟随系统减弱动效（当用户未手动切为「标准」时生效） */
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  html:not([data-motion="full"]) {
     --motion-fast: 1ms;
     --motion-base: 1ms;
     --motion-slow: 1ms;
   }
-  .melo-backdrop,
-  .melo-drawer-right,
-  .melo-sheet-up,
-  .melo-popover,
-  .melo-modal,
-  .melo-view-enter,
-  .melo-toast-enter,
-  .melo-pressable,
-  .vinyl-spin {
+  html:not([data-motion="full"]) .melo-view-enter,
+  html:not([data-motion="full"]) .melo-pressable,
+  html:not([data-motion="full"]) .melo-card-lift,
+  html:not([data-motion="full"]) .melo-tonearm-sway,
+  html:not([data-motion="full"]) .melo-aurora-breathe,
+  html:not([data-motion="full"]) .melo-eq-bar,
+  html:not([data-motion="full"]) .vinyl-spin {
     animation: none;
     transition-duration: 1ms;
+  }
+  html:not([data-motion="full"]) .melo-pressable:active,
+  html:not([data-motion="full"]) .melo-card-lift:hover {
     transform: none;
   }
 }

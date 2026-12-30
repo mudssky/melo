@@ -5,6 +5,7 @@ describe('skinStore 换肤中心状态机', () => {
   beforeEach(() => {
     window.localStorage.clear()
     document.documentElement.removeAttribute('data-skin')
+    document.documentElement.removeAttribute('data-motion')
     document.documentElement.style.removeProperty('--accent-primary')
     document.documentElement.style.removeProperty('--ui-font-scale')
     document.documentElement.style.removeProperty('--font-sans')
@@ -14,6 +15,7 @@ describe('skinStore 换肤中心状态机', () => {
       vinylCover: false,
       fontScale: 100,
       fontPreset: 'default',
+      motionMode: 'system',
     })
   })
 
@@ -61,5 +63,24 @@ describe('skinStore 换肤中心状态机', () => {
     useSkinStore.getState().hydrate()
     expect(useSkinStore.getState().fontScale).toBe(120)
     expect(useSkinStore.getState().fontPreset).toBe('wenkai')
+  })
+
+  it('支持切换全局动效模式（跟随系统 / 标准 / 减弱）并同步 data-motion 与持久化', () => {
+    expect(useSkinStore.getState().motionMode).toBe('system')
+    expect(document.documentElement.hasAttribute('data-motion')).toBe(false)
+
+    useSkinStore.getState().setMotionMode('reduced')
+    expect(document.documentElement.getAttribute('data-motion')).toBe('reduced')
+
+    useSkinStore.setState({ motionMode: 'system' })
+    useSkinStore.getState().hydrate()
+    expect(useSkinStore.getState().motionMode).toBe('reduced')
+    expect(document.documentElement.getAttribute('data-motion')).toBe('reduced')
+
+    useSkinStore.getState().setMotionMode('full')
+    expect(document.documentElement.getAttribute('data-motion')).toBe('full')
+
+    useSkinStore.getState().setMotionMode('system')
+    expect(document.documentElement.hasAttribute('data-motion')).toBe(false)
   })
 })

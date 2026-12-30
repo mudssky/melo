@@ -189,6 +189,7 @@ export function AudioStatusPopover({
       open={open}
       onClose={onClose}
       ariaLabel="音频与流状态"
+      origin="bottom-center"
       className="fixed"
       style={{
         left: `${popoverLeft}px`,

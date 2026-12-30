@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { AppMotionProvider } from './components/MotionPrimitives'
 import { DesktopLyricsWindow } from './features/player/DesktopLyricsWindow'
 import './styles/tokens.css'
 
@@ -20,13 +21,15 @@ const rootEl = document.getElementById('root')
 if (rootEl) {
   createRoot(rootEl).render(
     <StrictMode>
-      {windowKind === 'desktop-lyrics' ? (
-        <DesktopLyricsWindow />
-      ) : (
-        <QueryClientProvider client={queryClient}>
-          <App />
-        </QueryClientProvider>
-      )}
+      <AppMotionProvider>
+        {windowKind === 'desktop-lyrics' ? (
+          <DesktopLyricsWindow />
+        ) : (
+          <QueryClientProvider client={queryClient}>
+            <App />
+          </QueryClientProvider>
+        )}
+      </AppMotionProvider>
     </StrictMode>,
   )
 }

@@ -4,6 +4,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { Heart, Star } from 'lucide-react'
+import { m } from 'motion/react'
 import { useState } from 'react'
 import {
   createApiClient,
@@ -12,6 +13,7 @@ import {
   unwrapApiData,
 } from '../../api/client'
 import type { components } from '../../api/schema.d.ts'
+import { MOTION_EASE } from '../../components/MotionPrimitives'
 import { usePlayerStore } from '../player/playerStore'
 
 type SongPage = components['schemas']['LibrarySongPage']
@@ -213,10 +215,18 @@ export function FavoriteButton({
       }`}
       style={{ color: isFavorite ? activeColor : inactiveColor }}
     >
-      <Heart
-        className={iconClass}
-        fill={isFavorite ? 'currentColor' : 'none'}
-      />
+      <m.span
+        key={isFavorite ? 'fav-on' : 'fav-off'}
+        initial={isFavorite ? { scale: 0.78 } : false}
+        animate={isFavorite ? { scale: [0.78, 1.24, 0.96, 1] } : { scale: 1 }}
+        transition={{ duration: 0.28, ease: MOTION_EASE }}
+        className="inline-flex items-center justify-center"
+      >
+        <Heart
+          className={iconClass}
+          fill={isFavorite ? 'currentColor' : 'none'}
+        />
+      </m.span>
     </button>
   )
 }
@@ -327,10 +337,17 @@ export function HalfStarRating({
               ? 'half'
               : 'empty'
 
+        const hoveredHere =
+          hoverRating != null &&
+          hoverRating >= halfValue &&
+          hoverRating <= fullValue
+
         return (
           <span
             key={starIndex}
-            className={`relative inline-flex ${starBoxClass} items-center justify-center`}
+            className={`relative inline-flex ${starBoxClass} items-center justify-center transition-transform duration-150 ${
+              hoveredHere ? 'scale-115' : ''
+            }`}
           >
             {/* 底层空星轮廓 */}
             <Star

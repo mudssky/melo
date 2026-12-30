@@ -24,6 +24,7 @@ import {
   createApiClient,
   unwrapApiData,
 } from '../../api/client'
+import { MotionTabIndicator } from '../../components/MotionPrimitives'
 import { coverFallbackGradient } from '../../lib/format'
 import { usePlayerStore } from '../player/playerStore'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
@@ -267,7 +268,7 @@ function ArtistDetailView({
   )
 
   return (
-    <section className="flex flex-1 flex-col overflow-hidden">
+    <section className="melo-view-enter flex flex-1 flex-col overflow-hidden">
       {/* 顶部返回栏与艺人头 */}
       <div
         className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-3"
@@ -700,15 +701,21 @@ export function ArtistsView({
                   aria-label={opt.label}
                   aria-pressed={active}
                   onClick={() => handleSelectViewMode(opt.id)}
-                  className="inline-flex h-7 items-center rounded px-2 text-xs transition"
+                  className="relative inline-flex h-7 items-center rounded px-2 text-xs transition-colors"
                   style={{
-                    background: active ? 'var(--accent-soft)' : 'transparent',
                     color: active
                       ? 'var(--accent-primary)'
                       : 'var(--text-muted)',
                   }}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  {active && (
+                    <MotionTabIndicator
+                      layoutId="artist-wall-view-mode"
+                      className="rounded"
+                      style={{ background: 'var(--accent-soft)' }}
+                    />
+                  )}
+                  <Icon className="relative z-10 h-3.5 w-3.5" />
                 </button>
               )
             })}
@@ -835,7 +842,7 @@ export function ArtistsView({
                   {rowArtists.map((artist) => (
                     <div
                       key={artist.id}
-                      className="group relative flex flex-col items-center rounded-[12px] border p-3.5 text-center transition hover:border-[var(--border-strong)]"
+                      className="melo-card-lift group relative flex flex-col items-center rounded-[12px] border p-3.5 text-center hover:border-[var(--border-strong)]"
                       style={{
                         background: 'var(--bg-surface)',
                         borderColor: 'var(--border-subtle)',

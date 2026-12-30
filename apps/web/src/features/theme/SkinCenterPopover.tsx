@@ -1,7 +1,11 @@
-import { Palette, RotateCcw, Type, X } from 'lucide-react'
-import { PopoverShell } from '../../components/MotionPrimitives'
+import { Palette, RotateCcw, Sparkles, Type, X } from 'lucide-react'
+import {
+  MotionTabIndicator,
+  PopoverShell,
+} from '../../components/MotionPrimitives'
 import {
   ACCENT_SWATCHES,
+  MOTION_MODE_OPTIONS,
   SKIN_PRESETS,
   UI_FONT_PRESETS,
   UI_FONT_SCALE_OPTIONS,
@@ -29,10 +33,12 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
     customAccent,
     fontScale,
     fontPreset,
+    motionMode,
     setSkin,
     setCustomAccent,
     setFontScale,
     setFontPreset,
+    setMotionMode,
   } = useSkinStore()
 
   const activePreset =
@@ -219,6 +225,63 @@ export function SkinCenterPopover({ open, onClose }: SkinCenterPopoverProps) {
                 }}
               >
                 {preset.name}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mt-3 mb-1.5 flex items-center justify-between text-xs">
+          <span
+            className="inline-flex items-center gap-1"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            界面交互动效
+          </span>
+          <span
+            className="text-[11px]"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {
+              MOTION_MODE_OPTIONS.find((item) => item.id === motionMode)
+                ?.description
+            }
+          </span>
+        </div>
+        <div
+          className="grid grid-cols-3 gap-1 rounded-lg border p-0.5"
+          style={{
+            background: 'var(--bg-elevated)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          {MOTION_MODE_OPTIONS.map((option) => {
+            const active = motionMode === option.id
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setMotionMode(option.id)}
+                className="relative rounded-md px-2 py-1 text-xs transition-colors"
+                style={{
+                  color: active
+                    ? 'var(--accent-primary)'
+                    : 'var(--text-secondary)',
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                {active && (
+                  <MotionTabIndicator
+                    layoutId="skin-center-motion-mode"
+                    className="rounded-md border"
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderColor: 'var(--accent-primary)',
+                    }}
+                  />
+                )}
+                <span className="relative z-10">{option.name}</span>
               </button>
             )
           })}

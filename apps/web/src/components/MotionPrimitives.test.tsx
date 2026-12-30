@@ -1,6 +1,13 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DrawerShell, PopoverShell, RangeSlider } from './MotionPrimitives'
+import {
+  AppMotionProvider,
+  CollapsibleSection,
+  DrawerShell,
+  ModalShell,
+  PopoverShell,
+  RangeSlider,
+} from './MotionPrimitives'
 
 afterEach(() => {
   cleanup()
@@ -11,14 +18,16 @@ describe('MotionPrimitives 交互行为', () => {
     const onCommit = vi.fn()
     const onDragChange = vi.fn()
     render(
-      <RangeSlider
-        value={10}
-        max={200}
-        commitOnRelease
-        onCommit={onCommit}
-        onDragChange={onDragChange}
-        ariaLabel="播放进度"
-      />,
+      <AppMotionProvider>
+        <RangeSlider
+          value={10}
+          max={200}
+          commitOnRelease
+          onCommit={onCommit}
+          onDragChange={onDragChange}
+          ariaLabel="播放进度"
+        />
+      </AppMotionProvider>,
     )
 
     const input = screen.getByLabelText('播放进度')
@@ -37,13 +46,15 @@ describe('MotionPrimitives 交互行为', () => {
   it('RangeSlider 支持滚轮按步进调节并正确钳位边界', () => {
     const onChange = vi.fn()
     render(
-      <RangeSlider
-        value={98}
-        max={100}
-        wheelStep={5}
-        onChange={onChange}
-        ariaLabel="音量"
-      />,
+      <AppMotionProvider>
+        <RangeSlider
+          value={98}
+          max={100}
+          wheelStep={5}
+          onChange={onChange}
+          ariaLabel="音量"
+        />
+      </AppMotionProvider>,
     )
 
     const input = screen.getByLabelText('音量')
@@ -54,18 +65,27 @@ describe('MotionPrimitives 交互行为', () => {
     expect(onChange).toHaveBeenLastCalledWith(93)
   })
 
-  it('DrawerShell 与 PopoverShell 点击外部遮罩可关闭', () => {
+  it('DrawerShell、ModalShell 与 PopoverShell 点击外部遮罩与 Esc 可关闭', () => {
     const closeDrawer = vi.fn()
     const closePopover = vi.fn()
+    const closeModal = vi.fn()
     render(
-      <>
+      <AppMotionProvider>
         <DrawerShell open onClose={closeDrawer} ariaLabel="当前播放列表">
           <div>drawer body</div>
         </DrawerShell>
-        <PopoverShell open onClose={closePopover} ariaLabel="音频与流状态">
+        <PopoverShell
+          open
+          onClose={closePopover}
+          ariaLabel="音频与流状态"
+          origin="bottom-center"
+        >
           <div>popover body</div>
         </PopoverShell>
-      </>,
+        <ModalShell open onClose={closeModal} ariaLabel="测试弹窗">
+          <div>modal body</div>
+        </ModalShell>
+      </AppMotionProvider>,
     )
 
     fireEvent.click(screen.getByLabelText('关闭当前播放列表遮罩'))
@@ -73,5 +93,31 @@ describe('MotionPrimitives 交互行为', () => {
 
     fireEvent.click(screen.getByLabelText('关闭音频与流状态'))
     expect(closePopover).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByLabelText('关闭测试弹窗遮罩'))
+    expect(closeModal).toHaveBeenCalledTimes(1)
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(closeModal).toHaveBeenCalledTimes(2)
+  })
+
+  it('CollapsibleSection 按 open 状态展开或隐藏子内容', () => {
+    const { rerender } = render(
+      <AppMotionProvider>
+        <CollapsibleSection open={false}>
+          <div>hidden section</div>
+        </CollapsibleSection>
+      </AppMotionProvider>,
+    )
+    expect(screen.queryByText('hidden section')).toBeNull()
+
+    rerender(
+      <AppMotionProvider>
+        <CollapsibleSection open>
+          <div>hidden section</div>
+        </CollapsibleSection>
+      </AppMotionProvider>,
+    )
+    expect(screen.getByText('hidden section')).toBeInTheDocument()
   })
 })

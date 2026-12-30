@@ -1,4 +1,5 @@
 import { Volume1, Volume2, VolumeX } from 'lucide-react'
+import { AnimatePresence, m } from 'motion/react'
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -8,6 +9,7 @@ import {
   useState,
   type WheelEvent,
 } from 'react'
+import { MOTION_DURATION, MOTION_EASE } from '../../components/MotionPrimitives'
 
 interface VolumePopoverButtonProps {
   /** 当前音量（0-100）。 */
@@ -201,82 +203,92 @@ export function VolumePopoverButton({
         <VolumeIcon className={iconSizeClass} />
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="音量调节浮窗"
-          onWheel={handleWheel}
-          className="melo-popover-pop absolute bottom-full left-1/2 z-50 mb-3 flex w-12 -translate-x-1/2 flex-col items-center gap-2 rounded-xl border px-2 py-3 shadow-xl backdrop-blur-md"
-          style={{
-            background: panelBg,
-            borderColor: panelBorder,
-            color: panelText,
-          }}
-        >
-          <span className="font-mono-num select-none text-[10.5px] font-medium">
-            {displayVolume}%
-          </span>
-
-          <div
-            ref={trackRef}
-            role="slider"
-            tabIndex={0}
-            aria-label="音量滑块"
-            aria-orientation="vertical"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={displayVolume}
-            onPointerDown={handleTrackPointerDown}
-            onPointerMove={handleTrackPointerMove}
-            onPointerUp={handleTrackPointerUp}
-            onKeyDown={handleSliderKeyDown}
-            className="relative flex h-24 w-6 cursor-pointer touch-none items-center justify-center outline-none"
-          >
-            <div
-              className="relative h-full w-1.5 rounded-full"
-              style={{ background: trackBg }}
+      <AnimatePresence>
+        {open && (
+          <div className="absolute bottom-full left-1/2 z-50 mb-3 -translate-x-1/2">
+            <m.div
+              key="volume-popover"
+              role="dialog"
+              aria-label="音量调节浮窗"
+              onWheel={handleWheel}
+              initial={{ opacity: 0, y: 8, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.95 }}
+              transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+              className="relative flex w-12 flex-col items-center gap-2 rounded-xl border px-2 py-3 shadow-xl backdrop-blur-md"
+              style={{
+                transformOrigin: 'bottom center',
+                background: panelBg,
+                borderColor: panelBorder,
+                color: panelText,
+              }}
             >
+              <span className="font-mono-num select-none text-[10.5px] font-medium">
+                {displayVolume}%
+              </span>
+
               <div
-                className="absolute inset-x-0 bottom-0 rounded-full"
+                ref={trackRef}
+                role="slider"
+                tabIndex={0}
+                aria-label="音量滑块"
+                aria-orientation="vertical"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={displayVolume}
+                onPointerDown={handleTrackPointerDown}
+                onPointerMove={handleTrackPointerMove}
+                onPointerUp={handleTrackPointerUp}
+                onKeyDown={handleSliderKeyDown}
+                className="relative flex h-24 w-6 cursor-pointer touch-none items-center justify-center outline-none"
+              >
+                <div
+                  className="relative h-full w-1.5 rounded-full"
+                  style={{ background: trackBg }}
+                >
+                  <div
+                    className="absolute inset-x-0 bottom-0 rounded-full"
+                    style={{
+                      height: `${displayVolume}%`,
+                      background: effectiveAccent,
+                    }}
+                  />
+                  <div
+                    className="pointer-events-none absolute left-1/2 h-3 w-3 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-white shadow-sm"
+                    style={{
+                      bottom: `${displayVolume}%`,
+                      background: effectiveAccent,
+                    }}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label={muted ? '取消静音' : '静音'}
+                title={muted ? '取消静音' : '静音'}
+                className="melo-pressable inline-flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
                 style={{
-                  height: `${displayVolume}%`,
-                  background: effectiveAccent,
+                  color: muted ? effectiveAccent : panelText,
+                }}
+              >
+                <VolumeIcon className="h-3.5 w-3.5" />
+              </button>
+
+              {/* 底部居中尖角，精准指向喇叭图标 */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-r border-b"
+                style={{
+                  background: panelBg,
+                  borderColor: panelBorder,
                 }}
               />
-              <div
-                className="pointer-events-none absolute left-1/2 h-3 w-3 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-white shadow-sm"
-                style={{
-                  bottom: `${displayVolume}%`,
-                  background: effectiveAccent,
-                }}
-              />
-            </div>
+            </m.div>
           </div>
-
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? '取消静音' : '静音'}
-            title={muted ? '取消静音' : '静音'}
-            className="melo-pressable inline-flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
-            style={{
-              color: muted ? effectiveAccent : panelText,
-            }}
-          >
-            <VolumeIcon className="h-3.5 w-3.5" />
-          </button>
-
-          {/* 底部居中尖角，精准指向喇叭图标 */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-[5px] left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 border-r border-b"
-            style={{
-              background: panelBg,
-              borderColor: panelBorder,
-            }}
-          />
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   )
 }
