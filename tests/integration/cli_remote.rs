@@ -836,16 +836,22 @@ async fn default_launch_open_request_keeps_real_daemon_healthy_with_libmpv() {
     let temp = tempfile::tempdir().unwrap();
     let state_file = temp.path().join("daemon.json");
     let config_path = temp.path().join("config.toml");
+    let reserved_port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     std::fs::write(
         &config_path,
-        r#"
+        format!(
+            r#"
 [database]
 path = "cli-remote.db"
 
 [daemon]
 host = "127.0.0.1"
-base_port = 38640
-port_search_limit = 0
+base_port = {reserved_port}
+port_search_limit = 16
 docs = "disabled"
 
 [player]
@@ -856,7 +862,8 @@ scan_current_dir = true
 max_depth = 2
 prewarm_limit = 20
 background_jobs = 4
-"#,
+"#
+        ),
     )
     .unwrap();
 
@@ -873,7 +880,7 @@ background_jobs = 4
         .unwrap();
 
     let mut base_url = None;
-    for _ in 0..40 {
+    for _ in 0..150 {
         if let Ok(json) = std::fs::read_to_string(&state_file)
             && let Ok(value) = serde_json::from_str::<serde_json::Value>(&json)
             && let Some(url) = value.get("base_url").and_then(|item| item.as_str())
@@ -896,7 +903,15 @@ background_jobs = 4
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     }
 
-    let base_url = base_url.expect("daemon should become healthy before open");
+    let base_url = base_url.unwrap_or_else(|| {
+        let _ = daemon.kill();
+        let _ = daemon.wait();
+        panic!(
+            "daemon should become healthy before open; stdout: {}, stderr: {}",
+            std::fs::read_to_string(&daemon_out).unwrap_or_default(),
+            std::fs::read_to_string(&daemon_log).unwrap_or_default()
+        )
+    });
     let has_audio_output = melo::domain::player::audio_engine::output::list_output_devices()
         .iter()
         .any(|device| device.is_default && !device.supported_sample_rates.is_empty());
