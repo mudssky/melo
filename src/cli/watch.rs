@@ -151,7 +151,7 @@ pub async fn run_watch(events: &[String], max_events: Option<u64>) -> MeloResult
             return Err(print_unavailable_and_error(&reason, &hint));
         }
     };
-    let token = std::env::var("MELO_API_TOKEN").ok();
+    let token = crate::cli::client::api_token_from_env();
     run_watch_with_base(&base_url, &kinds, token.as_deref(), max_events).await
 }
 

@@ -230,11 +230,11 @@ pub fn init_tracing_for_test(
 /// - `Option<PathBuf>`：解析后的日志文件路径
 fn resolve_log_file_path(settings: &Settings, configured: &Option<String>) -> Option<PathBuf> {
     configured.as_ref().map(|value| {
-        let config_path = std::env::var("MELO_CONFIG_PATH")
-            .or_else(|_| std::env::var("MELO_CONFIG"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| crate::core::config::paths::default_config_path());
-        let _ = settings;
+        let config_path = if !settings.runtime_meta.config_path.as_os_str().is_empty() {
+            settings.runtime_meta.config_path.clone()
+        } else {
+            crate::core::config::paths::resolve_config_location().path
+        };
         crate::core::config::paths::resolve_from_config_dir(&config_path, Path::new(value))
     })
 }
@@ -585,8 +585,6 @@ fn format_value(value: &Value) -> String {
 /// 当前命令附着的 daemon 日志镜像句柄。
 pub struct DaemonLogMirror {
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
-    #[allow(dead_code)]
-    join: tokio::task::JoinHandle<()>,
 }
 
 impl Drop for DaemonLogMirror {
@@ -612,7 +610,7 @@ pub fn attach_daemon_log_mirror(
     prefix_text: String,
 ) -> DaemonLogMirror {
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::oneshot::channel();
-    let join = tokio::spawn(async move {
+    tokio::spawn(async move {
         let mut seen = std::fs::metadata(&path)
             .map(|metadata| metadata.len() as usize)
             .unwrap_or_default();
@@ -640,7 +638,6 @@ pub fn attach_daemon_log_mirror(
 
     DaemonLogMirror {
         shutdown: Some(shutdown_tx),
-        join,
     }
 }
 

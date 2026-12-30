@@ -75,19 +75,6 @@ impl ApiClient {
         }
     }
 
-    /// 从环境变量构造客户端。
-    ///
-    /// # 参数
-    /// - 无
-    ///
-    /// # 返回
-    /// - `Self`：客户端实例
-    pub fn from_env() -> Self {
-        let base_url =
-            std::env::var("MELO_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
-        Self::new(base_url)
-    }
-
     /// 从环境变量、daemon 注册文件和默认配置中发现客户端目标。
     ///
     /// # 参数
@@ -877,7 +864,7 @@ fn build_client(timeout: Option<std::time::Duration>) -> reqwest::Client {
 ///
 /// # 返回值
 /// - `Option<String>`：非空 `MELO_API_TOKEN` 时返回 Some
-fn api_token_from_env() -> Option<String> {
+pub(crate) fn api_token_from_env() -> Option<String> {
     std::env::var("MELO_API_TOKEN")
         .ok()
         .map(|token| token.trim().to_string())

@@ -670,9 +670,9 @@ pub struct PluginSettings {
     pub max_stack_bytes: usize,
     /// 单次插件调用超时（毫秒，默认 10s）。
     pub timeout_ms: u64,
-    /// 在线音源边播边缓存目录（相对路径基于配置目录解析）。
+    /// 在线音源边播边缓存目录（相对路径基于数据库所在目录解析）。
     pub stream_cache_dir: String,
-    /// 一键收入本地曲库的默认目标目录（留空则使用配置目录下的 `downloads`）。
+    /// 一键收入本地曲库的默认目标目录（留空则使用数据库目录下的 `downloads`）。
     pub import_target_dir: Option<String>,
 }
 
@@ -898,6 +898,13 @@ impl Settings {
             settings.library.covers.path = Some(
                 Utf8PathBuf::from_path_buf(absolute)
                     .map_err(|_| MeloError::Message("cover path must be utf-8".into()))?,
+            );
+        }
+        if let Some(path) = &settings.library.blobs.path {
+            let absolute = paths::resolve_from_config_dir(&config_path, path.as_std_path());
+            settings.library.blobs.path = Some(
+                Utf8PathBuf::from_path_buf(absolute)
+                    .map_err(|_| MeloError::Message("blob path must be utf-8".into()))?,
             );
         }
         if let Some(path) = &settings.stream.ffmpeg_path {

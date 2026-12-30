@@ -40,11 +40,13 @@ prefix_enabled = true
 
 [logging.cli]
 file_enabled = false
-file_path = "logs/cli.log"
+# 可选覆盖 CLI 日志文件路径（留空则不自动推导相对路径）。
+# file_path = "logs/cli.log"
 
 [logging.daemon]
 file_enabled = true
-file_path = "logs/daemon.log"
+# 可选覆盖 daemon 日志文件路径（留空默认写入运行态数据目录 daemon.log）。
+# file_path = "logs/daemon.log"
 allow_runtime_level_override = true
 
 [player]
@@ -52,6 +54,8 @@ allow_runtime_level_override = true
 backend = "auto"
 # 默认音量（0-100）。
 volume = 100
+# 默认播放顺序模式：ordered / shuffle / repeat_one / repeat_all。
+default_mode = "ordered"
 # 申请独占输出；当前 CPAL 不保证独占，实际状态以 exclusive_active 为准，静音始终有效。
 exclusive_mode = false
 # 可选输出设备名称/ID；留空使用系统默认设备。
@@ -92,6 +96,8 @@ metadata_save_strategy = "overlay"
 cover_save_strategy = "sidecar"
 # 歌词默认保存策略：sidecar（默认，外置文件，只读自动回落 overlay） / embedded（原子写回音频本体） / follow（智能跟随当前来源）。
 lyrics_save_strategy = "sidecar"
+# 封面与歌词读取优先级：sidecar_first（默认，外置优先） / embedded_first（内嵌优先）。
+sidecar_priority = "sidecar_first"
 # daemon 启动后是否自动触发一次后台增量扫描（自托管推荐 true）。
 scan_on_startup = false
 # 后台定时增量扫描间隔（分钟）；0 表示禁用（自托管推荐 360，即每 6 小时）。
@@ -109,7 +115,15 @@ browse_allowed_roots = []
 
 [library.covers]
 # 封面缓存体积上限（默认 512 MiB）。自定义 path 下仅管理 melo-covers-v1 子目录。
+# path = "cache/covers"
 max_bytes = 536870912
+
+[library.blobs]
+# 二进制资产（封面覆盖/歌单封面/自定义歌词字体）存储后端，默认本地文件系统 fs。
+backend = "fs"
+# 可选覆盖 BlobStore 目录（相对路径基于配置文件目录解析，留空使用数据库目录下 blobs）。
+# path = "blobs"
+# 注：精选开源歌词字体按需拉取支持通过环境变量 MELO_FONT_CATALOG_MIRROR 指定下载镜像前缀。
 
 [library.lyrics]
 # 在线歌词总开关（默认离线优先）。

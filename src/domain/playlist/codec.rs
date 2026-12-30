@@ -557,143 +557,133 @@ fn export_pls(songs: &[ExportSongRecord], path_mode: ExportPathMode) -> String {
     out
 }
 
-/// 提取简单 XML 标签内的文本内容（大小写不敏感、忽略标签属性）。
-fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
-    let lower = xml.to_ascii_lowercase();
-    let open_prefix = format!("<{}", tag.to_ascii_lowercase());
-    let close_pat = format!("</{}>", tag.to_ascii_lowercase());
+fn parse_xspf(content: &str) -> ParsedPlaylist {
+    use quick_xml::Reader;
+    use quick_xml::events::Event;
 
-    let mut search_from = 0usize;
-    while let Some(rel_start) = lower[search_from..].find(&open_prefix) {
-        let abs_start = search_from + rel_start;
-        let after_name = abs_start + open_prefix.len();
-        let next_byte = lower.as_bytes().get(after_name).copied();
-        if !matches!(next_byte, Some(b'>' | b' ' | b'\t' | b'\r' | b'\n' | b'/')) {
-            search_from = after_name;
-            continue;
-        }
-        let gt_rel = lower[after_name..].find('>')?;
-        let gt_pos = after_name + gt_rel;
-        if xml.as_bytes().get(gt_pos.saturating_sub(1)) == Some(&b'/') {
-            return None;
-        }
-        let body_start = gt_pos + 1;
-        let body_end = body_start + lower[body_start..].find(&close_pat)?;
-        let raw = xml[body_start..body_end].trim();
-        let unescaped = unescape_xml(raw);
-        return if unescaped.is_empty() {
-            None
-        } else {
-            Some(unescaped)
-        };
-    }
-    None
-}
+    let mut reader = Reader::from_str(content);
+    let mut name: Option<String> = None;
+    let mut entries = Vec::new();
+    let mut in_track_list = false;
+    let mut in_track = false;
+    let mut active_tag: Option<String> = None;
+    let mut text_buf = String::new();
+    let mut current_entry: Option<ParsedPlaylistEntry> = None;
 
-fn unescape_xml(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(amp) = rest.find('&') {
-        out.push_str(&rest[..amp]);
-        let after = &rest[amp + 1..];
-        if let Some(semi) = after.find(';') {
-            let entity = &after[..semi];
-            match entity {
-                "amp" => out.push('&'),
-                "lt" => out.push('<'),
-                "gt" => out.push('>'),
-                "quot" => out.push('"'),
-                "apos" => out.push('\''),
-                _ if entity.starts_with('#') => {
-                    let parsed = if let Some(hex) = entity
-                        .strip_prefix("#x")
-                        .or_else(|| entity.strip_prefix("#X"))
-                    {
-                        u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
-                    } else {
-                        entity[1..].parse::<u32>().ok().and_then(char::from_u32)
-                    };
-                    if let Some(ch) = parsed {
-                        out.push(ch);
-                    } else {
-                        out.push('&');
-                        out.push_str(entity);
-                        out.push(';');
-                    }
+    let commit_field = |tag: &str,
+                        raw_text: &str,
+                        in_track_list: bool,
+                        in_track: bool,
+                        name: &mut Option<String>,
+                        current_entry: &mut Option<ParsedPlaylistEntry>| {
+        let value = raw_text.trim();
+        if value.is_empty() {
+            return;
+        }
+        if !in_track_list && tag == "title" && name.is_none() {
+            *name = Some(value.to_string());
+        } else if in_track && let Some(entry) = current_entry.as_mut() {
+            match tag {
+                "location" if entry.raw_path.is_none() => entry.raw_path = Some(value.to_string()),
+                "title" if entry.title.is_none() => entry.title = Some(value.to_string()),
+                "creator" if entry.artist.is_none() => entry.artist = Some(value.to_string()),
+                "album" if entry.album.is_none() => entry.album = Some(value.to_string()),
+                "duration" if entry.duration_seconds.is_none() => {
+                    entry.duration_seconds = value
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|ms| *ms > 0.0)
+                        .map(|ms| ms / 1000.0);
                 }
-                _ => {
-                    out.push('&');
-                    out.push_str(entity);
-                    out.push(';');
+                _ => {}
+            }
+        }
+    };
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                let tag = e.local_name().as_ref().to_ascii_lowercase();
+                if tag == "tracklist" {
+                    in_track_list = true;
+                } else if in_track_list && tag == "track" {
+                    in_track = true;
+                    current_entry = Some(ParsedPlaylistEntry {
+                        raw_path: None,
+                        title: None,
+                        artist: None,
+                        album: None,
+                        duration_seconds: None,
+                        audio_hash: None,
+                    });
+                } else if (!in_track_list && tag == "title")
+                    || (in_track
+                        && matches!(
+                            tag.as_str(),
+                            "location" | "title" | "creator" | "album" | "duration"
+                        ))
+                {
+                    text_buf.clear();
+                    active_tag = Some(tag);
                 }
             }
-            rest = &after[semi + 1..];
-        } else {
-            out.push_str(rest);
-            return out;
+            Ok(Event::Empty(_)) => {
+                // 自闭合空标签（如 `<title/>`）直接忽略，不影响后续同类标签解析
+            }
+            Ok(Event::Text(e)) => {
+                if active_tag.is_some() {
+                    text_buf.push_str(e.as_ref());
+                }
+            }
+            Ok(Event::GeneralRef(e)) => {
+                if active_tag.is_some() {
+                    if let Ok(Some(ch)) = e.resolve_char_ref() {
+                        text_buf.push(ch);
+                    } else {
+                        let raw = e.as_ref();
+                        match quick_xml::escape::resolve_xml_entity(raw) {
+                            Some(resolved) => text_buf.push_str(resolved),
+                            None => {
+                                text_buf.push('&');
+                                text_buf.push_str(raw);
+                                text_buf.push(';');
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Event::CData(e)) => {
+                if active_tag.is_some() {
+                    text_buf.push_str(e.as_ref());
+                }
+            }
+            Ok(Event::End(e)) => {
+                let tag = e.local_name().as_ref().to_ascii_lowercase();
+                if active_tag.as_deref() == Some(tag.as_str()) {
+                    commit_field(
+                        &tag,
+                        &text_buf,
+                        in_track_list,
+                        in_track,
+                        &mut name,
+                        &mut current_entry,
+                    );
+                    text_buf.clear();
+                    active_tag = None;
+                } else if tag == "track" && in_track {
+                    in_track = false;
+                    if let Some(entry) = current_entry.take()
+                        && (entry.raw_path.is_some() || entry.title.is_some())
+                    {
+                        entries.push(entry);
+                    }
+                } else if tag == "tracklist" {
+                    in_track_list = false;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
         }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn escape_xml(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
-            other => out.push(other),
-        }
-    }
-    out
-}
-
-fn parse_xspf(content: &str) -> ParsedPlaylist {
-    let lower = content.to_ascii_lowercase();
-    let tracklist_pos = lower.find("<tracklist").unwrap_or(content.len());
-    let name = extract_xml_tag(&content[..tracklist_pos], "title");
-
-    let mut entries = Vec::new();
-    let mut cursor = tracklist_pos;
-    while let Some(rel_open) = lower[cursor..].find("<track") {
-        let abs_open = cursor + rel_open;
-        let after_tag = abs_open + "<track".len();
-        if !matches!(
-            lower.as_bytes().get(after_tag).copied(),
-            Some(b'>' | b' ' | b'\t' | b'\r' | b'\n')
-        ) {
-            cursor = after_tag;
-            continue;
-        }
-        let Some(rel_close) = lower[after_tag..].find("</track>") else {
-            break;
-        };
-        let block_end = after_tag + rel_close;
-        let block = &content[abs_open..block_end];
-        let raw_path = extract_xml_tag(block, "location");
-        let title = extract_xml_tag(block, "title");
-        let artist = extract_xml_tag(block, "creator");
-        let album = extract_xml_tag(block, "album");
-        let duration_seconds = extract_xml_tag(block, "duration")
-            .and_then(|d| d.parse::<f64>().ok())
-            .filter(|ms| *ms > 0.0)
-            .map(|ms| ms / 1000.0);
-
-        if raw_path.is_some() || title.is_some() {
-            entries.push(ParsedPlaylistEntry {
-                raw_path,
-                title,
-                artist,
-                album,
-                duration_seconds,
-                audio_hash: None,
-            });
-        }
-        cursor = block_end + "</track>".len();
     }
 
     ParsedPlaylist {
@@ -705,29 +695,25 @@ fn parse_xspf(content: &str) -> ParsedPlaylist {
 }
 
 fn export_xspf(name: &str, songs: &[ExportSongRecord], path_mode: ExportPathMode) -> String {
+    use quick_xml::escape::escape;
+
     let mut out = String::new();
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str("<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\">\n");
-    out.push_str(&format!("  <title>{}</title>\n", escape_xml(name)));
+    out.push_str(&format!("  <title>{}</title>\n", escape(name)));
     out.push_str("  <trackList>\n");
     for song in songs {
         out.push_str("    <track>\n");
         out.push_str(&format!(
             "      <location>{}</location>\n",
-            escape_xml(select_export_path(song, path_mode))
+            escape(select_export_path(song, path_mode))
         ));
-        out.push_str(&format!(
-            "      <title>{}</title>\n",
-            escape_xml(&song.title)
-        ));
+        out.push_str(&format!("      <title>{}</title>\n", escape(&song.title)));
         if let Some(artist) = song.artist.as_deref().filter(|a| !a.is_empty()) {
-            out.push_str(&format!(
-                "      <creator>{}</creator>\n",
-                escape_xml(artist)
-            ));
+            out.push_str(&format!("      <creator>{}</creator>\n", escape(artist)));
         }
         if let Some(album) = song.album.as_deref().filter(|a| !a.is_empty()) {
-            out.push_str(&format!("      <album>{}</album>\n", escape_xml(album)));
+            out.push_str(&format!("      <album>{}</album>\n", escape(album)));
         }
         if let Some(dur) = song.duration_seconds.filter(|d| *d > 0.0) {
             out.push_str(&format!(
@@ -741,59 +727,17 @@ fn export_xspf(name: &str, songs: &[ExportSongRecord], path_mode: ExportPathMode
     out
 }
 
-/// 轻量 RFC 4180 CSV 解析器（支持双引号转义与带逗号/换行的字段）。
+/// 借助标准 `csv` crate 按 RFC 4180 解析 CSV 行（兼容变长列、双引号转义与带逗号/换行字段）。
 fn parse_csv_rows(content: &str) -> Vec<Vec<String>> {
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .from_reader(content.as_bytes());
     let mut rows = Vec::new();
-    let mut row = Vec::new();
-    let mut field = String::new();
-    let mut in_quotes = false;
-    let mut chars = content.chars().peekable();
-
-    while let Some(ch) = chars.next() {
-        if in_quotes {
-            if ch == '"' {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    field.push('"');
-                } else {
-                    in_quotes = false;
-                }
-            } else {
-                field.push(ch);
-            }
-        } else {
-            match ch {
-                '"' if field.is_empty() => in_quotes = true,
-                ',' => {
-                    row.push(std::mem::take(&mut field));
-                }
-                '\r' => {
-                    if chars.peek() == Some(&'\n') {
-                        chars.next();
-                    }
-                    row.push(std::mem::take(&mut field));
-                    if row.iter().any(|c| !c.trim().is_empty()) {
-                        rows.push(std::mem::take(&mut row));
-                    } else {
-                        row.clear();
-                    }
-                }
-                '\n' => {
-                    row.push(std::mem::take(&mut field));
-                    if row.iter().any(|c| !c.trim().is_empty()) {
-                        rows.push(std::mem::take(&mut row));
-                    } else {
-                        row.clear();
-                    }
-                }
-                other => field.push(other),
-            }
-        }
-    }
-    if !field.is_empty() || !row.is_empty() {
-        row.push(field);
-        if row.iter().any(|c| !c.trim().is_empty()) {
-            rows.push(row);
+    for record in reader.records().flatten() {
+        let cells: Vec<String> = record.iter().map(str::to_string).collect();
+        if cells.iter().any(|c| !c.trim().is_empty()) {
+            rows.push(cells);
         }
     }
     rows
@@ -884,31 +828,36 @@ fn parse_csv(content: &str) -> ParsedPlaylist {
     }
 }
 
-fn escape_csv_cell(raw: &str) -> String {
-    if raw.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", raw.replace('"', "\"\""))
-    } else {
-        raw.to_string()
-    }
-}
-
 fn export_csv(songs: &[ExportSongRecord]) -> String {
-    let mut out =
-        String::from("\u{feff}title,artist,album,duration_seconds,relative_path,path,audio_hash\n");
+    let mut writer = csv::WriterBuilder::new().from_writer(Vec::new());
+    let _ = writer.write_record([
+        "title",
+        "artist",
+        "album",
+        "duration_seconds",
+        "relative_path",
+        "path",
+        "audio_hash",
+    ]);
     for song in songs {
-        let cells = [
-            escape_csv_cell(&song.title),
-            escape_csv_cell(song.artist.as_deref().unwrap_or("")),
-            escape_csv_cell(song.album.as_deref().unwrap_or("")),
-            song.duration_seconds
-                .map(|d| format!("{d:.1}"))
-                .unwrap_or_default(),
-            escape_csv_cell(song.relative_path.as_deref().unwrap_or("")),
-            escape_csv_cell(&song.path),
-            escape_csv_cell(song.audio_hash.as_deref().unwrap_or("")),
-        ];
-        out.push_str(&cells.join(","));
-        out.push('\n');
+        let duration = song
+            .duration_seconds
+            .map(|d| format!("{d:.1}"))
+            .unwrap_or_default();
+        let _ = writer.write_record([
+            song.title.as_str(),
+            song.artist.as_deref().unwrap_or(""),
+            song.album.as_deref().unwrap_or(""),
+            duration.as_str(),
+            song.relative_path.as_deref().unwrap_or(""),
+            song.path.as_str(),
+            song.audio_hash.as_deref().unwrap_or(""),
+        ]);
     }
-    out
+    let body = writer
+        .into_inner()
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .unwrap_or_default();
+    format!("\u{feff}{body}")
 }

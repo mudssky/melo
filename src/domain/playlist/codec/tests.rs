@@ -145,3 +145,33 @@ fn roundtrips_melo_json_pls_xspf_and_csv() {
     assert_eq!(p_cn.entries[0].artist.as_deref(), Some("周杰伦"));
     assert_eq!(p_cn.entries[0].album.as_deref(), Some("十一月的萧邦"));
 }
+
+#[test]
+fn parses_xspf_with_cdata_comments_and_self_closing_tags() {
+    let raw = r#"<?xml version="1.0" encoding="UTF-8"?>
+<playlist version="1" xmlns="http://xspf.org/ns/0/">
+  <!-- <title>commented out</title> -->
+  <title/>
+  <title><![CDATA[Night & Rain]]></title>
+  <trackList>
+    <track>
+      <location>music/rain.flac</location>
+      <title/>
+      <title>Rain &amp; &#x2605;</title>
+      <creator><![CDATA[A & B]]></creator>
+      <duration>123450</duration>
+    </track>
+  </trackList>
+</playlist>"#;
+    let parsed = parse_playlist_content(raw, None, Some("sample.xspf")).unwrap();
+    assert_eq!(parsed.format, PlaylistFileFormat::Xspf);
+    assert_eq!(parsed.name.as_deref(), Some("Night & Rain"));
+    assert_eq!(parsed.entries.len(), 1);
+    assert_eq!(
+        parsed.entries[0].raw_path.as_deref(),
+        Some("music/rain.flac")
+    );
+    assert_eq!(parsed.entries[0].title.as_deref(), Some("Rain & ★"));
+    assert_eq!(parsed.entries[0].artist.as_deref(), Some("A & B"));
+    assert_eq!(parsed.entries[0].duration_seconds, Some(123.45));
+}
