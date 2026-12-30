@@ -1,12 +1,23 @@
 import { useEffect, useRef } from 'react'
 import { sampleNormalizedSpectrum } from './audioAnalyser'
-import type { SpectrumStyle } from './playerSkinStore'
+import {
+  DEFAULT_SPECTRUM_HEIGHT,
+  DEFAULT_SPECTRUM_INTENSITY,
+  DEFAULT_SPECTRUM_OPACITY,
+  type SpectrumStyle,
+} from './playerSkinStore'
 
 interface AudioSpectrumCanvasProps {
   styleType: SpectrumStyle
   isPlaying: boolean
   active: boolean
   colors: [string, string, string]
+  /** 频谱可视槽固定高度（px，默认 44px）。通过外层定高容器测量，彻底杜绝 Canvas DPR 正反馈撑爆。 */
+  heightPx?: number
+  /** 频谱跳动幅度倍率（默认 0.75，范围 0.3..=1.4）。 */
+  intensity?: number
+  /** 频谱整体视觉透明度（默认 0.65，范围 0.2..=1.0）。 */
+  opacity?: number
   className?: string
 }
 
@@ -46,24 +57,33 @@ export function AudioSpectrumCanvas({
   isPlaying,
   active,
   colors,
+  heightPx = DEFAULT_SPECTRUM_HEIGHT,
+  intensity = DEFAULT_SPECTRUM_INTENSITY,
+  opacity = DEFAULT_SPECTRUM_OPACITY,
   className = '',
 }: AudioSpectrumCanvasProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const binsRef = useRef<Float32Array>(new Float32Array(96))
+  const scaledBinsRef = useRef<Float32Array>(new Float32Array(96))
   const trailBinsRef = useRef<Float32Array>(new Float32Array(96))
+  const intensityRef = useRef(intensity)
+  intensityRef.current = intensity
 
   useEffect(() => {
     if (!active || styleType === 'none') return
+    const host = hostRef.current
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!host || !canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
     let rafId = 0
     let idleFrames = 0
 
+    // 始终测量外层定高容器（host）而非 canvas 自身，彻底杜绝 dpr>1 时 canvas.height 反推布局高度的正反馈撑爆
     const syncCanvasSize = () => {
-      const rect = canvas.getBoundingClientRect()
+      const rect = host.getBoundingClientRect()
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
       const targetW = Math.max(1, Math.round(rect.width * dpr))
       const targetH = Math.max(1, Math.round(rect.height * dpr))
@@ -77,9 +97,15 @@ export function AudioSpectrumCanvas({
 
     const renderFrame = (timeMs: number) => {
       const { width, height } = syncCanvasSize()
-      const bins = binsRef.current
+      const rawBins = binsRef.current
+      const bins = scaledBinsRef.current
       const trail = trailBinsRef.current
-      sampleNormalizedSpectrum(bins, isPlaying, timeMs)
+      sampleNormalizedSpectrum(rawBins, isPlaying, timeMs)
+
+      const gain = Math.max(0.2, Math.min(1.6, intensityRef.current))
+      for (let i = 0; i < rawBins.length; i += 1) {
+        bins[i] = Math.min(1, (rawBins[i] ?? 0) * gain)
+      }
 
       // 维护后层慢落错峰缓冲：把中高频与低频交叉微偏后以更温柔的阻尼跟随，营造前后交错多层波浪
       for (let i = 0; i < bins.length; i += 1) {
@@ -127,10 +153,21 @@ export function AudioSpectrumCanvas({
   if (styleType === 'none') return null
 
   return (
-    <canvas
-      ref={canvasRef}
-      className={`pointer-events-none block h-full w-full ${className}`}
-    />
+    <div
+      ref={hostRef}
+      data-testid="spectrum-canvas-host"
+      className={`pointer-events-none relative w-full overflow-hidden transition-[height,opacity] duration-200 ${className}`}
+      style={{
+        height: `${heightPx}px`,
+        opacity,
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        className="pointer-events-none block"
+        style={{ width: '100%', height: '100%' }}
+      />
+    </div>
   )
 }
 

@@ -1,7 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PlayerSkinDrawer } from './PlayerSkinDrawer'
-import { buildDefaultSkinConfigs, usePlayerSkinStore } from './playerSkinStore'
+import {
+  buildDefaultSkinConfigs,
+  DEFAULT_SPECTRUM_HEIGHT,
+  DEFAULT_SPECTRUM_INTENSITY,
+  DEFAULT_SPECTRUM_OPACITY,
+  usePlayerSkinStore,
+} from './playerSkinStore'
 
 describe('PlayerSkinDrawer', () => {
   beforeEach(() => {
@@ -12,12 +18,18 @@ describe('PlayerSkinDrawer', () => {
       globalLyricsMotion: 'glow',
       globalLyricsBlur: 0.6,
       globalSpectrumStyle: 'hills',
+      globalSpectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
+      globalSpectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
+      globalSpectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
       followAppTheme: false,
       bgTone: 'light',
       lyricsAlign: 'left',
       lyricsMotion: 'glow',
       lyricsBlur: 0.6,
       spectrumStyle: 'hills',
+      spectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
+      spectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
+      spectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
     })
   })
 
@@ -53,5 +65,34 @@ describe('PlayerSkinDrawer', () => {
     expect(screen.getByText('专属 · 1')).toBeTruthy()
     fireEvent.click(screen.getByText('经典黑胶'))
     expect(usePlayerSkinStore.getState().spectrumStyle).toBe('wave')
+  })
+
+  it('supports global and per-skin spectrum height/intensity/opacity tuning and hides controls when spectrum is none', () => {
+    render(<PlayerSkinDrawer open onClose={vi.fn()} />)
+
+    // 全局表现页调节高度/幅度/透明度
+    fireEvent.click(screen.getByRole('tab', { name: '全局表现' }))
+    const globalHeight = screen.getByLabelText('全局频谱高度')
+    const globalIntensity = screen.getByLabelText('全局频谱跳动幅度')
+    const globalOpacity = screen.getByLabelText('全局频谱透明度')
+    fireEvent.change(globalHeight, { target: { value: '96' } })
+    fireEvent.change(globalIntensity, { target: { value: '1.1' } })
+    fireEvent.change(globalOpacity, { target: { value: '0.85' } })
+    expect(usePlayerSkinStore.getState().globalSpectrumHeight).toBe(96)
+    expect(usePlayerSkinStore.getState().globalSpectrumIntensity).toBe(1.1)
+    expect(usePlayerSkinStore.getState().globalSpectrumOpacity).toBe(0.85)
+
+    // 关闭全局频谱时隐藏微调滑块
+    fireEvent.click(screen.getByText('无频谱'))
+    expect(screen.queryByLabelText('全局频谱高度')).toBeNull()
+
+    // 重新打开频谱并在单皮肤页单独覆写高度，再一键恢复全局默认
+    fireEvent.click(screen.getByText('山峦极光波'))
+    fireEvent.click(screen.getByRole('tab', { name: '皮肤' }))
+    fireEvent.click(screen.getByRole('button', { name: '定制 经典黑胶' }))
+    const skinHeight = screen.getByLabelText('经典黑胶 频谱高度')
+    fireEvent.change(skinHeight, { target: { value: '140' } })
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(140)
+    expect(usePlayerSkinStore.getState().globalSpectrumHeight).toBe(96)
   })
 })

@@ -16,10 +16,26 @@ export type PlayerLyricsMotion = 'glow' | 'bounce' | 'fade' | 'simple'
 /** 实时音频频谱样式（对齐 5 档可视化）。 */
 export type SpectrumStyle = 'none' | 'bars' | 'wave' | 'fine-bars' | 'hills'
 
+/** 频谱高度约束（px）：默认 44px 柔和落在底栏上方安全区，允许拉高至 160px 作为底层氛围声场。 */
+export const SPECTRUM_HEIGHT_MIN = 28
+export const SPECTRUM_HEIGHT_MAX = 160
+export const DEFAULT_SPECTRUM_HEIGHT = 44
+
+/** 频谱跳动幅度（灵敏度倍率）：默认 0.75（75%）克制优雅，最高 1.4（140%）。 */
+export const SPECTRUM_INTENSITY_MIN = 0.3
+export const SPECTRUM_INTENSITY_MAX = 1.4
+export const DEFAULT_SPECTRUM_INTENSITY = 0.75
+
+/** 频谱整体视觉透明度：默认 0.65（65%）温润融底，范围 0.2..=1.0。 */
+export const SPECTRUM_OPACITY_MIN = 0.2
+export const SPECTRUM_OPACITY_MAX = 1.0
+export const DEFAULT_SPECTRUM_OPACITY = 0.65
+
 /**
  * 跟随具体皮肤独立记忆的配置：
  * - `followAppTheme` / `bgTone` / `lyricsAlign`：单皮肤固有舞台外观；
- * - `lyricsMotion` / `lyricsBlur` / `spectrumStyle`：可选单皮肤覆写，为 `null` 或缺省时自动继承全局默认。
+ * - `lyricsMotion` / `lyricsBlur` / `spectrumStyle` / `spectrumHeight` / `spectrumIntensity` / `spectrumOpacity`：
+ *   可选单皮肤覆写，为 `null` 或缺省时自动继承全局默认。
  */
 export interface PerSkinAppearance {
   followAppTheme: boolean
@@ -31,6 +47,12 @@ export interface PerSkinAppearance {
   lyricsBlur?: number | null
   /** 覆写全局频谱样式（`null`/`undefined` 表示跟随全局）。 */
   spectrumStyle?: SpectrumStyle | null
+  /** 覆写全局频谱高度（`28..=160` px，`null`/`undefined` 表示跟随全局）。 */
+  spectrumHeight?: number | null
+  /** 覆写全局频谱跳动幅度（`0.3..=1.4`，`null`/`undefined` 表示跟随全局）。 */
+  spectrumIntensity?: number | null
+  /** 覆写全局频谱透明度（`0.2..=1.0`，`null`/`undefined` 表示跟随全局）。 */
+  spectrumOpacity?: number | null
 }
 
 export interface PlayerSkinPreset {
@@ -174,12 +196,15 @@ export function getSpectrumStyleLabel(style: SpectrumStyle): string {
   )
 }
 
-/** 统计单款皮肤相对于全局默认所启用的覆写项数量（歌词动效 / 模糊度 / 频谱）。 */
+/** 统计单款皮肤相对于全局默认所启用的覆写项数量（歌词动效 / 模糊度 / 频谱样式与参数）。 */
 export function countSkinOverrides(config: PerSkinAppearance): number {
   let count = 0
   if (config.lyricsMotion != null) count += 1
   if (config.lyricsBlur != null) count += 1
   if (config.spectrumStyle != null) count += 1
+  if (config.spectrumHeight != null) count += 1
+  if (config.spectrumIntensity != null) count += 1
+  if (config.spectrumOpacity != null) count += 1
   return count
 }
 
@@ -189,10 +214,9 @@ export type SkinAppearanceMap = Record<PlayerSkinId, PerSkinAppearance>
 
 /**
  * 持久化数据结构：
- * - `globalLyricsMotion` / `globalLyricsBlur` / `globalSpectrumStyle`：跨全部皮肤共享的全局默认表现；
+ * - `global*`：跨全部皮肤共享的全局默认表现；
  * - `skinConfigs`：按皮肤独立记忆的固有外观与可选单皮肤覆写；
- * - `followAppTheme` / `bgTone` / `lyricsAlign` / `lyricsMotion` / `lyricsBlur` / `spectrumStyle`：
- *   当前激活皮肤解析后的最终生效值（单皮肤覆写优先，缺省继承全局默认），供 `ImmersivePlayer` 直接订阅。
+ * - 其余扁平字段为当前激活皮肤解析后的最终生效值（单皮肤覆写优先，缺省继承全局默认），供 `ImmersivePlayer` 直接订阅。
  */
 export interface PersistedPlayerSkin {
   skinId: PlayerSkinId
@@ -200,12 +224,18 @@ export interface PersistedPlayerSkin {
   globalLyricsMotion: PlayerLyricsMotion
   globalLyricsBlur: number
   globalSpectrumStyle: SpectrumStyle
+  globalSpectrumHeight: number
+  globalSpectrumIntensity: number
+  globalSpectrumOpacity: number
   followAppTheme: boolean
   bgTone: PlayerBgTone
   lyricsAlign: PlayerLyricsAlign
   lyricsMotion: PlayerLyricsMotion
   lyricsBlur: number
   spectrumStyle: SpectrumStyle
+  spectrumHeight: number
+  spectrumIntensity: number
+  spectrumOpacity: number
 }
 
 function isLyricsMotion(val: unknown): val is PlayerLyricsMotion {
@@ -220,6 +250,27 @@ function isSpectrumStyle(val: unknown): val is SpectrumStyle {
 
 function clampBlur(val: number): number {
   return Math.max(0, Math.min(4, Math.round(val * 10) / 10))
+}
+
+function clampSpectrumHeight(val: number): number {
+  return Math.max(
+    SPECTRUM_HEIGHT_MIN,
+    Math.min(SPECTRUM_HEIGHT_MAX, Math.round(val)),
+  )
+}
+
+function clampSpectrumIntensity(val: number): number {
+  return Math.max(
+    SPECTRUM_INTENSITY_MIN,
+    Math.min(SPECTRUM_INTENSITY_MAX, Math.round(val * 100) / 100),
+  )
+}
+
+function clampSpectrumOpacity(val: number): number {
+  return Math.max(
+    SPECTRUM_OPACITY_MIN,
+    Math.min(SPECTRUM_OPACITY_MAX, Math.round(val * 100) / 100),
+  )
 }
 
 export function buildDefaultSkinConfigs(): SkinAppearanceMap {
@@ -262,6 +313,21 @@ function sanitizeAppearance(
     spectrumStyle: isSpectrumStyle(raw?.spectrumStyle)
       ? raw.spectrumStyle
       : null,
+    spectrumHeight:
+      typeof raw?.spectrumHeight === 'number' &&
+      Number.isFinite(raw.spectrumHeight)
+        ? clampSpectrumHeight(raw.spectrumHeight)
+        : null,
+    spectrumIntensity:
+      typeof raw?.spectrumIntensity === 'number' &&
+      Number.isFinite(raw.spectrumIntensity)
+        ? clampSpectrumIntensity(raw.spectrumIntensity)
+        : null,
+    spectrumOpacity:
+      typeof raw?.spectrumOpacity === 'number' &&
+      Number.isFinite(raw.spectrumOpacity)
+        ? clampSpectrumOpacity(raw.spectrumOpacity)
+        : null,
   }
 }
 
@@ -271,6 +337,9 @@ function projectState(base: {
   globalLyricsMotion: PlayerLyricsMotion
   globalLyricsBlur: number
   globalSpectrumStyle: SpectrumStyle
+  globalSpectrumHeight: number
+  globalSpectrumIntensity: number
+  globalSpectrumOpacity: number
 }): PersistedPlayerSkin {
   const active =
     base.skinConfigs[base.skinId] ??
@@ -281,12 +350,18 @@ function projectState(base: {
     globalLyricsMotion: base.globalLyricsMotion,
     globalLyricsBlur: base.globalLyricsBlur,
     globalSpectrumStyle: base.globalSpectrumStyle,
+    globalSpectrumHeight: base.globalSpectrumHeight,
+    globalSpectrumIntensity: base.globalSpectrumIntensity,
+    globalSpectrumOpacity: base.globalSpectrumOpacity,
     followAppTheme: active.followAppTheme,
     bgTone: active.bgTone,
     lyricsAlign: active.lyricsAlign,
     lyricsMotion: active.lyricsMotion ?? base.globalLyricsMotion,
     lyricsBlur: active.lyricsBlur ?? base.globalLyricsBlur,
     spectrumStyle: active.spectrumStyle ?? base.globalSpectrumStyle,
+    spectrumHeight: active.spectrumHeight ?? base.globalSpectrumHeight,
+    spectrumIntensity: active.spectrumIntensity ?? base.globalSpectrumIntensity,
+    spectrumOpacity: active.spectrumOpacity ?? base.globalSpectrumOpacity,
   }
 }
 
@@ -297,6 +372,9 @@ function buildDefaultState(): PersistedPlayerSkin {
     globalLyricsMotion: 'glow',
     globalLyricsBlur: 0.6,
     globalSpectrumStyle: 'hills',
+    globalSpectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
+    globalSpectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
+    globalSpectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
   })
 }
 
@@ -334,6 +412,11 @@ function loadPersisted(): PersistedPlayerSkin {
     const rawGlobalMotion = parsed.globalLyricsMotion ?? parsed.lyricsMotion
     const rawGlobalBlur = parsed.globalLyricsBlur ?? parsed.lyricsBlur
     const rawGlobalSpectrum = parsed.globalSpectrumStyle ?? parsed.spectrumStyle
+    const rawGlobalHeight = parsed.globalSpectrumHeight ?? parsed.spectrumHeight
+    const rawGlobalIntensity =
+      parsed.globalSpectrumIntensity ?? parsed.spectrumIntensity
+    const rawGlobalOpacity =
+      parsed.globalSpectrumOpacity ?? parsed.spectrumOpacity
 
     return projectState({
       skinId,
@@ -348,6 +431,20 @@ function loadPersisted(): PersistedPlayerSkin {
       globalSpectrumStyle: isSpectrumStyle(rawGlobalSpectrum)
         ? rawGlobalSpectrum
         : defaults.globalSpectrumStyle,
+      globalSpectrumHeight:
+        typeof rawGlobalHeight === 'number' && Number.isFinite(rawGlobalHeight)
+          ? clampSpectrumHeight(rawGlobalHeight)
+          : defaults.globalSpectrumHeight,
+      globalSpectrumIntensity:
+        typeof rawGlobalIntensity === 'number' &&
+        Number.isFinite(rawGlobalIntensity)
+          ? clampSpectrumIntensity(rawGlobalIntensity)
+          : defaults.globalSpectrumIntensity,
+      globalSpectrumOpacity:
+        typeof rawGlobalOpacity === 'number' &&
+        Number.isFinite(rawGlobalOpacity)
+          ? clampSpectrumOpacity(rawGlobalOpacity)
+          : defaults.globalSpectrumOpacity,
     })
   } catch {
     return defaults
@@ -379,6 +476,14 @@ interface PlayerSkinStoreState extends PersistedPlayerSkin {
   setLyricsBlur: (blur: number) => void
   /** 设置全局默认频谱样式（所有未单独覆写的皮肤同步生效）。 */
   setSpectrumStyle: (style: SpectrumStyle) => void
+  /** 设置全局默认频谱高度（`28..=160` px）。 */
+  setSpectrumHeight: (height: number) => void
+  /** 设置全局默认频谱跳动幅度（`0.3..=1.4`）。 */
+  setSpectrumIntensity: (intensity: number) => void
+  /** 设置全局默认频谱透明度（`0.2..=1.0`）。 */
+  setSpectrumOpacity: (opacity: number) => void
+  /** 将全局频谱高度、幅度与透明度恢复为默认克制值。 */
+  resetGlobalSpectrumTuning: () => void
 }
 
 const initial = loadPersisted()
@@ -387,6 +492,38 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
   const commit = (next: PersistedPlayerSkin) => {
     set(next)
     savePersisted(next)
+  }
+
+  const projectFromCurrent = (
+    overrides: Partial<{
+      skinId: PlayerSkinId
+      skinConfigs: SkinAppearanceMap
+      globalLyricsMotion: PlayerLyricsMotion
+      globalLyricsBlur: number
+      globalSpectrumStyle: SpectrumStyle
+      globalSpectrumHeight: number
+      globalSpectrumIntensity: number
+      globalSpectrumOpacity: number
+    }>,
+  ) => {
+    const curr = get()
+    commit(
+      projectState({
+        skinId: overrides.skinId ?? curr.skinId,
+        skinConfigs: overrides.skinConfigs ?? curr.skinConfigs,
+        globalLyricsMotion:
+          overrides.globalLyricsMotion ?? curr.globalLyricsMotion,
+        globalLyricsBlur: overrides.globalLyricsBlur ?? curr.globalLyricsBlur,
+        globalSpectrumStyle:
+          overrides.globalSpectrumStyle ?? curr.globalSpectrumStyle,
+        globalSpectrumHeight:
+          overrides.globalSpectrumHeight ?? curr.globalSpectrumHeight,
+        globalSpectrumIntensity:
+          overrides.globalSpectrumIntensity ?? curr.globalSpectrumIntensity,
+        globalSpectrumOpacity:
+          overrides.globalSpectrumOpacity ?? curr.globalSpectrumOpacity,
+      }),
+    )
   }
 
   const updateAppearanceFor = (
@@ -412,6 +549,24 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       'spectrumStyle' in partial
         ? (partial.spectrumStyle ?? null)
         : (base.spectrumStyle ?? null)
+    const nextSpectrumHeight =
+      'spectrumHeight' in partial
+        ? partial.spectrumHeight != null
+          ? clampSpectrumHeight(partial.spectrumHeight)
+          : null
+        : (base.spectrumHeight ?? null)
+    const nextSpectrumIntensity =
+      'spectrumIntensity' in partial
+        ? partial.spectrumIntensity != null
+          ? clampSpectrumIntensity(partial.spectrumIntensity)
+          : null
+        : (base.spectrumIntensity ?? null)
+    const nextSpectrumOpacity =
+      'spectrumOpacity' in partial
+        ? partial.spectrumOpacity != null
+          ? clampSpectrumOpacity(partial.spectrumOpacity)
+          : null
+        : (base.spectrumOpacity ?? null)
 
     const updatedTarget: PerSkinAppearance = {
       followAppTheme: partial.followAppTheme ?? base.followAppTheme,
@@ -420,36 +575,20 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       lyricsMotion: nextLyricsMotion,
       lyricsBlur: nextLyricsBlur,
       spectrumStyle: nextSpectrumStyle,
+      spectrumHeight: nextSpectrumHeight,
+      spectrumIntensity: nextSpectrumIntensity,
+      spectrumOpacity: nextSpectrumOpacity,
     }
     const nextSkinConfigs: SkinAppearanceMap = {
       ...curr.skinConfigs,
       [targetSkinId]: updatedTarget,
     }
-    commit(
-      projectState({
-        skinId: curr.skinId,
-        skinConfigs: nextSkinConfigs,
-        globalLyricsMotion: curr.globalLyricsMotion,
-        globalLyricsBlur: curr.globalLyricsBlur,
-        globalSpectrumStyle: curr.globalSpectrumStyle,
-      }),
-    )
+    projectFromCurrent({ skinConfigs: nextSkinConfigs })
   }
 
   return {
     ...initial,
-    setSkinId: (skinId) => {
-      const curr = get()
-      commit(
-        projectState({
-          skinId,
-          skinConfigs: curr.skinConfigs,
-          globalLyricsMotion: curr.globalLyricsMotion,
-          globalLyricsBlur: curr.globalLyricsBlur,
-          globalSpectrumStyle: curr.globalSpectrumStyle,
-        }),
-      )
-    },
+    setSkinId: (skinId) => projectFromCurrent({ skinId }),
     setFollowAppTheme: (followAppTheme) =>
       updateAppearanceFor(get().skinId, { followAppTheme }),
     setBgTone: (bgTone) => updateAppearanceFor(get().skinId, { bgTone }),
@@ -459,43 +598,36 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       updateAppearanceFor(targetSkinId, partial),
     resetSkinConfig: (targetSkinId) => {
       const preset = getPlayerSkinPreset(targetSkinId)
-      updateAppearanceFor(targetSkinId, { ...preset.defaultAppearance })
+      updateAppearanceFor(targetSkinId, {
+        ...preset.defaultAppearance,
+        spectrumHeight: null,
+        spectrumIntensity: null,
+        spectrumOpacity: null,
+      })
     },
-    setLyricsMotion: (globalLyricsMotion) => {
-      const curr = get()
-      commit(
-        projectState({
-          skinId: curr.skinId,
-          skinConfigs: curr.skinConfigs,
-          globalLyricsMotion,
-          globalLyricsBlur: curr.globalLyricsBlur,
-          globalSpectrumStyle: curr.globalSpectrumStyle,
-        }),
-      )
-    },
-    setLyricsBlur: (blur) => {
-      const curr = get()
-      commit(
-        projectState({
-          skinId: curr.skinId,
-          skinConfigs: curr.skinConfigs,
-          globalLyricsMotion: curr.globalLyricsMotion,
-          globalLyricsBlur: clampBlur(blur),
-          globalSpectrumStyle: curr.globalSpectrumStyle,
-        }),
-      )
-    },
-    setSpectrumStyle: (globalSpectrumStyle) => {
-      const curr = get()
-      commit(
-        projectState({
-          skinId: curr.skinId,
-          skinConfigs: curr.skinConfigs,
-          globalLyricsMotion: curr.globalLyricsMotion,
-          globalLyricsBlur: curr.globalLyricsBlur,
-          globalSpectrumStyle,
-        }),
-      )
-    },
+    setLyricsMotion: (globalLyricsMotion) =>
+      projectFromCurrent({ globalLyricsMotion }),
+    setLyricsBlur: (blur) =>
+      projectFromCurrent({ globalLyricsBlur: clampBlur(blur) }),
+    setSpectrumStyle: (globalSpectrumStyle) =>
+      projectFromCurrent({ globalSpectrumStyle }),
+    setSpectrumHeight: (height) =>
+      projectFromCurrent({
+        globalSpectrumHeight: clampSpectrumHeight(height),
+      }),
+    setSpectrumIntensity: (intensity) =>
+      projectFromCurrent({
+        globalSpectrumIntensity: clampSpectrumIntensity(intensity),
+      }),
+    setSpectrumOpacity: (opacity) =>
+      projectFromCurrent({
+        globalSpectrumOpacity: clampSpectrumOpacity(opacity),
+      }),
+    resetGlobalSpectrumTuning: () =>
+      projectFromCurrent({
+        globalSpectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
+        globalSpectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
+        globalSpectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
+      }),
   }
 })

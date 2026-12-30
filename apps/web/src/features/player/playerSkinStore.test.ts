@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   buildDefaultSkinConfigs,
   countSkinOverrides,
+  DEFAULT_SPECTRUM_HEIGHT,
+  DEFAULT_SPECTRUM_INTENSITY,
+  DEFAULT_SPECTRUM_OPACITY,
   getPlayerSkinPreset,
   PLAYER_SKINS,
   usePlayerSkinStore,
@@ -16,12 +19,18 @@ describe('playerSkinStore', () => {
       globalLyricsMotion: 'glow',
       globalLyricsBlur: 0.6,
       globalSpectrumStyle: 'hills',
+      globalSpectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
+      globalSpectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
+      globalSpectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
       followAppTheme: false,
       bgTone: 'light',
       lyricsAlign: 'left',
       lyricsMotion: 'glow',
       lyricsBlur: 0.6,
       spectrumStyle: 'hills',
+      spectrumHeight: DEFAULT_SPECTRUM_HEIGHT,
+      spectrumIntensity: DEFAULT_SPECTRUM_INTENSITY,
+      spectrumOpacity: DEFAULT_SPECTRUM_OPACITY,
     })
   })
 
@@ -98,5 +107,49 @@ describe('playerSkinStore', () => {
 
     store.setLyricsBlur(-2)
     expect(usePlayerSkinStore.getState().lyricsBlur).toBe(0)
+  })
+
+  it('支持频谱高度、幅度与透明度的默认克制值、边界钳位、单皮肤覆写与一键重置', () => {
+    const store = usePlayerSkinStore.getState()
+    expect(store.spectrumHeight).toBe(44)
+    expect(store.spectrumIntensity).toBe(0.75)
+    expect(store.spectrumOpacity).toBe(0.65)
+
+    // 全局调节并验证边界钳位
+    store.setSpectrumHeight(240)
+    store.setSpectrumIntensity(2.5)
+    store.setSpectrumOpacity(0.05)
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(160)
+    expect(usePlayerSkinStore.getState().spectrumIntensity).toBe(1.4)
+    expect(usePlayerSkinStore.getState().spectrumOpacity).toBe(0.2)
+
+    // 切到流动歌词皮肤，单独覆写高度和透明度，幅度继续跟随全局
+    store.setSkinId('lyric-cinema')
+    store.updateSkinAppearance('lyric-cinema', {
+      spectrumHeight: 120,
+      spectrumOpacity: 0.85,
+    })
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(120)
+    expect(usePlayerSkinStore.getState().spectrumIntensity).toBe(1.4)
+    expect(usePlayerSkinStore.getState().spectrumOpacity).toBe(0.85)
+    expect(
+      countSkinOverrides(
+        usePlayerSkinStore.getState().skinConfigs['lyric-cinema'],
+      ),
+    ).toBe(2)
+
+    // 切回经典黑胶：依然走全局值；执行恢复全局默认后生效
+    store.setSkinId('classic-vinyl')
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(160)
+    store.resetGlobalSpectrumTuning()
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(44)
+    expect(usePlayerSkinStore.getState().spectrumIntensity).toBe(0.75)
+    expect(usePlayerSkinStore.getState().spectrumOpacity).toBe(0.65)
+
+    // 流动歌词的独立覆写不受全局重置影响，单项清除后回归全局
+    store.setSkinId('lyric-cinema')
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(120)
+    store.updateSkinAppearance('lyric-cinema', { spectrumHeight: null })
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(44)
   })
 })

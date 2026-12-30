@@ -16,12 +16,21 @@ import {
 } from '../../components/MotionPrimitives'
 import {
   countSkinOverrides,
+  DEFAULT_SPECTRUM_HEIGHT,
+  DEFAULT_SPECTRUM_INTENSITY,
+  DEFAULT_SPECTRUM_OPACITY,
   getLyricsMotionLabel,
   getPlayerSkinPreset,
   getSpectrumStyleLabel,
   LYRICS_MOTION_OPTIONS,
   PLAYER_SKINS,
   type PlayerSkinId,
+  SPECTRUM_HEIGHT_MAX,
+  SPECTRUM_HEIGHT_MIN,
+  SPECTRUM_INTENSITY_MAX,
+  SPECTRUM_INTENSITY_MIN,
+  SPECTRUM_OPACITY_MAX,
+  SPECTRUM_OPACITY_MIN,
   SPECTRUM_STYLE_OPTIONS,
   type SpectrumStyle,
   usePlayerSkinStore,
@@ -280,12 +289,270 @@ function SkinMiniStage({
  * - 顶部固定双 Tab：`皮肤`（纯净画廊，任意扩充皮肤数量不挤占通用设置）｜ `全局表现`（跨全皮肤共享默认歌词动效、模糊度与频谱）；
  * - 每款皮肤卡片右下角均提供小铅笔按钮进入二级「定制」页：可配置皮肤调整背景与版式，全部皮肤均支持对歌词动效、模糊度与频谱按需覆写或一键恢复跟随全局。
  */
+interface SpectrumTuningSlidersProps {
+  /** 控件标签前缀（如「全局」或皮肤名），用于无障碍标签区分。 */
+  scopeLabel: string
+  height: number
+  intensity: number
+  opacity: number
+  heightOverridden?: boolean
+  intensityOverridden?: boolean
+  opacityOverridden?: boolean
+  showInheritanceTag?: boolean
+  onChangeHeight: (val: number) => void
+  onChangeIntensity: (val: number) => void
+  onChangeOpacity: (val: number) => void
+  onResetHeight?: () => void
+  onResetIntensity?: () => void
+  onResetOpacity?: () => void
+  onResetAll?: () => void
+}
+
+/**
+ * 频谱表现力微调滑块组（高度 / 跳动幅度 / 视觉透明度）：
+ * - 在「全局表现」页调节跨皮肤默认基线并支持一键恢复克制默认值；
+ * - 在「单皮肤定制」页支持逐项独立覆写与单项恢复跟随全局。
+ */
+function SpectrumTuningSliders({
+  scopeLabel,
+  height,
+  intensity,
+  opacity,
+  heightOverridden = false,
+  intensityOverridden = false,
+  opacityOverridden = false,
+  showInheritanceTag = false,
+  onChangeHeight,
+  onChangeIntensity,
+  onChangeOpacity,
+  onResetHeight,
+  onResetIntensity,
+  onResetOpacity,
+  onResetAll,
+}: SpectrumTuningSlidersProps) {
+  const isCustomDefault =
+    height !== DEFAULT_SPECTRUM_HEIGHT ||
+    intensity !== DEFAULT_SPECTRUM_INTENSITY ||
+    opacity !== DEFAULT_SPECTRUM_OPACITY
+
+  return (
+    <div
+      className="mt-3 space-y-3 rounded-xl border p-3"
+      style={{
+        background: 'var(--bg-elevated)',
+        borderColor: 'var(--border-subtle)',
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span
+          className="text-[11px] font-semibold"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          频谱幅度与氛围微调
+        </span>
+        {onResetAll && isCustomDefault && (
+          <button
+            type="button"
+            onClick={onResetAll}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium transition hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--accent-primary)' }}
+          >
+            <RotateCcw className="h-3 w-3" />
+            <span>恢复默认</span>
+          </button>
+        )}
+      </div>
+
+      {/* 1. 频谱高度（默认 44px 落在底栏安全区，拉高至 160px 自动沉入主舞台底层不遮字） */}
+      <div>
+        <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
+          <span style={{ color: 'var(--text-secondary)' }}>高度</span>
+          <div className="flex items-center gap-2">
+            <span
+              className="font-mono-num"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {height} px
+              {showInheritanceTag && !heightOverridden ? ' · 全局' : ''}
+            </span>
+            {heightOverridden && onResetHeight && (
+              <button
+                type="button"
+                onClick={onResetHeight}
+                className="rounded px-1 py-0.5 text-[10px] font-medium transition hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--accent-primary)' }}
+              >
+                恢复跟随全局
+              </button>
+            )}
+          </div>
+        </div>
+        <div
+          className="flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: heightOverridden
+              ? 'var(--accent-primary)'
+              : 'var(--border-subtle)',
+          }}
+        >
+          <span
+            className="shrink-0 text-[10px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            低矮
+          </span>
+          <RangeSlider
+            value={height}
+            min={SPECTRUM_HEIGHT_MIN}
+            max={SPECTRUM_HEIGHT_MAX}
+            step={4}
+            onChange={onChangeHeight}
+            formatTooltip={(v) => `${v} px`}
+            ariaLabel={`${scopeLabel}频谱高度`}
+            className="flex-1"
+          />
+          <span
+            className="shrink-0 text-[10px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            氛围
+          </span>
+        </div>
+      </div>
+
+      {/* 2. 跳动幅度（灵敏度） */}
+      <div>
+        <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
+          <span style={{ color: 'var(--text-secondary)' }}>跳动幅度</span>
+          <div className="flex items-center gap-2">
+            <span
+              className="font-mono-num"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {Math.round(intensity * 100)}%
+              {showInheritanceTag && !intensityOverridden ? ' · 全局' : ''}
+            </span>
+            {intensityOverridden && onResetIntensity && (
+              <button
+                type="button"
+                onClick={onResetIntensity}
+                className="rounded px-1 py-0.5 text-[10px] font-medium transition hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--accent-primary)' }}
+              >
+                恢复跟随全局
+              </button>
+            )}
+          </div>
+        </div>
+        <div
+          className="flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: intensityOverridden
+              ? 'var(--accent-primary)'
+              : 'var(--border-subtle)',
+          }}
+        >
+          <span
+            className="shrink-0 text-[10px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            柔和
+          </span>
+          <RangeSlider
+            value={intensity}
+            min={SPECTRUM_INTENSITY_MIN}
+            max={SPECTRUM_INTENSITY_MAX}
+            step={0.05}
+            onChange={onChangeIntensity}
+            formatTooltip={(v) => `${Math.round(v * 100)}%`}
+            ariaLabel={`${scopeLabel}频谱跳动幅度`}
+            className="flex-1"
+          />
+          <span
+            className="shrink-0 text-[10px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            强烈
+          </span>
+        </div>
+      </div>
+
+      {/* 3. 视觉透明度 */}
+      <div>
+        <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
+          <span style={{ color: 'var(--text-secondary)' }}>视觉透明度</span>
+          <div className="flex items-center gap-2">
+            <span
+              className="font-mono-num"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {Math.round(opacity * 100)}%
+              {showInheritanceTag && !opacityOverridden ? ' · 全局' : ''}
+            </span>
+            {opacityOverridden && onResetOpacity && (
+              <button
+                type="button"
+                onClick={onResetOpacity}
+                className="rounded px-1 py-0.5 text-[10px] font-medium transition hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--accent-primary)' }}
+              >
+                恢复跟随全局
+              </button>
+            )}
+          </div>
+        </div>
+        <div
+          className="flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: opacityOverridden
+              ? 'var(--accent-primary)'
+              : 'var(--border-subtle)',
+          }}
+        >
+          <span
+            className="shrink-0 text-[10px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            浅淡
+          </span>
+          <RangeSlider
+            value={opacity}
+            min={SPECTRUM_OPACITY_MIN}
+            max={SPECTRUM_OPACITY_MAX}
+            step={0.05}
+            onChange={onChangeOpacity}
+            formatTooltip={(v) => `${Math.round(v * 100)}%`}
+            ariaLabel={`${scopeLabel}频谱透明度`}
+            className="flex-1"
+          />
+          <span
+            className="shrink-0 text-[10px]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            饱满
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
   const skinId = usePlayerSkinStore((s) => s.skinId)
   const skinConfigs = usePlayerSkinStore((s) => s.skinConfigs)
   const globalLyricsMotion = usePlayerSkinStore((s) => s.globalLyricsMotion)
   const globalLyricsBlur = usePlayerSkinStore((s) => s.globalLyricsBlur)
   const globalSpectrumStyle = usePlayerSkinStore((s) => s.globalSpectrumStyle)
+  const globalSpectrumHeight = usePlayerSkinStore((s) => s.globalSpectrumHeight)
+  const globalSpectrumIntensity = usePlayerSkinStore(
+    (s) => s.globalSpectrumIntensity,
+  )
+  const globalSpectrumOpacity = usePlayerSkinStore(
+    (s) => s.globalSpectrumOpacity,
+  )
 
   const setSkinId = usePlayerSkinStore((s) => s.setSkinId)
   const updateSkinAppearance = usePlayerSkinStore((s) => s.updateSkinAppearance)
@@ -293,6 +560,12 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
   const setLyricsMotion = usePlayerSkinStore((s) => s.setLyricsMotion)
   const setLyricsBlur = usePlayerSkinStore((s) => s.setLyricsBlur)
   const setSpectrumStyle = usePlayerSkinStore((s) => s.setSpectrumStyle)
+  const setSpectrumHeight = usePlayerSkinStore((s) => s.setSpectrumHeight)
+  const setSpectrumIntensity = usePlayerSkinStore((s) => s.setSpectrumIntensity)
+  const setSpectrumOpacity = usePlayerSkinStore((s) => s.setSpectrumOpacity)
+  const resetGlobalSpectrumTuning = usePlayerSkinStore(
+    (s) => s.resetGlobalSpectrumTuning,
+  )
 
   const [activeTab, setActiveTab] = useState<TopTab>('skins')
   const [editingSkinId, setEditingSkinId] = useState<PlayerSkinId | null>(null)
@@ -732,6 +1005,18 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
                   )
                 })}
               </div>
+              {globalSpectrumStyle !== 'none' && (
+                <SpectrumTuningSliders
+                  scopeLabel="全局"
+                  height={globalSpectrumHeight}
+                  intensity={globalSpectrumIntensity}
+                  opacity={globalSpectrumOpacity}
+                  onChangeHeight={setSpectrumHeight}
+                  onChangeIntensity={setSpectrumIntensity}
+                  onChangeOpacity={setSpectrumOpacity}
+                  onResetAll={resetGlobalSpectrumTuning}
+                />
+              )}
             </div>
           </div>
         )}
@@ -1154,6 +1439,53 @@ export function PlayerSkinDrawer({ open, onClose }: PlayerSkinDrawerProps) {
                   )
                 })}
               </div>
+              {(editingConfig.spectrumStyle ?? globalSpectrumStyle) !==
+                'none' && (
+                <SpectrumTuningSliders
+                  scopeLabel={`${editingSkin.name} `}
+                  height={editingConfig.spectrumHeight ?? globalSpectrumHeight}
+                  intensity={
+                    editingConfig.spectrumIntensity ?? globalSpectrumIntensity
+                  }
+                  opacity={
+                    editingConfig.spectrumOpacity ?? globalSpectrumOpacity
+                  }
+                  heightOverridden={editingConfig.spectrumHeight != null}
+                  intensityOverridden={editingConfig.spectrumIntensity != null}
+                  opacityOverridden={editingConfig.spectrumOpacity != null}
+                  showInheritanceTag
+                  onChangeHeight={(val) =>
+                    updateSkinAppearance(editingSkinId, {
+                      spectrumHeight: val,
+                    })
+                  }
+                  onChangeIntensity={(val) =>
+                    updateSkinAppearance(editingSkinId, {
+                      spectrumIntensity: val,
+                    })
+                  }
+                  onChangeOpacity={(val) =>
+                    updateSkinAppearance(editingSkinId, {
+                      spectrumOpacity: val,
+                    })
+                  }
+                  onResetHeight={() =>
+                    updateSkinAppearance(editingSkinId, {
+                      spectrumHeight: null,
+                    })
+                  }
+                  onResetIntensity={() =>
+                    updateSkinAppearance(editingSkinId, {
+                      spectrumIntensity: null,
+                    })
+                  }
+                  onResetOpacity={() =>
+                    updateSkinAppearance(editingSkinId, {
+                      spectrumOpacity: null,
+                    })
+                  }
+                />
+              )}
             </div>
           </div>
         )}

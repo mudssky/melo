@@ -116,6 +116,9 @@ export function ImmersivePlayer({
   const lyricsMotion = usePlayerSkinStore((s) => s.lyricsMotion)
   const lyricsBlur = usePlayerSkinStore((s) => s.lyricsBlur)
   const spectrumStyle = usePlayerSkinStore((s) => s.spectrumStyle)
+  const spectrumHeight = usePlayerSkinStore((s) => s.spectrumHeight)
+  const spectrumIntensity = usePlayerSkinStore((s) => s.spectrumIntensity)
+  const spectrumOpacity = usePlayerSkinStore((s) => s.spectrumOpacity)
 
   const [skinDrawerOpen, setSkinDrawerOpen] = useState(false)
   const [imgFailedId, setImgFailedId] = useState<number | null>(null)
@@ -444,7 +447,7 @@ export function ImmersivePlayer({
               borderRadius: { duration: 0.24, ease: [0.32, 0.72, 0, 1] },
             },
           }}
-          className="fixed inset-0 z-50 grid grid-rows-[58px_1fr_62px_96px] overflow-hidden shadow-2xl"
+          className="fixed inset-0 z-50 grid grid-rows-[58px_1fr_44px_96px] overflow-hidden shadow-2xl"
           style={
             {
               background: fallbackBaseBg,
@@ -1042,8 +1045,11 @@ export function ImmersivePlayer({
             </div>
           </m.div>
 
-          {/* 控制区正上方的宽幅多峰 60fps 声波天际线（切换样式/显隐平滑淡入淡出） */}
-          <div className="pointer-events-none relative z-10 mx-auto flex h-full w-full max-w-[880px] items-end px-6">
+          {/* 44px 默认安全留白占位，使默认频谱与主舞台视觉分离；实际频谱独立渲染于 z-[5] 底层氛围槽，拉高时永不遮挡主舞台歌词与控件 */}
+          <div aria-hidden="true" className="pointer-events-none" />
+
+          {/* 控制区正上方的宽幅多峰 60fps 声波天际线（z-[5] 位于主舞台 z-10 之下，定高裁剪杜绝遮挡与溢出） */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-[96px] z-[5] mx-auto flex w-full max-w-[920px] items-end overflow-hidden px-6">
             <AnimatePresence mode="wait">
               {effectiveSpectrumStyle !== 'none' && (
                 <m.div
@@ -1062,7 +1068,9 @@ export function ImmersivePlayer({
                     isPlaying={isPlaying}
                     active={open}
                     colors={spectrumColors}
-                    className="h-[54px]"
+                    heightPx={spectrumHeight}
+                    intensity={spectrumIntensity}
+                    opacity={spectrumOpacity}
                   />
                 </m.div>
               )}
