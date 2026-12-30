@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import {
   BarChart3,
   ChevronDown,
@@ -20,10 +19,8 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import {
   type AudioEngineStatus,
   buildSongArtworkUrl,
-  createApiClient,
   detectPreferredStreamFormat,
   formatStreamQualityLabel,
-  unwrapApiData,
 } from '../../api/client'
 import {
   RangeSlider,
@@ -50,6 +47,7 @@ import {
 import { PlayerSkinDrawer } from './PlayerSkinDrawer'
 import { getPlayerSkinPreset, usePlayerSkinStore } from './playerSkinStore'
 import { usePlayerStore } from './playerStore'
+import { useSongLyrics } from './useSongLyrics'
 import { VolumePopoverButton } from './VolumePopoverButton'
 
 interface ImmersivePlayerProps {
@@ -161,18 +159,7 @@ export function ImmersivePlayer({
     }
   }, [open, skinDrawerOpen])
 
-  const { data: lyricsData } = useQuery({
-    queryKey: ['song-lyrics', current?.id],
-    enabled: open && current != null,
-    queryFn: async () => {
-      if (!current) return null
-      const api = createApiClient()
-      const resp = await api.GET('/api/library/songs/{id}/lyrics', {
-        params: { path: { id: current.id } },
-      })
-      return unwrapApiData(resp)
-    },
-  })
+  const { data: lyricsData } = useSongLyrics(current?.id, open)
 
   const timedLines = useMemo(() => {
     if (!lyricsData) return []

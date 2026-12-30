@@ -1,8 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
 import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { createApiClient, unwrapApiData } from '../../api/client'
 import {
   computeWordProgress,
   findActiveLyricIndex,
@@ -19,6 +17,7 @@ import {
   stepFloatingFontSize,
 } from './FloatingLyricsSurface'
 import { usePlayerStore } from './playerStore'
+import { useSongLyrics } from './useSongLyrics'
 
 const POS_STORAGE_KEY = 'melo.v2.floatingLyrics.pos'
 const SIZE_STORAGE_KEY = 'melo.v2.floatingLyrics.size'
@@ -326,18 +325,7 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
       ? tracks[currentIndex]
       : null
 
-  const { data: lyricsData } = useQuery({
-    queryKey: ['song-lyrics', current?.id],
-    enabled: open && current != null,
-    queryFn: async () => {
-      if (!current) return null
-      const api = createApiClient()
-      const resp = await api.GET('/api/library/songs/{id}/lyrics', {
-        params: { path: { id: current.id } },
-      })
-      return unwrapApiData(resp)
-    },
-  })
+  const { data: lyricsData } = useSongLyrics(current?.id, open)
 
   const timedLines = useMemo(() => {
     const fallbackTimed =

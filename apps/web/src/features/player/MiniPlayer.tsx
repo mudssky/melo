@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Heart,
   ListMusic,
@@ -31,6 +31,7 @@ import { useDesktopOfflineStore } from '../../desktop/offlineStore'
 import { parseRichLyrics } from '../../lib/lyrics'
 import { resolveFloatingLyricPair } from './FloatingLyricsSurface'
 import { usePlayerStore } from './playerStore'
+import { useSongLyrics } from './useSongLyrics'
 
 const RING_RADIUS = 24
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
@@ -126,19 +127,7 @@ export function MiniPlayer({ onRestore }: { onRestore?: () => void }) {
     return () => window.removeEventListener('blur', onBlur)
   }, [playlistExpanded, setMiniModeState])
 
-  const { data: lyricsData } = useQuery({
-    queryKey: ['song-lyrics', currentSongId],
-    queryFn: async () => {
-      if (currentSongId == null) return null
-      const api = createApiClient()
-      const resp = await api.GET('/api/library/songs/{id}/lyrics', {
-        params: { path: { id: currentSongId } },
-      })
-      return unwrapApiData(resp)
-    },
-    enabled: currentSongId != null,
-    staleTime: 60_000,
-  })
+  const { data: lyricsData } = useSongLyrics(currentSongId)
 
   const parsedLines = useMemo(
     () => parseRichLyrics(lyricsData?.raw ?? ''),

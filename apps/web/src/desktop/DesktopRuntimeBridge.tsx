@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef } from 'react'
 import {
   buildSongArtworkUrl,
@@ -11,6 +11,7 @@ import {
 } from '../api/client'
 import { resolveFloatingLyricPair } from '../features/player/FloatingLyricsSurface'
 import { usePlayerStore } from '../features/player/playerStore'
+import { useSongLyrics } from '../features/player/useSongLyrics'
 import { parseRichLyrics } from '../lib/lyrics'
 import {
   checkDesktopUpdate,
@@ -282,19 +283,10 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
 
   // 4. 独立桌面悬浮歌词窗开启时，实时同步当前主/副歌词行
   const currentSongId = currentTrack?.id ?? null
-  const { data: overlayLyricsData } = useQuery({
-    queryKey: ['song-lyrics', currentSongId],
-    queryFn: async () => {
-      if (currentSongId == null) return null
-      const api = createApiClient()
-      const resp = await api.GET('/api/library/songs/{id}/lyrics', {
-        params: { path: { id: currentSongId } },
-      })
-      return unwrapApiData(resp)
-    },
-    enabled: isTauriDesktop() && desktopLyricsOpen && currentSongId != null,
-    staleTime: 60_000,
-  })
+  const { data: overlayLyricsData } = useSongLyrics(
+    currentSongId,
+    isTauriDesktop() && desktopLyricsOpen,
+  )
 
   const overlayLines = useMemo(
     () => parseRichLyrics(overlayLyricsData?.raw ?? ''),
