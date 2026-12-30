@@ -5,7 +5,7 @@ use super::{
     DuplicateCandidateRow, DuplicateMatchKind, compress_chromaprint_base64,
     compute_chromaprint_from_path, compute_fingerprint_similarity, decode_raw_fingerprint,
     decompress_chromaprint_base64, detect_duplicates_in_memory, encode_raw_fingerprint,
-    score_track_quality,
+    is_conflict_copy_filename, score_track_quality,
 };
 
 #[test]
@@ -331,4 +331,61 @@ fn inverted_index_3500_songs_completes_fast_with_high_recall() {
         "3,500 首查重应远快于旧算法，实测 {:?}",
         elapsed
     );
+}
+
+#[test]
+fn conflict_copy_filename_penalty_prefers_clean_original_for_exact_duplicates() {
+    assert!(is_conflict_copy_filename(
+        "AbsoluteMusic/You - Approaching Nirvana.1.flac"
+    ));
+    assert!(is_conflict_copy_filename("/music/Track.2.mp3"));
+    assert!(is_conflict_copy_filename("/music/Track (1).flac"));
+    assert!(is_conflict_copy_filename("/music/Track（2）.flac"));
+    assert!(is_conflict_copy_filename("/music/Track - Copy.mp3"));
+    assert!(is_conflict_copy_filename("/music/Track - 副本.flac"));
+
+    // 正常版本号与编号不应误判
+    assert!(!is_conflict_copy_filename(
+        "Album/Blocking the Sky/03 You.flac"
+    ));
+    assert!(!is_conflict_copy_filename("/music/Song 2.0.flac"));
+    assert!(!is_conflict_copy_filename("/music/Song Ver.1.flac"));
+    assert!(!is_conflict_copy_filename("/music/Suite Op.1.flac"));
+    assert!(!is_conflict_copy_filename("/music/Story Pt.2.flac"));
+
+    // 完全一致的两个 FLAC：即使 .1 版本 song_id 更小、文件略大且多带歌词，依然推荐保留不带 .1 的规范主文件
+    let mut copy_dot1 = make_candidate(1, "You", "flac", 882, Some("same-hash"), None);
+    copy_dot1.path = "/music/AbsoluteMusic/You - Approaching Nirvana.1.flac".to_string();
+    copy_dot1.relative_path = Some("AbsoluteMusic/You - Approaching Nirvana.1.flac".to_string());
+    copy_dot1.file_size = 38_000_000;
+    copy_dot1.has_lyrics = true;
+
+    let mut clean_orig = make_candidate(2, "You", "flac", 882, Some("same-hash"), None);
+    clean_orig.path = "/music/AbsoluteMusic/You - Approaching Nirvana.flac".to_string();
+    clean_orig.relative_path = Some("AbsoluteMusic/You - Approaching Nirvana.flac".to_string());
+    clean_orig.file_size = 37_900_000;
+    clean_orig.has_lyrics = false;
+
+    let report = detect_duplicates_in_memory(
+        &[copy_dot1.clone(), clean_orig],
+        &HashSet::new(),
+        0.90,
+        false,
+        None,
+    );
+    assert_eq!(report.total_groups, 1);
+    assert_eq!(report.groups[0].recommended_keep_song_id, 2);
+    assert!(report.groups[0].tracks[0].recommended_keep);
+    assert_eq!(report.groups[0].tracks[0].song_id, 2);
+    assert!(
+        report.groups[0].tracks[1]
+            .keep_reason
+            .contains("疑似冲突副本命名")
+    );
+
+    // 但无损 .1 对比低码率有损 MP3 时，无损音质依然优先
+    let low_mp3 = make_candidate(3, "You", "mp3", 128, None, None);
+    let (lossless_copy_score, _) = score_track_quality(&copy_dot1);
+    let (low_mp3_score, _) = score_track_quality(&low_mp3);
+    assert!(lossless_copy_score > low_mp3_score);
 }

@@ -737,9 +737,96 @@ fn is_lossless_format(format: Option<&str>) -> bool {
     )
 }
 
+/// 判断音频文件名是否带有常见的整理冲突重命名后缀（如 beets / 同步盘生成的 `.1`、`.2`、`(1)`、` - Copy`、` - 副本`）。
+///
+/// 约束：避免误伤正常曲名中的版本号或编号（如 `2.0`、`Ver.1`、`Op.1`、`Pt.2`、`No.1`、`Vol.1`）。
+///
+/// # 参数
+/// - `path`：音频文件路径或相对路径
+///
+/// # 返回值
+/// - `bool`：命中冲突副本命名模式时返回 `true`
+pub(crate) fn is_conflict_copy_filename(path: &str) -> bool {
+    let Some(stem) = Path::new(path).file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let trimmed = stem.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+
+    // 1. 整理脚本 / beets 冲突后缀：`<name>.1` / `<name>.2`（1..=3 位纯数字）
+    if let Some((prefix, suffix)) = trimmed.rsplit_once('.')
+        && !prefix.is_empty()
+        && !suffix.is_empty()
+        && suffix.len() <= 3
+        && suffix.bytes().all(|b| b.is_ascii_digit())
+    {
+        // 排除 `2.0`、`1.5` 等小数/版本号，以及 `Ver.1` / `Op.1` / `Pt.2` / `No.1` 等正常缩写
+        let prev_char = prefix.chars().last();
+        if !prev_char.is_some_and(|c| c.is_ascii_digit()) {
+            let last_token = prefix
+                .rsplit(|c: char| !c.is_ascii_alphanumeric())
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let is_benign_abbrev = matches!(
+                last_token.as_str(),
+                "v" | "ver"
+                    | "version"
+                    | "pt"
+                    | "part"
+                    | "vol"
+                    | "no"
+                    | "op"
+                    | "ep"
+                    | "ch"
+                    | "cd"
+                    | "disc"
+                    | "disk"
+                    | "rev"
+            );
+            if !is_benign_abbrev {
+                return true;
+            }
+        }
+    }
+
+    // 2. 系统 / 下载器括号编号后缀：`<name> (1)`、`<name>(2)`、`<name>（1）`
+    let paren_inner = trimmed
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once('(').map(|(_, inner)| inner))
+        .or_else(|| {
+            trimmed
+                .strip_suffix('）')
+                .and_then(|s| s.rsplit_once('（').map(|(_, inner)| inner))
+        });
+    if let Some(inner) = paren_inner
+        && !inner.is_empty()
+        && inner.len() <= 3
+        && inner.bytes().all(|b| b.is_ascii_digit())
+    {
+        return true;
+    }
+
+    // 3. 明确复制/副本后缀：` - Copy`、` - 副本`、`_copy`
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.ends_with(" - copy")
+        || lower.ends_with("_copy")
+        || lower.ends_with(" copy")
+        || trimmed.ends_with(" - 副本")
+        || trimmed.ends_with(" 副本")
+        || trimmed.ends_with("_副本")
+    {
+        return true;
+    }
+
+    false
+}
+
 /// 计算单首曲目的综合音质与元数据完整度评分，并生成人类可读推荐理由。
 ///
-/// 排序原则：无损格式 > 采样率/位深/码率 > 内嵌封面与歌词完整度 > 个人收藏与星级 > 播放次数。
+/// 排序原则：无损格式 > 采样率/位深/码率 > 规范非冲突文件名（`.1`/`(1)`/`副本` 降权）> 内嵌封面与歌词完整度 > 个人收藏与星级 > 播放次数。
 ///
 /// # 参数
 /// - `row`：待评分曲目候选行
@@ -823,6 +910,14 @@ pub(crate) fn score_track_quality(row: &DuplicateCandidateRow) -> (i64, String) 
         score += row.rating * 15;
     }
     score += row.play_count.min(50);
+
+    // 冲突重命名副本（如 `.1`、`(1)`、` - Copy`、` - 副本`）显著降权，
+    // 保证同规格重复时优先推荐保留规范命名的主文件，而不影响无损压倒有损的音质优先级
+    let path_for_check = row.relative_path.as_deref().unwrap_or(row.path.as_str());
+    if is_conflict_copy_filename(path_for_check) {
+        score -= 200;
+        reasons.push("疑似冲突副本命名".to_string());
+    }
 
     (score, reasons.join(" · "))
 }
@@ -1463,11 +1558,15 @@ fn build_groups_from_matched_edges(
             })
             .collect();
 
-        // 按综合评分降序、文件体积降序、song_id 升序排列，首位为「推荐保留」
+        // 按综合评分降序 -> 非冲突副本优先 -> 文件体积降序 -> 路径更短规范优先 -> song_id 升序排列，首位为「推荐保留」
         tracks.sort_by(|a, b| {
+            let a_copy = is_conflict_copy_filename(a.relative_path.as_deref().unwrap_or(&a.path));
+            let b_copy = is_conflict_copy_filename(b.relative_path.as_deref().unwrap_or(&b.path));
             b.quality_score
                 .cmp(&a.quality_score)
+                .then_with(|| a_copy.cmp(&b_copy))
                 .then_with(|| b.file_size.cmp(&a.file_size))
+                .then_with(|| a.path.len().cmp(&b.path.len()))
                 .then_with(|| a.song_id.cmp(&b.song_id))
         });
         let recommended_keep_song_id = tracks[0].song_id;
