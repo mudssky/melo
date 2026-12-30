@@ -1275,3 +1275,298 @@ async fn system_runtime_config_api_updates_merges_and_resets() {
     assert_eq!(reset["default_read_only_source"], "config_file");
     assert_eq!(reset["has_runtime_overrides"], false);
 }
+
+#[tokio::test]
+async fn library_organize_preview_apply_read_only_and_preserves_references() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let temp = tempfile::tempdir().unwrap();
+    let root_dir = temp.path().join("music");
+    let raw_dir = root_dir.join("AnimeSongs");
+    std::fs::create_dir_all(&raw_dir).unwrap();
+
+    let src_audio = raw_dir.join("messy_01.flac");
+    let src_lrc = raw_dir.join("messy_01.lrc");
+    let src_jpg = raw_dir.join("messy_01.jpg");
+    std::fs::write(&src_audio, b"fake-flac-bytes").unwrap();
+    std::fs::write(&src_lrc, b"[00:00.00]test lyrics").unwrap();
+    std::fs::write(&src_jpg, b"fake-jpg-bytes").unwrap();
+
+    let mut settings = harness.settings.clone();
+    settings.library.read_only = false;
+    let app = melo::daemon::app::test_router_with_settings(settings.clone()).await;
+
+    // 1. 注册只读根目录并写入歌曲、歌单引用与播放统计
+    let repo = melo::domain::library::repository::LibraryRepository::new(settings.clone());
+    let root = repo
+        .upsert_library_root(
+            &root_dir.to_string_lossy(),
+            Some("AnimeLib"),
+            true,
+            true,
+            false,
+        )
+        .await
+        .unwrap();
+
+    let pool = melo::core::db::connection::connect(&settings)
+        .await
+        .unwrap();
+    let now = melo::core::db::now_text();
+    let artist_id: i64 = sqlx::query_scalar(
+        "INSERT INTO artists (name, sort_name, search_name, created_at, updated_at)
+         VALUES ('水瀬いのり', '水瀬いのり', '水瀬いのり', ?, ?) RETURNING id",
+    )
+    .bind(&now)
+    .bind(&now)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let album_id: i64 = sqlx::query_scalar(
+        "INSERT INTO albums (title, album_artist_id, year, created_at, updated_at)
+         VALUES ('More One Night', ?, 2017, ?, ?) RETURNING id",
+    )
+    .bind(artist_id)
+    .bind(&now)
+    .bind(&now)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let song_id: i64 = sqlx::query_scalar(
+        "INSERT INTO songs (
+            path, relative_path, root_id, audio_hash, title, artist_id, album_id,
+            track_no, format, lyrics_source_kind, lyrics_source_path,
+            is_favorite, rating, file_size, file_mtime, added_at, scanned_at, updated_at
+         ) VALUES (?, 'AnimeSongs/messy_01.flac', ?, 'stable-audio-hash-1', '雨だれの歌', ?, ?, 2, 'flac', 'sidecar', ?, 1, 10, 15, 200, ?, ?, ?)
+         RETURNING id",
+    )
+    .bind(src_audio.to_string_lossy().as_ref())
+    .bind(root.id)
+    .bind(artist_id)
+    .bind(album_id)
+    .bind(src_lrc.to_string_lossy().as_ref())
+    .bind(&now)
+    .bind(&now)
+    .bind(&now)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let playlist_id: i64 = sqlx::query_scalar(
+        "INSERT INTO playlists (name, kind, visible, created_at, updated_at)
+         VALUES ('番剧精选', 'static', 1, ?, ?) RETURNING id",
+    )
+    .bind(&now)
+    .bind(&now)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO playlist_entries (playlist_id, song_id, position, added_at)
+         VALUES (?, ?, 1, ?)",
+    )
+    .bind(playlist_id)
+    .bind(song_id)
+    .bind(&now)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO play_events (song_id, audio_hash, song_title, context_kind, started_at, ended_at, listened_seconds, track_duration_seconds, completed, effective_play)
+         VALUES (?, 'stable-audio-hash-1', '雨だれの歌', 'library', ?, ?, 180.0, 200.0, 1, 1)",
+    )
+    .bind(song_id)
+    .bind(&now)
+    .bind(&now)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // 2. GET /api/library/organize/presets 返回预设与变量
+    let presets_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/organize/presets")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(presets_resp.status(), StatusCode::OK);
+    let presets = data_from_body(
+        &to_bytes(presets_resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    );
+    assert!(presets["presets"].as_array().unwrap().len() >= 5);
+    assert!(presets["variables"].as_array().unwrap().len() >= 10);
+
+    // 3. 非法模板返回 400
+    let bad_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/organize/preview")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"template":"{{not_exist}}/{{title}}"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_resp.status(), StatusCode::BAD_REQUEST);
+
+    // 4. 只读目录下预览成功但标明 blocked_by_read_only = true，apply 返回 403
+    let preview_ro_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/organize/preview")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "template": "{{top_dir}}/{{title}} - {{artist}}",
+                        "root_id": root.id
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview_ro_resp.status(), StatusCode::OK);
+    let preview_ro = data_from_body(
+        &to_bytes(preview_ro_resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(preview_ro["blocked_by_read_only"], true);
+    assert_eq!(preview_ro["read_only_blocked_count"], 1);
+
+    let apply_ro_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/organize/apply")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "template": "{{top_dir}}/{{title}} - {{artist}}",
+                        "root_id": root.id
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(apply_ro_resp.status(), StatusCode::FORBIDDEN);
+    assert!(src_audio.is_file());
+
+    // 5. 解锁根目录，重新预览并校验过期 plan_hash 返回 409，再正常执行
+    repo.update_library_root(root.id, None, None, Some(false), None)
+        .await
+        .unwrap();
+
+    let preview_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/organize/preview")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "template": "{{top_dir}}/{{title}} - {{artist}}",
+                        "root_id": root.id
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview_resp.status(), StatusCode::OK);
+    let preview = data_from_body(
+        &to_bytes(preview_resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(preview["blocked_by_read_only"], false);
+    assert_eq!(preview["will_move_count"], 1);
+    assert_eq!(preview["sidecar_operations_count"], 2);
+    let plan_hash = preview["plan_hash"].as_str().unwrap().to_string();
+
+    let stale_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/organize/apply")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "template": "{{top_dir}}/{{title}} - {{artist}}",
+                        "root_id": root.id,
+                        "expected_plan_hash": "stale-hash"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stale_resp.status(), StatusCode::CONFLICT);
+
+    let apply_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/organize/apply")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "template": "{{top_dir}}/{{title}} - {{artist}}",
+                        "root_id": root.id,
+                        "expected_plan_hash": plan_hash
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(apply_resp.status(), StatusCode::OK);
+    let applied = data_from_body(&to_bytes(apply_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(applied["moved_songs"], 1);
+    assert_eq!(applied["moved_sidecars"], 2);
+    assert_eq!(applied["failed_songs"], 0);
+
+    // 6. 验证磁盘成组移动成功，且歌单引用、播放事件、喜欢/评分与 audio_hash 全程不断链
+    assert!(raw_dir.join("雨だれの歌 - 水瀬いのり.flac").is_file());
+    assert!(raw_dir.join("雨だれの歌 - 水瀬いのり.lrc").is_file());
+    assert!(raw_dir.join("雨だれの歌 - 水瀬いのり.jpg").is_file());
+    assert!(!src_audio.exists());
+
+    let playlist_song_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM playlist_entries WHERE playlist_id = ? AND song_id = ?",
+    )
+    .bind(playlist_id)
+    .bind(song_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(playlist_song_count, 1);
+
+    let play_event_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM play_events WHERE song_id = ? AND audio_hash = 'stable-audio-hash-1'",
+    )
+    .bind(song_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(play_event_count, 1);
+}

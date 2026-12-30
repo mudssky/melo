@@ -228,7 +228,8 @@ impl From<MeloError> for ApiError {
             MeloError::Message(message)
                 if message == "scan_cancelled"
                     || message == "library_scan_already_running"
-                    || message == "audio_changed_during_write" =>
+                    || message == "audio_changed_during_write"
+                    || message == "organize_plan_stale" =>
             {
                 Self {
                     status: StatusCode::CONFLICT,
@@ -236,6 +237,9 @@ impl From<MeloError> for ApiError {
                     msg: message,
                     data: None,
                 }
+            }
+            MeloError::Message(message) if message.starts_with("invalid_template:") => {
+                Self::invalid_request(message)
             }
             MeloError::Message(message) => Self::internal(message),
         }

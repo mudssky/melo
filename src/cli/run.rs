@@ -402,12 +402,15 @@ async fn run_clap(
                 | LibraryCommand::Fingerprint {
                     command: crate::cli::args::LibraryFingerprintCommand::Status,
                 }
-                | LibraryCommand::Duplicates { .. } => match observe_read_only_daemon().await? {
-                    ObservedDaemon::Running { client, .. } => client,
-                    ObservedDaemon::Unavailable { reason, hint } => {
-                        return Err(print_unavailable_and_error(&reason, &hint));
+                | LibraryCommand::Duplicates { .. }
+                | LibraryCommand::Organize { apply: false, .. } => {
+                    match observe_read_only_daemon().await? {
+                        ObservedDaemon::Running { client, .. } => client,
+                        ObservedDaemon::Unavailable { reason, hint } => {
+                            return Err(print_unavailable_and_error(&reason, &hint));
+                        }
                     }
-                },
+                }
                 LibraryCommand::Scan { .. }
                 | LibraryCommand::Sidecars {
                     command: crate::cli::args::LibrarySidecarsCommand::Pack { .. },
@@ -419,7 +422,10 @@ async fn run_clap(
                     command:
                         crate::cli::args::LibraryFingerprintCommand::Run { .. }
                         | crate::cli::args::LibraryFingerprintCommand::Cancel,
-                } => daemon_client_with_autostart(logging).await?,
+                }
+                | LibraryCommand::Organize { apply: true, .. } => {
+                    daemon_client_with_autostart(logging).await?
+                }
             };
             crate::cli::library::run_library_command(command, &client).await?;
         }

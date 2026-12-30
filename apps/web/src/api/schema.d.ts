@@ -602,6 +602,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/organize/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 执行按模板路径整理：成组原子移动音频与同名 Sidecar，并事务更新 SQLite 保持不断链。
+         * @description # 参数
+         *     - `state`：应用共享状态
+         *     - `payload`：整理参数与可选预览 `expected_plan_hash`
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<OrganizeApplyResponse>>, ApiError>`：执行结果汇总
+         */
+        post: operations["apply_organize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/organize/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取内置路径整理预设模板与受支持的模板变量说明。
+         * @description # 参数
+         *     - 无
+         *
+         *     # 返回值
+         *     - `Json<ApiResponse<OrganizePresetsResponse>>`：预设模板与变量目录
+         */
+        get: operations["organize_presets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/organize/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 预览按模板整理曲库路径的变更 Diff（严格只读，不修改磁盘文件或数据库）。
+         * @description # 参数
+         *     - `state`：应用共享状态
+         *     - `payload`：模板、作用范围与冲突策略配置
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<OrganizePreviewResponse>>, ApiError>`：汇总统计、`plan_hash` 与 Diff 清单
+         */
+        post: operations["preview_organize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/recent": {
         parameters: {
             query?: never;
@@ -4895,6 +4969,117 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_OrganizeApplyResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 路径整理执行结果。 */
+            data?: {
+                /** @description 失败条目明细（单首失败已逆序回滚磁盘文件）。 */
+                errors: components["schemas"]["OrganizeApplyErrorItem"][];
+                /** @description 失败并已自动回滚的曲目数。 */
+                failed_songs: number;
+                /** @description 成功移动或复制的 Sidecar 文件数。 */
+                moved_sidecars: number;
+                /** @description 成功移动并更新 SQLite 的曲目数。 */
+                moved_songs: number;
+                /** @description 本次执行的计划摘要。 */
+                plan_hash: string;
+                /** @description 清理的空目录数量（仅 `prune_empty_dirs = true` 时非零）。 */
+                pruned_empty_dirs: number;
+                /** @description 因冲突跳过或缺失跳过的曲目数。 */
+                skipped_songs: number;
+                /** @description 幂等跳过（已在目标路径）的曲目数。 */
+                unchanged_songs: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_OrganizePresetsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 预设模板与变量目录响应。 */
+            data?: {
+                /** @description 内置预设列表。 */
+                presets: components["schemas"]["OrganizeTemplatePreset"][];
+                /** @description 支持的模板变量列表。 */
+                variables: components["schemas"]["OrganizeTemplateVariable"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_OrganizePreviewResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 路径整理预览汇总与 Diff 响应。 */
+            data?: {
+                /** @description 当前是否被只读保护阻断（若为 `true`，`apply` 将返回 403）。 */
+                blocked_by_read_only: boolean;
+                /** @description 其中因冲突自动追加编号的曲目数。 */
+                conflict_renamed_count: number;
+                /** @description 逐条 Diff 预览清单。 */
+                items: components["schemas"]["OrganizePreviewItem"][];
+                /** @description 待执行计划的 SHA-256 校验摘要（供 `apply` 校验预览后未发生漂移）。 */
+                plan_hash: string;
+                /** @description 因只读保护被阻断的曲目数。 */
+                read_only_blocked_count: number;
+                /** @description 联动处理的 Sidecar 文件总数（歌词 + 封面 + 可选目录封面复制）。 */
+                sidecar_operations_count: number;
+                /** @description 因冲突策略 `skip` 被跳过的曲目数。 */
+                skipped_conflict_count: number;
+                /** @description 因源文件缺失被跳过的曲目数。 */
+                skipped_missing_count: number;
+                /** @description 因未归属已注册曲库根被跳过的曲目数。 */
+                skipped_no_root_count: number;
+                /** @description 规范化后的模板字符串。 */
+                template: string;
+                /** @description 检查的歌曲总数。 */
+                total_songs: number;
+                /** @description 明细列表是否因 `limit` 截断。 */
+                truncated: boolean;
+                /** @description 已符合目标路径无需改动的曲目数。 */
+                unchanged_count: number;
+                /** @description 计划移动/重命名的曲目数（含冲突改名）。 */
+                will_move_count: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_OutputLockStatusResponse: {
             /**
              * Format: int32
@@ -8271,6 +8456,211 @@ export interface components {
             /** @description 启动上下文标签。 */
             source_label: string;
         };
+        /** @description 单首曲目执行失败明细。 */
+        OrganizeApplyErrorItem: {
+            /** @description 失败原因。 */
+            error: string;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 源路径。 */
+            source_path: string;
+            /** @description 目标路径。 */
+            target_path: string;
+        };
+        /** @description 路径整理执行请求。 */
+        OrganizeApplyRequest: {
+            /** @description 重名冲突策略（默认 `suffix`）。 */
+            conflict_policy?: components["schemas"]["OrganizeConflictPolicy"];
+            /** @description 是否按需复制目录共享封面（默认 `false`）。 */
+            copy_dir_cover?: boolean;
+            /** @description 可选预览阶段返回的 `plan_hash`；传入时若与当前重算结果不一致将返回 409 提醒重新预览。 */
+            expected_plan_hash?: string | null;
+            /** @description 移动后是否清理源曲库根内彻底变空的目录（默认 `false`）。 */
+            prune_empty_dirs?: boolean;
+            /**
+             * Format: int64
+             * @description 可选限定源曲库根目录 ID。
+             */
+            root_id?: number | null;
+            /** @description 可选限定歌曲 ID 列表。 */
+            song_ids?: number[] | null;
+            /**
+             * Format: int64
+             * @description 可选指定目标曲库根目录 ID。
+             */
+            target_root_id?: number | null;
+            /** @description 路径模板（需与预览一致）。 */
+            template: string;
+        };
+        /** @description 路径整理执行结果。 */
+        OrganizeApplyResponse: {
+            /** @description 失败条目明细（单首失败已逆序回滚磁盘文件）。 */
+            errors: components["schemas"]["OrganizeApplyErrorItem"][];
+            /** @description 失败并已自动回滚的曲目数。 */
+            failed_songs: number;
+            /** @description 成功移动或复制的 Sidecar 文件数。 */
+            moved_sidecars: number;
+            /** @description 成功移动并更新 SQLite 的曲目数。 */
+            moved_songs: number;
+            /** @description 本次执行的计划摘要。 */
+            plan_hash: string;
+            /** @description 清理的空目录数量（仅 `prune_empty_dirs = true` 时非零）。 */
+            pruned_empty_dirs: number;
+            /** @description 因冲突跳过或缺失跳过的曲目数。 */
+            skipped_songs: number;
+            /** @description 幂等跳过（已在目标路径）的曲目数。 */
+            unchanged_songs: number;
+        };
+        /**
+         * @description 重名冲突消歧策略。
+         * @enum {string}
+         */
+        OrganizeConflictPolicy: "suffix" | "skip";
+        /**
+         * @description 预览条目处理状态。
+         * @enum {string}
+         */
+        OrganizeItemStatus: "move" | "conflict_renamed" | "unchanged" | "skipped_read_only" | "skipped_conflict" | "skipped_missing" | "skipped_no_root";
+        /** @description 预设模板与变量目录响应。 */
+        OrganizePresetsResponse: {
+            /** @description 内置预设列表。 */
+            presets: components["schemas"]["OrganizeTemplatePreset"][];
+            /** @description 支持的模板变量列表。 */
+            variables: components["schemas"]["OrganizeTemplateVariable"][];
+        };
+        /** @description 单首曲目的路径整理预览条目。 */
+        OrganizePreviewItem: {
+            /** @description 专辑名。 */
+            album?: string | null;
+            /** @description 艺术家名。 */
+            artist?: string | null;
+            /** @description 人类可读的说明或跳过/冲突原因。 */
+            reason?: string | null;
+            /** @description 随该音频成组联动的 Sidecar 清单。 */
+            sidecars: components["schemas"]["OrganizeSidecarPlan"][];
+            /**
+             * Format: int64
+             * @description 歌曲 ID（`songs.id`）。
+             */
+            song_id: number;
+            /** @description 源路径（绝对路径）。 */
+            source_path: string;
+            /** @description 相对源曲库根路径（便于 Diff 紧凑展示）。 */
+            source_relative: string;
+            /**
+             * Format: int64
+             * @description 源曲库根目录 ID。
+             */
+            source_root_id?: number | null;
+            /** @description 计划状态。 */
+            status: components["schemas"]["OrganizeItemStatus"];
+            /** @description 目标路径（绝对路径；若无根目录归属则与源路径一致）。 */
+            target_path: string;
+            /** @description 相对目标曲库根路径。 */
+            target_relative: string;
+            /**
+             * Format: int64
+             * @description 目标曲库根目录 ID。
+             */
+            target_root_id?: number | null;
+            /** @description 歌曲标题。 */
+            title: string;
+        };
+        /** @description 路径整理预览请求。 */
+        OrganizePreviewRequest: {
+            /** @description 重名冲突消歧策略（默认 `suffix`）。 */
+            conflict_policy?: components["schemas"]["OrganizeConflictPolicy"];
+            /** @description 是否在目标专辑目录缺失共享封面时顺手复制源目录的 `cover.jpg`/`folder.jpg`（默认 `false`）。 */
+            copy_dir_cover?: boolean;
+            /** @description 返回的预览明细条目上限（默认 5000；汇总计数始终统计全量）。 */
+            limit?: number | null;
+            /** @description 执行移动后是否清理源曲库根内彻底变空的目录（默认 `false`）。 */
+            prune_empty_dirs?: boolean;
+            /**
+             * Format: int64
+             * @description 可选限定源曲库根目录 ID。
+             */
+            root_id?: number | null;
+            /** @description 可选限定待整理歌曲 ID 列表。 */
+            song_ids?: number[] | null;
+            /**
+             * Format: int64
+             * @description 可选指定目标曲库根目录 ID（省略则原地保留在各曲所属根目录内）。
+             */
+            target_root_id?: number | null;
+            /** @description 路径模板（不含文件扩展名，如 `{{album_artist}}/{{album}}/{{track_number}} - {{title}}`）。 */
+            template: string;
+        };
+        /** @description 路径整理预览汇总与 Diff 响应。 */
+        OrganizePreviewResponse: {
+            /** @description 当前是否被只读保护阻断（若为 `true`，`apply` 将返回 403）。 */
+            blocked_by_read_only: boolean;
+            /** @description 其中因冲突自动追加编号的曲目数。 */
+            conflict_renamed_count: number;
+            /** @description 逐条 Diff 预览清单。 */
+            items: components["schemas"]["OrganizePreviewItem"][];
+            /** @description 待执行计划的 SHA-256 校验摘要（供 `apply` 校验预览后未发生漂移）。 */
+            plan_hash: string;
+            /** @description 因只读保护被阻断的曲目数。 */
+            read_only_blocked_count: number;
+            /** @description 联动处理的 Sidecar 文件总数（歌词 + 封面 + 可选目录封面复制）。 */
+            sidecar_operations_count: number;
+            /** @description 因冲突策略 `skip` 被跳过的曲目数。 */
+            skipped_conflict_count: number;
+            /** @description 因源文件缺失被跳过的曲目数。 */
+            skipped_missing_count: number;
+            /** @description 因未归属已注册曲库根被跳过的曲目数。 */
+            skipped_no_root_count: number;
+            /** @description 规范化后的模板字符串。 */
+            template: string;
+            /** @description 检查的歌曲总数。 */
+            total_songs: number;
+            /** @description 明细列表是否因 `limit` 截断。 */
+            truncated: boolean;
+            /** @description 已符合目标路径无需改动的曲目数。 */
+            unchanged_count: number;
+            /** @description 计划移动/重命名的曲目数（含冲突改名）。 */
+            will_move_count: number;
+        };
+        /**
+         * @description 联动 Sidecar 文件操作类型。
+         * @enum {string}
+         */
+        OrganizeSidecarAction: "move_lyrics" | "move_cover" | "copy_dir_cover";
+        /** @description 单条联动 Sidecar 文件变更计划。 */
+        OrganizeSidecarPlan: {
+            /** @description 操作类型。 */
+            action: components["schemas"]["OrganizeSidecarAction"];
+            /** @description 原始文件路径。 */
+            source_path: string;
+            /** @description 目标文件路径。 */
+            target_path: string;
+        };
+        /** @description 内置路径整理预设模板说明。 */
+        OrganizeTemplatePreset: {
+            /** @description 适用场景说明。 */
+            description: string;
+            /** @description 稳定预设标识。 */
+            id: string;
+            /** @description 中文展示名称。 */
+            label: string;
+            /** @description 模板表达式。 */
+            template: string;
+        };
+        /** @description 模板可用变量元信息。 */
+        OrganizeTemplateVariable: {
+            /** @description 字段说明。 */
+            description: string;
+            /** @description 示例值。 */
+            example: string;
+            /** @description 变量名（不含 `{{}}`）。 */
+            name: string;
+            /** @description 插入片段（含 `{{}}`）。 */
+            token: string;
+        };
         /** @description 申请出声控制权请求。 */
         OutputAcquireRequest: {
             /** @description 可选展示名。 */
@@ -10777,6 +11167,146 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    apply_organize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizeApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description 路径整理执行结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OrganizeApplyResponse"];
+                };
+            };
+            /** @description 模板语法无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 源或目标目录受只读保护，禁止移动文件 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 指定曲库根目录不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 预览计划已过期，请重新预览 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 执行失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    organize_presets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 路径整理内置预设与变量列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OrganizePresetsResponse"];
+                };
+            };
+        };
+    };
+    preview_organize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 路径整理预览结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_OrganizePreviewResponse"];
+                };
+            };
+            /** @description 模板语法无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 指定曲库根目录不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 预览失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
             };
         };
     };

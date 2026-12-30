@@ -3,6 +3,7 @@ import {
   Disc3,
   Fingerprint,
   FolderPlus,
+  FolderSync,
   Heart,
   ListMusic,
   RefreshCw,
@@ -612,6 +613,20 @@ export function LibraryView({
                     ? `指纹 ${Math.min(100, Math.round((fpStatus.job.processed / fpStatus.job.total) * 100))}%`
                     : '查重'}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMaintenanceTab('organize')}
+                className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition hover:bg-[var(--bg-hover)]"
+                style={{
+                  background: 'transparent',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <FolderSync className="h-3.5 w-3.5" />
+                <span>路径整理</span>
               </button>
             </>
           )}

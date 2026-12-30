@@ -1,10 +1,12 @@
 mod artwork;
 mod fingerprint;
+mod organize;
 mod roots;
 mod sidecar;
 
 pub use artwork::*;
 pub use fingerprint::*;
+pub use organize::*;
 pub use roots::*;
 pub use sidecar::*;
 

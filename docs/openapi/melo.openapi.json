@@ -947,6 +947,172 @@
         }
       }
     },
+    "/api/library/organize/apply": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "执行按模板路径整理：成组原子移动音频与同名 Sidecar，并事务更新 SQLite 保持不断链。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `payload`：整理参数与可选预览 `expected_plan_hash`\n\n# 返回值\n- `Result<Json<ApiResponse<OrganizeApplyResponse>>, ApiError>`：执行结果汇总",
+        "operationId": "apply_organize",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizeApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "路径整理执行结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OrganizeApplyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "模板语法无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "源或目标目录受只读保护，禁止移动文件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "指定曲库根目录不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "预览计划已过期，请重新预览",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "执行失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/organize/presets": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "获取内置路径整理预设模板与受支持的模板变量说明。",
+        "description": "# 参数\n- 无\n\n# 返回值\n- `Json<ApiResponse<OrganizePresetsResponse>>`：预设模板与变量目录",
+        "operationId": "organize_presets",
+        "responses": {
+          "200": {
+            "description": "路径整理内置预设与变量列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OrganizePresetsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/organize/preview": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "预览按模板整理曲库路径的变更 Diff（严格只读，不修改磁盘文件或数据库）。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `payload`：模板、作用范围与冲突策略配置\n\n# 返回值\n- `Result<Json<ApiResponse<OrganizePreviewResponse>>, ApiError>`：汇总统计、`plan_hash` 与 Diff 清单",
+        "operationId": "preview_organize",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "路径整理预览结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_OrganizePreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "模板语法无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "指定曲库根目录不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "预览失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/library/recent": {
       "get": {
         "tags": [
@@ -8103,6 +8269,234 @@
           }
         }
       },
+      "ApiResponse_OrganizeApplyResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "路径整理执行结果。",
+            "required": [
+              "plan_hash",
+              "moved_songs",
+              "moved_sidecars",
+              "unchanged_songs",
+              "skipped_songs",
+              "failed_songs",
+              "pruned_empty_dirs",
+              "errors"
+            ],
+            "properties": {
+              "errors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OrganizeApplyErrorItem"
+                },
+                "description": "失败条目明细（单首失败已逆序回滚磁盘文件）。"
+              },
+              "failed_songs": {
+                "type": "integer",
+                "description": "失败并已自动回滚的曲目数。",
+                "minimum": 0
+              },
+              "moved_sidecars": {
+                "type": "integer",
+                "description": "成功移动或复制的 Sidecar 文件数。",
+                "minimum": 0
+              },
+              "moved_songs": {
+                "type": "integer",
+                "description": "成功移动并更新 SQLite 的曲目数。",
+                "minimum": 0
+              },
+              "plan_hash": {
+                "type": "string",
+                "description": "本次执行的计划摘要。"
+              },
+              "pruned_empty_dirs": {
+                "type": "integer",
+                "description": "清理的空目录数量（仅 `prune_empty_dirs = true` 时非零）。",
+                "minimum": 0
+              },
+              "skipped_songs": {
+                "type": "integer",
+                "description": "因冲突跳过或缺失跳过的曲目数。",
+                "minimum": 0
+              },
+              "unchanged_songs": {
+                "type": "integer",
+                "description": "幂等跳过（已在目标路径）的曲目数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_OrganizePresetsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "预设模板与变量目录响应。",
+            "required": [
+              "presets",
+              "variables"
+            ],
+            "properties": {
+              "presets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OrganizeTemplatePreset"
+                },
+                "description": "内置预设列表。"
+              },
+              "variables": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OrganizeTemplateVariable"
+                },
+                "description": "支持的模板变量列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_OrganizePreviewResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "路径整理预览汇总与 Diff 响应。",
+            "required": [
+              "template",
+              "plan_hash",
+              "total_songs",
+              "will_move_count",
+              "conflict_renamed_count",
+              "unchanged_count",
+              "read_only_blocked_count",
+              "skipped_conflict_count",
+              "skipped_missing_count",
+              "skipped_no_root_count",
+              "sidecar_operations_count",
+              "blocked_by_read_only",
+              "truncated",
+              "items"
+            ],
+            "properties": {
+              "blocked_by_read_only": {
+                "type": "boolean",
+                "description": "当前是否被只读保护阻断（若为 `true`，`apply` 将返回 403）。"
+              },
+              "conflict_renamed_count": {
+                "type": "integer",
+                "description": "其中因冲突自动追加编号的曲目数。",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OrganizePreviewItem"
+                },
+                "description": "逐条 Diff 预览清单。"
+              },
+              "plan_hash": {
+                "type": "string",
+                "description": "待执行计划的 SHA-256 校验摘要（供 `apply` 校验预览后未发生漂移）。"
+              },
+              "read_only_blocked_count": {
+                "type": "integer",
+                "description": "因只读保护被阻断的曲目数。",
+                "minimum": 0
+              },
+              "sidecar_operations_count": {
+                "type": "integer",
+                "description": "联动处理的 Sidecar 文件总数（歌词 + 封面 + 可选目录封面复制）。",
+                "minimum": 0
+              },
+              "skipped_conflict_count": {
+                "type": "integer",
+                "description": "因冲突策略 `skip` 被跳过的曲目数。",
+                "minimum": 0
+              },
+              "skipped_missing_count": {
+                "type": "integer",
+                "description": "因源文件缺失被跳过的曲目数。",
+                "minimum": 0
+              },
+              "skipped_no_root_count": {
+                "type": "integer",
+                "description": "因未归属已注册曲库根被跳过的曲目数。",
+                "minimum": 0
+              },
+              "template": {
+                "type": "string",
+                "description": "规范化后的模板字符串。"
+              },
+              "total_songs": {
+                "type": "integer",
+                "description": "检查的歌曲总数。",
+                "minimum": 0
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "明细列表是否因 `limit` 截断。"
+              },
+              "unchanged_count": {
+                "type": "integer",
+                "description": "已符合目标路径无需改动的曲目数。",
+                "minimum": 0
+              },
+              "will_move_count": {
+                "type": "integer",
+                "description": "计划移动/重命名的曲目数（含冲突改名）。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_OutputLockStatusResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -14953,6 +15347,523 @@
           "source_label": {
             "type": "string",
             "description": "启动上下文标签。"
+          }
+        }
+      },
+      "OrganizeApplyErrorItem": {
+        "type": "object",
+        "description": "单首曲目执行失败明细。",
+        "required": [
+          "song_id",
+          "source_path",
+          "target_path",
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "失败原因。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "source_path": {
+            "type": "string",
+            "description": "源路径。"
+          },
+          "target_path": {
+            "type": "string",
+            "description": "目标路径。"
+          }
+        }
+      },
+      "OrganizeApplyRequest": {
+        "type": "object",
+        "description": "路径整理执行请求。",
+        "required": [
+          "template"
+        ],
+        "properties": {
+          "conflict_policy": {
+            "$ref": "#/components/schemas/OrganizeConflictPolicy",
+            "description": "重名冲突策略（默认 `suffix`）。"
+          },
+          "copy_dir_cover": {
+            "type": "boolean",
+            "description": "是否按需复制目录共享封面（默认 `false`）。"
+          },
+          "expected_plan_hash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选预览阶段返回的 `plan_hash`；传入时若与当前重算结果不一致将返回 409 提醒重新预览。"
+          },
+          "prune_empty_dirs": {
+            "type": "boolean",
+            "description": "移动后是否清理源曲库根内彻底变空的目录（默认 `false`）。"
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选限定源曲库根目录 ID。"
+          },
+          "song_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "可选限定歌曲 ID 列表。"
+          },
+          "target_root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选指定目标曲库根目录 ID。"
+          },
+          "template": {
+            "type": "string",
+            "description": "路径模板（需与预览一致）。"
+          }
+        }
+      },
+      "OrganizeApplyResponse": {
+        "type": "object",
+        "description": "路径整理执行结果。",
+        "required": [
+          "plan_hash",
+          "moved_songs",
+          "moved_sidecars",
+          "unchanged_songs",
+          "skipped_songs",
+          "failed_songs",
+          "pruned_empty_dirs",
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizeApplyErrorItem"
+            },
+            "description": "失败条目明细（单首失败已逆序回滚磁盘文件）。"
+          },
+          "failed_songs": {
+            "type": "integer",
+            "description": "失败并已自动回滚的曲目数。",
+            "minimum": 0
+          },
+          "moved_sidecars": {
+            "type": "integer",
+            "description": "成功移动或复制的 Sidecar 文件数。",
+            "minimum": 0
+          },
+          "moved_songs": {
+            "type": "integer",
+            "description": "成功移动并更新 SQLite 的曲目数。",
+            "minimum": 0
+          },
+          "plan_hash": {
+            "type": "string",
+            "description": "本次执行的计划摘要。"
+          },
+          "pruned_empty_dirs": {
+            "type": "integer",
+            "description": "清理的空目录数量（仅 `prune_empty_dirs = true` 时非零）。",
+            "minimum": 0
+          },
+          "skipped_songs": {
+            "type": "integer",
+            "description": "因冲突跳过或缺失跳过的曲目数。",
+            "minimum": 0
+          },
+          "unchanged_songs": {
+            "type": "integer",
+            "description": "幂等跳过（已在目标路径）的曲目数。",
+            "minimum": 0
+          }
+        }
+      },
+      "OrganizeConflictPolicy": {
+        "type": "string",
+        "description": "重名冲突消歧策略。",
+        "enum": [
+          "suffix",
+          "skip"
+        ]
+      },
+      "OrganizeItemStatus": {
+        "type": "string",
+        "description": "预览条目处理状态。",
+        "enum": [
+          "move",
+          "conflict_renamed",
+          "unchanged",
+          "skipped_read_only",
+          "skipped_conflict",
+          "skipped_missing",
+          "skipped_no_root"
+        ]
+      },
+      "OrganizePresetsResponse": {
+        "type": "object",
+        "description": "预设模板与变量目录响应。",
+        "required": [
+          "presets",
+          "variables"
+        ],
+        "properties": {
+          "presets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizeTemplatePreset"
+            },
+            "description": "内置预设列表。"
+          },
+          "variables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizeTemplateVariable"
+            },
+            "description": "支持的模板变量列表。"
+          }
+        }
+      },
+      "OrganizePreviewItem": {
+        "type": "object",
+        "description": "单首曲目的路径整理预览条目。",
+        "required": [
+          "song_id",
+          "title",
+          "source_path",
+          "target_path",
+          "source_relative",
+          "target_relative",
+          "status",
+          "sidecars"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑名。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺术家名。"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "人类可读的说明或跳过/冲突原因。"
+          },
+          "sidecars": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizeSidecarPlan"
+            },
+            "description": "随该音频成组联动的 Sidecar 清单。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID（`songs.id`）。"
+          },
+          "source_path": {
+            "type": "string",
+            "description": "源路径（绝对路径）。"
+          },
+          "source_relative": {
+            "type": "string",
+            "description": "相对源曲库根路径（便于 Diff 紧凑展示）。"
+          },
+          "source_root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "源曲库根目录 ID。"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrganizeItemStatus",
+            "description": "计划状态。"
+          },
+          "target_path": {
+            "type": "string",
+            "description": "目标路径（绝对路径；若无根目录归属则与源路径一致）。"
+          },
+          "target_relative": {
+            "type": "string",
+            "description": "相对目标曲库根路径。"
+          },
+          "target_root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "目标曲库根目录 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          }
+        }
+      },
+      "OrganizePreviewRequest": {
+        "type": "object",
+        "description": "路径整理预览请求。",
+        "required": [
+          "template"
+        ],
+        "properties": {
+          "conflict_policy": {
+            "$ref": "#/components/schemas/OrganizeConflictPolicy",
+            "description": "重名冲突消歧策略（默认 `suffix`）。"
+          },
+          "copy_dir_cover": {
+            "type": "boolean",
+            "description": "是否在目标专辑目录缺失共享封面时顺手复制源目录的 `cover.jpg`/`folder.jpg`（默认 `false`）。"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "返回的预览明细条目上限（默认 5000；汇总计数始终统计全量）。",
+            "minimum": 0
+          },
+          "prune_empty_dirs": {
+            "type": "boolean",
+            "description": "执行移动后是否清理源曲库根内彻底变空的目录（默认 `false`）。"
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选限定源曲库根目录 ID。"
+          },
+          "song_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "可选限定待整理歌曲 ID 列表。"
+          },
+          "target_root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选指定目标曲库根目录 ID（省略则原地保留在各曲所属根目录内）。"
+          },
+          "template": {
+            "type": "string",
+            "description": "路径模板（不含文件扩展名，如 `{{album_artist}}/{{album}}/{{track_number}} - {{title}}`）。"
+          }
+        }
+      },
+      "OrganizePreviewResponse": {
+        "type": "object",
+        "description": "路径整理预览汇总与 Diff 响应。",
+        "required": [
+          "template",
+          "plan_hash",
+          "total_songs",
+          "will_move_count",
+          "conflict_renamed_count",
+          "unchanged_count",
+          "read_only_blocked_count",
+          "skipped_conflict_count",
+          "skipped_missing_count",
+          "skipped_no_root_count",
+          "sidecar_operations_count",
+          "blocked_by_read_only",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "blocked_by_read_only": {
+            "type": "boolean",
+            "description": "当前是否被只读保护阻断（若为 `true`，`apply` 将返回 403）。"
+          },
+          "conflict_renamed_count": {
+            "type": "integer",
+            "description": "其中因冲突自动追加编号的曲目数。",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizePreviewItem"
+            },
+            "description": "逐条 Diff 预览清单。"
+          },
+          "plan_hash": {
+            "type": "string",
+            "description": "待执行计划的 SHA-256 校验摘要（供 `apply` 校验预览后未发生漂移）。"
+          },
+          "read_only_blocked_count": {
+            "type": "integer",
+            "description": "因只读保护被阻断的曲目数。",
+            "minimum": 0
+          },
+          "sidecar_operations_count": {
+            "type": "integer",
+            "description": "联动处理的 Sidecar 文件总数（歌词 + 封面 + 可选目录封面复制）。",
+            "minimum": 0
+          },
+          "skipped_conflict_count": {
+            "type": "integer",
+            "description": "因冲突策略 `skip` 被跳过的曲目数。",
+            "minimum": 0
+          },
+          "skipped_missing_count": {
+            "type": "integer",
+            "description": "因源文件缺失被跳过的曲目数。",
+            "minimum": 0
+          },
+          "skipped_no_root_count": {
+            "type": "integer",
+            "description": "因未归属已注册曲库根被跳过的曲目数。",
+            "minimum": 0
+          },
+          "template": {
+            "type": "string",
+            "description": "规范化后的模板字符串。"
+          },
+          "total_songs": {
+            "type": "integer",
+            "description": "检查的歌曲总数。",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "明细列表是否因 `limit` 截断。"
+          },
+          "unchanged_count": {
+            "type": "integer",
+            "description": "已符合目标路径无需改动的曲目数。",
+            "minimum": 0
+          },
+          "will_move_count": {
+            "type": "integer",
+            "description": "计划移动/重命名的曲目数（含冲突改名）。",
+            "minimum": 0
+          }
+        }
+      },
+      "OrganizeSidecarAction": {
+        "type": "string",
+        "description": "联动 Sidecar 文件操作类型。",
+        "enum": [
+          "move_lyrics",
+          "move_cover",
+          "copy_dir_cover"
+        ]
+      },
+      "OrganizeSidecarPlan": {
+        "type": "object",
+        "description": "单条联动 Sidecar 文件变更计划。",
+        "required": [
+          "action",
+          "source_path",
+          "target_path"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/OrganizeSidecarAction",
+            "description": "操作类型。"
+          },
+          "source_path": {
+            "type": "string",
+            "description": "原始文件路径。"
+          },
+          "target_path": {
+            "type": "string",
+            "description": "目标文件路径。"
+          }
+        }
+      },
+      "OrganizeTemplatePreset": {
+        "type": "object",
+        "description": "内置路径整理预设模板说明。",
+        "required": [
+          "id",
+          "label",
+          "template",
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "适用场景说明。"
+          },
+          "id": {
+            "type": "string",
+            "description": "稳定预设标识。"
+          },
+          "label": {
+            "type": "string",
+            "description": "中文展示名称。"
+          },
+          "template": {
+            "type": "string",
+            "description": "模板表达式。"
+          }
+        }
+      },
+      "OrganizeTemplateVariable": {
+        "type": "object",
+        "description": "模板可用变量元信息。",
+        "required": [
+          "name",
+          "token",
+          "description",
+          "example"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "字段说明。"
+          },
+          "example": {
+            "type": "string",
+            "description": "示例值。"
+          },
+          "name": {
+            "type": "string",
+            "description": "变量名（不含 `{{}}`）。"
+          },
+          "token": {
+            "type": "string",
+            "description": "插入片段（含 `{{}}`）。"
           }
         }
       },

@@ -268,6 +268,16 @@ pub enum PlaylistCommand {
     },
 }
 
+/// 路径整理重名冲突消歧策略 CLI 参数。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum OrganizeConflictArg {
+    /// 自动追加 ` (2)`、` (3)` 后缀消歧（默认）。
+    #[default]
+    Suffix,
+    /// 命中重名冲突时跳过不移动。
+    Skip,
+}
+
 /// 打包旁置 Sidecar 后原文件的处置方式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 pub enum SidecarAfterPackArg {
@@ -400,6 +410,43 @@ pub enum LibraryCommand {
         /// 是否包含用户已标记忽略的分组。
         #[arg(long, default_value_t = false)]
         include_dismissed: bool,
+    },
+    /// 按路径模板整理曲库目录（默认 --dry-run 预览 Diff，显式 --apply 才会成组原子移动）。
+    #[command(about = "Organize library file paths by template with preview diff and atomic apply")]
+    Organize {
+        /// 列出内置预设模板与可用变量说明并退出。
+        #[arg(long, default_value_t = false)]
+        presets: bool,
+        /// 路径模板（不含扩展名，例如 "{{album_artist}}/{{album}}/{{track_number}} - {{title}}"）。
+        #[arg(long)]
+        template: Option<String>,
+        /// 仅整理指定源曲库根目录 ID 下的曲目。
+        #[arg(long = "root-id")]
+        root_id: Option<i64>,
+        /// 可选指定目标曲库根目录 ID（省略则在各自原根目录内整理）。
+        #[arg(long = "target-root-id")]
+        target_root_id: Option<i64>,
+        /// 仅整理指定歌曲 ID（可重复传入或逗号分隔）。
+        #[arg(long = "song-id", value_delimiter = ',')]
+        song_id: Vec<i64>,
+        /// 重名冲突处理策略：suffix（追加编号，默认）或 skip（跳过）。
+        #[arg(long, value_enum, default_value_t = OrganizeConflictArg::Suffix)]
+        conflict: OrganizeConflictArg,
+        /// 在目标专辑目录无封面时顺手复制源目录共享封面（原文件不动）。
+        #[arg(long = "copy-dir-cover", default_value_t = false)]
+        copy_dir_cover: bool,
+        /// 移动后清理源曲库根内彻底变空的目录（默认关闭）。
+        #[arg(long = "prune-empty-dirs", default_value_t = false)]
+        prune_empty_dirs: bool,
+        /// 预览模式（默认行为，不修改任何磁盘文件与数据库）。
+        #[arg(long = "dry-run", default_value_t = false, conflicts_with = "apply")]
+        dry_run: bool,
+        /// 显式确认执行成组原子移动与数据库同步（受只读保护限制）。
+        #[arg(long, default_value_t = false, conflicts_with = "dry_run")]
+        apply: bool,
+        /// 预览返回的最大 Diff 条目数（默认 5000）。
+        #[arg(long)]
+        limit: Option<usize>,
     },
 }
 

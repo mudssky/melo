@@ -20,6 +20,16 @@ vi.mock('./DuplicatesWorkspacePanel', () => ({
   ),
 }))
 
+vi.mock('./OrganizePathsPanel', () => ({
+  OrganizePathsPanel: ({ onOpenRootsTab }: { onOpenRootsTab?: () => void }) => (
+    <div data-testid="mock-organize-panel">
+      <button type="button" onClick={onOpenRootsTab}>
+        去解锁路径整理
+      </button>
+    </div>
+  ),
+}))
+
 describe('LibraryMaintenanceModal', () => {
   it('renders nothing when closed and supports switching tabs & Escape close when open', () => {
     const onClose = vi.fn()
@@ -51,6 +61,12 @@ describe('LibraryMaintenanceModal', () => {
 
     // 从只读引导按钮一键切回「目录与后台扫描」
     fireEvent.click(screen.getByRole('button', { name: '去目录管理' }))
+    expect(screen.getByTestId('mock-roots-panel')).toBeTruthy()
+
+    // 切换到「路径整理」标签页并测试只读引导回跳
+    fireEvent.click(screen.getByRole('button', { name: '路径整理' }))
+    expect(screen.getByTestId('mock-organize-panel')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '去解锁路径整理' }))
     expect(screen.getByTestId('mock-roots-panel')).toBeTruthy()
 
     // 按 Escape 关闭弹窗

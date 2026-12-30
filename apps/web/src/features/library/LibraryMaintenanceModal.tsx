@@ -1,4 +1,4 @@
-import { Fingerprint, FolderPlus, X } from 'lucide-react'
+import { Fingerprint, FolderPlus, FolderSync, X } from 'lucide-react'
 import { m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import {
@@ -9,8 +9,9 @@ import {
 } from '../../components/MotionPrimitives'
 import { DuplicatesWorkspacePanel } from './DuplicatesWorkspacePanel'
 import { LibraryRootsPanel } from './LibraryRootsPanel'
+import { OrganizePathsPanel } from './OrganizePathsPanel'
 
-export type LibraryMaintenanceTab = 'roots' | 'duplicates'
+export type LibraryMaintenanceTab = 'roots' | 'duplicates' | 'organize'
 
 interface LibraryMaintenanceModalProps {
   open: boolean
@@ -117,6 +118,28 @@ export function LibraryMaintenanceModal({
             <Fingerprint className="relative z-10 h-3.5 w-3.5" />
             <span className="relative z-10">声学指纹与跨格式查重</span>
           </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'organize'}
+            onClick={() => setActiveTab('organize')}
+            className="relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors"
+            style={{
+              color:
+                activeTab === 'organize'
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-secondary)',
+            }}
+          >
+            {activeTab === 'organize' && (
+              <MotionTabIndicator
+                layoutId="maintenance-modal-tab"
+                className="rounded-md"
+                style={{ background: 'var(--accent-soft)' }}
+              />
+            )}
+            <FolderSync className="relative z-10 h-3.5 w-3.5" />
+            <span className="relative z-10">路径整理</span>
+          </button>
         </fieldset>
 
         <button
@@ -143,9 +166,14 @@ export function LibraryMaintenanceModal({
         >
           {activeTab === 'roots' ? (
             <LibraryRootsPanel onNotify={onNotify} />
-          ) : (
+          ) : activeTab === 'duplicates' ? (
             <DuplicatesWorkspacePanel
               compact
+              onNotify={onNotify}
+              onOpenRootsTab={() => setActiveTab('roots')}
+            />
+          ) : (
+            <OrganizePathsPanel
               onNotify={onNotify}
               onOpenRootsTab={() => setActiveTab('roots')}
             />

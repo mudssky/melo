@@ -4,13 +4,17 @@ use crate::api::library::{
 };
 use crate::cli::args::{
     LibraryCommand, LibraryFingerprintCommand, LibraryOverlaysCommand, LibrarySidecarsCommand,
-    SidecarAfterPackArg,
+    OrganizeConflictArg, SidecarAfterPackArg,
 };
 use crate::cli::client::ApiClient;
 use crate::cli::output::emit_success;
 use crate::core::error::{MeloError, MeloResult};
 use crate::domain::library::fingerprint::{
     DuplicatesReport, FingerprintComputeOptions, FingerprintJobSnapshot,
+};
+use crate::domain::library::organize::{
+    OrganizeApplyRequest, OrganizeApplyResponse, OrganizeConflictPolicy, OrganizePresetsResponse,
+    OrganizePreviewRequest, OrganizePreviewResponse,
 };
 use crate::domain::library::sidecar::{
     PackSidecarsInput, PackSidecarsResult, SidecarAfterPackAction, SidecarPackPreview,
@@ -171,6 +175,89 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
             );
             let response: DuplicatesReport = client.get_json(&path).await?;
             emit_success(&response)?;
+        }
+        LibraryCommand::Organize {
+            presets,
+            template,
+            root_id,
+            target_root_id,
+            song_id,
+            conflict,
+            copy_dir_cover,
+            prune_empty_dirs,
+            dry_run: _,
+            apply,
+            limit,
+        } => {
+            if presets {
+                let response: OrganizePresetsResponse =
+                    client.get_json("/api/library/organize/presets").await?;
+                emit_success(&response)?;
+                return Ok(());
+            }
+            let Some(template) = template
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+            else {
+                return Err(MeloError::Message(
+                    "必须提供 --template <模板>（或先用 --presets 查看内置预设）".to_string(),
+                ));
+            };
+            let conflict_policy = match conflict {
+                OrganizeConflictArg::Suffix => OrganizeConflictPolicy::Suffix,
+                OrganizeConflictArg::Skip => OrganizeConflictPolicy::Skip,
+            };
+            let song_ids = (!song_id.is_empty()).then_some(song_id);
+            if apply {
+                let preview: OrganizePreviewResponse = client
+                    .post_json_data(
+                        "/api/library/organize/preview",
+                        serde_json::json!(OrganizePreviewRequest {
+                            template: template.clone(),
+                            root_id,
+                            song_ids: song_ids.clone(),
+                            target_root_id,
+                            conflict_policy,
+                            copy_dir_cover,
+                            prune_empty_dirs,
+                            limit: Some(1),
+                        }),
+                    )
+                    .await?;
+                let response: OrganizeApplyResponse = client
+                    .post_json_data(
+                        "/api/library/organize/apply",
+                        serde_json::json!(OrganizeApplyRequest {
+                            template,
+                            root_id,
+                            song_ids,
+                            target_root_id,
+                            conflict_policy,
+                            copy_dir_cover,
+                            prune_empty_dirs,
+                            expected_plan_hash: Some(preview.plan_hash),
+                        }),
+                    )
+                    .await?;
+                emit_success(&response)?;
+            } else {
+                let response: OrganizePreviewResponse = client
+                    .post_json_data(
+                        "/api/library/organize/preview",
+                        serde_json::json!(OrganizePreviewRequest {
+                            template,
+                            root_id,
+                            song_ids,
+                            target_root_id,
+                            conflict_policy,
+                            copy_dir_cover,
+                            prune_empty_dirs,
+                            limit,
+                        }),
+                    )
+                    .await?;
+                emit_success(&response)?;
+            }
         }
     }
 

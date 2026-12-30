@@ -466,6 +466,18 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::library::resolve_duplicates),
         )
         .route(
+            "/api/library/organize/presets",
+            axum::routing::get(crate::api::library::organize_presets),
+        )
+        .route(
+            "/api/library/organize/preview",
+            axum::routing::post(crate::api::library::preview_organize),
+        )
+        .route(
+            "/api/library/organize/apply",
+            axum::routing::post(crate::api::library::apply_organize),
+        )
+        .route(
             "/api/library/roots",
             axum::routing::get(crate::api::library::list_roots)
                 .post(crate::api::library::create_root),
