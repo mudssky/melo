@@ -104,7 +104,8 @@
         "12-30-melo-v2-acoustid-online-live-recognition",
         "12-30-melo-v2-server-config-layering",
         "12-30-melo-v2-web-motion-polish",
-        "12-30-melo-v2-spectrum-bounds-and-tuning"
+        "12-30-melo-v2-spectrum-bounds-and-tuning",
+        "12-30-melo-v2-spectrum-adaptive-height"
       ]
     }
   ]
