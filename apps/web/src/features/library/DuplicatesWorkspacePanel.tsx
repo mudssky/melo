@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, Lock } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, ChevronRight, Lock } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
 import { usePlayerStore } from '../player/playerStore'
@@ -21,6 +21,9 @@ import {
 } from './duplicatesUtils'
 import { FingerprintCoverageCard } from './FingerprintCoverageCard'
 import { LandmarkIndexCard } from './LandmarkIndexCard'
+
+/** 单页展示的最大重复分组卡片数，避免大曲库一次平铺数百张卡片撑爆 DOM。 */
+const DUPLICATES_PAGE_SIZE = 20
 
 interface DuplicatesWorkspacePanelProps {
   onNotify: (msg: string) => void
@@ -80,6 +83,7 @@ export function DuplicatesWorkspacePanel({
   const [hideDifferentArtist, setHideDifferentArtist] = useState(false)
   const [searchKeyword, setSearchKeyword] = useState('')
   const [includeDismissed, setIncludeDismissed] = useState(false)
+  const [page, setPage] = useState(1)
   const [selectedKeepsByGroup, setSelectedKeepsByGroup] = useState<
     Record<string, number[]>
   >({})
@@ -93,6 +97,7 @@ export function DuplicatesWorkspacePanel({
 
   // 滑块仅在拖动松手或键盘确认后才提交查询，避免拖动过程中反复触发请求
   const commitSimilarityPct = useCallback(() => {
+    setPage(1)
     setAppliedSimilarityPct((prev) =>
       prev === similarityPct ? prev : similarityPct,
     )
@@ -396,6 +401,18 @@ export function DuplicatesWorkspacePanel({
     [filteredGroups],
   )
 
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredGroups.length / DUPLICATES_PAGE_SIZE),
+  )
+  const safePage = Math.min(page, totalPages)
+  const pageStartIdx = (safePage - 1) * DUPLICATES_PAGE_SIZE
+  const visibleGroups = useMemo(
+    () =>
+      filteredGroups.slice(pageStartIdx, pageStartIdx + DUPLICATES_PAGE_SIZE),
+    [filteredGroups, pageStartIdx],
+  )
+
   return (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
       {/* 1. 声学指纹覆盖率与后台按需计算卡片 */}
@@ -420,22 +437,35 @@ export function DuplicatesWorkspacePanel({
       <DuplicatesFilterBar
         report={duplicatesReport}
         matchFilter={matchFilter}
-        onChangeMatchFilter={setMatchFilter}
+        onChangeMatchFilter={(next) => {
+          setMatchFilter(next)
+          setPage(1)
+        }}
         similarityPct={similarityPct}
         onChangeSimilarityPct={setSimilarityPct}
         onCommitSimilarityPct={commitSimilarityPct}
         crossAlbumCount={contextStats.crossAlbumCount}
         diffArtistCount={contextStats.diffArtistCount}
         hideCrossAlbum={hideCrossAlbum}
-        onToggleHideCrossAlbum={() => setHideCrossAlbum((prev) => !prev)}
+        onToggleHideCrossAlbum={() => {
+          setHideCrossAlbum((prev) => !prev)
+          setPage(1)
+        }}
         hideDifferentArtist={hideDifferentArtist}
-        onToggleHideDifferentArtist={() =>
+        onToggleHideDifferentArtist={() => {
           setHideDifferentArtist((prev) => !prev)
-        }
+          setPage(1)
+        }}
         searchKeyword={searchKeyword}
-        onChangeSearchKeyword={setSearchKeyword}
+        onChangeSearchKeyword={(next) => {
+          setSearchKeyword(next)
+          setPage(1)
+        }}
         includeDismissed={includeDismissed}
-        onToggleIncludeDismissed={() => setIncludeDismissed((prev) => !prev)}
+        onToggleIncludeDismissed={() => {
+          setIncludeDismissed((prev) => !prev)
+          setPage(1)
+        }}
         duplicatesFetching={duplicatesFetching}
         onRefetch={() => void refetchDuplicates()}
         onExport={handleExport}
@@ -511,7 +541,7 @@ export function DuplicatesWorkspacePanel({
             </div>
           )}
 
-          {filteredGroups.map((group) => (
+          {visibleGroups.map((group) => (
             <DuplicateGroupCard
               key={group.group_id}
               group={group}
@@ -540,6 +570,51 @@ export function DuplicatesWorkspacePanel({
               onResolve={(input) => resolveMutation.mutate(input)}
             />
           ))}
+
+          {totalPages > 1 && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs"
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span className="font-mono-num">
+                显示第 {pageStartIdx + 1}–
+                {Math.min(
+                  pageStartIdx + DUPLICATES_PAGE_SIZE,
+                  filteredGroups.length,
+                )}{' '}
+                组，共 {filteredGroups.length} 组
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>上一页</span>
+                </button>
+                <span className="font-mono-num px-1.5 text-[11px]">
+                  {safePage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <span>下一页</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

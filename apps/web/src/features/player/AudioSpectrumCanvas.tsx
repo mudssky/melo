@@ -101,6 +101,8 @@ export function AudioSpectrumCanvas({
   const trailBinsRef = useRef<Float32Array>(new Float32Array(96))
   const intensityRef = useRef(intensity)
   intensityRef.current = intensity
+  const colorsRef = useRef(colors)
+  colorsRef.current = colors
 
   useEffect(() => {
     if (!active || styleType === 'none') return
@@ -112,23 +114,61 @@ export function AudioSpectrumCanvas({
 
     let rafId = 0
     let idleFrames = 0
+    let cachedWidth = 0
+    let cachedHeight = 0
 
-    // 始终测量外层定高容器（host）而非 canvas 自身，彻底杜绝 dpr>1 时 canvas.height 反推布局高度的正反馈撑爆
-    const syncCanvasSize = () => {
-      const rect = host.getBoundingClientRect()
+    // 始终由 ResizeObserver + 初始化测量外层定高容器（host）并缓存尺寸，
+    // 彻底消除 60fps renderFrame 内每帧调用 getBoundingClientRect() 导致的强制同步回流（Layout Thrashing）。
+    const measureAndSyncCanvas = (nextWidth?: number, nextHeight?: number) => {
+      let width = nextWidth
+      let height = nextHeight
+      if (width === undefined || height === undefined) {
+        const rect = host.getBoundingClientRect()
+        width = rect.width
+        height = rect.height
+      }
+      cachedWidth = Math.max(0, width)
+      cachedHeight = Math.max(0, height)
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const targetW = Math.max(1, Math.round(rect.width * dpr))
-      const targetH = Math.max(1, Math.round(rect.height * dpr))
+      const targetW = Math.max(1, Math.round(cachedWidth * dpr))
+      const targetH = Math.max(1, Math.round(cachedHeight * dpr))
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW
         canvas.height = targetH
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      return { width: rect.width, height: rect.height }
     }
 
+    measureAndSyncCanvas()
+
+    let observer: ResizeObserver | null = null
+    const handleWindowResize = () => {
+      measureAndSyncCanvas()
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver((entries) => {
+        const entry = entries[0]
+        if (entry) {
+          measureAndSyncCanvas(
+            entry.contentRect.width,
+            entry.contentRect.height,
+          )
+        } else {
+          measureAndSyncCanvas()
+        }
+      })
+      observer.observe(host)
+    }
+    window.addEventListener('resize', handleWindowResize)
+
     const renderFrame = (timeMs: number) => {
-      const { width, height } = syncCanvasSize()
+      const width = cachedWidth
+      const height = cachedHeight
+      if (width <= 0 || height <= 0) {
+        rafId = window.requestAnimationFrame(renderFrame)
+        return
+      }
+      const activeColors = colorsRef.current
       const rawBins = binsRef.current
       const bins = scaledBinsRef.current
       const trail = trailBinsRef.current
@@ -158,13 +198,13 @@ export function AudioSpectrumCanvas({
       ctx.clearRect(0, 0, width, height)
 
       if (styleType === 'bars') {
-        drawDualLayerBars(ctx, bins, trail, width, height, colors)
+        drawDualLayerBars(ctx, bins, trail, width, height, activeColors)
       } else if (styleType === 'wave') {
-        drawDualRibbonWaves(ctx, bins, width, height, colors, timeMs)
+        drawDualRibbonWaves(ctx, bins, width, height, activeColors, timeMs)
       } else if (styleType === 'fine-bars') {
-        drawFineBars(ctx, bins, width, height, colors)
+        drawFineBars(ctx, bins, width, height, activeColors)
       } else if (styleType === 'hills') {
-        drawAuroraHills(ctx, bins, trail, width, height, colors, timeMs)
+        drawAuroraHills(ctx, bins, trail, width, height, activeColors, timeMs)
       }
 
       if (!isPlaying) {
@@ -184,8 +224,10 @@ export function AudioSpectrumCanvas({
     rafId = window.requestAnimationFrame(renderFrame)
     return () => {
       window.cancelAnimationFrame(rafId)
+      observer?.disconnect()
+      window.removeEventListener('resize', handleWindowResize)
     }
-  }, [active, styleType, isPlaying, colors])
+  }, [active, styleType, isPlaying])
 
   if (styleType === 'none') return null
 

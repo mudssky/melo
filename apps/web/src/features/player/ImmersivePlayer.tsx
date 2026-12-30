@@ -3,7 +3,6 @@ import { AnimatePresence, m } from 'motion/react'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { type AudioEngineStatus, buildSongArtworkUrl } from '../../api/client'
 import { MOTION_DURATION, MOTION_EASE } from '../../components/MotionPrimitives'
-import { findActiveLyricIndex } from '../../lib/lyrics'
 import {
   FavoriteButton,
   HalfStarRating,
@@ -12,7 +11,7 @@ import {
 import type { TagEditTarget } from '../library/TagEditorDrawer'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import { useSkinStore } from '../theme/skinStore'
-import { useLivePlaybackTime } from './AnimatedLyricLine'
+import { useActiveLyricIndex } from './AnimatedLyricLine'
 import { AudioSpectrumCanvas } from './AudioSpectrumCanvas'
 import type { AudioPopoverAnchor } from './AudioStatusPopover'
 import {
@@ -171,15 +170,14 @@ export function ImmersivePlayer({
     durationSeconds || current?.durationSeconds,
   )
 
-  const liveTimeSeconds = useLivePlaybackTime(
+  // 当播放列表抽屉或换肤抽屉盖在沉浸页上方时，自动暂停背后 60fps 频谱与逐字动画，把主线程与 GPU 让给抽屉交互
+  const stageVisualsActive = open && !playlistDrawerOpen && !skinDrawerOpen
+
+  const activeLyricIdx = useActiveLyricIndex(
     open && timedLines.length > 0,
     isPlaying,
+    timedLines,
     positionSeconds,
-  )
-
-  const activeLyricIdx = useMemo(
-    () => findActiveLyricIndex(timedLines, liveTimeSeconds),
-    [timedLines, liveTimeSeconds],
   )
 
   useEffect(() => {
@@ -236,77 +234,90 @@ export function ImmersivePlayer({
   )
   // 打开沉浸页首帧先位于外侧休息位，就绪后顺滑落针；暂停或收起时优雅抬回外侧
   const tonearmEngaged = open && stageReady && isPlaying
-  // 精准落于彩胶纹路外环→内环（8.2°~13.8°），随播放进度自然推进且全程绝不遮挡中央封面
-  const tonearmAngle = tonearmEngaged ? 8.2 + playbackProgress * 5.6 : -6.5
+  // 精准落于彩胶纹路外环→内环（8.2°~13.8°），按 0.1° 量化避免 4Hz 微小浮点抖动穿透 React.memo
+  const tonearmAngle = tonearmEngaged
+    ? Math.round((8.2 + playbackProgress * 5.6) * 10) / 10
+    : -6.5
 
   const hasCoverImg = current != null && imgFailedId !== current.id
   const trackAnimKey = current?.id != null ? String(current.id) : 'empty'
 
-  const preferenceControlsNode = current ? (
-    <div className="flex items-center justify-center gap-3 rounded-full px-3 py-1 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.05]">
-      <FavoriteButton
-        isFavorite={Boolean(current.isFavorite)}
-        tone={controlTone}
-        size="md"
-        label={current.title}
-        onToggle={() =>
-          preferenceMutation.mutate({
-            songId: current.id,
-            isFavorite: !current.isFavorite,
-          })
-        }
-      />
-      <span
-        aria-hidden="true"
-        className="h-3.5 w-px"
-        style={{
-          background: isLightSurface
-            ? 'rgba(24, 32, 44, 0.14)'
-            : 'rgba(255, 255, 255, 0.16)',
-        }}
-      />
-      <HalfStarRating
-        value={current.rating ?? 0}
-        tone={controlTone}
-        size="md"
-        showValue
-        ariaLabel={`${current.title} 半星评分`}
-        onChange={(nextRating) =>
-          preferenceMutation.mutate({
-            songId: current.id,
-            rating: nextRating,
-          })
-        }
-      />
-      <span
-        aria-hidden="true"
-        className="h-3.5 w-px"
-        style={{
-          background: isLightSurface
-            ? 'rgba(24, 32, 44, 0.14)'
-            : 'rgba(255, 255, 255, 0.16)',
-        }}
-      />
-      <button
-        type="button"
-        onClick={() =>
-          onInspectSong({
-            id: current.id,
-            title: current.title,
-            artist: current.artist,
-            album: current.album,
-          })
-        }
-        title="查看这首歌的听歌足迹与播放记录"
-        aria-label="查看单曲听歌足迹"
-        className="melo-pressable inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
-        style={{ color: fgSecondary }}
-      >
-        <BarChart3 className="h-3.5 w-3.5" />
-        <span>足迹</span>
-      </button>
-    </div>
-  ) : null
+  const preferenceControlsNode = useMemo(
+    () =>
+      current ? (
+        <div className="flex items-center justify-center gap-3 rounded-full px-3 py-1 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.05]">
+          <FavoriteButton
+            isFavorite={Boolean(current.isFavorite)}
+            tone={controlTone}
+            size="md"
+            label={current.title}
+            onToggle={() =>
+              preferenceMutation.mutate({
+                songId: current.id,
+                isFavorite: !current.isFavorite,
+              })
+            }
+          />
+          <span
+            aria-hidden="true"
+            className="h-3.5 w-px"
+            style={{
+              background: isLightSurface
+                ? 'rgba(24, 32, 44, 0.14)'
+                : 'rgba(255, 255, 255, 0.16)',
+            }}
+          />
+          <HalfStarRating
+            value={current.rating ?? 0}
+            tone={controlTone}
+            size="md"
+            showValue
+            ariaLabel={`${current.title} 半星评分`}
+            onChange={(nextRating) =>
+              preferenceMutation.mutate({
+                songId: current.id,
+                rating: nextRating,
+              })
+            }
+          />
+          <span
+            aria-hidden="true"
+            className="h-3.5 w-px"
+            style={{
+              background: isLightSurface
+                ? 'rgba(24, 32, 44, 0.14)'
+                : 'rgba(255, 255, 255, 0.16)',
+            }}
+          />
+          <button
+            type="button"
+            onClick={() =>
+              onInspectSong({
+                id: current.id,
+                title: current.title,
+                artist: current.artist,
+                album: current.album,
+              })
+            }
+            title="查看这首歌的听歌足迹与播放记录"
+            aria-label="查看单曲听歌足迹"
+            className="melo-pressable inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+            style={{ color: fgSecondary }}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            <span>足迹</span>
+          </button>
+        </div>
+      ) : null,
+    [
+      current,
+      controlTone,
+      isLightSurface,
+      fgSecondary,
+      onInspectSong,
+      preferenceMutation,
+    ],
+  )
 
   return (
     <AnimatePresence>
@@ -467,7 +478,8 @@ export function ImmersivePlayer({
                 plainLyrics={lyricsData?.plain}
                 activeLyricIdx={activeLyricIdx}
                 activeLineRef={activeLineRef}
-                liveTimeSeconds={liveTimeSeconds}
+                isPlaying={isPlaying}
+                liveRafActive={stageVisualsActive}
                 onSeekTo={seekTo}
                 theme={theme}
               />
@@ -495,7 +507,7 @@ export function ImmersivePlayer({
                   <AudioSpectrumCanvas
                     styleType={spectrumStyle}
                     isPlaying={isPlaying}
-                    active={open}
+                    active={stageVisualsActive}
                     colors={spectrumColors}
                     height={spectrumHeight}
                     intensity={spectrumIntensity}

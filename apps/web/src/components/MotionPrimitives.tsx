@@ -77,6 +77,8 @@ interface DrawerShellProps {
   ariaLabel: string
   widthClassName?: string
   zIndexClassName?: string
+  /** 是否对背景遮罩启用实时高斯模糊（默认 `true`；叠加在沉浸播放页之上时可关闭以避免 Retina 双层合成卡顿）。 */
+  backdropBlur?: boolean
   children: ReactNode
 }
 
@@ -102,6 +104,7 @@ export function DrawerShell({
   ariaLabel,
   widthClassName = 'w-96 max-w-[94vw]',
   zIndexClassName = 'z-[60]',
+  backdropBlur = true,
   children,
 }: DrawerShellProps) {
   return (
@@ -119,7 +122,9 @@ export function DrawerShell({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: MOTION_DURATION.base, ease: MOTION_EASE }}
-            className="fixed inset-0 bg-black/32 backdrop-blur-[2px]"
+            className={`fixed inset-0 ${
+              backdropBlur ? 'bg-black/32 backdrop-blur-[2px]' : 'bg-black/45'
+            }`}
           />
           <m.aside
             initial={{ opacity: 0, x: 72 }}

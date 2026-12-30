@@ -171,7 +171,7 @@ export interface FloatingLyricsSurfaceProps {
   lyrics: ResolvedFloatingLyrics
   /** 可选当前富歌词行（传入时在悬浮条上同步开启 60fps 逐字柔滑扫色）。 */
   activeRichLine?: RichLyricLine | null
-  /** 当前 60fps 实时播放秒数（配合 `activeRichLine` 使用）。 */
+  /** 可选外部实时播放秒数；省略时由激活行内部按需独立驱动 60fps rAF。 */
   liveTimeSeconds?: number
   /** 字号档位。 */
   fontSize: FloatingLyricsFontSize
@@ -216,7 +216,7 @@ export function FloatingLyricsSurface({
   isPlaying,
   lyrics,
   activeRichLine,
-  liveTimeSeconds = 0,
+  liveTimeSeconds,
   fontSize,
   lyricsFontFamily = null,
   lyricsFontWeight = 500,
@@ -441,6 +441,8 @@ export function FloatingLyricsSurface({
               line={{ ...activeRichLine, translatedText: undefined }}
               active
               liveTimeSeconds={liveTimeSeconds}
+              enableLiveRaf={liveTimeSeconds === undefined}
+              isPlaying={isPlaying}
               motion="glow"
               accentColor="#ffd87a"
               unplayedColor="rgba(255, 255, 255, 0.56)"

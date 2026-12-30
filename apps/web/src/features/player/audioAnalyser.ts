@@ -135,6 +135,26 @@ export function mapLogFrequencyBands(
 }
 
 /**
+ * 创建优先保障播放平稳度的 `AudioContext`（显式指定 `latencyHint: 'playback'`，
+ * 避免 macOS CoreAudio 下默认低延迟 `'interactive'` 缓冲在渲染抖动时出现欠载爆音）。
+ *
+ * # 参数
+ * - `AudioCtx`：当前运行环境的 `AudioContext` 构造函数
+ *
+ * # 返回值
+ * - `AudioContext`：新建的音频上下文实例
+ */
+export function createPlaybackAudioContext(
+  AudioCtx: typeof AudioContext,
+): AudioContext {
+  try {
+    return new AudioCtx({ latencyHint: 'playback' })
+  } catch {
+    return new AudioCtx()
+  }
+}
+
+/**
  * 惰性建立并恢复 Web Audio `AnalyserNode` 链路。
  */
 function ensureAnalyserBinding(): AnalyserBinding | null {
@@ -150,7 +170,7 @@ function ensureAnalyserBinding(): AnalyserBinding | null {
   if (!AudioCtx) return null
 
   try {
-    const context = new AudioCtx()
+    const context = createPlaybackAudioContext(AudioCtx)
     const source = context.createMediaElementSource(currentAudioElement)
     const analyser = context.createAnalyser()
     analyser.fftSize = 512

@@ -2,9 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { AppErrorBoundary } from './components/AppErrorBoundary'
+import { registerChunkPreloadRecovery } from './components/chunkPreloadRecovery'
 import { AppMotionProvider } from './components/MotionPrimitives'
 import { DesktopLyricsWindow } from './features/player/DesktopLyricsWindow'
 import './styles/tokens.css'
+
+registerChunkPreloadRecovery()
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,15 +25,17 @@ const rootEl = document.getElementById('root')
 if (rootEl) {
   createRoot(rootEl).render(
     <StrictMode>
-      <AppMotionProvider>
-        {windowKind === 'desktop-lyrics' ? (
-          <DesktopLyricsWindow />
-        ) : (
-          <QueryClientProvider client={queryClient}>
-            <App />
-          </QueryClientProvider>
-        )}
-      </AppMotionProvider>
+      <AppErrorBoundary>
+        <AppMotionProvider>
+          {windowKind === 'desktop-lyrics' ? (
+            <DesktopLyricsWindow />
+          ) : (
+            <QueryClientProvider client={queryClient}>
+              <App />
+            </QueryClientProvider>
+          )}
+        </AppMotionProvider>
+      </AppErrorBoundary>
     </StrictMode>,
   )
 }

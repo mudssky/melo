@@ -16,6 +16,7 @@ import { usePlayerStore } from './playerStore'
  */
 export function PlaylistDrawer() {
   const open = usePlayerStore((s) => s.playlistDrawerOpen)
+  const immersiveOpen = usePlayerStore((s) => s.immersiveOpen)
   const playlistLabel = usePlayerStore((s) => s.playlistLabel)
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
@@ -29,7 +30,8 @@ export function PlaylistDrawer() {
     count: tracks.length,
     getScrollElement: () => scrollContainerRef.current,
     estimateSize: () => 56,
-    overscan: 8,
+    getItemKey: (index) => `${tracks[index]?.id ?? 'idx'}-${index}`,
+    overscan: 24,
   })
 
   // 打开抽屉时自动滚动到当前正在播放的曲目附近，方便在数千首列表中快速定位
@@ -46,6 +48,7 @@ export function PlaylistDrawer() {
       onClose={() => setOpen(false)}
       ariaLabel="当前播放列表"
       widthClassName="w-96 max-w-[92vw]"
+      backdropBlur={!immersiveOpen}
     >
       <div
         className="flex items-center justify-between border-b px-4 py-3"
@@ -86,7 +89,14 @@ export function PlaylistDrawer() {
         </div>
       </div>
 
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-3">
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 overflow-y-auto p-3"
+        style={{
+          contain: 'layout style paint',
+          willChange: 'scroll-position',
+        }}
+      >
         {tracks.length === 0 ? (
           <div
             className="py-12 text-center text-xs"
@@ -111,10 +121,11 @@ export function PlaylistDrawer() {
                   style={{
                     transform: `translateY(${vRow.start}px)`,
                     height: `${vRow.size}px`,
+                    contain: 'layout style paint',
                   }}
                 >
                   <div
-                    className="group flex h-full items-center justify-between gap-2 rounded-md border px-3 py-1.5 transition"
+                    className="group flex h-full items-center justify-between gap-2 rounded-md border px-3 py-1.5 transition-colors"
                     style={{
                       background: active
                         ? 'var(--accent-soft)'

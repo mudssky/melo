@@ -11,6 +11,13 @@ import {
   type PlayerSkinPreset,
 } from './playerSkinStore'
 
+/** 复古磁带皮肤固定频谱色板（模块级常量，避免每次派生返回新数组引用触发 Canvas 重建）。 */
+const RETRO_TAPE_SPECTRUM_COLORS: [string, string, string] = [
+  '#f0a858',
+  '#d97a41',
+  '#f6cf8a',
+]
+
 export interface ResolveImmersiveThemeInput {
   skinId: PlayerSkinId
   appSkinId: SkinId
@@ -105,7 +112,7 @@ export function resolveImmersiveTheme({
 
   const spectrumColors: [string, string, string] =
     skinId === 'retro-tape'
-      ? ['#f0a858', '#d97a41', '#f6cf8a']
+      ? RETRO_TAPE_SPECTRUM_COLORS
       : isLightSurface
         ? palette.spectrumLight
         : palette.spectrumDark

@@ -3,13 +3,10 @@ import type React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MOTION_DURATION, MOTION_EASE } from '../../components/MotionPrimitives'
-import {
-  computeWordProgress,
-  findActiveLyricIndex,
-  type RichLyricLine,
-} from '../../lib/lyrics'
+import { computeWordProgress, type RichLyricLine } from '../../lib/lyrics'
 import type { DocumentPictureInPictureApi } from '../../types/window'
-import { useLivePlaybackTime } from './AnimatedLyricLine'
+import { useActiveLyricIndex } from './AnimatedLyricLine'
+import { getLivePlaybackSeconds } from './audioAnalyser'
 import {
   clampFloatingPosition,
   clampFloatingSize,
@@ -338,29 +335,39 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     current?.durationSeconds,
   )
 
-  const liveTimeSeconds = useLivePlaybackTime(
+  // 顶层仅追踪行索引切换（~0.25Hz），彻底消除悬浮歌词容器的 60fps 全树重渲染；
+  // 逐字扫色 60fps 仅在当前激活的 AnimatedLyricLine 或 Video PiP 离屏 Canvas 内部独立推进。
+  const activeLyricIdx = useActiveLyricIndex(
     open && timedLines.length > 0,
     isPlaying,
+    timedLines,
     positionSeconds,
   )
 
   const activeRichLine = useMemo(() => {
-    if (timedLines.length === 0) return null
-    const idx = findActiveLyricIndex(timedLines, liveTimeSeconds)
-    return idx >= 0 ? (timedLines[idx] ?? null) : null
-  }, [timedLines, liveTimeSeconds])
+    if (timedLines.length === 0 || activeLyricIdx < 0) return null
+    return timedLines[activeLyricIdx] ?? null
+  }, [timedLines, activeLyricIdx])
 
-  const resolvedLyrics = useMemo(
-    () =>
-      resolveFloatingLyricPair(
-        timedLines,
-        lyricsData?.plain ?? lyricsData?.lyrics,
-        liveTimeSeconds,
-        current?.title,
-        current?.artist,
-      ),
-    [timedLines, lyricsData, liveTimeSeconds, current?.title, current?.artist],
-  )
+  const resolvedLyrics = useMemo(() => {
+    if (timedLines.length > 0) {
+      const idx = Math.max(0, activeLyricIdx)
+      const currentLine = timedLines[idx]?.text ?? ''
+      const nextLine = timedLines[idx + 1]?.text ?? null
+      return {
+        primary: currentLine || current?.title || '纯音乐，请欣赏',
+        secondary: nextLine,
+        synced: true,
+      }
+    }
+    return resolveFloatingLyricPair(
+      timedLines,
+      lyricsData?.plain ?? lyricsData?.lyrics,
+      0,
+      current?.title,
+      current?.artist,
+    )
+  }, [timedLines, activeLyricIdx, lyricsData, current?.title, current?.artist])
 
   const updatePrefs = useCallback((patch: Partial<FloatingPrefs>) => {
     setPrefs((prev) => {
@@ -514,7 +521,10 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     }
   }
 
-  // Video 画中画激活时，同步把实时逐字歌词绘制到离屏 Canvas 供系统级顶层小窗展示
+  const positionSecondsRef = useRef(positionSeconds)
+  positionSecondsRef.current = positionSeconds
+
+  // Video 画中画激活时，直接通过 rAF 将实时逐字歌词绘制到离屏 Canvas（不触发 React setState）
   useEffect(() => {
     if (!videoPipActive) return
     const canvas = pipCanvasRef.current
@@ -522,24 +532,41 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     const titleText = current
       ? `${current.title}${current.artist ? ` · ${current.artist}` : ''}`
       : 'Melo 悬浮歌词'
-    paintLyricsToPipCanvas(canvas, {
-      title: titleText,
-      primary: resolvedLyrics.primary,
-      secondary: resolvedLyrics.secondary,
-      twoLine: prefs.twoLine,
-      synced: resolvedLyrics.synced,
-      activeRichLine,
-      liveTimeSeconds,
-      lyricsFontStack,
-      lyricsFontWeight,
-    })
+
+    const drawFrame = () => {
+      paintLyricsToPipCanvas(canvas, {
+        title: titleText,
+        primary: resolvedLyrics.primary,
+        secondary: resolvedLyrics.secondary,
+        twoLine: prefs.twoLine,
+        synced: resolvedLyrics.synced,
+        activeRichLine,
+        liveTimeSeconds: getLivePlaybackSeconds(positionSecondsRef.current),
+        lyricsFontStack,
+        lyricsFontWeight,
+      })
+    }
+
+    drawFrame()
+    if (!isPlaying || !activeRichLine || activeRichLine.words.length === 0) {
+      return
+    }
+    let rafId = 0
+    const tick = () => {
+      drawFrame()
+      rafId = window.requestAnimationFrame(tick)
+    }
+    rafId = window.requestAnimationFrame(tick)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+    }
   }, [
     videoPipActive,
+    isPlaying,
     current,
     resolvedLyrics,
     prefs.twoLine,
     activeRichLine,
-    liveTimeSeconds,
     lyricsFontStack,
     lyricsFontWeight,
   ])
@@ -626,7 +653,7 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
           twoLine: prefs.twoLine,
           synced: resolvedLyrics.synced,
           activeRichLine,
-          liveTimeSeconds,
+          liveTimeSeconds: getLivePlaybackSeconds(positionSeconds),
           lyricsFontStack,
           lyricsFontWeight,
         })
@@ -669,7 +696,6 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     isPlaying,
     lyrics: resolvedLyrics,
     activeRichLine,
-    liveTimeSeconds,
     fontSize: prefs.fontSize,
     lyricsFontFamily,
     lyricsFontWeight,

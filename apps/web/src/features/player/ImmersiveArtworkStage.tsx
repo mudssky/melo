@@ -1,6 +1,6 @@
 import { Disc3 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import { buildSongArtworkUrl } from '../../api/client'
 import {
   MOTION_EASE,
@@ -30,7 +30,7 @@ interface ImmersiveArtworkStageProps {
  * - 根据当前皮肤在「经典黑胶唱机 + 金属唱针」、「复古双卷轴磁带机」与「流光方封」之间平滑切换；
  * - 下方承接红心/半星评分/足迹控件，稳住左栏视觉重心。
  */
-export function ImmersiveArtworkStage({
+export const ImmersiveArtworkStage = memo(function ImmersiveArtworkStage({
   skinId,
   current,
   trackAnimKey,
@@ -389,4 +389,4 @@ export function ImmersiveArtworkStage({
       )}
     </div>
   )
-}
+})
