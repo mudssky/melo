@@ -89,7 +89,8 @@
       "tasks": [
         "12-29-melo-v2-acoustic-fingerprint-recognition",
         "12-29-melo-v2-lyrics-custom-fonts",
-        "12-29-melo-v2-http-mcp-endpoint"
+        "12-29-melo-v2-http-mcp-endpoint",
+        "12-30-melo-v2-skill-rewrite"
       ]
     }
   ]

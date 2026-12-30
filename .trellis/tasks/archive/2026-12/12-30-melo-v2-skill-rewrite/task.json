@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-skill-rewrite",
+  "name": "melo-v2-skill-rewrite",
+  "title": "重写 Melo 项目 Skill（melo-control）",
+  "description": "按 Melo v2.0.0 实际能力与 skill-dev-guidelines 规范重写 .agents/skills/melo-control（瘦身 description、修正 WS 鉴权/sidecar/CLI/MCP/统计/评分/歌单导入导出等过时与缺失说明，并按需拆出渐进式 references）",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
