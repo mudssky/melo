@@ -45,33 +45,13 @@ describe('audioAnalyser createPlaybackAudioContext', () => {
   })
 })
 
-describe('audioAnalyser macOS 纯净直出保护与滚动礼让', () => {
+describe('audioAnalyser 真实 FFT 频谱绑定与滚动礼让', () => {
   afterEach(() => {
     resetAudioAnalyserForTest()
     vi.restoreAllMocks()
   })
 
-  it('skips Web Audio hijacking completely on macOS browsers to avoid CoreAudio crackling', () => {
-    const ctorSpy = vi.fn()
-    class MockMacAudioContext {
-      constructor() {
-        ctorSpy()
-      }
-    }
-    vi.stubGlobal('AudioContext', MockMacAudioContext)
-    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
-
-    const fakeAudio = {
-      readyState: 4,
-      currentSrc: 'http://localhost/stream/1',
-    } as unknown as HTMLAudioElement
-
-    registerAudioElementForSpectrum(fakeAudio, () => 0)
-    expect(ensureAnalyserBinding()).toBeNull()
-    expect(ctorSpy).not.toHaveBeenCalled()
-  })
-
-  it('binds MediaElementAudioSourceNode with 25ms GainNode fade-in on non-macOS browsers', () => {
+  it('binds MediaElementAudioSourceNode with latencyHint playback and 25ms GainNode fade-in across platforms including macOS', () => {
     const setValueAtTime = vi.fn()
     const linearRampToValueAtTime = vi.fn()
     const gainConnect = vi.fn()
@@ -90,7 +70,7 @@ describe('audioAnalyser macOS 纯净直出保护与滚动礼让', () => {
       disconnect: vi.fn(),
     }
 
-    class MockWinAudioContext {
+    class MockDesktopAudioContext {
       state = 'running'
       currentTime = 1.5
       destination = { id: 'dest' }
@@ -104,11 +84,8 @@ describe('audioAnalyser macOS 纯净直出保护与滚动礼让', () => {
       close = vi.fn().mockResolvedValue(undefined)
     }
 
-    vi.stubGlobal('AudioContext', MockWinAudioContext)
-    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32')
-    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-    )
+    vi.stubGlobal('AudioContext', MockDesktopAudioContext)
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel')
 
     const fakeAudio = {
       readyState: 4,

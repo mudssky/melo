@@ -187,19 +187,6 @@ export function createPlaybackAudioContext(
   }
 }
 
-/**
- * 判断当前浏览器是否运行在 macOS 桌面环境。
- * macOS CoreAudio 下，无论是 `createMediaElementSource` 还是 `captureStream`，
- * 只要前端从 `<audio>` 切入 Web Audio 管线都会在起播与高速滚动时引入微弱噼啪噪点；
- * 因此 macOS 浏览器默认保持 `<audio>` 100% 原生硬件直出，频谱走平滑多峰律动以保证音质零劣化。
- */
-export function isMacOsBrowser(): boolean {
-  if (typeof navigator === 'undefined') return false
-  const platform = navigator.platform || ''
-  const ua = navigator.userAgent || ''
-  return /mac/i.test(platform) || /macintosh|mac os x/i.test(ua)
-}
-
 /** 仅用于单测重置模块级频谱绑定状态。 */
 export function resetAudioAnalyserForTest(): void {
   if (binding) {
@@ -220,13 +207,11 @@ export function resetAudioAnalyserForTest(): void {
 
 /**
  * 惰性建立并恢复 Web Audio `AnalyserNode` 链路：
- * - **macOS 浏览器**：拒绝劫持 `<audio>`，直接返回 `null` 保持 100% 原生 CoreAudio 纯净直出（杜绝起播与滚动噪点），
- *   频谱平滑降级为内置多峰律动波形；
- * - **Windows / Linux 浏览器**：采用 `{ latencyHint: 'playback' }` + `GainNode` 25ms 软淡入接入真实 FFT 频谱。
+ * - 统一采用 `{ latencyHint: 'playback' }` 大缓冲 + `GainNode` 25ms 软淡入接入真实 FFT 频谱，
+ *   兼顾全平台（macOS / Windows / Linux）真实音频驱动与平滑起播。
  */
 export function ensureAnalyserBinding(): AnalyserBinding | null {
   if (!currentAudioElement || typeof window === 'undefined') return null
-  if (isMacOsBrowser()) return null
 
   const el = currentAudioElement
   if (binding && binding.audioEl === el) {
