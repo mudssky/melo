@@ -79,6 +79,9 @@ describe('AudioSpectrumCanvas ResizeObserver 缓存尺寸', () => {
     })
     vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
 
+    const createGradSpy = vi.fn(() => ({ addColorStop: vi.fn() }))
+    const fillSpy = vi.fn()
+    const rectPathSpy = vi.fn()
     const mockCtx = {
       setTransform: vi.fn(),
       clearRect: vi.fn(),
@@ -90,10 +93,11 @@ describe('AudioSpectrumCanvas ResizeObserver 缓存尺寸', () => {
       bezierCurveTo: vi.fn(),
       quadraticCurveTo: vi.fn(),
       closePath: vi.fn(),
-      fill: vi.fn(),
+      fill: fillSpy,
       stroke: vi.fn(),
+      rect: rectPathSpy,
       roundRect: vi.fn(),
-      createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      createLinearGradient: createGradSpy,
       fillStyle: '',
       strokeStyle: '',
       lineWidth: 1,
@@ -121,7 +125,7 @@ describe('AudioSpectrumCanvas ResizeObserver 缓存尺寸', () => {
 
     render(
       <AudioSpectrumCanvas
-        styleType="hills"
+        styleType="fine-bars"
         isPlaying
         active
         colors={['#111', '#222', '#333']}
@@ -136,5 +140,10 @@ describe('AudioSpectrumCanvas ResizeObserver 缓存尺寸', () => {
 
     // 仅在初始化时测量 1 次，5 帧渲染中零额外 getBoundingClientRect 调用
     expect(rectSpy).toHaveBeenCalledTimes(1)
+    // 渐变对象仅在首帧按高度+色板缓存建 1 批（5 个），后续 4 帧零重复创建
+    expect(createGradSpy).toHaveBeenCalledTimes(5)
+    // fine-bars 合并 4 档透明度批量 fill：5 帧累计不超过 20 次 fill，远低于逐根绘制的 ~880 次
+    expect(rectPathSpy.mock.calls.length).toBeGreaterThanOrEqual(5 * 100)
+    expect(fillSpy.mock.calls.length).toBeLessThanOrEqual(20)
   })
 })

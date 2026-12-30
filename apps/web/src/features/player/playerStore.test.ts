@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   loadPersistedPlayerSession,
   type PlayableTrack,
@@ -132,5 +132,40 @@ describe('playerStore 播放列表与双出声通道模型', () => {
     expect(restored.volume).toBe(100)
     expect(restored.muted).toBe(true)
     expect(restored.repeatMode).toBe('shuffle')
+  })
+
+  it('高频进度同步、音量与切歌仅写入百字节 playerState，不重序列化整份曲目列表', () => {
+    const store = usePlayerStore.getState()
+    store.playFromList(SAMPLE_TRACKS, 0, '全部歌曲')
+    const initialSessionRaw = window.localStorage.getItem(
+      'melo.v2.playerSession',
+    )
+    expect(initialSessionRaw).toBeTruthy()
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem')
+    try {
+      store.syncClock(42.5, 250)
+      store.setVolume(55)
+      store.selectIndex(2)
+      store.seekTo(88.2)
+
+      const writtenKeys = setItemSpy.mock.calls.map(([key]) => key)
+      expect(writtenKeys).not.toContain('melo.v2.playerSession')
+      expect(writtenKeys).toContain('melo.v2.playerState')
+
+      const lightRaw = window.localStorage.getItem('melo.v2.playerState') ?? ''
+      expect(lightRaw.length).toBeLessThan(300)
+      expect(window.localStorage.getItem('melo.v2.playerSession')).toBe(
+        initialSessionRaw,
+      )
+
+      const restored = loadPersistedPlayerSession()
+      expect(restored.currentIndex).toBe(2)
+      expect(restored.positionSeconds).toBeCloseTo(88.2, 1)
+      expect(restored.volume).toBe(55)
+      expect(restored.tracks.map((t) => t.id)).toEqual([1, 2, 3])
+    } finally {
+      setItemSpy.mockRestore()
+    }
   })
 })

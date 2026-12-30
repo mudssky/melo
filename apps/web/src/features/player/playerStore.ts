@@ -111,8 +111,21 @@ const OUTPUT_STORAGE_KEY = 'melo.v2.outputTarget'
 const QUALITY_STORAGE_KEY = 'melo.v2.streamQuality'
 const FLOATING_LYRICS_STORAGE_KEY = 'melo.v2.floatingLyricsOpen'
 const PLAYER_SESSION_STORAGE_KEY = 'melo.v2.playerSession'
+/** 轻量化播放标量状态（约 120 字节）：进度/音量/循环/切歌仅写此 key，避免每 1.5s 重序列化数百 KB 曲目列表。 */
+const PLAYER_STATE_STORAGE_KEY = 'melo.v2.playerState'
 const CLOCK_PERSIST_INTERVAL_MS = 1500
 const FALLBACK_WINDOW_RADIUS = 200
+
+interface PersistedPlayerLightweightState {
+  trackId: number | null
+  currentIndex: number
+  positionSeconds: number
+  durationSeconds: number
+  volume: number
+  muted: boolean
+  repeatMode: RepeatMode
+  immersiveOpen: boolean
+}
 
 /** 持久化到 localStorage 的播放现场快照（刷新后不丢当前歌单、曲目、进度、音量、循环模式与沉浸播放页开关）。 */
 export interface PersistedPlayerSession {
@@ -239,7 +252,7 @@ export function loadPersistedPlayerSession(): PersistedPlayerSession {
       typeof parsed.playlistContext.key === 'string'
         ? parsed.playlistContext
         : inferPlayContext(resolvedLabel)
-    return {
+    const baseSession: PersistedPlayerSession = {
       playlistLabel: resolvedLabel,
       playlistContext: resolvedContext,
       tracks,
@@ -254,8 +267,116 @@ export function loadPersistedPlayerSession(): PersistedPlayerSession {
           ? parsed.immersiveOpen
           : false,
     }
+
+    const rawLight = window.localStorage.getItem(PLAYER_STATE_STORAGE_KEY)
+    if (!rawLight) return baseSession
+    try {
+      const light = JSON.parse(
+        rawLight,
+      ) as Partial<PersistedPlayerLightweightState>
+      let overlaidIndex = baseSession.currentIndex
+      if (
+        typeof light.currentIndex === 'number' &&
+        Number.isInteger(light.currentIndex) &&
+        light.currentIndex >= 0 &&
+        light.currentIndex < tracks.length &&
+        (light.trackId == null ||
+          tracks[light.currentIndex]?.id === light.trackId)
+      ) {
+        overlaidIndex = light.currentIndex
+      } else if (
+        typeof light.trackId === 'number' &&
+        Number.isFinite(light.trackId)
+      ) {
+        const matched = tracks.findIndex((t) => t.id === light.trackId)
+        if (matched >= 0) overlaidIndex = matched
+      }
+
+      const overlaidTrack = overlaidIndex >= 0 ? tracks[overlaidIndex] : null
+      const overlaidDuration =
+        typeof light.durationSeconds === 'number' &&
+        Number.isFinite(light.durationSeconds) &&
+        light.durationSeconds > 0
+          ? light.durationSeconds
+          : (overlaidTrack?.durationSeconds ?? baseSession.durationSeconds)
+      const overlaidRawPos =
+        typeof light.positionSeconds === 'number' &&
+        Number.isFinite(light.positionSeconds) &&
+        light.positionSeconds >= 0
+          ? light.positionSeconds
+          : baseSession.positionSeconds
+      const overlaidPos =
+        overlaidDuration > 0
+          ? Math.min(overlaidRawPos, overlaidDuration)
+          : overlaidRawPos
+      const overlaidVolume =
+        typeof light.volume === 'number' && Number.isFinite(light.volume)
+          ? Math.max(0, Math.min(100, Math.round(light.volume)))
+          : baseSession.volume
+      const overlaidRepeat: RepeatMode =
+        light.repeatMode === 'list' ||
+        light.repeatMode === 'one' ||
+        light.repeatMode === 'shuffle'
+          ? light.repeatMode
+          : baseSession.repeatMode
+
+      return {
+        ...baseSession,
+        currentIndex: overlaidIndex,
+        positionSeconds: overlaidIndex >= 0 ? overlaidPos : 0,
+        durationSeconds: overlaidIndex >= 0 ? overlaidDuration : 0,
+        volume: overlaidVolume,
+        muted:
+          typeof light.muted === 'boolean' ? light.muted : baseSession.muted,
+        repeatMode: overlaidRepeat,
+        immersiveOpen:
+          overlaidIndex >= 0 && typeof light.immersiveOpen === 'boolean'
+            ? light.immersiveOpen
+            : baseSession.immersiveOpen,
+      }
+    } catch {
+      return baseSession
+    }
   } catch {
     return DEFAULT_SESSION
+  }
+}
+
+/**
+ * 仅持久化轻量化播放标量状态（约 120 字节），供高频进度同步、音量/循环切换与切歌使用，
+ * 避免重复序列化数千首曲目列表阻塞主线程。
+ *
+ * # 参数
+ * - `session`：当前播放现场快照
+ *
+ * # 返回值
+ * - `void`
+ */
+export function savePersistedPlayerLightweightState(
+  session: PersistedPlayerSession,
+): void {
+  if (typeof window === 'undefined') return
+  const activeTrack =
+    session.currentIndex >= 0 && session.currentIndex < session.tracks.length
+      ? session.tracks[session.currentIndex]
+      : null
+  const payload: PersistedPlayerLightweightState = {
+    trackId: activeTrack?.id ?? null,
+    currentIndex: session.currentIndex,
+    positionSeconds: Math.max(0, Math.round(session.positionSeconds * 10) / 10),
+    durationSeconds: Math.max(0, session.durationSeconds),
+    volume: session.volume,
+    muted: session.muted,
+    repeatMode: session.repeatMode,
+    immersiveOpen: session.currentIndex >= 0 ? session.immersiveOpen : false,
+  }
+  try {
+    window.localStorage.setItem(
+      PLAYER_STATE_STORAGE_KEY,
+      JSON.stringify(payload),
+    )
+  } catch {
+    // 忽略无痕/受限存储环境
   }
 }
 
@@ -290,6 +411,7 @@ export function savePersistedPlayerSession(
       PLAYER_SESSION_STORAGE_KEY,
       JSON.stringify(payload),
     )
+    window.localStorage.removeItem(PLAYER_STATE_STORAGE_KEY)
   } catch {
     // 歌单极大触发配额限制时，保留当前曲目周围窗口，确保当前歌与断点进度绝不丢失
     if (payload.tracks.length === 0 || payload.currentIndex < 0) return
@@ -308,6 +430,7 @@ export function savePersistedPlayerSession(
         PLAYER_SESSION_STORAGE_KEY,
         JSON.stringify(trimmed),
       )
+      window.localStorage.removeItem(PLAYER_STATE_STORAGE_KEY)
     } catch {
       // 忽略无痕/受限存储环境
     }
@@ -382,11 +505,20 @@ function snapshotFromState(state: PlayerStoreState): PersistedPlayerSession {
 }
 
 export const usePlayerStore = create<PlayerStoreState>((set, get) => {
-  const persistNow = () => {
+  /** 曲目列表发生结构性变化时全量写盘（同时清理轻量化覆盖键）。 */
+  const persistFullSessionNow = () => {
     const snap = snapshotFromState(get())
     lastClockPersistedAt = Date.now()
     lastClockPersistedPosition = snap.positionSeconds
     savePersistedPlayerSession(snap)
+  }
+
+  /** 仅标量播放状态变化时写入 ~120B 轻量化键，避免重序列化整个播放列表。 */
+  const persistStateNow = () => {
+    const snap = snapshotFromState(get())
+    lastClockPersistedAt = Date.now()
+    lastClockPersistedPosition = snap.positionSeconds
+    savePersistedPlayerLightweightState(snap)
   }
 
   return {
@@ -453,7 +585,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
           ? { seekRequest: { seq: nextSeekSeq, seconds: startOffset } }
           : {}),
       })
-      persistNow()
+      persistFullSessionNow()
     },
 
     insertPlayNext: (track) => {
@@ -467,14 +599,14 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
           positionSeconds: 0,
           durationSeconds: track.durationSeconds ?? 0,
         })
-        persistNow()
+        persistFullSessionNow()
         return
       }
       const nextTracks = [...tracks]
       const insertAt = Math.min(currentIndex + 1, nextTracks.length)
       nextTracks.splice(insertAt, 0, track)
       set({ tracks: nextTracks })
-      persistNow()
+      persistFullSessionNow()
     },
 
     selectIndex: (index) => {
@@ -487,7 +619,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         positionSeconds: 0,
         durationSeconds: target?.durationSeconds ?? 0,
       })
-      persistNow()
+      persistStateNow()
     },
 
     removeAt: (index) => {
@@ -502,7 +634,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
           positionSeconds: 0,
           durationSeconds: 0,
         })
-        persistNow()
+        persistFullSessionNow()
         return
       }
       let nextIndex = currentIndex
@@ -512,7 +644,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         nextIndex = Math.min(index, nextTracks.length - 1)
       }
       set({ tracks: nextTracks, currentIndex: nextIndex })
-      persistNow()
+      persistFullSessionNow()
     },
 
     clearPlaylist: () => {
@@ -523,7 +655,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         positionSeconds: 0,
         durationSeconds: 0,
       })
-      persistNow()
+      persistFullSessionNow()
     },
 
     togglePlay: () => {
@@ -531,17 +663,17 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       if (tracks.length === 0) return
       if (currentIndex < 0) {
         set({ currentIndex: 0, isPlaying: true })
-        persistNow()
+        persistStateNow()
         return
       }
       set({ isPlaying: !isPlaying })
       // 暂停瞬间立即保存精确播放秒数，刷新不丢进度
-      if (isPlaying) persistNow()
+      if (isPlaying) persistStateNow()
     },
 
     setPlaying: (isPlaying) => {
       set({ isPlaying })
-      if (!isPlaying) persistNow()
+      if (!isPlaying) persistStateNow()
     },
 
     stepNext: (autoAdvance = false) => {
@@ -554,7 +686,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
           isPlaying: true,
           seekRequest: { seq: nextSeq, seconds: 0 },
         })
-        persistNow()
+        persistStateNow()
         return
       }
       let nextIndex: number
@@ -573,7 +705,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         positionSeconds: 0,
         durationSeconds: target?.durationSeconds ?? 0,
       })
-      persistNow()
+      persistStateNow()
     },
 
     stepPrev: () => {
@@ -586,7 +718,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
           positionSeconds: 0,
           seekRequest: { seq: nextSeq, seconds: 0 },
         })
-        persistNow()
+        persistStateNow()
         return
       }
       const prevIndex = (currentIndex - 1 + tracks.length) % tracks.length
@@ -597,7 +729,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         positionSeconds: 0,
         durationSeconds: target?.durationSeconds ?? 0,
       })
-      persistNow()
+      persistStateNow()
     },
 
     seekTo: (seconds) => {
@@ -607,7 +739,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         positionSeconds: clamped,
         seekRequest: { seq: nextSeq, seconds: clamped },
       })
-      persistNow()
+      persistStateNow()
     },
 
     syncClock: (positionSeconds, durationSeconds) => {
@@ -625,7 +757,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         now - lastClockPersistedAt >= CLOCK_PERSIST_INTERVAL_MS ||
         Math.abs(positionSeconds - lastClockPersistedPosition) >= 2
       ) {
-        persistNow()
+        persistStateNow()
       }
     },
 
@@ -634,24 +766,24 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         volume: Math.max(0, Math.min(100, Math.round(volume))),
         muted: false,
       })
-      persistNow()
+      persistStateNow()
     },
 
     toggleMute: () => {
       set((prev) => ({ muted: !prev.muted }))
-      persistNow()
+      persistStateNow()
     },
 
     cycleRepeatMode: () => {
       const order: RepeatMode[] = ['list', 'one', 'shuffle']
       const idx = order.indexOf(get().repeatMode)
       set({ repeatMode: order[(idx + 1) % order.length] ?? 'list' })
-      persistNow()
+      persistStateNow()
     },
 
     setImmersiveOpen: (immersiveOpen) => {
       set({ immersiveOpen })
-      persistNow()
+      persistStateNow()
     },
     setPlaylistDrawerOpen: (playlistDrawerOpen) => set({ playlistDrawerOpen }),
     setFloatingLyricsOpen: (floatingLyricsOpen) => {
@@ -677,15 +809,17 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
             : track,
         ),
       }))
-      persistNow()
+      persistFullSessionNow()
     },
   }
 })
 
-// 页面刷新或标签页隐藏前强制刷盘一次精确播放进度
+// 页面刷新或标签页隐藏前强制刷盘一次精确播放进度（仅写百字节轻量化键）
 if (typeof window !== 'undefined') {
   const flushOnLeave = () => {
-    savePersistedPlayerSession(snapshotFromState(usePlayerStore.getState()))
+    savePersistedPlayerLightweightState(
+      snapshotFromState(usePlayerStore.getState()),
+    )
   }
   window.addEventListener('pagehide', flushOnLeave)
   window.addEventListener('beforeunload', flushOnLeave)

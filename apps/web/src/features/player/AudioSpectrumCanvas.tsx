@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { sampleNormalizedSpectrum } from './audioAnalyser'
+import { isHeavyScrollActive, sampleNormalizedSpectrum } from './audioAnalyser'
 import {
   DEFAULT_SPECTRUM_HEIGHT,
   DEFAULT_SPECTRUM_INTENSITY,
@@ -161,6 +161,42 @@ export function AudioSpectrumCanvas({
     }
     window.addEventListener('resize', handleWindowResize)
 
+    let lastScrollDrawMs = 0
+    let gradCache: SpectrumGradientCache | null = null
+
+    const getGradients = (
+      height: number,
+      colors: [string, string, string],
+    ): SpectrumGradientCache => {
+      const key = `${Math.round(height)}|${colors[0]}|${colors[1]}|${colors[2]}`
+      if (gradCache && gradCache.key === key) {
+        return gradCache
+      }
+      const barsFront = ctx.createLinearGradient(0, height, 0, height * 0.06)
+      barsFront.addColorStop(0, colors[0])
+      barsFront.addColorStop(1, colors[2])
+
+      const fineBars = ctx.createLinearGradient(0, height, 0, height * 0.06)
+      fineBars.addColorStop(0, colors[0])
+      fineBars.addColorStop(0.58, colors[1])
+      fineBars.addColorStop(1, 'rgba(255, 255, 255, 0)')
+
+      const hillColors: [string, string, string] = [
+        colors[2],
+        colors[1],
+        colors[0],
+      ]
+      const hills = hillColors.map((color) => {
+        const g = ctx.createLinearGradient(0, height * 0.08, 0, height)
+        g.addColorStop(0, color)
+        g.addColorStop(1, 'rgba(255, 255, 255, 0)')
+        return g
+      }) as [CanvasGradient, CanvasGradient, CanvasGradient]
+
+      gradCache = { key, barsFront, fineBars, hills }
+      return gradCache
+    }
+
     const renderFrame = (timeMs: number) => {
       const width = cachedWidth
       const height = cachedHeight
@@ -168,6 +204,12 @@ export function AudioSpectrumCanvas({
         rafId = window.requestAnimationFrame(renderFrame)
         return
       }
+      // 播放列表等高密度虚拟列表正在高速滚动时自动降频至 ~12fps，优先礼让主线程与音频合成，停滚即无缝恢复 60fps
+      if (isHeavyScrollActive(timeMs) && timeMs - lastScrollDrawMs < 85) {
+        rafId = window.requestAnimationFrame(renderFrame)
+        return
+      }
+      lastScrollDrawMs = timeMs
       const activeColors = colorsRef.current
       const rawBins = binsRef.current
       const bins = scaledBinsRef.current
@@ -196,15 +238,25 @@ export function AudioSpectrumCanvas({
       }
 
       ctx.clearRect(0, 0, width, height)
+      const grads = getGradients(height, activeColors)
 
       if (styleType === 'bars') {
-        drawDualLayerBars(ctx, bins, trail, width, height, activeColors)
+        drawDualLayerBars(ctx, bins, trail, width, height, activeColors, grads)
       } else if (styleType === 'wave') {
         drawDualRibbonWaves(ctx, bins, width, height, activeColors, timeMs)
       } else if (styleType === 'fine-bars') {
-        drawFineBars(ctx, bins, width, height, activeColors)
+        drawFineBars(ctx, bins, width, height, grads.fineBars)
       } else if (styleType === 'hills') {
-        drawAuroraHills(ctx, bins, trail, width, height, activeColors, timeMs)
+        drawAuroraHills(
+          ctx,
+          bins,
+          trail,
+          width,
+          height,
+          activeColors,
+          grads.hills,
+          timeMs,
+        )
       }
 
       if (!isPlaying) {
@@ -290,7 +342,31 @@ function sampleSmoothBin(bins: Float32Array, ratio: number): number {
   return (bins[lo] ?? 0) * (1 - frac) + (bins[hi] ?? 0) * frac
 }
 
-/** 样式 1：律动双层柱（宽幅非对称多峰 + 前后错峰慢落圆角细柱 + 两翼柔和渐隐）。 */
+interface SpectrumGradientCache {
+  key: string
+  barsFront: CanvasGradient
+  fineBars: CanvasGradient
+  hills: [CanvasGradient, CanvasGradient, CanvasGradient]
+}
+
+/** 透明度分桶合并阈值：将数百根细柱/声纹条归入 4 档透明度一次 fill，减少 95%+ Canvas 绘制指令。 */
+const BAR_ALPHA_BUCKETS = [0.18, 0.42, 0.66, 0.88] as const
+const TRAIL_ALPHA_BUCKETS = [0.12, 0.22, 0.34] as const
+
+function pickBucketIndex(alpha: number, buckets: readonly number[]): number {
+  let bestIdx = 0
+  let bestDiff = Number.POSITIVE_INFINITY
+  for (let i = 0; i < buckets.length; i += 1) {
+    const diff = Math.abs(alpha - (buckets[i] ?? 0))
+    if (diff < bestDiff) {
+      bestDiff = diff
+      bestIdx = i
+    }
+  }
+  return bestIdx
+}
+
+/** 样式 1：律动双层柱（宽幅非对称多峰 + 前后错峰慢落圆角细柱 + 两翼柔和渐隐，按透明度分桶合并绘制）。 */
 function drawDualLayerBars(
   ctx: CanvasRenderingContext2D,
   bins: Float32Array,
@@ -298,44 +374,71 @@ function drawDualLayerBars(
   width: number,
   height: number,
   colors: [string, string, string],
+  grads: SpectrumGradientCache,
 ): void {
   const pitch = 5.2
   const barW = 2.4
+  const radius = barW / 2
   const barCount = Math.max(56, Math.min(156, Math.floor(width / pitch)))
   const totalW = barCount * pitch - (pitch - barW)
   const startX = (width - totalW) / 2
 
-  // 后层淡色错峰慢落波峰（形成 QQ 音乐式前后双浪立体层次）
-  ctx.save()
-  ctx.fillStyle = colors[1]
+  // 后层淡色错峰慢落波峰（合并为 3 档透明度批量 fill）
+  const trailGroups: Array<Array<[number, number]>> = TRAIL_ALPHA_BUCKETS.map(
+    () => [],
+  )
   for (let i = 0; i < barCount; i += 1) {
     const ratio = (i + 0.5) / barCount
     const win = tukeyWindow(ratio, 0.16)
     const v = sampleSmoothBin(trail, ratio)
     const h = Math.max(1.5, (v * 0.94 + 0.03) * height * (0.04 + win * 0.96))
-    ctx.globalAlpha = win * (0.14 + v * 0.24)
-    const x = startX + i * pitch
+    const alpha = win * (0.14 + v * 0.24)
+    trailGroups[pickBucketIndex(alpha, TRAIL_ALPHA_BUCKETS)]?.push([
+      startX + i * pitch,
+      h,
+    ])
+  }
+  ctx.save()
+  ctx.fillStyle = colors[1]
+  for (let b = 0; b < TRAIL_ALPHA_BUCKETS.length; b += 1) {
+    const list = trailGroups[b]
+    if (!list || list.length === 0) continue
+    ctx.globalAlpha = TRAIL_ALPHA_BUCKETS[b] ?? 0.2
     ctx.beginPath()
-    ctx.roundRect(x, height - h, barW, h, barW / 2)
+    for (let k = 0; k < list.length; k += 1) {
+      const [x, h] = list[k] as [number, number]
+      ctx.roundRect(x, height - h, barW, h, radius)
+    }
     ctx.fill()
   }
   ctx.restore()
 
-  // 前层主色实时多峰律动柱（低音、人声、高频在左/中/右自然错落起伏）
-  const grad = ctx.createLinearGradient(0, height, 0, height * 0.06)
-  grad.addColorStop(0, colors[0])
-  grad.addColorStop(1, colors[2])
-  ctx.save()
-  ctx.fillStyle = grad
+  // 前层主色实时多峰律动柱（合并为 4 档透明度批量 fill + 复用渐变）
+  const frontGroups: Array<Array<[number, number]>> = BAR_ALPHA_BUCKETS.map(
+    () => [],
+  )
   for (let i = 0; i < barCount; i += 1) {
     const ratio = (i + 0.5) / barCount
     const win = tukeyWindow(ratio, 0.16)
     const v = sampleSmoothBin(bins, ratio)
     const h = Math.max(1.5, (v * 0.92 + 0.02) * height * (0.04 + win * 0.96))
-    ctx.globalAlpha = 0.06 + win * (0.28 + v * 0.62)
-    const x = startX + i * pitch
+    const alpha = 0.06 + win * (0.28 + v * 0.62)
+    frontGroups[pickBucketIndex(alpha, BAR_ALPHA_BUCKETS)]?.push([
+      startX + i * pitch,
+      h,
+    ])
+  }
+  ctx.save()
+  ctx.fillStyle = grads.barsFront
+  for (let b = 0; b < BAR_ALPHA_BUCKETS.length; b += 1) {
+    const list = frontGroups[b]
+    if (!list || list.length === 0) continue
+    ctx.globalAlpha = BAR_ALPHA_BUCKETS[b] ?? 0.5
     ctx.beginPath()
-    ctx.roundRect(x, height - h, barW, h, barW / 2)
+    for (let k = 0; k < list.length; k += 1) {
+      const [x, h] = list[k] as [number, number]
+      ctx.roundRect(x, height - h, barW, h, radius)
+    }
     ctx.fill()
   }
   ctx.restore()
@@ -414,38 +517,50 @@ function drawDualRibbonWaves(
   }
 }
 
-/** 样式 3：细密声纹条（宽幅非对称高密度极细竖线多峰波群）。 */
+/** 样式 3：细密声纹条（宽幅非对称高密度极细竖线多峰波群，按 4 档透明度分桶合并批量绘制，200 次调用压至 4 次）。 */
 function drawFineBars(
   ctx: CanvasRenderingContext2D,
   bins: Float32Array,
   width: number,
   height: number,
-  colors: [string, string, string],
+  grad: CanvasGradient,
 ): void {
   const pitch = 3.6
   const lineW = 1.5
   const count = Math.max(72, Math.min(200, Math.floor(width / pitch)))
   const totalW = count * pitch - (pitch - lineW)
   const startX = (width - totalW) / 2
-  const grad = ctx.createLinearGradient(0, height, 0, height * 0.06)
-  grad.addColorStop(0, colors[0])
-  grad.addColorStop(0.58, colors[1])
-  grad.addColorStop(1, 'rgba(255, 255, 255, 0)')
 
-  ctx.save()
-  ctx.fillStyle = grad
+  const groups: Array<Array<[number, number]>> = BAR_ALPHA_BUCKETS.map(() => [])
   for (let i = 0; i < count; i += 1) {
     const ratio = i / Math.max(1, count - 1)
     const win = tukeyWindow(ratio, 0.15)
     const v = sampleSmoothBin(bins, ratio)
     const h = Math.max(1.5, v * height * 0.94 * (0.04 + win * 0.96))
-    ctx.globalAlpha = 0.05 + win * (0.24 + v * 0.62)
-    ctx.fillRect(startX + i * pitch, height - h, lineW, h)
+    const alpha = 0.05 + win * (0.24 + v * 0.62)
+    groups[pickBucketIndex(alpha, BAR_ALPHA_BUCKETS)]?.push([
+      startX + i * pitch,
+      h,
+    ])
+  }
+
+  ctx.save()
+  ctx.fillStyle = grad
+  for (let b = 0; b < BAR_ALPHA_BUCKETS.length; b += 1) {
+    const list = groups[b]
+    if (!list || list.length === 0) continue
+    ctx.globalAlpha = BAR_ALPHA_BUCKETS[b] ?? 0.5
+    ctx.beginPath()
+    for (let k = 0; k < list.length; k += 1) {
+      const [x, h] = list[k] as [number, number]
+      ctx.rect(x, height - h, lineW, h)
+    }
+    ctx.fill()
   }
   ctx.restore()
 }
 
-/** 样式 4：山峦极光波（三层叠加非对称多峰柔和极光山丘，默认样式）。 */
+/** 样式 4：山峦极光波（三层叠加非对称多峰柔和极光山丘，默认样式，复用缓存渐变）。 */
 function drawAuroraHills(
   ctx: CanvasRenderingContext2D,
   bins: Float32Array,
@@ -453,12 +568,14 @@ function drawAuroraHills(
   width: number,
   height: number,
   colors: [string, string, string],
+  hillGrads: [CanvasGradient, CanvasGradient, CanvasGradient],
   timeMs: number,
 ): void {
   const hills = [
     {
       source: trail,
       color: colors[2],
+      grad: hillGrads[0],
       alpha: 0.26,
       scale: 0.94,
       shift: 0.0007,
@@ -467,6 +584,7 @@ function drawAuroraHills(
     {
       source: bins,
       color: colors[1],
+      grad: hillGrads[1],
       alpha: 0.36,
       scale: 0.82,
       shift: -0.0009,
@@ -475,6 +593,7 @@ function drawAuroraHills(
     {
       source: bins,
       color: colors[0],
+      grad: hillGrads[2],
       alpha: 0.48,
       scale: 0.68,
       shift: 0.0006,
@@ -483,12 +602,8 @@ function drawAuroraHills(
   ]
 
   for (const hill of hills) {
-    const grad = ctx.createLinearGradient(0, height * 0.08, 0, height)
-    grad.addColorStop(0, hill.color)
-    grad.addColorStop(1, 'rgba(255, 255, 255, 0)')
-
     ctx.save()
-    ctx.fillStyle = grad
+    ctx.fillStyle = hill.grad
     ctx.globalAlpha = hill.alpha
     ctx.beginPath()
     ctx.moveTo(0, height)

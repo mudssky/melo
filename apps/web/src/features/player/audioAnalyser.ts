@@ -10,6 +10,7 @@ interface AnalyserBinding {
   audioEl: HTMLAudioElement
   context: AudioContext
   analyser: AnalyserNode
+  sourceNode: AudioNode
   buffer: Uint8Array<ArrayBuffer>
 }
 
@@ -17,6 +18,38 @@ let currentAudioElement: HTMLAudioElement | null = null
 let currentStreamOffsetGetter: (() => number) | null = null
 let binding: AnalyserBinding | null = null
 let runningAgcPeak = 0.55
+let scrollYieldUntilMs = 0
+
+/**
+ * 标记高密度虚拟列表正在滚动，通知背景频谱在短时间窗口内自动降频礼让主线程（零 React 重渲染），
+ * 防止 macOS 浏览器滚动合成与 60fps Canvas 同时抢占主线程导致 CoreAudio 出现微弱噪点。
+ *
+ * # 参数
+ * - `holdMs`：滚动结束后的平滑恢复缓冲时长（默认 `180ms`）
+ *
+ * # 返回值
+ * - `void`
+ */
+export function notifyHeavyScrollActivity(holdMs = 180): void {
+  const now =
+    typeof performance !== 'undefined' ? performance.now() : Date.now()
+  scrollYieldUntilMs = Math.max(scrollYieldUntilMs, now + holdMs)
+}
+
+/**
+ * 判断当前是否处于虚拟列表滚动礼让窗口内。
+ *
+ * # 参数
+ * - `nowMs`：当前单调时间戳（毫秒）
+ *
+ * # 返回值
+ * - `boolean`：`true` 表示应临时节流背景频谱重绘
+ */
+export function isHeavyScrollActive(
+  nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now(),
+): boolean {
+  return nowMs < scrollYieldUntilMs
+}
 
 /**
  * 注册当前全局 `<audio>` 宿主元素及服务端偏移读取器（由 `AudioPlaybackBridge` 调用）。
@@ -155,11 +188,48 @@ export function createPlaybackAudioContext(
 }
 
 /**
- * 惰性建立并恢复 Web Audio `AnalyserNode` 链路。
+ * 判断当前浏览器是否运行在 macOS 桌面环境。
+ * macOS CoreAudio 下，无论是 `createMediaElementSource` 还是 `captureStream`，
+ * 只要前端从 `<audio>` 切入 Web Audio 管线都会在起播与高速滚动时引入微弱噼啪噪点；
+ * 因此 macOS 浏览器默认保持 `<audio>` 100% 原生硬件直出，频谱走平滑多峰律动以保证音质零劣化。
  */
-function ensureAnalyserBinding(): AnalyserBinding | null {
+export function isMacOsBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const platform = navigator.platform || ''
+  const ua = navigator.userAgent || ''
+  return /mac/i.test(platform) || /macintosh|mac os x/i.test(ua)
+}
+
+/** 仅用于单测重置模块级频谱绑定状态。 */
+export function resetAudioAnalyserForTest(): void {
+  if (binding) {
+    try {
+      binding.sourceNode.disconnect()
+      binding.analyser.disconnect()
+      void binding.context.close()
+    } catch {
+      // 测试清理忽略关闭异常
+    }
+  }
+  binding = null
+  currentAudioElement = null
+  currentStreamOffsetGetter = null
+  runningAgcPeak = 0.55
+  scrollYieldUntilMs = 0
+}
+
+/**
+ * 惰性建立并恢复 Web Audio `AnalyserNode` 链路：
+ * - **macOS 浏览器**：拒绝劫持 `<audio>`，直接返回 `null` 保持 100% 原生 CoreAudio 纯净直出（杜绝起播与滚动噪点），
+ *   频谱平滑降级为内置多峰律动波形；
+ * - **Windows / Linux 浏览器**：采用 `{ latencyHint: 'playback' }` + `GainNode` 25ms 软淡入接入真实 FFT 频谱。
+ */
+export function ensureAnalyserBinding(): AnalyserBinding | null {
   if (!currentAudioElement || typeof window === 'undefined') return null
-  if (binding && binding.audioEl === currentAudioElement) {
+  if (isMacOsBrowser()) return null
+
+  const el = currentAudioElement
+  if (binding && binding.audioEl === el) {
     if (binding.context.state === 'suspended') {
       void binding.context.resume().catch(() => {})
     }
@@ -171,17 +241,29 @@ function ensureAnalyserBinding(): AnalyserBinding | null {
 
   try {
     const context = createPlaybackAudioContext(AudioCtx)
-    const source = context.createMediaElementSource(currentAudioElement)
+    const sourceNode = context.createMediaElementSource(el)
     const analyser = context.createAnalyser()
     analyser.fftSize = 512
     analyser.smoothingTimeConstant = 0.78
-    source.connect(analyser)
-    analyser.connect(context.destination)
+    sourceNode.connect(analyser)
+
+    if (typeof context.createGain === 'function') {
+      const gain = context.createGain()
+      const t0 = context.currentTime
+      gain.gain.setValueAtTime(0.001, t0)
+      gain.gain.linearRampToValueAtTime(1, t0 + 0.025)
+      analyser.connect(gain)
+      gain.connect(context.destination)
+    } else {
+      analyser.connect(context.destination)
+    }
+
     const buffer = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
     binding = {
-      audioEl: currentAudioElement,
+      audioEl: el,
       context,
       analyser,
+      sourceNode,
       buffer,
     }
     if (context.state === 'suspended') {

@@ -329,7 +329,7 @@ export function ImmersivePlayer({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.28, ease: MOTION_EASE }}
-          className="fixed inset-0 z-[49] bg-black/38 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[49] bg-black/38"
         />
       )}
       {open && (
@@ -352,7 +352,7 @@ export function ImmersivePlayer({
               borderRadius: { duration: 0.24, ease: [0.32, 0.72, 0, 1] },
             },
           }}
-          className="fixed inset-0 z-50 grid grid-rows-[58px_1fr_44px_96px] overflow-hidden shadow-2xl"
+          className="fixed inset-0 z-50 grid grid-rows-[58px_1fr_44px_6.5rem] overflow-hidden shadow-2xl"
           style={
             {
               background: fallbackBaseBg,
@@ -395,7 +395,9 @@ export function ImmersivePlayer({
               >
                 <div
                   className={`absolute -top-24 -left-24 h-[420px] w-[420px] rounded-full opacity-35 blur-3xl transition-colors duration-1000 ${
-                    isPlaying ? 'melo-aurora-breathe' : ''
+                    isPlaying && !playlistDrawerOpen && !skinDrawerOpen
+                      ? 'melo-aurora-breathe'
+                      : ''
                   }`}
                   style={{
                     background: palette.accentDark,
@@ -403,11 +405,16 @@ export function ImmersivePlayer({
                 />
                 <div
                   className={`absolute -right-24 bottom-12 h-[380px] w-[380px] rounded-full opacity-30 blur-3xl transition-colors duration-1000 ${
-                    isPlaying ? 'melo-aurora-breathe' : ''
+                    isPlaying && !playlistDrawerOpen && !skinDrawerOpen
+                      ? 'melo-aurora-breathe'
+                      : ''
                   }`}
                   style={{
                     background: palette.spectrumDark[1],
-                    animationDelay: isPlaying ? '-3.2s' : undefined,
+                    animationDelay:
+                      isPlaying && !playlistDrawerOpen && !skinDrawerOpen
+                        ? '-3.2s'
+                        : undefined,
                   }}
                 />
               </m.div>
@@ -456,6 +463,7 @@ export function ImmersivePlayer({
                   hasCoverImg={hasCoverImg}
                   onCoverImgError={setImgFailedId}
                   isPlaying={isPlaying}
+                  animationsPaused={playlistDrawerOpen || skinDrawerOpen}
                   tonearmEngaged={tonearmEngaged}
                   tonearmAngle={tonearmAngle}
                   palette={palette}
@@ -489,8 +497,8 @@ export function ImmersivePlayer({
           {/* 44px 默认安全留白占位，使默认频谱与主舞台视觉分离；实际频谱独立渲染于 z-[5] 底层氛围槽，拉高时永不遮挡主舞台歌词与控件 */}
           <div aria-hidden="true" className="pointer-events-none" />
 
-          {/* 控制区正上方的宽幅多峰 60fps 声波天际线（z-[5] 位于主舞台 z-10 之下，定高裁剪杜绝遮挡与溢出） */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-[96px] z-[5] mx-auto flex w-full max-w-[920px] items-end overflow-hidden px-6">
+          {/* 控制区正上方的宽幅多峰 60fps 声波天际线（z-[5] 位于主舞台 z-10 之下，bottom-[6.5rem] 与底栏等比对齐杜绝大字号顶撞） */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-[6.5rem] z-[5] mx-auto flex w-full max-w-[920px] items-end overflow-hidden px-6">
             <AnimatePresence mode="wait">
               {spectrumStyle !== 'none' && (
                 <m.div

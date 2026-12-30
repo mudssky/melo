@@ -128,7 +128,7 @@ export function ImmersiveTransportBar({
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.26, delay: 0.06, ease: MOTION_EASE }}
-      className="relative z-10 grid grid-cols-1 items-center gap-4 px-8 pb-4 md:grid-cols-[1fr_1.6fr_1fr]"
+      className="relative z-10 grid grid-cols-1 items-center gap-4 px-8 py-2 md:grid-cols-[1fr_1.6fr_1fr]"
     >
       <div className="hidden min-w-0 flex-col gap-1 md:flex">
         <div
@@ -158,7 +158,7 @@ export function ImmersiveTransportBar({
         </div>
       </div>
 
-      <div className="flex flex-col items-center gap-2">
+      <div className="flex flex-col items-center gap-1.5 pt-1">
         <div className="flex items-center gap-2.5 sm:gap-3">
           <button
             type="button"

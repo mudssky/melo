@@ -13,7 +13,7 @@ import {
   Speaker,
 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   buildSongArtworkUrl,
   detectPreferredStreamFormat,
@@ -43,7 +43,8 @@ interface PlayerBarProps {
 }
 
 /**
- * 底部固定 76px 播放控制栏：封面点击切入居中沉浸歌词页、播控、进度拖动、音质/通道浮窗入口与纯图标「播放列表」开关。
+ * 底部固定播放控制栏（按 rem 等比缩放，100% 字号下桌面端 84px / 移动端 68px，兼容 90%–130% 全局字号缩放）：
+ * 封面点击切入居中沉浸歌词页、播控、进度拖动、音质/通道浮窗入口与纯图标「播放列表」开关。
  *
  * # 参数
  * - `audioPopoverOpen`：音质与通道浮窗是否处于展开状态
@@ -59,7 +60,15 @@ export function PlayerBar({
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
-  const positionSeconds = usePlayerStore((s) => s.positionSeconds)
+  // 沉浸页全屏覆盖底栏时冻结隐藏进度订阅，避免 4Hz 双份 RangeSlider 与移动端细进度条 DOM 变异
+  const livePositionSeconds = usePlayerStore((s) =>
+    s.immersiveOpen ? null : s.positionSeconds,
+  )
+  const lastVisiblePositionRef = useRef(0)
+  if (livePositionSeconds != null) {
+    lastVisiblePositionRef.current = livePositionSeconds
+  }
+  const positionSeconds = livePositionSeconds ?? lastVisiblePositionRef.current
   const durationSeconds = usePlayerStore((s) => s.durationSeconds)
   const volume = usePlayerStore((s) => s.volume)
   const muted = usePlayerStore((s) => s.muted)
@@ -114,7 +123,7 @@ export function PlayerBar({
 
   return (
     <footer
-      className="relative flex h-[68px] shrink-0 items-center justify-between gap-2 border-t px-3 md:grid md:h-[76px] md:grid-cols-[minmax(180px,1.1fr)_minmax(240px,1.5fr)_minmax(180px,1fr)] md:gap-4 md:px-4"
+      className="relative flex h-[4.25rem] shrink-0 items-center justify-between gap-2 border-t px-3 md:grid md:h-[5.25rem] md:grid-cols-[minmax(180px,1.1fr)_minmax(240px,1.5fr)_minmax(180px,1fr)] md:gap-4 md:px-4"
       style={{
         background: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
@@ -242,8 +251,8 @@ export function PlayerBar({
         </div>
       </div>
 
-      {/* Center: Transport + Seek（桌面及平板宽屏展示完整三栏播控） */}
-      <div className="hidden flex-col items-center gap-1.5 md:flex">
+      {/* Center: Transport + Seek（桌面及平板宽屏展示完整三栏播控；pt-1 补偿 RangeSlider 下方热区使上下与中间视觉间距均衡） */}
+      <div className="hidden flex-col items-center gap-1 pt-1 md:flex">
         <div className="flex items-center gap-2.5">
           <button
             type="button"

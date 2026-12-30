@@ -419,6 +419,7 @@ export function TrackTable({
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
+  const immersiveOpen = usePlayerStore((s) => s.immersiveOpen)
   const insertPlayNext = usePlayerStore((s) => s.insertPlayNext)
 
   const currentSongId =
@@ -723,7 +724,9 @@ export function TrackTable({
                     {active ? (
                       <>
                         <span className="inline-flex group-hover:hidden">
-                          <PlayingEqualizer playing={isPlaying} />
+                          <PlayingEqualizer
+                            playing={isPlaying && !immersiveOpen}
+                          />
                         </span>
                         <span className="hidden group-hover:inline-flex">
                           {isPlaying ? (

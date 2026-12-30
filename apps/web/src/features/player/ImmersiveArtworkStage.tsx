@@ -18,6 +18,8 @@ interface ImmersiveArtworkStageProps {
   hasCoverImg: boolean
   onCoverImgError: (songId: number) => void
   isPlaying: boolean
+  /** 抽屉等顶层弹层覆盖时暂停旋转动画，释放 GPU 合成资源给前台滚动交互。 */
+  animationsPaused?: boolean
   tonearmEngaged: boolean
   tonearmAngle: number
   palette: CoverPalette
@@ -37,12 +39,14 @@ export const ImmersiveArtworkStage = memo(function ImmersiveArtworkStage({
   hasCoverImg,
   onCoverImgError,
   isPlaying,
-  tonearmEngaged,
+  animationsPaused = false,
+  tonearmEngaged: _tonearmEngaged,
   tonearmAngle,
   palette,
   theme,
   preferenceControlsNode,
 }: ImmersiveArtworkStageProps) {
+  const spinActive = isPlaying && !animationsPaused
   const [pR, pG, pB] = palette.primary
   const {
     isLightSurface,
@@ -92,7 +96,7 @@ export const ImmersiveArtworkStage = memo(function ImmersiveArtworkStage({
               <div className="relative flex h-[92.6%] w-[92.6%] items-center justify-center rounded-full">
                 <div
                   className={`relative flex h-full w-full items-center justify-center rounded-full vinyl-spin ${
-                    isPlaying ? '' : 'vinyl-spin-paused'
+                    spinActive ? '' : 'vinyl-spin-paused'
                   }`}
                   style={vinylDiscStyle}
                 >
@@ -182,20 +186,15 @@ export const ImmersiveArtworkStage = memo(function ImmersiveArtworkStage({
                 }
               />
 
-              {/* 外层：阻尼落盘 / 抬起与随进度缓慢推进 */}
+              {/* 外层：阻尼落盘 / 抬起与随进度缓慢推进（移除 SVG <g> 持续微晃与 drop-shadow 滤镜，避免 Chromium 60fps 主线程 Layerize/Paint） */}
               <g
                 style={{
                   transformOrigin: '334px 62px',
                   transform: `rotate(${tonearmAngle.toFixed(2)}deg)`,
                   transition: 'transform 900ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  filter: 'drop-shadow(0 6px 10px rgba(15, 23, 42, 0.16))',
                 }}
               >
-                {/* 内层：播放时模拟黑胶偏心的轻柔自然微晃 */}
-                <g
-                  className={tonearmEngaged ? 'melo-tonearm-sway' : undefined}
-                  style={{ transformOrigin: '334px 62px' }}
-                >
+                <g style={{ transformOrigin: '334px 62px' }}>
                   {/* 顶部配重螺杆与拉丝配重圆柱（微微探出顶边） */}
                   <rect
                     x="331.5"
@@ -314,7 +313,7 @@ export const ImmersiveArtworkStage = memo(function ImmersiveArtworkStage({
                 <div
                   key={reel}
                   className={`flex h-14 w-14 items-center justify-center rounded-full border-4 border-[#e2c6a1]/70 bg-[#231d19] vinyl-spin ${
-                    isPlaying ? '' : 'vinyl-spin-paused'
+                    spinActive ? '' : 'vinyl-spin-paused'
                   }`}
                 >
                   <div className="h-5 w-5 rounded-full border-2 border-dashed border-[#f0a858]" />
