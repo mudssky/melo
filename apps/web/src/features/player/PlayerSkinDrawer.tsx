@@ -363,7 +363,7 @@ function SpectrumTuningSliders({
         )}
       </div>
 
-      {/* 1. 频谱高度（默认 44px 落在底栏安全区，拉高至 160px 自动沉入主舞台底层不遮字） */}
+      {/* 1. 频谱高度（默认 100px，拉高至 280px 自动沉入主舞台底层不遮字） */}
       <div>
         <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
           <span style={{ color: 'var(--text-secondary)' }}>高度</span>

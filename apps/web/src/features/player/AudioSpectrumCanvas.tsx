@@ -38,6 +38,36 @@ function tukeyWindow(ratio: number, edgeRatio = 0.18): number {
 }
 
 /**
+ * 频谱动态幅度塑形（防平顶削波）：
+ * - `intensity <= 1`：温和线性缩放，保持原始频谱轮廓；
+ * - `intensity > 1`：从持续高能量底噪中适度拉出波谷反差，再经 `tanh` 渐近软限幅，
+ *   避免高潮段乘以高倍率后被 `Math.min(1, ...)` 硬切为平顶梯形。
+ *
+ * # 参数
+ * - `raw`：原始归一化能量值（`0..=1`）
+ * - `frameMean`：当前帧平均能量（用于判断副歌持续高底噪）
+ * - `intensity`：用户设定的幅度倍率（`0.3..=1.6`）
+ *
+ * # 返回值
+ * - `number`：塑形后的归一化能量值（`0..=1`）
+ */
+function shapeSpectrumBin(
+  raw: number,
+  frameMean: number,
+  intensity: number,
+): number {
+  const clamped = Math.max(0, Math.min(1, raw))
+  if (intensity <= 1) {
+    return clamped * intensity
+  }
+  const boost = intensity - 1
+  const carved = Math.max(0, clamped - frameMean * boost * 0.42)
+  const driven = carved * (1 + boost * 1.15)
+  const softLimited = Math.tanh(driven * 1.25) / Math.tanh(1.25 + boost * 0.55)
+  return Math.max(0, Math.min(1, softLimited))
+}
+
+/**
  * 60fps 高清 Retina Canvas 实时音频频谱组件：
  * 支持 4 款宽幅多峰质感频谱（律动双层柱 / 双轨丝带波 / 细密声纹条 / 山峦极光波），
  * 仅在沉浸页打开、频谱开启且处于播放态时运行绘制循环，关闭零 CPU 占用。
@@ -103,8 +133,13 @@ export function AudioSpectrumCanvas({
       sampleNormalizedSpectrum(rawBins, isPlaying, timeMs)
 
       const gain = Math.max(0.2, Math.min(1.6, intensityRef.current))
+      let energySum = 0
       for (let i = 0; i < rawBins.length; i += 1) {
-        bins[i] = Math.min(1, (rawBins[i] ?? 0) * gain)
+        energySum += rawBins[i] ?? 0
+      }
+      const frameMean = rawBins.length > 0 ? energySum / rawBins.length : 0
+      for (let i = 0; i < rawBins.length; i += 1) {
+        bins[i] = shapeSpectrumBin(rawBins[i] ?? 0, frameMean, gain)
       }
 
       // 维护后层慢落错峰缓冲：把中高频与低频交叉微偏后以更温柔的阻尼跟随，营造前后交错多层波浪

@@ -16,20 +16,20 @@ export type PlayerLyricsMotion = 'glow' | 'bounce' | 'fade' | 'simple'
 /** 实时音频频谱样式（对齐 5 档可视化）。 */
 export type SpectrumStyle = 'none' | 'bars' | 'wave' | 'fine-bars' | 'hills'
 
-/** 频谱高度约束（px）：默认 44px 柔和落在底栏上方安全区，允许拉高至 160px 作为底层氛围声场。 */
-export const SPECTRUM_HEIGHT_MIN = 28
-export const SPECTRUM_HEIGHT_MAX = 160
-export const DEFAULT_SPECTRUM_HEIGHT = 44
+/** 频谱高度约束（px）：默认 100px 兼顾大屏视觉张力与底栏留白，最高 280px 作为底层氛围声场。 */
+export const SPECTRUM_HEIGHT_MIN = 36
+export const SPECTRUM_HEIGHT_MAX = 280
+export const DEFAULT_SPECTRUM_HEIGHT = 100
 
-/** 频谱跳动幅度（灵敏度倍率）：默认 0.75（75%）克制优雅，最高 1.4（140%）。 */
+/** 频谱跳动幅度（灵敏度倍率）：默认 1.0（100%）自然舒展，高档走峰谷塑形 + 软限幅防平顶，最高 1.6（160%）。 */
 export const SPECTRUM_INTENSITY_MIN = 0.3
-export const SPECTRUM_INTENSITY_MAX = 1.4
-export const DEFAULT_SPECTRUM_INTENSITY = 0.75
+export const SPECTRUM_INTENSITY_MAX = 1.6
+export const DEFAULT_SPECTRUM_INTENSITY = 1.0
 
-/** 频谱整体视觉透明度：默认 0.65（65%）温润融底，范围 0.2..=1.0。 */
+/** 频谱整体视觉透明度：默认 0.70（70%）温润融底，范围 0.2..=1.0。 */
 export const SPECTRUM_OPACITY_MIN = 0.2
 export const SPECTRUM_OPACITY_MAX = 1.0
-export const DEFAULT_SPECTRUM_OPACITY = 0.65
+export const DEFAULT_SPECTRUM_OPACITY = 0.7
 
 /**
  * 跟随具体皮肤独立记忆的配置：

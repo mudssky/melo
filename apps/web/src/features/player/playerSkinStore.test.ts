@@ -111,26 +111,26 @@ describe('playerSkinStore', () => {
 
   it('支持频谱高度、幅度与透明度的默认克制值、边界钳位、单皮肤覆写与一键重置', () => {
     const store = usePlayerSkinStore.getState()
-    expect(store.spectrumHeight).toBe(44)
-    expect(store.spectrumIntensity).toBe(0.75)
-    expect(store.spectrumOpacity).toBe(0.65)
+    expect(store.spectrumHeight).toBe(100)
+    expect(store.spectrumIntensity).toBe(1.0)
+    expect(store.spectrumOpacity).toBe(0.7)
 
     // 全局调节并验证边界钳位
-    store.setSpectrumHeight(240)
+    store.setSpectrumHeight(360)
     store.setSpectrumIntensity(2.5)
     store.setSpectrumOpacity(0.05)
-    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(160)
-    expect(usePlayerSkinStore.getState().spectrumIntensity).toBe(1.4)
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(280)
+    expect(usePlayerSkinStore.getState().spectrumIntensity).toBe(1.6)
     expect(usePlayerSkinStore.getState().spectrumOpacity).toBe(0.2)
 
     // 切到流动歌词皮肤，单独覆写高度和透明度，幅度继续跟随全局
     store.setSkinId('lyric-cinema')
     store.updateSkinAppearance('lyric-cinema', {
-      spectrumHeight: 120,
+      spectrumHeight: 180,
       spectrumOpacity: 0.85,
     })
-    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(120)
-    expect(usePlayerSkinStore.getState().spectrumIntensity).toBe(1.4)
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(180)
+    expect(usePlayerSkinStore.getState().spectrumIntensity).toBe(1.6)
     expect(usePlayerSkinStore.getState().spectrumOpacity).toBe(0.85)
     expect(
       countSkinOverrides(
@@ -140,16 +140,16 @@ describe('playerSkinStore', () => {
 
     // 切回经典黑胶：依然走全局值；执行恢复全局默认后生效
     store.setSkinId('classic-vinyl')
-    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(160)
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(280)
     store.resetGlobalSpectrumTuning()
-    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(44)
-    expect(usePlayerSkinStore.getState().spectrumIntensity).toBe(0.75)
-    expect(usePlayerSkinStore.getState().spectrumOpacity).toBe(0.65)
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(100)
+    expect(usePlayerSkinStore.getState().spectrumIntensity).toBe(1.0)
+    expect(usePlayerSkinStore.getState().spectrumOpacity).toBe(0.7)
 
     // 流动歌词的独立覆写不受全局重置影响，单项清除后回归全局
     store.setSkinId('lyric-cinema')
-    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(120)
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(180)
     store.updateSkinAppearance('lyric-cinema', { spectrumHeight: null })
-    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(44)
+    expect(usePlayerSkinStore.getState().spectrumHeight).toBe(100)
   })
 })
