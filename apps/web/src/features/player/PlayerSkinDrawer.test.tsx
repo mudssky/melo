@@ -9,6 +9,9 @@ describe('PlayerSkinDrawer', () => {
     usePlayerSkinStore.setState({
       skinId: 'classic-vinyl',
       skinConfigs: buildDefaultSkinConfigs(),
+      globalLyricsMotion: 'glow',
+      globalLyricsBlur: 0.6,
+      globalSpectrumStyle: 'hills',
       followAppTheme: false,
       bgTone: 'light',
       lyricsAlign: 'left',
@@ -18,37 +21,37 @@ describe('PlayerSkinDrawer', () => {
     })
   })
 
-  it('keeps gallery clean and navigates into per-skin & global sub-views', () => {
+  it('uses top dual tabs for skin gallery vs global appearance and supports per-skin overrides', () => {
     render(<PlayerSkinDrawer open onClose={vi.fn()} />)
 
-    // 一级画廊不直接堆叠表单项
-    expect(screen.getByText('选择皮肤')).toBeTruthy()
+    // 顶栏双 Tab 分离：默认展示纯净皮肤画廊，全部 4 套皮肤均有铅笔编辑入口
+    expect(screen.getByRole('tab', { name: '皮肤' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: '全局表现' })).toBeTruthy()
     expect(screen.queryByText('背景颜色')).toBeNull()
-    expect(screen.queryByText('歌词动效')).toBeNull()
-
-    // 仅可定制皮肤带小铅笔定制按钮
     expect(screen.getByRole('button', { name: '定制 经典黑胶' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '定制 流光方封' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '定制 流动歌词' })).toBeNull()
+    expect(screen.getByRole('button', { name: '定制 复古磁带' })).toBeTruthy()
 
-    // 点击小铅笔进入流光方封二级定制页并独立保存深色沉浸
-    fireEvent.click(screen.getByRole('button', { name: '定制 流光方封' }))
-    expect(screen.getByText('定制 · 流光方封')).toBeTruthy()
-    fireEvent.click(screen.getByText('深色沉浸'))
-    expect(usePlayerSkinStore.getState().skinId).toBe('album-aurora')
-    expect(usePlayerSkinStore.getState().bgTone).toBe('dark')
-
-    // 返回一级画廊并进入全局歌词表现二级页
-    fireEvent.click(screen.getByRole('button', { name: '返回皮肤画廊' }))
-    fireEvent.click(screen.getByText('歌词表现'))
-    expect(screen.getByText('通用歌词表现')).toBeTruthy()
+    // 切到顶部「全局表现」Tab 修改跨皮肤默认值
+    fireEvent.click(screen.getByRole('tab', { name: '全局表现' }))
     fireEvent.click(screen.getByText('逐字微弹'))
+    fireEvent.click(screen.getByText('双轨丝带波'))
+    expect(usePlayerSkinStore.getState().globalLyricsMotion).toBe('bounce')
+    expect(usePlayerSkinStore.getState().globalSpectrumStyle).toBe('wave')
     expect(usePlayerSkinStore.getState().lyricsMotion).toBe('bounce')
 
-    // 返回并进入全局音频频谱二级页
+    // 切回「皮肤」Tab，点「复古磁带」小铅笔单独覆写其频谱为律动双层柱
+    fireEvent.click(screen.getByRole('tab', { name: '皮肤' }))
+    fireEvent.click(screen.getByRole('button', { name: '定制 复古磁带' }))
+    expect(screen.getByText('定制 · 复古磁带')).toBeTruthy()
+    fireEvent.click(screen.getByText('律动双层柱'))
+    expect(usePlayerSkinStore.getState().skinId).toBe('retro-tape')
+    expect(usePlayerSkinStore.getState().spectrumStyle).toBe('bars')
+    expect(usePlayerSkinStore.getState().globalSpectrumStyle).toBe('wave')
+
+    // 返回画廊可见「专属 · 1」角标，切回经典黑胶继续继承全局 wave
     fireEvent.click(screen.getByRole('button', { name: '返回皮肤画廊' }))
-    fireEvent.click(screen.getByText('音频频谱'))
-    fireEvent.click(screen.getByText('双轨丝带波'))
+    expect(screen.getByText('专属 · 1')).toBeTruthy()
+    fireEvent.click(screen.getByText('经典黑胶'))
     expect(usePlayerSkinStore.getState().spectrumStyle).toBe('wave')
   })
 })

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   buildDefaultSkinConfigs,
+  countSkinOverrides,
   getPlayerSkinPreset,
   PLAYER_SKINS,
   usePlayerSkinStore,
@@ -12,6 +13,9 @@ describe('playerSkinStore', () => {
     usePlayerSkinStore.setState({
       skinId: 'classic-vinyl',
       skinConfigs: buildDefaultSkinConfigs(),
+      globalLyricsMotion: 'glow',
+      globalLyricsBlur: 0.6,
+      globalSpectrumStyle: 'hills',
       followAppTheme: false,
       bgTone: 'light',
       lyricsAlign: 'left',
@@ -27,9 +31,10 @@ describe('playerSkinStore', () => {
     expect(state.bgTone).toBe('light')
     expect(state.followAppTheme).toBe(false)
     expect(state.spectrumStyle).toBe('hills')
+    expect(state.globalSpectrumStyle).toBe('hills')
   })
 
-  it('按皮肤正确区分可定制皮肤与预设舞台皮肤', () => {
+  it('按皮肤正确区分可定制舞台与预设暗色舞台皮肤', () => {
     expect(PLAYER_SKINS.length).toBe(4)
     expect(getPlayerSkinPreset('classic-vinyl').configurable).toBe(true)
     expect(getPlayerSkinPreset('album-aurora').configurable).toBe(true)
@@ -37,44 +42,59 @@ describe('playerSkinStore', () => {
     expect(getPlayerSkinPreset('retro-tape').configurable).toBe(false)
   })
 
-  it('单皮肤外观按皮肤独立记忆，通用歌词与频谱跨皮肤共享', () => {
+  it('支持全局默认跨皮肤共享，同时允许单皮肤按需覆写并恢复跟随全局', () => {
     const store = usePlayerSkinStore.getState()
-    store.updateSkinAppearance('classic-vinyl', {
-      bgTone: 'light',
-      lyricsAlign: 'left',
-    })
-    store.setSkinId('album-aurora')
-    store.setBgTone('dark')
-    store.setLyricsAlign('center')
+
+    // 修改全局默认：所有未覆写的皮肤同步生效
     store.setLyricsMotion('bounce')
     store.setLyricsBlur(9.5)
     store.setSpectrumStyle('wave')
 
-    // 切回经典黑胶：背景与版式各自独立记忆，但歌词动效、模糊度与频谱保持全局共享
-    store.setSkinId('classic-vinyl')
-    const back = usePlayerSkinStore.getState()
-    expect(back.bgTone).toBe('light')
-    expect(back.lyricsAlign).toBe('left')
-    expect(back.lyricsMotion).toBe('bounce')
-    expect(back.lyricsBlur).toBe(4)
-    expect(back.spectrumStyle).toBe('wave')
+    expect(usePlayerSkinStore.getState().lyricsMotion).toBe('bounce')
+    expect(usePlayerSkinStore.getState().lyricsBlur).toBe(4)
+    expect(usePlayerSkinStore.getState().spectrumStyle).toBe('wave')
 
-    // 切到复古磁带仍保持全局歌词与频谱设置
+    // 切到复古磁带，单独覆写它的频谱为 bars、歌词动效为 simple
     store.setSkinId('retro-tape')
+    expect(usePlayerSkinStore.getState().spectrumStyle).toBe('wave')
+    store.updateSkinAppearance('retro-tape', {
+      spectrumStyle: 'bars',
+      lyricsMotion: 'simple',
+    })
+    expect(usePlayerSkinStore.getState().spectrumStyle).toBe('bars')
+    expect(usePlayerSkinStore.getState().lyricsMotion).toBe('simple')
+    expect(usePlayerSkinStore.getState().globalSpectrumStyle).toBe('wave')
+    expect(
+      countSkinOverrides(
+        usePlayerSkinStore.getState().skinConfigs['retro-tape'],
+      ),
+    ).toBe(2)
+
+    // 切回经典黑胶：依然自动走全局默认（wave / bounce）
+    store.setSkinId('classic-vinyl')
     expect(usePlayerSkinStore.getState().spectrumStyle).toBe('wave')
     expect(usePlayerSkinStore.getState().lyricsMotion).toBe('bounce')
 
-    // 重置单皮肤只恢复该皮肤默认外观
-    store.resetSkinConfig('album-aurora')
-    store.setSkinId('album-aurora')
-    expect(usePlayerSkinStore.getState().bgTone).toBe('light')
-    expect(usePlayerSkinStore.getState().lyricsAlign).toBe('left')
+    // 切回复古磁带并清除频谱覆写：恢复跟随全局 wave，但歌词仍保留专属 simple
+    store.setSkinId('retro-tape')
+    store.updateSkinAppearance('retro-tape', { spectrumStyle: null })
+    expect(usePlayerSkinStore.getState().spectrumStyle).toBe('wave')
+    expect(usePlayerSkinStore.getState().lyricsMotion).toBe('simple')
+
+    // 一键重置复古磁带：清空全部覆写，全部回归全局
+    store.resetSkinConfig('retro-tape')
+    expect(usePlayerSkinStore.getState().lyricsMotion).toBe('bounce')
+    expect(
+      countSkinOverrides(
+        usePlayerSkinStore.getState().skinConfigs['retro-tape'],
+      ),
+    ).toBe(0)
 
     const raw = window.localStorage.getItem('melo.v2.playerSkin')
     expect(raw).not.toBeNull()
     const parsed = JSON.parse(raw ?? '{}') as Record<string, unknown>
-    expect(parsed.spectrumStyle).toBe('wave')
-    expect(parsed.lyricsBlur).toBe(4)
+    expect(parsed.globalSpectrumStyle).toBe('wave')
+    expect(parsed.globalLyricsBlur).toBe(4)
 
     store.setLyricsBlur(-2)
     expect(usePlayerSkinStore.getState().lyricsBlur).toBe(0)

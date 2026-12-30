@@ -16,18 +16,28 @@ export type PlayerLyricsMotion = 'glow' | 'bounce' | 'fade' | 'simple'
 /** 实时音频频谱样式（对齐 5 档可视化）。 */
 export type SpectrumStyle = 'none' | 'bars' | 'wave' | 'fine-bars' | 'hills'
 
-/** 跟随具体皮肤独立记忆的专属外观配置（背景与舞台版式）。 */
+/**
+ * 跟随具体皮肤独立记忆的配置：
+ * - `followAppTheme` / `bgTone` / `lyricsAlign`：单皮肤固有舞台外观；
+ * - `lyricsMotion` / `lyricsBlur` / `spectrumStyle`：可选单皮肤覆写，为 `null` 或缺省时自动继承全局默认。
+ */
 export interface PerSkinAppearance {
   followAppTheme: boolean
   bgTone: PlayerBgTone
   lyricsAlign: PlayerLyricsAlign
+  /** 覆写全局歌词动效（`null`/`undefined` 表示跟随全局）。 */
+  lyricsMotion?: PlayerLyricsMotion | null
+  /** 覆写全局歌词模糊度（`0..=4` px，`null`/`undefined` 表示跟随全局）。 */
+  lyricsBlur?: number | null
+  /** 覆写全局频谱样式（`null`/`undefined` 表示跟随全局）。 */
+  spectrumStyle?: SpectrumStyle | null
 }
 
 export interface PlayerSkinPreset {
   id: PlayerSkinId
   name: string
   tagline: string
-  /** 是否开放该皮肤专属的背景/版式定制入口（卡片右下角显示编辑图标）。 */
+  /** 是否开放背景浅深与版式定制（所有皮肤均可通过编辑入口覆写歌词动效、模糊度与频谱）。 */
   configurable: boolean
   /** 是否自带独立动效视觉（如旋转唱片、流动光斑、磁带卷轴）。 */
   animated: boolean
@@ -37,7 +47,7 @@ export interface PlayerSkinPreset {
   defaultAppearance: PerSkinAppearance
 }
 
-/** 内置 4 套不同气质的播放页皮肤（前 2 套开放专属外观定制，后 2 套自带固定暗色舞台）。 */
+/** 内置 4 套不同气质的播放页皮肤（前 2 套开放背景/版式定制，全部 4 套均支持按需覆写歌词与频谱）。 */
 export const PLAYER_SKINS: readonly PlayerSkinPreset[] = [
   {
     id: 'classic-vinyl',
@@ -51,6 +61,9 @@ export const PLAYER_SKINS: readonly PlayerSkinPreset[] = [
       followAppTheme: false,
       bgTone: 'light',
       lyricsAlign: 'left',
+      lyricsMotion: null,
+      lyricsBlur: null,
+      spectrumStyle: null,
     },
   },
   {
@@ -65,6 +78,9 @@ export const PLAYER_SKINS: readonly PlayerSkinPreset[] = [
       followAppTheme: false,
       bgTone: 'light',
       lyricsAlign: 'left',
+      lyricsMotion: null,
+      lyricsBlur: null,
+      spectrumStyle: null,
     },
   },
   {
@@ -79,6 +95,9 @@ export const PLAYER_SKINS: readonly PlayerSkinPreset[] = [
       followAppTheme: false,
       bgTone: 'dark',
       lyricsAlign: 'center',
+      lyricsMotion: null,
+      lyricsBlur: null,
+      spectrumStyle: null,
     },
   },
   {
@@ -93,6 +112,9 @@ export const PLAYER_SKINS: readonly PlayerSkinPreset[] = [
       followAppTheme: false,
       bgTone: 'dark',
       lyricsAlign: 'left',
+      lyricsMotion: null,
+      lyricsBlur: null,
+      spectrumStyle: null,
     },
   },
 ] as const
@@ -152,25 +174,52 @@ export function getSpectrumStyleLabel(style: SpectrumStyle): string {
   )
 }
 
+/** 统计单款皮肤相对于全局默认所启用的覆写项数量（歌词动效 / 模糊度 / 频谱）。 */
+export function countSkinOverrides(config: PerSkinAppearance): number {
+  let count = 0
+  if (config.lyricsMotion != null) count += 1
+  if (config.lyricsBlur != null) count += 1
+  if (config.spectrumStyle != null) count += 1
+  return count
+}
+
 const STORAGE_KEY = 'melo.v2.playerSkin'
 
 export type SkinAppearanceMap = Record<PlayerSkinId, PerSkinAppearance>
 
-/** 持久化数据结构：顶层包含当前选中皮肤、按皮肤独立记忆的专属外观，以及跨皮肤共享的全局歌词/频谱表现。 */
+/**
+ * 持久化数据结构：
+ * - `globalLyricsMotion` / `globalLyricsBlur` / `globalSpectrumStyle`：跨全部皮肤共享的全局默认表现；
+ * - `skinConfigs`：按皮肤独立记忆的固有外观与可选单皮肤覆写；
+ * - `followAppTheme` / `bgTone` / `lyricsAlign` / `lyricsMotion` / `lyricsBlur` / `spectrumStyle`：
+ *   当前激活皮肤解析后的最终生效值（单皮肤覆写优先，缺省继承全局默认），供 `ImmersivePlayer` 直接订阅。
+ */
 export interface PersistedPlayerSkin {
   skinId: PlayerSkinId
-  /** 按皮肤独立记忆的专属外观（背景色、跟随主题、版式）。 */
   skinConfigs: SkinAppearanceMap
-  /** 当前激活皮肤的外观投影（便于消费者直接订阅）。 */
+  globalLyricsMotion: PlayerLyricsMotion
+  globalLyricsBlur: number
+  globalSpectrumStyle: SpectrumStyle
   followAppTheme: boolean
   bgTone: PlayerBgTone
   lyricsAlign: PlayerLyricsAlign
-  /** 全局共享：歌词动效风格（跨全部皮肤生效）。 */
   lyricsMotion: PlayerLyricsMotion
-  /** 全局共享：非当前行歌词模糊程度（`0..=4` px，跨全部皮肤生效）。 */
   lyricsBlur: number
-  /** 全局共享：实时音频频谱样式（跨全部皮肤生效）。 */
   spectrumStyle: SpectrumStyle
+}
+
+function isLyricsMotion(val: unknown): val is PlayerLyricsMotion {
+  return (
+    val === 'glow' || val === 'bounce' || val === 'fade' || val === 'simple'
+  )
+}
+
+function isSpectrumStyle(val: unknown): val is SpectrumStyle {
+  return SPECTRUM_STYLE_OPTIONS.some((s) => s.id === val)
+}
+
+function clampBlur(val: number): number {
+  return Math.max(0, Math.min(4, Math.round(val * 10) / 10))
 }
 
 export function buildDefaultSkinConfigs(): SkinAppearanceMap {
@@ -205,22 +254,50 @@ function sanitizeAppearance(
       raw?.lyricsAlign === 'left' || raw?.lyricsAlign === 'center'
         ? raw.lyricsAlign
         : fallback.lyricsAlign,
+    lyricsMotion: isLyricsMotion(raw?.lyricsMotion) ? raw.lyricsMotion : null,
+    lyricsBlur:
+      typeof raw?.lyricsBlur === 'number' && Number.isFinite(raw.lyricsBlur)
+        ? clampBlur(raw.lyricsBlur)
+        : null,
+    spectrumStyle: isSpectrumStyle(raw?.spectrumStyle)
+      ? raw.spectrumStyle
+      : null,
+  }
+}
+
+function projectState(base: {
+  skinId: PlayerSkinId
+  skinConfigs: SkinAppearanceMap
+  globalLyricsMotion: PlayerLyricsMotion
+  globalLyricsBlur: number
+  globalSpectrumStyle: SpectrumStyle
+}): PersistedPlayerSkin {
+  const active =
+    base.skinConfigs[base.skinId] ??
+    getPlayerSkinPreset(base.skinId).defaultAppearance
+  return {
+    skinId: base.skinId,
+    skinConfigs: base.skinConfigs,
+    globalLyricsMotion: base.globalLyricsMotion,
+    globalLyricsBlur: base.globalLyricsBlur,
+    globalSpectrumStyle: base.globalSpectrumStyle,
+    followAppTheme: active.followAppTheme,
+    bgTone: active.bgTone,
+    lyricsAlign: active.lyricsAlign,
+    lyricsMotion: active.lyricsMotion ?? base.globalLyricsMotion,
+    lyricsBlur: active.lyricsBlur ?? base.globalLyricsBlur,
+    spectrumStyle: active.spectrumStyle ?? base.globalSpectrumStyle,
   }
 }
 
 function buildDefaultState(): PersistedPlayerSkin {
-  const skinConfigs = buildDefaultSkinConfigs()
-  const active = skinConfigs['classic-vinyl']
-  return {
+  return projectState({
     skinId: 'classic-vinyl',
-    skinConfigs,
-    followAppTheme: active.followAppTheme,
-    bgTone: active.bgTone,
-    lyricsAlign: active.lyricsAlign,
-    lyricsMotion: 'glow',
-    lyricsBlur: 0.6,
-    spectrumStyle: 'hills',
-  }
+    skinConfigs: buildDefaultSkinConfigs(),
+    globalLyricsMotion: 'glow',
+    globalLyricsBlur: 0.6,
+    globalSpectrumStyle: 'hills',
+  })
 }
 
 function loadPersisted(): PersistedPlayerSkin {
@@ -254,34 +331,24 @@ function loadPersisted(): PersistedPlayerSkin {
       )
     }
 
-    const specOk = SPECTRUM_STYLE_OPTIONS.some(
-      (s) => s.id === parsed.spectrumStyle,
-    )
-    const activeAppearance = skinConfigs[skinId]
+    const rawGlobalMotion = parsed.globalLyricsMotion ?? parsed.lyricsMotion
+    const rawGlobalBlur = parsed.globalLyricsBlur ?? parsed.lyricsBlur
+    const rawGlobalSpectrum = parsed.globalSpectrumStyle ?? parsed.spectrumStyle
 
-    return {
+    return projectState({
       skinId,
       skinConfigs,
-      followAppTheme: activeAppearance.followAppTheme,
-      bgTone: activeAppearance.bgTone,
-      lyricsAlign: activeAppearance.lyricsAlign,
-      lyricsMotion:
-        parsed.lyricsMotion === 'glow' ||
-        parsed.lyricsMotion === 'bounce' ||
-        parsed.lyricsMotion === 'fade' ||
-        parsed.lyricsMotion === 'simple'
-          ? parsed.lyricsMotion
-          : defaults.lyricsMotion,
-      lyricsBlur:
-        typeof parsed.lyricsBlur === 'number' &&
-        Number.isFinite(parsed.lyricsBlur)
-          ? Math.max(0, Math.min(4, parsed.lyricsBlur))
-          : defaults.lyricsBlur,
-      spectrumStyle:
-        specOk && parsed.spectrumStyle
-          ? parsed.spectrumStyle
-          : defaults.spectrumStyle,
-    }
+      globalLyricsMotion: isLyricsMotion(rawGlobalMotion)
+        ? rawGlobalMotion
+        : defaults.globalLyricsMotion,
+      globalLyricsBlur:
+        typeof rawGlobalBlur === 'number' && Number.isFinite(rawGlobalBlur)
+          ? clampBlur(rawGlobalBlur)
+          : defaults.globalLyricsBlur,
+      globalSpectrumStyle: isSpectrumStyle(rawGlobalSpectrum)
+        ? rawGlobalSpectrum
+        : defaults.globalSpectrumStyle,
+    })
   } catch {
     return defaults
   }
@@ -306,8 +373,11 @@ interface PlayerSkinStoreState extends PersistedPlayerSkin {
     partial: Partial<PerSkinAppearance>,
   ) => void
   resetSkinConfig: (skinId: PlayerSkinId) => void
+  /** 设置全局默认歌词动效（所有未单独覆写的皮肤同步生效）。 */
   setLyricsMotion: (motion: PlayerLyricsMotion) => void
+  /** 设置全局默认歌词模糊度（所有未单独覆写的皮肤同步生效）。 */
   setLyricsBlur: (blur: number) => void
+  /** 设置全局默认频谱样式（所有未单独覆写的皮肤同步生效）。 */
   setSpectrumStyle: (style: SpectrumStyle) => void
 }
 
@@ -327,45 +397,58 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
     const base =
       curr.skinConfigs[targetSkinId] ??
       getPlayerSkinPreset(targetSkinId).defaultAppearance
+
+    const nextLyricsMotion =
+      'lyricsMotion' in partial
+        ? (partial.lyricsMotion ?? null)
+        : (base.lyricsMotion ?? null)
+    const nextLyricsBlur =
+      'lyricsBlur' in partial
+        ? partial.lyricsBlur != null
+          ? clampBlur(partial.lyricsBlur)
+          : null
+        : (base.lyricsBlur ?? null)
+    const nextSpectrumStyle =
+      'spectrumStyle' in partial
+        ? (partial.spectrumStyle ?? null)
+        : (base.spectrumStyle ?? null)
+
     const updatedTarget: PerSkinAppearance = {
       followAppTheme: partial.followAppTheme ?? base.followAppTheme,
       bgTone: partial.bgTone ?? base.bgTone,
       lyricsAlign: partial.lyricsAlign ?? base.lyricsAlign,
+      lyricsMotion: nextLyricsMotion,
+      lyricsBlur: nextLyricsBlur,
+      spectrumStyle: nextSpectrumStyle,
     }
     const nextSkinConfigs: SkinAppearanceMap = {
       ...curr.skinConfigs,
       [targetSkinId]: updatedTarget,
     }
-    const activeAppearance = nextSkinConfigs[curr.skinId]
-    commit({
-      skinId: curr.skinId,
-      skinConfigs: nextSkinConfigs,
-      followAppTheme: activeAppearance.followAppTheme,
-      bgTone: activeAppearance.bgTone,
-      lyricsAlign: activeAppearance.lyricsAlign,
-      lyricsMotion: curr.lyricsMotion,
-      lyricsBlur: curr.lyricsBlur,
-      spectrumStyle: curr.spectrumStyle,
-    })
+    commit(
+      projectState({
+        skinId: curr.skinId,
+        skinConfigs: nextSkinConfigs,
+        globalLyricsMotion: curr.globalLyricsMotion,
+        globalLyricsBlur: curr.globalLyricsBlur,
+        globalSpectrumStyle: curr.globalSpectrumStyle,
+      }),
+    )
   }
 
   return {
     ...initial,
     setSkinId: (skinId) => {
       const curr = get()
-      const activeAppearance =
-        curr.skinConfigs[skinId] ??
-        getPlayerSkinPreset(skinId).defaultAppearance
-      commit({
-        skinId,
-        skinConfigs: curr.skinConfigs,
-        followAppTheme: activeAppearance.followAppTheme,
-        bgTone: activeAppearance.bgTone,
-        lyricsAlign: activeAppearance.lyricsAlign,
-        lyricsMotion: curr.lyricsMotion,
-        lyricsBlur: curr.lyricsBlur,
-        spectrumStyle: curr.spectrumStyle,
-      })
+      commit(
+        projectState({
+          skinId,
+          skinConfigs: curr.skinConfigs,
+          globalLyricsMotion: curr.globalLyricsMotion,
+          globalLyricsBlur: curr.globalLyricsBlur,
+          globalSpectrumStyle: curr.globalSpectrumStyle,
+        }),
+      )
     },
     setFollowAppTheme: (followAppTheme) =>
       updateAppearanceFor(get().skinId, { followAppTheme }),
@@ -378,44 +461,41 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       const preset = getPlayerSkinPreset(targetSkinId)
       updateAppearanceFor(targetSkinId, { ...preset.defaultAppearance })
     },
-    setLyricsMotion: (lyricsMotion) => {
+    setLyricsMotion: (globalLyricsMotion) => {
       const curr = get()
-      commit({
-        skinId: curr.skinId,
-        skinConfigs: curr.skinConfigs,
-        followAppTheme: curr.followAppTheme,
-        bgTone: curr.bgTone,
-        lyricsAlign: curr.lyricsAlign,
-        lyricsMotion,
-        lyricsBlur: curr.lyricsBlur,
-        spectrumStyle: curr.spectrumStyle,
-      })
+      commit(
+        projectState({
+          skinId: curr.skinId,
+          skinConfigs: curr.skinConfigs,
+          globalLyricsMotion,
+          globalLyricsBlur: curr.globalLyricsBlur,
+          globalSpectrumStyle: curr.globalSpectrumStyle,
+        }),
+      )
     },
-    setLyricsBlur: (lyricsBlur) => {
+    setLyricsBlur: (blur) => {
       const curr = get()
-      commit({
-        skinId: curr.skinId,
-        skinConfigs: curr.skinConfigs,
-        followAppTheme: curr.followAppTheme,
-        bgTone: curr.bgTone,
-        lyricsAlign: curr.lyricsAlign,
-        lyricsMotion: curr.lyricsMotion,
-        lyricsBlur: Math.max(0, Math.min(4, lyricsBlur)),
-        spectrumStyle: curr.spectrumStyle,
-      })
+      commit(
+        projectState({
+          skinId: curr.skinId,
+          skinConfigs: curr.skinConfigs,
+          globalLyricsMotion: curr.globalLyricsMotion,
+          globalLyricsBlur: clampBlur(blur),
+          globalSpectrumStyle: curr.globalSpectrumStyle,
+        }),
+      )
     },
-    setSpectrumStyle: (spectrumStyle) => {
+    setSpectrumStyle: (globalSpectrumStyle) => {
       const curr = get()
-      commit({
-        skinId: curr.skinId,
-        skinConfigs: curr.skinConfigs,
-        followAppTheme: curr.followAppTheme,
-        bgTone: curr.bgTone,
-        lyricsAlign: curr.lyricsAlign,
-        lyricsMotion: curr.lyricsMotion,
-        lyricsBlur: curr.lyricsBlur,
-        spectrumStyle,
-      })
+      commit(
+        projectState({
+          skinId: curr.skinId,
+          skinConfigs: curr.skinConfigs,
+          globalLyricsMotion: curr.globalLyricsMotion,
+          globalLyricsBlur: curr.globalLyricsBlur,
+          globalSpectrumStyle,
+        }),
+      )
     },
   }
 })
