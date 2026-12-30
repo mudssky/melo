@@ -35,18 +35,21 @@
 5. **i18n** — `i18n/` 文案，不用组件内写死双语分支。
 6. **a11y** — 关键控件可访问名；断连禁用播放控件。
 7. **ErrorBoundary** — 渲染崩溃兜底；API 错误用 `ApiClientError` 文案。
+8. **动效与虚拟滚动** — 根部统一通过 `AppMotionProvider`（`MotionConfig` + `LazyMotion features={domLayout}`）与 `skinStore.motionMode` 双轨控制减弱动效；新增抽屉、居中弹窗、浮窗与分段滑块统一复用 `apps/web/src/components/MotionPrimitives.tsx`（`DrawerShell` / `ModalShell` / `PopoverShell` / `MotionTabIndicator`）与 `m.*`，避免手写 `if (!open) return null` 硬切或跳过首次懒加载入场过渡。
 
 ### 反模式（Web）
 
 - feature 交叉 import 内部文件
 - 绕过 `api/client.ts` 手写 URL / envelope
 - 把 daemon 业务规则写进 React 组件
+- 在虚拟滚动行的 `transform: translateY(...)` 定位容器上叠加通用 `transition`（应改用 `transition-colors`）或 `layout` 动画，导致大曲库滚动拖影与掉帧
 
 ### 锚点（Web）
 
-- `apps/web/src/app/AppShell.tsx`、`routes.tsx`
-- `apps/web/src/features/player/PlayerBar.tsx`
-- `apps/web/src/components/TrackRow.tsx`、`VirtualList.tsx`
+- `apps/web/src/App.tsx`、`apps/web/src/main.tsx`
+- `apps/web/src/components/MotionPrimitives.tsx`
+- `apps/web/src/features/player/PlayerBar.tsx`、`ImmersivePlayer.tsx`
+- `apps/web/src/features/library/TrackTable.tsx`
 
 ---
 
