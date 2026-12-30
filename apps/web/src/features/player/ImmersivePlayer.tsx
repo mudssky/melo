@@ -251,11 +251,8 @@ export function ImmersivePlayer({
           ? palette.accentSoftLight
           : palette.accentSoftDark
 
-  const effectiveSpectrumStyle = activeSkinMeta.configurable
-    ? spectrumStyle
-    : skinId === 'retro-tape'
-      ? 'bars'
-      : 'hills'
+  // 音频频谱、歌词动效与模糊度为跨皮肤全局通用偏好，全部 4 套皮肤一致生效
+  const effectiveSpectrumStyle = spectrumStyle
 
   const spectrumColors: [string, string, string] =
     skinId === 'retro-tape'
@@ -271,15 +268,9 @@ export function ImmersivePlayer({
         ? lyricsAlign
         : 'left'
 
-  const effectiveLyricsMotion = activeSkinMeta.configurable
-    ? lyricsMotion
-    : 'glow'
+  const effectiveLyricsMotion = lyricsMotion
 
-  const effectiveLyricsBlur = activeSkinMeta.configurable
-    ? lyricsBlur
-    : skinId === 'lyric-cinema'
-      ? 1.4
-      : 0
+  const effectiveLyricsBlur = lyricsBlur
 
   // 浅色柔光 vs 深色沉浸自适应语义色阶（所有底栏与顶栏控件统一透明融底，按需叠加封面主色）
   const fgPrimary = isLightSurface ? '#18202c' : '#f3f6f9'
