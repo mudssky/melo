@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-player-controls-symmetry-polish",
+  "name": "melo-v2-player-controls-symmetry-polish",
+  "title": "播放控制栏对称布局、竖向音量浮窗与沉浸页透明融底图标精修",
+  "description": "参考 QQ 音乐底栏规范重构主底栏与沉浸播放页：音量改为点击弹出竖向浮窗置于切歌右侧形成绝对对称 5 键；沉浸页收起简化为纯向下箭头，悬浮词与换肤收到底栏右侧改为无框单图标；统一外面与里面的悬浮歌词入口为「词」单图标；去除沉浸页突兀白底边框按钮改为透明融底风格。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}

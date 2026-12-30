@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-album-wall-virtual-views",
+  "name": "melo-v2-album-wall-virtual-views",
+  "title": "专辑墙虚拟滚动性能优化与多展示视图切换",
+  "description": "解决专辑墙切换瞬间卡顿问题（接入 @tanstack/react-virtual 虚拟滚动、图片异步解码与渐进懒加载优化、搜索防抖与视图持久化），并支持多种专辑展示方式切换。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
