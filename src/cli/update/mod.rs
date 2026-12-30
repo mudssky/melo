@@ -431,8 +431,6 @@ fn extract_archive(archive_path: &Path, extract_dir: &Path) -> MeloResult<()> {
 const fn platform_restart_hint() -> &'static str {
     if cfg!(target_os = "linux") {
         "若通过 systemd 托管常驻服务，请手动重启：systemctl --user restart melo"
-    } else if cfg!(target_os = "macos") {
-        "若正在运行后台 daemon，请执行：melo daemon restart"
     } else {
         "若正在运行后台 daemon，请执行：melo daemon restart"
     }

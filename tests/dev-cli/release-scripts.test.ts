@@ -8,6 +8,10 @@ import {
   parseSha256Sums,
 } from '../../scripts/generate-pkg-manifests.mjs'
 import {
+  buildUpdaterManifest,
+  writeUpdaterManifest,
+} from '../../scripts/generate-updater-manifest.mjs'
+import {
   checkVersions,
   normalizeVersion,
   syncVersions,
@@ -116,6 +120,128 @@ describe('release version-sync & package manifest scripts', () => {
       expect(scoop.architecture['64bit'].hash).toBe('d'.repeat(64))
     } finally {
       fs.rmSync(outDir, { recursive: true, force: true })
+    }
+  })
+
+  it('generates Tauri v2 updater latest.json from signed multi-platform artifacts', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'melo-updater-'))
+    try {
+      const artifactsDir = path.join(tmp, 'release-artifacts')
+      const files: Array<[string, string]> = [
+        ['desktop-darwin-arm64/macos/Melo.app.tar.gz', 'tar-bytes'],
+        [
+          'desktop-darwin-arm64/macos/Melo.app.tar.gz.sig',
+          'sig-darwin-arm64\n',
+        ],
+        ['desktop-windows-amd64/nsis/Melo_2.0.0_x64-setup.exe', 'exe-bytes'],
+        [
+          'desktop-windows-amd64/nsis/Melo_2.0.0_x64-setup.exe.sig',
+          'sig-windows-x64\n',
+        ],
+        [
+          'desktop-linux-amd64/appimage/Melo_2.0.0_amd64.AppImage',
+          'appimage-bytes',
+        ],
+        [
+          'desktop-linux-amd64/appimage/Melo_2.0.0_amd64.AppImage.sig',
+          'sig-linux-appimage\n',
+        ],
+        ['desktop-linux-amd64/deb/Melo_2.0.0_amd64.deb', 'deb-bytes'],
+        ['desktop-linux-amd64/deb/Melo_2.0.0_amd64.deb.sig', 'sig-linux-deb\n'],
+      ]
+      for (const [rel, content] of files) {
+        const target = path.join(artifactsDir, rel)
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.writeFileSync(target, content, 'utf8')
+      }
+
+      const outFile = path.join(tmp, 'dist-release', 'latest.json')
+      const manifest = writeUpdaterManifest({
+        version: 'v2.0.0',
+        repo: 'mudssky/melo',
+        artifactsDir,
+        outFile,
+        pubDate: '2026-12-30T00:00:00Z',
+      })
+
+      expect(manifest.version).toBe('2.0.0')
+      expect(manifest.notes).toBe('Melo v2.0.0')
+      expect(manifest.pub_date).toBe('2026-12-30T00:00:00Z')
+      expect(manifest.platforms['darwin-aarch64']).toEqual({
+        signature: 'sig-darwin-arm64',
+        url: 'https://github.com/mudssky/melo/releases/download/v2.0.0/Melo.app.tar.gz',
+      })
+      expect(manifest.platforms['darwin-aarch64-app']).toEqual(
+        manifest.platforms['darwin-aarch64'],
+      )
+      expect(manifest.platforms['windows-x86_64']).toEqual({
+        signature: 'sig-windows-x64',
+        url: 'https://github.com/mudssky/melo/releases/download/v2.0.0/Melo_2.0.0_x64-setup.exe',
+      })
+      expect(manifest.platforms['windows-x86_64-nsis']).toEqual(
+        manifest.platforms['windows-x86_64'],
+      )
+      expect(manifest.platforms['linux-x86_64']).toEqual({
+        signature: 'sig-linux-appimage',
+        url: 'https://github.com/mudssky/melo/releases/download/v2.0.0/Melo_2.0.0_amd64.AppImage',
+      })
+      expect(manifest.platforms['linux-x86_64-appimage']).toEqual(
+        manifest.platforms['linux-x86_64'],
+      )
+      expect(manifest.platforms['linux-x86_64-deb']).toEqual({
+        signature: 'sig-linux-deb',
+        url: 'https://github.com/mudssky/melo/releases/download/v2.0.0/Melo_2.0.0_amd64.deb',
+      })
+
+      const written = JSON.parse(fs.readFileSync(outFile, 'utf8'))
+      expect(written).toEqual(manifest)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('throws when no signed updater artifacts exist or a signature misses its asset', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'melo-updater-err-'))
+    try {
+      expect(() =>
+        buildUpdaterManifest({
+          version: '2.0.0',
+          artifactsDir: tmp,
+        }),
+      ).toThrow(/No signed Tauri updater artifacts/)
+
+      const orphanSig = path.join(
+        tmp,
+        'desktop-darwin-arm64',
+        'Melo.app.tar.gz.sig',
+      )
+      fs.mkdirSync(path.dirname(orphanSig), { recursive: true })
+      fs.writeFileSync(orphanSig, 'sig-only', 'utf8')
+
+      expect(() =>
+        buildUpdaterManifest({
+          version: '2.0.0',
+          artifactsDir: tmp,
+        }),
+      ).toThrow(/Missing signed updater asset/)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('forbids referencing secrets context directly inside GitHub Actions if conditions', () => {
+    const workflowsDir = path.join(repoRoot, '.github', 'workflows')
+    const workflowFiles = fs
+      .readdirSync(workflowsDir)
+      .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
+    expect(workflowFiles.length).toBeGreaterThan(0)
+
+    for (const file of workflowFiles) {
+      const content = fs.readFileSync(path.join(workflowsDir, file), 'utf8')
+      const invalidLines = content
+        .split(/\r?\n/)
+        .filter((line) => /^\s*if\s*:.*\bsecrets\./.test(line))
+      expect(invalidLines, `invalid secrets in if: inside ${file}`).toEqual([])
     }
   })
 })
