@@ -1,0 +1,32 @@
+{
+  "id": "mock-scraper",
+  "name": "Mock 元数据与逐字歌词示例源",
+  "version": "1.0.0",
+  "description": "离线自包含示例插件，演示 config_schema、melo.cache、melo.crypto、两阶段 external_id 与逐字歌词契约。",
+  "author": "Melo Team",
+  "min_melo_version": "2.3.0",
+  "entry": "index.js",
+  "capabilities": ["metadata", "lyrics"],
+  "permissions": {
+    "domains": ["example.invalid"]
+  },
+  "config_schema": [
+    {
+      "key": "api_token",
+      "label": "示例凭据（可选）",
+      "type": "secret",
+      "required": false,
+      "description": "演示 secret 脱敏与日志自动打码"
+    },
+    {
+      "key": "lyrics_style",
+      "label": "逐字歌词格式",
+      "type": "select",
+      "default": "krc",
+      "options": [
+        { "value": "krc", "label": "KRC / 汽水逐字格式" },
+        { "value": "yrc", "label": "YRC 逐字格式" }
+      ]
+    }
+  ]
+}

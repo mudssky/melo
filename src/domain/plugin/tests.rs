@@ -123,12 +123,19 @@ async fn example_demo_provider_runs_all_five_extension_points() {
         SandboxBudget::default(),
         HttpBridgePolicy::default(),
     );
-    assert_eq!(registry.load_report().loaded, vec!["demo-provider"]);
+    assert_eq!(
+        registry.load_report().loaded,
+        vec!["demo-provider", "mock-scraper"]
+    );
     assert!(registry.load_report().failed.is_empty());
 
     let summary = registry.list_plugins();
-    assert_eq!(summary.len(), 1);
-    assert_eq!(summary[0].capabilities.len(), 5);
+    assert_eq!(summary.len(), 2);
+    let demo = summary
+        .iter()
+        .find(|p| p.id == "demo-provider")
+        .expect("demo-provider summary");
+    assert_eq!(demo.capabilities.len(), 5);
 
     let search = registry
         .search_tracks(

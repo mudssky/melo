@@ -37,6 +37,7 @@ mod player_service;
 mod player_session_recovery;
 mod playlist_api;
 mod playlist_service;
+mod plugins_scrape_api;
 mod sidecar_api;
 mod sqlx_repository;
 mod stats_api;
