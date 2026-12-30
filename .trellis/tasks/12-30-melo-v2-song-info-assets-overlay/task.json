@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-song-info-assets-overlay",
+  "name": "melo-v2-song-info-assets-overlay",
+  "title": "歌曲信息编辑、外置/内嵌独立策略、只读覆盖层与 Sidecar CLI",
+  "description": "将入口文案统一为「编辑歌曲信息」；封面与歌词支持独立可配保存策略（sidecar 默认 / embedded / follow 智能跟随）；只读曲库支持基础元数据写入本地覆盖层不改原文件；CLI 新增 melo library sidecars scan 与 pack 检测/批量内嵌。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}

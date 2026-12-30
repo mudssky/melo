@@ -90,7 +90,14 @@
         "12-29-melo-v2-acoustic-fingerprint-recognition",
         "12-29-melo-v2-lyrics-custom-fonts",
         "12-29-melo-v2-http-mcp-endpoint",
-        "12-30-melo-v2-skill-rewrite"
+        "12-30-melo-v2-skill-rewrite",
+        "12-30-melo-v2-song-info-assets-overlay",
+        "12-30-melo-v2-template-path-organize",
+        "12-30-melo-v2-album-wall-virtual-views",
+        "12-30-melo-v2-playlist-wall-polish",
+        "12-30-melo-v2-track-list-grouping",
+        "12-30-melo-v2-player-controls-symmetry-polish",
+        "12-30-melo-v2-skin-drawer-redesign"
       ]
     }
   ]

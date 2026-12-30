@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-template-path-organize",
+  "name": "melo-v2-template-path-organize",
+  "title": "按模板整理曲库路径（预览 Diff 与音频/Sidecar 成组原子移动）",
+  "description": "与日常标签编辑解耦，提供显式按路径模板（如 {{artist}}/{{album}}/{{title}}）整理曲库目录的能力：先预览变更 Diff，确认后将音频文件与同名 Sidecar 封面/歌词成组原子重命名/移动并同步更新 SQLite，保持 audio_hash 与评分/听歌统计不断链。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
