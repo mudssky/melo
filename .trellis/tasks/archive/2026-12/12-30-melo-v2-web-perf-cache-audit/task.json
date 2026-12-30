@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-web-perf-cache-audit",
+  "name": "melo-v2-web-perf-cache-audit",
+  "title": "Web 端全链路缓存盘点与首屏加载务实优化评估",
+  "description": "盘点 Web 端封面、歌词、静态资源与首屏加载现状，按投入产出比筛选值得做的轻量优化（如后端 gzip/brotli 压缩、低频页面懒加载、歌词查询去重与封面缓存穿透），避免过度工程。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": "feat/web-perf-cache-polish",
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}

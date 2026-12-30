@@ -97,7 +97,9 @@
         "12-30-melo-v2-playlist-wall-polish",
         "12-30-melo-v2-track-list-grouping",
         "12-30-melo-v2-player-controls-symmetry-polish",
-        "12-30-melo-v2-skin-drawer-redesign"
+        "12-30-melo-v2-skin-drawer-redesign",
+        "12-30-melo-v2-web-audio-cache",
+        "12-30-melo-v2-web-perf-cache-audit"
       ]
     }
   ]

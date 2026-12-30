@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-web-audio-cache",
+  "name": "melo-v2-web-audio-cache",
+  "title": "Web 端音频流 HTTP 原生缓存省流优化（版本指纹 + Cache-Control）",
+  "description": "不引入 IndexedDB/CacheStorage 自建音频缓存池；改为给音频流 URL 附带曲目版本指纹并放宽完整流 Cache-Control，让浏览器原生 HTTP 磁盘缓存对重复播放与单曲循环真正生效省流量。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": "feat/web-audio-http-cache",
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
