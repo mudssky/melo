@@ -11,6 +11,7 @@ import {
   buildUpdaterManifest,
   writeUpdaterManifest,
 } from '../../scripts/generate-updater-manifest.mjs'
+import { sanitizeTauriSigningEnv } from '../../scripts/run-tauri-build.mjs'
 import {
   checkVersions,
   normalizeVersion,
@@ -243,5 +244,33 @@ describe('release version-sync & package manifest scripts', () => {
         .filter((line) => /^\s*if\s*:.*\bsecrets\./.test(line))
       expect(invalidLines, `invalid secrets in if: inside ${file}`).toEqual([])
     }
+  })
+
+  it('strips blank optional Apple and updater password env vars before tauri build', () => {
+    const sanitized = sanitizeTauriSigningEnv({
+      TAURI_SIGNING_PRIVATE_KEY: 'non-empty-key',
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '',
+      APPLE_CERTIFICATE: '   ',
+      APPLE_CERTIFICATE_PASSWORD: '',
+      APPLE_SIGNING_IDENTITY: '',
+      APPLE_ID: '',
+      APPLE_PASSWORD: '',
+      APPLE_TEAM_ID: '',
+      PATH: '/usr/bin',
+    })
+
+    expect(sanitized.TAURI_SIGNING_PRIVATE_KEY).toBe('non-empty-key')
+    expect(sanitized.PATH).toBe('/usr/bin')
+    expect('TAURI_SIGNING_PRIVATE_KEY_PASSWORD' in sanitized).toBe(false)
+    expect('APPLE_CERTIFICATE' in sanitized).toBe(false)
+    expect('APPLE_SIGNING_IDENTITY' in sanitized).toBe(false)
+    expect('APPLE_TEAM_ID' in sanitized).toBe(false)
+
+    const kept = sanitizeTauriSigningEnv({
+      APPLE_CERTIFICATE: 'base64-p12',
+      APPLE_TEAM_ID: 'TEAM123',
+    })
+    expect(kept.APPLE_CERTIFICATE).toBe('base64-p12')
+    expect(kept.APPLE_TEAM_ID).toBe('TEAM123')
   })
 })

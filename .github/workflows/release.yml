@@ -153,7 +153,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm exec tauri build ${{ matrix.args }}
+        run: node scripts/run-tauri-build.mjs ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.target_label }}
