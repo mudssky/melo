@@ -22,6 +22,8 @@ import {
   Unlock,
 } from 'lucide-react'
 import {
+  lazy,
+  Suspense,
   startTransition,
   useCallback,
   useEffect,
@@ -30,47 +32,90 @@ import {
 } from 'react'
 import { createApiClient, isTauriDesktop, unwrapApiData } from './api/client'
 import { BrandMark } from './components/BrandMark'
-import { CommandPalette, type NavSection } from './components/CommandPalette'
+import type { NavSection } from './components/CommandPalette'
 import { PopoverShell } from './components/MotionPrimitives'
 import {
   enterDesktopMiniMode,
   setDesktopLyricsLocked,
   setDesktopLyricsOpen,
 } from './desktop/bridge'
-import { DesktopRuntimeBridge } from './desktop/DesktopRuntimeBridge'
 import { useDesktopOfflineStore } from './desktop/offlineStore'
 import { AuthGate } from './features/auth/AuthGate'
 import {
   buildUnifiedPlaylists,
   PlaylistsView,
 } from './features/library/AlbumsAndPlaylistsView'
-import { AlbumsView } from './features/library/AlbumsView'
 import { LibraryView } from './features/library/LibraryView'
 import type { PlaylistTarget } from './features/library/PlaylistDetailView'
-import {
-  TagEditorDrawer,
-  type TagEditTarget,
-} from './features/library/TagEditorDrawer'
+import type { TagEditTarget } from './features/library/TagEditorDrawer'
 import { AudioPlaybackBridge } from './features/player/AudioPlaybackBridge'
 import {
   type AudioPopoverAnchor,
   AudioStatusPopover,
 } from './features/player/AudioStatusPopover'
-import { FloatingLyrics } from './features/player/FloatingLyrics'
-import { ImmersivePlayer } from './features/player/ImmersivePlayer'
-import { MiniPlayer } from './features/player/MiniPlayer'
 import { PlayerBar } from './features/player/PlayerBar'
 import { PlaylistDrawer } from './features/player/PlaylistDrawer'
 import { usePlayerStore } from './features/player/playerStore'
-import { PluginsView } from './features/plugins/PluginsView'
-import { AudioSettingsView } from './features/settings/AudioSettingsView'
-import { ListeningStatsView } from './features/stats/ListeningStatsView'
-import {
-  SongFootprintDrawer,
-  type SongFootprintTarget,
-} from './features/stats/SongFootprintDrawer'
+import type { SongFootprintTarget } from './features/stats/SongFootprintDrawer'
 import { SkinCenterPopover } from './features/theme/SkinCenterPopover'
 import { useSkinStore } from './features/theme/skinStore'
+
+// 首屏非必需的低频视图、抽屉、歌词动效引擎与桌面专属桥接按需懒加载，显著减小主入口 JS 体积
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({
+    default: m.CommandPalette,
+  })),
+)
+const DesktopRuntimeBridge = lazy(() =>
+  import('./desktop/DesktopRuntimeBridge').then((m) => ({
+    default: m.DesktopRuntimeBridge,
+  })),
+)
+const AlbumsView = lazy(() =>
+  import('./features/library/AlbumsView').then((m) => ({
+    default: m.AlbumsView,
+  })),
+)
+const TagEditorDrawer = lazy(() =>
+  import('./features/library/TagEditorDrawer').then((m) => ({
+    default: m.TagEditorDrawer,
+  })),
+)
+const FloatingLyrics = lazy(() =>
+  import('./features/player/FloatingLyrics').then((m) => ({
+    default: m.FloatingLyrics,
+  })),
+)
+const ImmersivePlayer = lazy(() =>
+  import('./features/player/ImmersivePlayer').then((m) => ({
+    default: m.ImmersivePlayer,
+  })),
+)
+const MiniPlayer = lazy(() =>
+  import('./features/player/MiniPlayer').then((m) => ({
+    default: m.MiniPlayer,
+  })),
+)
+const PluginsView = lazy(() =>
+  import('./features/plugins/PluginsView').then((m) => ({
+    default: m.PluginsView,
+  })),
+)
+const AudioSettingsView = lazy(() =>
+  import('./features/settings/AudioSettingsView').then((m) => ({
+    default: m.AudioSettingsView,
+  })),
+)
+const ListeningStatsView = lazy(() =>
+  import('./features/stats/ListeningStatsView').then((m) => ({
+    default: m.ListeningStatsView,
+  })),
+)
+const SongFootprintDrawer = lazy(() =>
+  import('./features/stats/SongFootprintDrawer').then((m) => ({
+    default: m.SongFootprintDrawer,
+  })),
+)
 
 const SIDEBAR_COLLAPSED_KEY = 'melo.v2.sidebarCollapsed'
 const SIDEBAR_PLAYLISTS_OPEN_KEY = 'melo.v2.sidebarPlaylistsOpen'
@@ -140,6 +185,7 @@ export function App() {
   const queryClient = useQueryClient()
   const hydrateSkin = useSkinStore((s) => s.hydrate)
   const immersiveOpen = usePlayerStore((s) => s.immersiveOpen)
+  const floatingLyricsOpen = usePlayerStore((s) => s.floatingLyricsOpen)
   const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
@@ -192,7 +238,34 @@ export function App() {
   const [editingSong, setEditingSong] = useState<TagEditTarget | null>(null)
   const [inspectingSong, setInspectingSong] =
     useState<SongFootprintTarget | null>(null)
+  // 延迟挂载但首次打开后保持常驻，兼顾首屏减重与抽屉/沉浸页退场动效完整性
+  const [hasMountedImmersive, setHasMountedImmersive] = useState(immersiveOpen)
+  const [hasMountedFloatingLyrics, setHasMountedFloatingLyrics] =
+    useState(floatingLyricsOpen)
+  const [hasMountedCmd, setHasMountedCmd] = useState(false)
+  const [hasMountedTagEditor, setHasMountedTagEditor] = useState(false)
+  const [hasMountedFootprint, setHasMountedFootprint] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (immersiveOpen) setHasMountedImmersive(true)
+  }, [immersiveOpen])
+
+  useEffect(() => {
+    if (floatingLyricsOpen) setHasMountedFloatingLyrics(true)
+  }, [floatingLyricsOpen])
+
+  useEffect(() => {
+    if (cmdOpen) setHasMountedCmd(true)
+  }, [cmdOpen])
+
+  useEffect(() => {
+    if (editingSong) setHasMountedTagEditor(true)
+  }, [editingSong])
+
+  useEffect(() => {
+    if (inspectingSong) setHasMountedFootprint(true)
+  }, [inspectingSong])
 
   const notify = useCallback((msg: string) => {
     setToast(msg)
@@ -395,10 +468,16 @@ export function App() {
     <AuthGate onAuthenticated={() => notify('✓ 已解锁 Melo 会话')}>
       <div className="flex h-dvh w-screen flex-col overflow-hidden">
         <AudioPlaybackBridge />
-        <DesktopRuntimeBridge onNotify={notify} />
+        {isTauriDesktop() && (
+          <Suspense fallback={null}>
+            <DesktopRuntimeBridge onNotify={notify} />
+          </Suspense>
+        )}
 
         {miniMode ? (
-          <MiniPlayer />
+          <Suspense fallback={null}>
+            <MiniPlayer />
+          </Suspense>
         ) : (
           <>
             {offlineMode && (
@@ -835,76 +914,78 @@ export function App() {
                   }
                   className="melo-view-enter flex min-h-0 flex-1 flex-col overflow-hidden"
                 >
-                  {section === 'library' && (
-                    <LibraryView
-                      preset="all"
-                      onEditTags={(target) => {
-                        setPlaylistDrawerOpen(false)
-                        setEditingSong(target)
-                      }}
-                      onInspectSong={(target) => {
-                        setPlaylistDrawerOpen(false)
-                        setInspectingSong(target)
-                      }}
-                      onNotify={notify}
-                    />
-                  )}
-                  {section === 'favorites' && (
-                    <LibraryView
-                      preset="favorites"
-                      onEditTags={(target) => {
-                        setPlaylistDrawerOpen(false)
-                        setEditingSong(target)
-                      }}
-                      onInspectSong={(target) => {
-                        setPlaylistDrawerOpen(false)
-                        setInspectingSong(target)
-                      }}
-                      onNotify={notify}
-                    />
-                  )}
-                  {section === 'albums' && (
-                    <AlbumsView
-                      selectedAlbumId={activeAlbumId}
-                      onSelectAlbum={setActiveAlbumId}
-                      onEditTags={(target) => {
-                        setPlaylistDrawerOpen(false)
-                        setEditingSong(target)
-                      }}
-                      onInspectSong={(target) => {
-                        setPlaylistDrawerOpen(false)
-                        setInspectingSong(target)
-                      }}
-                      onNotify={notify}
-                    />
-                  )}
-                  {section === 'playlists' && (
-                    <PlaylistsView
-                      activeTarget={activePlaylist}
-                      onSelectTarget={setActivePlaylist}
-                      onEditTags={(target) => {
-                        setPlaylistDrawerOpen(false)
-                        setEditingSong(target)
-                      }}
-                      onInspectSong={(target) => {
-                        setPlaylistDrawerOpen(false)
-                        setInspectingSong(target)
-                      }}
-                      onNotify={notify}
-                    />
-                  )}
-                  {section === 'stats' && (
-                    <ListeningStatsView
-                      onInspectSong={(target) => {
-                        setPlaylistDrawerOpen(false)
-                        setInspectingSong(target)
-                      }}
-                    />
-                  )}
-                  {section === 'plugins' && <PluginsView onNotify={notify} />}
-                  {section === 'audio' && (
-                    <AudioSettingsView onNotify={notify} />
-                  )}
+                  <Suspense fallback={<ViewLoadingFallback />}>
+                    {section === 'library' && (
+                      <LibraryView
+                        preset="all"
+                        onEditTags={(target) => {
+                          setPlaylistDrawerOpen(false)
+                          setEditingSong(target)
+                        }}
+                        onInspectSong={(target) => {
+                          setPlaylistDrawerOpen(false)
+                          setInspectingSong(target)
+                        }}
+                        onNotify={notify}
+                      />
+                    )}
+                    {section === 'favorites' && (
+                      <LibraryView
+                        preset="favorites"
+                        onEditTags={(target) => {
+                          setPlaylistDrawerOpen(false)
+                          setEditingSong(target)
+                        }}
+                        onInspectSong={(target) => {
+                          setPlaylistDrawerOpen(false)
+                          setInspectingSong(target)
+                        }}
+                        onNotify={notify}
+                      />
+                    )}
+                    {section === 'albums' && (
+                      <AlbumsView
+                        selectedAlbumId={activeAlbumId}
+                        onSelectAlbum={setActiveAlbumId}
+                        onEditTags={(target) => {
+                          setPlaylistDrawerOpen(false)
+                          setEditingSong(target)
+                        }}
+                        onInspectSong={(target) => {
+                          setPlaylistDrawerOpen(false)
+                          setInspectingSong(target)
+                        }}
+                        onNotify={notify}
+                      />
+                    )}
+                    {section === 'playlists' && (
+                      <PlaylistsView
+                        activeTarget={activePlaylist}
+                        onSelectTarget={setActivePlaylist}
+                        onEditTags={(target) => {
+                          setPlaylistDrawerOpen(false)
+                          setEditingSong(target)
+                        }}
+                        onInspectSong={(target) => {
+                          setPlaylistDrawerOpen(false)
+                          setInspectingSong(target)
+                        }}
+                        onNotify={notify}
+                      />
+                    )}
+                    {section === 'stats' && (
+                      <ListeningStatsView
+                        onInspectSong={(target) => {
+                          setPlaylistDrawerOpen(false)
+                          setInspectingSong(target)
+                        }}
+                      />
+                    )}
+                    {section === 'plugins' && <PluginsView onNotify={notify} />}
+                    {section === 'audio' && (
+                      <AudioSettingsView onNotify={notify} />
+                    )}
+                  </Suspense>
                 </div>
               </div>
             </div>
@@ -916,7 +997,11 @@ export function App() {
             />
 
             {/* Independent Floating Lyrics Overlay / Document PiP */}
-            <FloatingLyrics onNotify={notify} />
+            {hasMountedFloatingLyrics && (
+              <Suspense fallback={null}>
+                <FloatingLyrics onNotify={notify} />
+              </Suspense>
+            )}
 
             {/* Overlays & Drawers */}
             <PopoverShell
@@ -979,29 +1064,45 @@ export function App() {
               open={skinOpen}
               onClose={() => setSkinOpen(false)}
             />
-            <ImmersivePlayer
-              audioStatus={audioStatus}
-              audioPopoverOpen={audioPopoverOpen}
-              onToggleAudioPopover={toggleAudioPopover}
-              onEditTags={(target) => setEditingSong(target)}
-              onInspectSong={(target) => setInspectingSong(target)}
-            />
+            {hasMountedImmersive && (
+              <Suspense fallback={null}>
+                <ImmersivePlayer
+                  audioStatus={audioStatus}
+                  audioPopoverOpen={audioPopoverOpen}
+                  onToggleAudioPopover={toggleAudioPopover}
+                  onEditTags={(target) => setEditingSong(target)}
+                  onInspectSong={(target) => setInspectingSong(target)}
+                />
+              </Suspense>
+            )}
             <PlaylistDrawer />
-            <TagEditorDrawer
-              target={editingSong}
-              onClose={() => setEditingSong(null)}
-              onNotify={notify}
-            />
-            <SongFootprintDrawer
-              target={inspectingSong}
-              onClose={() => setInspectingSong(null)}
-            />
-            <CommandPalette
-              open={cmdOpen}
-              onClose={() => setCmdOpen(false)}
-              onNavigate={navigateSection}
-              onToggleExclusive={() => toggleExclusiveMutation.mutate()}
-            />
+            {hasMountedTagEditor && (
+              <Suspense fallback={null}>
+                <TagEditorDrawer
+                  target={editingSong}
+                  onClose={() => setEditingSong(null)}
+                  onNotify={notify}
+                />
+              </Suspense>
+            )}
+            {hasMountedFootprint && (
+              <Suspense fallback={null}>
+                <SongFootprintDrawer
+                  target={inspectingSong}
+                  onClose={() => setInspectingSong(null)}
+                />
+              </Suspense>
+            )}
+            {hasMountedCmd && (
+              <Suspense fallback={null}>
+                <CommandPalette
+                  open={cmdOpen}
+                  onClose={() => setCmdOpen(false)}
+                  onNavigate={navigateSection}
+                  onToggleExclusive={() => toggleExclusiveMutation.mutate()}
+                />
+              </Suspense>
+            )}
 
             {toast && (
               <div
@@ -1019,6 +1120,17 @@ export function App() {
         )}
       </div>
     </AuthGate>
+  )
+}
+
+function ViewLoadingFallback() {
+  return (
+    <div
+      className="flex flex-1 items-center justify-center text-xs"
+      style={{ color: 'var(--text-muted)' }}
+    >
+      正在加载视图…
+    </div>
   )
 }
 
