@@ -1,413 +1,244 @@
 # Melo
 
-Melo 是一个以本地音乐库为核心的 Rust 命令行播放器，采用 `daemon + remote TUI/CLI` 架构：
+Melo 是一个面向个人曲库的 **Hi-Fi 本地音乐库、自托管音乐服务与跨平台客户端**（Rust 2024 + React 19 + Tauri v2）。
 
-- `daemon` 是唯一的播放与运行态真相来源
-- `CLI` 既可以做远程控制，也可以直接打开文件或目录
-- `TUI` 是连接 daemon 的遥控前端，而不是独立播放器
+它以单进程 `melo daemon` 作为唯一的曲库与运行态真相来源，坚持**音频文件即元数据 / 封面 / 歌词真源**（支持外置 sidecar 优先与原子写回保护），一套服务同时驱动 **Web UI、Tauri v2 桌面端、CLI、TUI 与 MCP Server**。
 
-当前仓库已经具备可运行的第一阶段闭环：本地数据库、播放控制、目录/文件直开、临时歌单、后台补扫、TUI 聚合状态流、OpenAPI 文档与 daemon 管理命令。
+## 核心特性
 
-## 当前已实现
-
-- daemon 生命周期管理：`start / stop / restart / status / logs / doctor / ps / docs`
-- 本地播放器控制：播放、暂停、切换、上下曲、音量、静音、循环、随机
-- 文件/目录 direct-open：`melo <音频文件>`、`melo <目录>`、裸 `melo`
-- 目录直开两阶段扫描：先预热少量曲目进入 TUI，剩余曲目后台补扫
-- ephemeral playlist：目录/文件直开会生成可复用的临时歌单
-- TUI 远程控制：通过 WebSocket 持续接收播放器状态和后台任务状态
-- API 文档：daemon 暴露 `/api/openapi.json` 与 `/api/docs/`
-- 配置文件、数据库路径与 daemon 注册文件的用户级管理
+- **纯 Rust Hi-Fi 音频引擎与低延迟流式播放**
+  - 内置 `symphonia + cpal + rubato` 原生解码与输出管线，零外部 `mpv` 依赖，支持输出设备枚举/切换与电平监控。
+  - 自托管 Web 播放支持可选 `ffmpeg` 按需流式转码（省流 / 平衡 / 无损原档）与 LRU 磁盘缓存；服务端本机出声与浏览器/客户端出声清晰分离。
+- **文件即真源的个人曲库**
+  - SQLite（`sqlx`）索引 + 声明式 / Web UI 多曲库根目录管理、启动及定时后台增量扫描、全局只读保护与原子标签/封面/歌词写回。
+  - 外置 sidecar 封面与歌词优先、内嵌标签编辑、OpenDAL 本地 `BlobStore` 歌单封面，内置 `beets` 曲库一键迁移（`melo db import-beets`）。
+- **沉浸式播放与曲库体验**
+  - 4 套可切换播放页皮肤、封面和谐极光背景、频谱可视化、深邃黑胶唱片动效、逐字歌词动效以及悬浮/画中画歌词。
+  - 统一歌单与文件夹视图、5 种歌单格式导入导出、喜欢与半星评分、SmartQuery 检索、服务端持久化排序、听歌统计与多设备播放记录。
+- **Tauri v2 原生桌面端**
+  - 内嵌 `melo` sidecar（端口已存在则自动复用），集成系统托盘（默认最小化到托盘）、全局媒体快捷键、`souvlaki` 系统媒体控制（SMTC / MPRIS / NowPlaying）、原生文件夹选择与拖放直开。
+  - 支持多远端自托管服务器 Profile 切换、三件套明文离线缓存池（音频 / 去重封面 / 歌词，Auto LRU + Pinned 保护 + 可读目录导出）与离线播放事件断网队列幂等补报。
+  - 单 WebView 迷你胶囊模式（边缘磁吸 + 展开队列）与按需透明穿透桌面歌词独立窗口；支持基于 Ed25519 验签的 `tauri-plugin-updater` 静默更新。
+- **AI Agent 与插件扩展**
+  - CLI 全命令支持 `--format json` 机器可读输出，提供 `melo tools` 工具目录、`melo tasks wait` 阻塞等待与 `melo watch` NDJSON 实时事件流。
+  - `melo daemon` 原生挂载 Streamable HTTP `/mcp` 端点，同时提供独立 stdio 二进制 `melo-mcp`，共享同一套 10 个控制工具。
+  - 内置 `rquickjs` 沙盒插件运行时，支持音源/元数据插件扩展与一键收入本地曲库。
 
 ## 架构概览
 
 ```text
-CLI / TUI
-    |
-    v
- Melo daemon
-    |
-    +-- PlayerService        播放、队列、进度、模式
-    +-- OpenService          文件/目录直开
-    +-- RuntimeTaskStore     后台扫描任务状态
-    +-- HTTP / WebSocket API 状态与控制面
-    |
-    v
- SQLite + 本地音频文件
+  Tauri v2 桌面端        Web UI (内嵌 SPA)        CLI / iocraft TUI        MCP Clients
+  (Sidecar/远端/缓存)    (移动与桌面浏览器)       (遥控/脚本/终端)         (HTTP /mcp & stdio)
+         \                     |                        |                     /
+          +--------------------+------------+-----------+--------------------+
+                                            |
+                                            v
+                                  melo daemon (Axum)
+                         HTTP API · WebSocket · Streamable /mcp
+                          /        |            |           \
+                         v         v            v            v
+               纯 Rust 音频引擎   SQLite    OpenDAL Blob    ffmpeg (可选)
+               (symphonia/cpal)  (sqlx)     (封面缓存)      (按需转码流)
+                                   |
+                                   v
+                         本地音频曲库与 Sidecar 文件
 ```
 
-几个关键设计约束：
+## 快速安装
 
-- 播放队列是 daemon 运行态内存数据，不是用户长期资产
-- direct-open 会把当前上下文物化为 ephemeral playlist，便于复用与提升
-- TUI 读取的是聚合快照 `/api/ws/tui`，不是自己维护播放语义
-- 目录直开默认会先同步预热，再后台继续扫描并稳定追加到队列
+### 桌面端应用（macOS / Windows / Linux）
 
-## 快速开始
-
-### 1. 环境要求
-
-- Rust 工具链
-- `pnpm` 10+
-- 可用音频后端
-  - 默认可使用 `rodio`
-  - 如需 `mpv`，请保证 `mpv` 可执行文件在 PATH 中，或在配置里指定 `player.mpv.path`
-
-### 2. 安装
-
-开发态推荐：
+- **GitHub Releases**：前往 [Releases](https://github.com/mudssky/melo/releases/latest) 下载对应平台安装包（macOS arm64 `.dmg`、Windows `.exe`、Linux `.AppImage` / `.deb`）。
+- **Homebrew Cask（macOS Apple Silicon）**：
 
 ```bash
-pnpm install
-pnpm setup:dev
+brew install --cask mudssky/tap/melo
 ```
 
-只想本地构建一个可执行文件时：
+> **macOS 首次打开提示**：当前桌面端未配置 Apple 商业公证证书，若 Gatekeeper 提示“应用已损坏/无法验证开发者”，可执行 `xattr -cr /Applications/Melo.app` 后再打开。
+
+### CLI 与自托管服务端（`melo` + `melo-mcp`）
+
+**Homebrew（macOS arm64 / Linux amd64 & arm64）**：
 
 ```bash
-cargo install --path . --force
+brew install mudssky/tap/melo
 ```
 
-### 3. 准备配置
+**Scoop（Windows amd64）**：
 
-把 [config.example.toml](./config.example.toml) 复制到你的 Melo 配置路径，并按需修改。
+```powershell
+scoop bucket add mudssky https://github.com/mudssky/scoop-bucket
+scoop install mudssky/melo
+```
 
-默认配置文件位置：
-
-- Windows: `%APPDATA%/melo/config.toml`
-- 其他平台: `~/.config/melo/config.toml`
-
-也可以通过环境变量覆盖：
-
-- `MELO_CONFIG_PATH`
-- `MELO_CONFIG`
-
-### 4. 启动与使用
-
-启动受管 daemon：
+**一键安装脚本（Linux / macOS）**：
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/mudssky/melo/master/scripts/install.sh | bash
+```
+
+**一键安装脚本（Windows PowerShell）**：
+
+```powershell
+irm https://raw.githubusercontent.com/mudssky/melo/master/scripts/install.ps1 | iex
+```
+
+**CLI 自更新（校验 `SHA256SUMS.txt` 后原子替换）**：
+
+```bash
+melo update --check
+melo update
+# 国内环境可选镜像前缀（也可设置 MELO_UPDATE_MIRROR）
+melo update --mirror https://gh-proxy.org/
+```
+
+## 快速上手
+
+### 1. 本机快速启动
+
+```bash
+# 启动后台 daemon（默认监听 127.0.0.1:38123，内置完整 Web UI）
 melo daemon start
+
+# 查看状态与访问地址
+melo daemon status
 ```
 
-打开当前目录并进入 TUI：
+打开浏览器访问 `http://127.0.0.1:38123` 即可使用 Web UI，或者直接在终端里操作：
 
 ```bash
-melo
+# 直接打开音频文件或目录并进入 TUI
+melo /path/to/Music
+melo /path/to/track.flac
+
+# 启动终端 TUI 遥控界面
+melo tui
 ```
 
-打开指定目录并进入 TUI：
+### 2. 自托管部署（单二进制内嵌 Web UI）
+
+`melo` 正式二进制已默认内嵌构建好的 Web SPA，单文件即可部署：
+
+1. 复制 [config.example.toml](./config.example.toml) 为 `config.toml`，将 `[daemon] host` 设为 `0.0.0.0`（或局域网 IP），配置 `[[library.roots]]`（建议开启 `read_only = true` 保护原文件）与 `[library] scan_on_startup = true`。
+2. 绑定非本机地址时必须启用鉴权：设置 `[auth] enabled = true`，并通过环境变量 `MELO_API_TOKEN` 注入强随机 Token。
+3. 使用 `deploy/systemd/`、`deploy/caddy/` 或 `deploy/nginx/` 下的模板运行与反代，完整指南见 [docs/deploy-remote.md](./docs/deploy-remote.md)。
+
+## 常用 CLI 命令
+
+### 播放与队列控制
 
 ```bash
-melo D:/Music
-```
-
-打开单个音频文件：
-
-```bash
-melo D:/Music/Aimer/Ref-rain.flac
-```
-
-查看当前状态：
-
-```bash
+melo play | pause | toggle | next | prev | stop
 melo status
-```
-
-查看 daemon 文档入口：
-
-```bash
-melo daemon docs --print
-```
-
-## 常用命令
-
-### 播放控制
-
-```bash
-melo play
-melo pause
-melo toggle
-melo next
-melo prev
-melo stop
-```
-
-### 模式与音量
-
-```bash
-melo player volume 55
-melo player mute
-melo player unmute
-melo player mode show
+melo player volume 60
+melo player mute | unmute
+melo player seek +15s
 melo player mode repeat all
 melo player mode shuffle on
-```
 
-### 队列操作
-
-```bash
 melo queue show
 melo queue play 0
-melo queue remove 3
-melo queue move 5 1
+melo queue add 12 34
+melo queue move 3 0
 melo queue clear
 ```
 
-### daemon 管理
+### 曲库、歌单与数据库
 
 ```bash
-melo daemon start
-melo daemon status
-melo daemon status --json
-melo daemon status --verbose
-melo daemon stop
-melo daemon restart
-melo daemon logs --tail 50
-melo daemon logs --snapshot --tail 50
-melo daemon doctor --json
-melo daemon ps
-melo daemon docs --print
-melo daemon docs --print --openapi
+melo library scan /mnt/data/MusicLibrary
+melo library search "artist:Aimer"
+melo library stats
+melo track content --song-id 1 --format json
+
+melo playlist list
+melo playlist create Favorites
+melo playlist load Favorites --play
+melo playlist sync
+
+melo db doctor
+melo db backup ./melo-backup.db
+melo db query "SELECT id, title, artist FROM songs LIMIT 20"
+melo db import-beets --src ./beets.db
 ```
 
-### 日志与 verbose 诊断
+### Daemon 管理与 Agent / 自动化
 
 ```bash
-melo --verbose
-melo --log-level debug status
-melo --daemon-log-level trace play
-melo --verbose --no-log-prefix D:/Music
+melo daemon start | stop | restart | status | logs --tail 50 | doctor --json | ps
+melo daemon docs --print            # 打印 /api/docs/ 与 OpenAPI 入口
+melo config show                    # 打印脱敏后的生效配置
+
+# Agent / 脚本友好接口
+melo tools --format json            # 获取机器可读工具目录
+melo bootstrap --format json        # 只读获取完整会话快照
+melo tasks wait --timeout-ms 60000  # 阻塞等待扫描等后台任务结束
+melo watch --events library,player  # 订阅 NDJSON 实时事件流
 ```
 
-说明：
+## AI Agent / MCP 接入
 
-- `melo --verbose`
-  - 为当前命令打开更详细的启动链路日志，并在可行时把 daemon 日志镜像到当前终端
-- `--log-level <level>`
-  - 精确覆盖当前 CLI 进程的日志等级
-- `--daemon-log-level <level>`
-  - 仅对由当前命令自动拉起的 daemon 生效；不会追溯影响已经在运行的 daemon
-- `--no-log-prefix`
-  - 隐藏终端里的 `[cli]` / `[daemon]` 前缀
+Melo 提供两种等价的 MCP 接入方式，共享同一套 10 个播放/曲库/歌单控制工具：
 
-### 临时歌单维护
+1. **原生 Streamable HTTP `/mcp`（推荐，自托管与桌面端开箱即用）**：
+   - `melo daemon` 默认开启 `[mcp] http_enabled = true`，端点地址为 `http://<host>:<port>/mcp`。
+   - 复用 `[auth]` Bearer Token 鉴权（请求头携带 `Authorization: Bearer <MELO_API_TOKEN>`）。
+2. **独立 stdio 服务端 `melo-mcp`**：
+   - 适用于本地 stdio MCP 客户端，通过环境变量 `MELO_BASE_URL` 与 `MELO_API_TOKEN` 连接目标 `melo daemon`。
+
+## 配置与环境变量
+
+Melo 默认使用 TOML 配置（完整注释见 [config.example.toml](./config.example.toml)），支持按“默认配置 → 配置文件 → 环境变量”分层覆盖。
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `MELO_DATA_DIR` | 统一应用数据根目录（配置、SQLite、日志、转码/封面缓存默认落在此目录下） |
+| `MELO_CONFIG_PATH` | 显式指定 `config.toml` 文件路径 |
+| `MELO_DB_PATH` | 覆盖 SQLite 数据库文件路径 |
+| `MELO_BASE_URL` | CLI / `melo-mcp` 连接的目标 daemon 地址（默认自动读取本机注册状态） |
+| `MELO_API_TOKEN` | 静态 Bearer Token（非空时自动启用 `[auth]` 鉴权） |
+| `MELO_UPDATE_MIRROR` | `melo update` 下载镜像前缀（如 `https://gh-proxy.org/`） |
+| `MELO_<SECTION>__<KEY>` | 逐项覆盖任意 TOML 配置键（例如 `MELO_PLAYER__VOLUME=80`） |
+
+## 从源码构建与开发
+
+### 环境要求
+
+- **Rust**：`1.87+`（Edition 2024）
+- **Node.js & pnpm**：Node `22+`、`pnpm 10+`
+- **Linux 编译依赖**：
+  - 服务端 / CLI：`libasound2-dev pkg-config`
+  - Tauri 桌面端：另需 `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`
+
+### 常用开发脚本
 
 ```bash
-melo playlist promote D:/Music/blue-bird.mp3 Favorites
-melo playlist cleanup
-```
-
-## direct-open 行为说明
-
-### 裸 `melo`
-
-当 `open.scan_current_dir = true` 时，裸 `melo` 会：
-
-1. 自动确保 daemon 已运行
-2. 把当前目录按 `cwd_dir` 方式 direct-open
-3. 先预热少量曲目
-4. 输出一条 CLI 扫描提示
-5. 进入 TUI，剩余文件继续后台补扫
-
-### `melo <目录>`
-
-- 目录会按 `path_dir` 模式处理
-- 会生成或复用对应的 ephemeral playlist
-- 后台补扫期间，TUI 顶部会显示单行任务条
-
-### `melo <文件>`
-
-- 文件会按 `path_file` 模式处理
-- 当前队列与播放上下文会切换到该文件对应的临时歌单
-
-## 配置重点
-
-完整示例见 [config.example.toml](./config.example.toml)。
-
-几个最常用的配置段：
-
-```toml
-[daemon]
-host = "127.0.0.1"
-base_port = 38123
-port_search_limit = 32
-docs = "local"
-
-[player]
-backend = "auto"
-volume = 100
-restore_last_session = true
-resume_after_restore = false
-
-[open]
-scan_current_dir = true
-max_depth = 2
-prewarm_limit = 20
-background_jobs = 4
-
-[tui]
-show_footer_hints = true
-
-[templates.runtime.scan]
-cli_start = "Scanning {{ source_label }}..."
-cli_handoff = "Launching TUI, background scan continues..."
-tui_active = "Scanning {{ source_label }}... {{ indexed_count }} / {{ discovered_count }} · {{ current_item_name }}"
-tui_done = "Scan complete: {{ queued_count }} tracks indexed"
-tui_failed = "Scan failed: {{ error_message }}"
-```
-
-说明：
-
-- `daemon.docs`
-  - `disabled`：不暴露 API 文档
-  - `local`：仅 loopback 可访问
-  - `network`：允许网络访问
-- `open.prewarm_limit`
-  - 进入 TUI 前同步预热的曲目数
-- `open.background_jobs`
-  - 后台补扫并发度
-- `templates.runtime.scan.*`
-  - 覆盖扫描阶段的高信息量运行时提示
-
-数据库路径也可以通过环境变量覆盖：
-
-- `MELO_DB_PATH`
-
-## 运行时文件
-
-Melo 会维护几类用户级运行文件：
-
-- 配置文件：`config.toml`
-- 数据库：`melo.db`
-- daemon 注册：`daemon.json`
-- daemon 日志：`daemon.log`
-
-其中 daemon 运行文件路径由 `src/daemon/registry.rs` 决定：
-
-- Windows: `%LOCALAPPDATA%/melo/`
-- 其他平台: `~/.local/share/melo/`
-
-也可以用环境变量覆盖 daemon 状态文件位置：
-
-- `MELO_DAEMON_STATE_FILE`
-
-如果你希望所有 CLI 都连接到某个固定地址，也可以直接设置：
-
-- `MELO_BASE_URL`
-
-## API 与文档
-
-daemon 运行后可以访问：
-
-- OpenAPI JSON: `/api/openapi.json`
-- Swagger UI: `/api/docs/`
-
-常用方式：
-
-```bash
-melo daemon docs --print
-melo daemon docs --print --openapi
-pnpm docs:api
-pnpm docs:api:serve
-```
-
-## 开发工作流
-
-安装开发依赖并把本地 `melo` 链接到全局：
-
-```bash
-pnpm setup:dev
-```
-
-默认假设你已经执行过上面的 `pnpm install`。
-
-常用脚本：
-
-```bash
-pnpm qa
-pnpm verify
-pnpm qa:rs
-pnpm qa:ts
-pnpm lint:rs:fix
-pnpm docs:api
-```
-
-说明：
-
-- `pnpm qa:code` 并行跑只读的 TS/Rust format check、lint、typecheck/test（不写回文件）
-- `pnpm qa` = `qa:code` + `docs:api:check`（含 OpenAPI 契约门禁）
-- `pnpm verify` 等同 `pnpm qa`
-- 改 HTTP 路由/handler/DTO 后先 `pnpm docs:api` 再提交
-- 本地自动修复用 `pnpm format:ts` / `pnpm format:rs` / `pnpm lint:ts:fix` / `pnpm lint:rs:fix`
-- 仓库约定提交前先跑 `pnpm qa`；发版或契约相关改动再跑 `pnpm verify`
-
-## WebUI（apps/web）
-
-仓库通过 pnpm workspace 接入 React/Vite 前端壳（包名 `@melo/web`）：
-
-```bash
-# 安装依赖（根仓 + workspace）
 pnpm install
 
-# 启动 WebUI 开发服务器（默认代理 /api → http://127.0.0.1:38123）
-pnpm --filter @melo/web dev
-# 或
+# 前端 Web SPA（apps/web，Vite 默认代理 /api -> 127.0.0.1:38123）
 pnpm web:dev
+pnpm web:build
 
-# 冒烟测试 / 类型检查 / 构建
-pnpm --filter @melo/web test
-pnpm --filter @melo/web typecheck
-pnpm --filter @melo/web build
+# Tauri v2 桌面端（src-tauri）
+pnpm desktop:dev          # 编译 debug sidecar 并启动桌面开发
+pnpm desktop:check        # 校验 sidecar 与 src-tauri 编译
+pnpm desktop:build        # 编译 release sidecar、Web SPA 与系统安装包
+
+# 质量门禁与契约校验（提交前必跑）
+pnpm qa                   # Biome + tsc + Vitest + rustfmt + clippy + nextest + OpenAPI 漂移检查
+pnpm docs:api             # 路由或 DTO 变更后刷新 docs/openapi/melo.openapi.json
+pnpm version:check        # 校验仓库 5 处清单版本一致
+pnpm deny:rs              # Rust 依赖漏洞与许可证审计
 ```
 
-说明：
+> 桌面端开发、Sidecar 打包与排障细节见 [src-tauri/README.md](./src-tauri/README.md)。
 
-- 样式使用 CSS Variables + CSS Modules（不引入 Tailwind）
-- daemon baseURL 读 `VITE_MELO_BASE_URL`，默认 `http://127.0.0.1:38123`
-- 开发时也可把 `VITE_MELO_BASE_URL` 设为空字符串，走 Vite `/api` proxy
-- 当前仅 AppShell + 占位路由（`/library` `/playlists` `/settings`），业务页后续任务接入
+## 延伸文档
 
-## 桌面端（Tauri Sidecar）
-
-顶层 `src-tauri/` 使用 Tauri v2 打包同一套 `apps/web` 前端，并在 app 生命周期内托管 `melo` daemon sidecar。
-
-```bash
-# 构建并拷贝 sidecar 二进制（debug）后启动桌面开发
-pnpm desktop:dev
-
-# 确保 triple 二进制存在后 cargo check 壳 crate
-pnpm desktop:check
-
-# 准备 release sidecar + 打包
-pnpm desktop:build
-```
-
-说明：
-
-- 开发态 WebView 连 Vite **`http://localhost:5174`**；生产嵌入 `apps/web/dist`（`base: ./`）
-- sidecar：`melo daemon run` @ `http://127.0.0.1:38123`；端口已占用则**复用**、不二次 spawn
-- 纯 Web 仍用 `pnpm --filter @melo/web dev`（不强制桌面脚本）
-- **未签名** macOS/Windows 分发限制见 [src-tauri/README.md](./src-tauri/README.md)
-- 详细说明见 [src-tauri/README.md](./src-tauri/README.md)
-
-## 项目文档
-
-设计与计划文档主要放在：
-
-- [docs/superpowers/specs](./docs/superpowers/specs)
-- [docs/superpowers/plans](./docs/superpowers/plans)
-
-如果你想快速了解最近这批功能，可以先看：
-
-- [2026-04-12-melo-direct-open-background-scan-and-runtime-templates-design.md](./docs/superpowers/specs/2026-04-12-melo-direct-open-background-scan-and-runtime-templates-design.md)
-- [2026-04-11-melo-daemon-management-surface-design.md](./docs/superpowers/specs/2026-04-11-melo-daemon-management-surface-design.md)
-- [2026-04-11-melo-api-docs-and-response-envelope-design.md](./docs/superpowers/specs/2026-04-11-melo-api-docs-and-response-envelope-design.md)
-
-## 当前边界
-
-README 只描述仓库里已经落地、并且从命令行可感知的能力。项目仍在演进中，尤其是：
-
-- `library` / `config` 命令面目前更像保留入口，不是完整用户工作流
-- i18n 与更完整的任务中心 UI 还在后续设计范围
-- README 优先强调已可运行路径，而不是覆盖所有内部模块
+- [config.example.toml](./config.example.toml) — 完整 TOML 配置参考
+- [docs/deploy-remote.md](./docs/deploy-remote.md) — 自托管部署与反代指南
+- [src-tauri/README.md](./src-tauri/README.md) — Tauri v2 桌面端架构与构建说明
+- [docs/DESIGN.md](./docs/DESIGN.md) — 前端视觉设计规范
+- [docs/plugins/melo-plugin.d.ts](./docs/plugins/melo-plugin.d.ts) — `rquickjs` 插件 SDK 类型定义
+- [docs/openapi/melo.openapi.json](./docs/openapi/melo.openapi.json) — OpenAPI 契约文件
