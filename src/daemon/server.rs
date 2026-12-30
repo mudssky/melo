@@ -487,6 +487,11 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::library::pack_sidecars),
         )
         .route(
+            "/api/library/edit-policy",
+            axum::routing::get(crate::api::library::get_edit_policy)
+                .put(crate::api::library::update_edit_policy),
+        )
+        .route(
             "/api/library/songs/{id}/preference",
             axum::routing::patch(crate::api::library::update_song_preference),
         )

@@ -18,7 +18,13 @@ use crate::domain::library::query::{
 use crate::domain::playlist::query::SmartQuery;
 
 mod artwork;
+mod overlays;
 mod roots;
+
+pub use overlays::{
+    LibraryEditPolicy, MetadataOverlayPatch, SongMetadataOverlayRecord,
+    UpdateLibraryEditPolicyInput,
+};
 
 fn db_error(err: sqlx::Error) -> MeloError {
     MeloError::Message(err.to_string())
@@ -153,6 +159,14 @@ pub struct TrackContentRecord {
     pub artist: Option<String>,
     /// 专辑名。
     pub album: Option<String>,
+    /// 流派。
+    pub genre: Option<String>,
+    /// 曲目号。
+    pub track_no: Option<u32>,
+    /// 碟片号。
+    pub disc_no: Option<u32>,
+    /// 是否存在尚未写回音频本体的基础元数据本地覆盖层。
+    pub has_metadata_overlay: bool,
     /// 时长秒数。
     pub duration_seconds: Option<f64>,
     /// 原始歌词文本。
@@ -560,8 +574,16 @@ impl LibraryRepository {
         });
 
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(db_error)?;
-        let artist_id = Self::ensure_artist(&mut tx, metadata.artist.as_deref()).await?;
-        let album_id = Self::ensure_album(&mut tx, metadata, artist_id).await?;
+        // 若该曲目已有基础元数据本地覆盖层，扫描重索引时自动叠加保留，绝不冲掉用户修改。
+        let effective_metadata =
+            match Self::load_metadata_overlay_by_path(&mut tx, &path_text).await? {
+                Some(overlay) if !overlay.is_empty() => {
+                    std::borrow::Cow::Owned(Self::merge_scanned_with_overlay(metadata, &overlay))
+                }
+                _ => std::borrow::Cow::Borrowed(metadata),
+            };
+        let artist_id = Self::ensure_artist(&mut tx, effective_metadata.artist.as_deref()).await?;
+        let album_id = Self::ensure_album(&mut tx, effective_metadata.as_ref(), artist_id).await?;
         let song_id = sqlx::query_scalar::<_, i64>(
                 "INSERT INTO songs (
                     path, title, artist_id, album_id,
@@ -593,24 +615,24 @@ impl LibraryRepository {
                 RETURNING id",
             )
             .bind(&path_text)
-            .bind(&metadata.title)
+            .bind(&effective_metadata.title)
             .bind(artist_id)
             .bind(album_id)
-            .bind(metadata.track_no.map(i64::from))
-            .bind(metadata.disc_no.map(i64::from))
-            .bind(metadata.duration_seconds)
-            .bind(&metadata.genre)
-            .bind(&metadata.lyrics)
-            .bind(metadata.lyrics_source_kind.as_str())
+            .bind(effective_metadata.track_no.map(i64::from))
+            .bind(effective_metadata.disc_no.map(i64::from))
+            .bind(effective_metadata.duration_seconds)
+            .bind(&effective_metadata.genre)
+            .bind(&effective_metadata.lyrics)
+            .bind(effective_metadata.lyrics_source_kind.as_str())
             .bind(lyrics_source_path)
-            .bind(&metadata.lyrics_format)
+            .bind(&effective_metadata.lyrics_format)
             .bind(&lyrics_updated_at)
             .bind(&timed_lines_json)
-            .bind(&metadata.format)
-            .bind(metadata.bitrate.map(i64::from))
-            .bind(metadata.sample_rate.map(i64::from))
-            .bind(metadata.bit_depth.map(i64::from))
-            .bind(metadata.channels.map(i64::from))
+            .bind(&effective_metadata.format)
+            .bind(effective_metadata.bitrate.map(i64::from))
+            .bind(effective_metadata.sample_rate.map(i64::from))
+            .bind(effective_metadata.bit_depth.map(i64::from))
+            .bind(effective_metadata.channels.map(i64::from))
             .bind(fingerprint.size)
             .bind(fingerprint.mtime)
             .bind(fingerprint.fingerprint)
@@ -1056,12 +1078,15 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         let row = sqlx::query(
             "SELECT s.id, s.audio_hash, s.path, s.title, a.name AS artist, al.title AS album,
+                    s.genre, s.track_no, s.disc_no,
+                    CASE WHEN mo.song_id IS NOT NULL THEN 1 ELSE 0 END AS has_metadata_overlay,
                     s.duration_seconds, s.lyrics, s.lyrics_source_kind, s.lyrics_source_path,
                     s.lyrics_format, s.timed_lines_json, s.format, s.bitrate, s.sample_rate,
                     s.file_mtime, s.is_favorite, s.rating, s.rated_at, s.updated_at
              FROM songs s
              LEFT JOIN artists a ON a.id = s.artist_id
              LEFT JOIN albums al ON al.id = s.album_id
+             LEFT JOIN song_metadata_overlays mo ON mo.song_id = s.id
              WHERE s.id = ?
              LIMIT 1",
         )
@@ -1078,6 +1103,14 @@ impl LibraryRepository {
                 title: row.try_get("title")?,
                 artist: row.try_get("artist")?,
                 album: row.try_get("album")?,
+                genre: row.try_get("genre")?,
+                track_no: row
+                    .try_get::<Option<i64>, _>("track_no")?
+                    .and_then(|v| u32::try_from(v).ok()),
+                disc_no: row
+                    .try_get::<Option<i64>, _>("disc_no")?
+                    .and_then(|v| u32::try_from(v).ok()),
+                has_metadata_overlay: row.try_get::<i64, _>("has_metadata_overlay")? != 0,
                 duration_seconds: row.try_get("duration_seconds")?,
                 lyrics: row.try_get("lyrics")?,
                 lyrics_source_kind: row.try_get("lyrics_source_kind")?,

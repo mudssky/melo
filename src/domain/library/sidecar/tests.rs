@@ -62,6 +62,7 @@ async fn save_song_assets_supports_sidecar_and_readonly_overlay_fallback() {
             cover_base64: Some(png_b64.clone()),
             cover_mime: None,
             cover_scope: SaveCoverScope::Track,
+            ..Default::default()
         },
     )
     .await
@@ -209,4 +210,119 @@ async fn scan_and_pack_sidecars_embeds_atomically_and_respects_readonly() {
     let embedded = LoftyMetadataReader.read(&song_path).unwrap();
     assert_eq!(embedded.lyrics.as_deref(), Some(qrc_text));
     assert!(embedded.embedded_artwork.is_some());
+}
+
+#[tokio::test]
+async fn independent_asset_strategies_follow_mode_and_dry_run_pack() {
+    let temp = tempdir().unwrap();
+    let music_dir = temp.path().join("music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+    let song_path = music_dir.join("星海.mp3");
+    std::fs::copy(fixture_mp3(), &song_path).unwrap();
+
+    let (_settings, library) = setup_library(&temp, false).await;
+    let song_id = library.ensure_song_id_for_path(&song_path).await.unwrap();
+
+    let png = tiny_png_bytes();
+    let png_b64 = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&png)
+    );
+
+    // 1. 封面走 embedded，歌词走 sidecar：同一次请求各自独立落盘
+    let mixed = save_song_assets(
+        &library,
+        song_id,
+        SaveSongAssetsInput {
+            target: AssetSaveTarget::Sidecar,
+            cover_target: Some(AssetSaveTarget::Embedded),
+            lyrics_target: Some(AssetSaveTarget::Sidecar),
+            allow_overlay_fallback: true,
+            lyrics: Some("[00:01.00]外置歌词初版".to_string()),
+            lyrics_format: Some("lrc".to_string()),
+            cover_base64: Some(png_b64.clone()),
+            cover_mime: None,
+            cover_scope: SaveCoverScope::Track,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(mixed.storage_mode, "mixed");
+    assert_eq!(mixed.cover_storage_mode.as_deref(), Some("embedded"));
+    assert_eq!(mixed.lyrics_storage_mode.as_deref(), Some("sidecar"));
+    assert!(music_dir.join("星海.lrc").is_file());
+    assert!(!music_dir.join("星海.png").exists());
+
+    // 2. Follow 智能跟随：当前封面是 embedded -> 写回 embedded；当前歌词是 sidecar -> 更新外置 .lrc
+    let followed = save_song_assets(
+        &library,
+        song_id,
+        SaveSongAssetsInput {
+            target: AssetSaveTarget::Follow,
+            cover_target: Some(AssetSaveTarget::Follow),
+            lyrics_target: Some(AssetSaveTarget::Follow),
+            allow_overlay_fallback: true,
+            lyrics: Some("[00:02.00]智能跟随更新外置歌词".to_string()),
+            lyrics_format: Some("lrc".to_string()),
+            cover_base64: Some(png_b64.clone()),
+            cover_mime: None,
+            cover_scope: SaveCoverScope::Track,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(followed.cover_storage_mode.as_deref(), Some("embedded"));
+    assert_eq!(followed.lyrics_storage_mode.as_deref(), Some("sidecar"));
+    assert_eq!(
+        std::fs::read_to_string(music_dir.join("星海.lrc")).unwrap(),
+        "[00:02.00]智能跟随更新外置歌词"
+    );
+
+    // 3. 只读曲库下 Follow 安全回落至本地覆盖层，原文件字节不变
+    let mut ro_settings = library.settings().clone();
+    ro_settings.library.read_only = true;
+    let ro_library = LibraryService::with_lofty(ro_settings);
+    let before_bytes = std::fs::read(&song_path).unwrap();
+    let ro_followed = save_song_assets(
+        &ro_library,
+        song_id,
+        SaveSongAssetsInput {
+            target: AssetSaveTarget::Follow,
+            cover_target: Some(AssetSaveTarget::Follow),
+            lyrics_target: Some(AssetSaveTarget::Follow),
+            allow_overlay_fallback: true,
+            lyrics: Some("[00:03.00]只读跟随回落覆盖层".to_string()),
+            lyrics_format: Some("lrc".to_string()),
+            cover_base64: Some(png_b64),
+            cover_mime: None,
+            cover_scope: SaveCoverScope::Track,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(ro_followed.storage_mode, "overlay");
+    assert!(ro_followed.used_overlay_fallback);
+    assert_eq!(std::fs::read(&song_path).unwrap(), before_bytes);
+
+    // 4. dry_run 模式打包预览不修改磁盘音频也不移动旁置文件
+    let dry = pack_sidecars_into_audio(
+        &library,
+        PackSidecarsInput {
+            song_ids: Some(vec![song_id]),
+            pack_lyrics: true,
+            pack_cover: false,
+            overwrite_embedded: true,
+            after_pack: SidecarAfterPackAction::Trash,
+            dry_run: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(dry.dry_run);
+    assert_eq!(dry.packed_songs, 1);
+    assert_eq!(dry.items[0].status, "would_pack");
+    assert_eq!(dry.trashed_files, 1);
+    assert!(music_dir.join("星海.lrc").is_file());
+    assert_eq!(std::fs::read(&song_path).unwrap(), before_bytes);
 }

@@ -197,7 +197,7 @@ interface TrackTableProps {
   onToggleColumnSort: (column: TrackSortBy) => void
   /** 点击某行或序号起播回调。 */
   onPlayRow: (index: number) => void
-  /** 可选：打开内嵌标签编辑器抽屉回调。 */
+  /** 可选：打开「编辑歌曲信息」抽屉回调。 */
   onEditTags?: (target: TagEditTarget) => void
   /** 可选：打开单曲听歌足迹抽屉回调。 */
   onInspectSong?: (target: SongFootprintTarget) => void
@@ -611,8 +611,8 @@ export function TrackTable({
                           borderColor: 'var(--border-subtle)',
                           color: 'var(--text-secondary)',
                         }}
-                        title="编辑内嵌标签与歌词"
-                        aria-label={`编辑 ${song.title} 标签`}
+                        title="编辑歌曲信息"
+                        aria-label={`编辑 ${song.title} 歌曲信息`}
                       >
                         <Tag className="h-3 w-3" />
                       </button>

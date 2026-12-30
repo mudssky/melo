@@ -32,7 +32,7 @@ const MIN_RATING_OPTIONS = [
  *
  * # 参数
  * - `preset`：视图预设（`'all'` / `'favorites'`）
- * - `onEditTags`：打开内嵌标签编辑器抽屉回调
+ * - `onEditTags`：打开「编辑歌曲信息」抽屉回调
  * - `onNotify`：轻量 Toast 通知回调
  *
  * # 返回值

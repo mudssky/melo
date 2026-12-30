@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 static PATH_LOCKS: LazyLock<[Arc<tokio::sync::Mutex<()>>; 256]> =
     LazyLock::new(|| std::array::from_fn(|_| Arc::new(tokio::sync::Mutex::new(()))));
 
-use crate::core::config::settings::Settings;
+use crate::core::config::settings::{MetadataSaveStrategy, Settings};
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
 use crate::core::model::track_content::{ArtworkSummary, LyricLine, TrackContentSnapshot};
@@ -18,8 +18,9 @@ use crate::domain::library::lyrics::{
 };
 use crate::domain::library::metadata::{MetadataReader, NullMetadataReader};
 use crate::domain::library::repository::{
-    ArtworkRefRecord, LibraryRepository, SongRecord, TrackContentRecord,
+    ArtworkRefRecord, LibraryRepository, MetadataOverlayPatch, SongRecord, TrackContentRecord,
 };
+use crate::domain::library::sidecar::{AssetSaveTarget, SaveSongAssetsInput, save_song_assets};
 
 /// 歌曲歌词查询结果（raw + plain + timed）。
 #[derive(Debug, Clone)]
@@ -38,6 +39,33 @@ pub struct SongLyricsView {
     pub lyrics_format: Option<String>,
     /// 歌词来源路径（sidecar / overlay 时有值）。
     pub lyrics_source_path: Option<String>,
+}
+
+/// 按策略保存单曲基础元数据后的结果快照。
+#[derive(Debug, Clone)]
+pub struct SongTagsUpdateResult {
+    /// 歌曲 ID。
+    pub song_id: i64,
+    /// 生效后的标题。
+    pub title: String,
+    /// 生效后的艺人。
+    pub artist: Option<String>,
+    /// 生效后的专辑。
+    pub album: Option<String>,
+    /// 生效后的流派。
+    pub genre: Option<String>,
+    /// 生效后的曲目号。
+    pub track_no: Option<u32>,
+    /// 生效后的碟片号。
+    pub disc_no: Option<u32>,
+    /// 当前是否包含歌词。
+    pub has_lyrics: bool,
+    /// 当前歌词来源标识。
+    pub lyrics_source_kind: String,
+    /// 本次基础元数据实际落盘模式：`overlay` 或 `embedded`。
+    pub storage_mode: String,
+    /// 当策略为 `embedded` 且因只读曲库保护安全回落至本地覆盖层时为 `true`。
+    pub used_overlay_fallback: bool,
 }
 
 /// 媒体库服务，负责目录扫描与数据查询。
@@ -481,18 +509,162 @@ impl LibraryService {
         let path = std::path::PathBuf::from(&record.path);
         let guard = self.lock_path(&path).await?;
         self.check_writable(&path).await?;
-        let patch = patch.clone();
+        let patch_for_write = patch.clone();
         let target = path.clone();
         // 即使 HTTP 请求被取消，阻塞线程也必须持锁到替换完成。
         let (verified, _guard) = tokio::task::spawn_blocking(move || {
-            let metadata = super::tag_writer::write_embedded_tags_atomic(&target, &patch, false)?;
+            let metadata =
+                super::tag_writer::write_embedded_tags_atomic(&target, &patch_for_write, false)?;
             Ok::<_, MeloError>((metadata, guard))
         })
         .await
         .map_err(|err| MeloError::Message(format!("tag_write_join_failed: {err}")))??;
+        let written_meta = MetadataOverlayPatch {
+            title: patch.title.clone(),
+            artist: patch.artist.clone(),
+            album: patch.album.clone(),
+            genre: patch.genre.clone(),
+            track_no: patch.track_no,
+            disc_no: patch.disc_no,
+        };
+        if !written_meta.is_empty() {
+            self.repository
+                .clear_song_metadata_overlay_fields(song_id, &written_meta)
+                .await?;
+        }
         self.reindex_locked(&path).await?;
         self.publish(LibraryEvent::SongUpdated { song_id });
         Ok(verified)
+    }
+
+    /// 按保存策略更新歌曲基础元数据（支持快速 SQLite 本地覆盖层与原子写回音频本体，绝不改文件路径）。
+    ///
+    /// - 当策略为 `overlay`：直接毫秒级写入 SQLite `song_metadata_overlays` 并即时刷新曲库索引，不触碰原音频；
+    /// - 当策略为 `embedded`：可写曲库下直接原子写回音频本体并清除已同步字段的旧覆盖层；
+    ///   若曲库处于只读保护且 `allow_overlay_fallback == true`，自动安全回落至 `overlay`，绝不修改原文件。
+    ///
+    /// # 参数
+    /// - `song_id`：目标歌曲 ID
+    /// - `patch`：待保存的标签补丁（可选附带 `lyrics`）
+    /// - `strategy_override`：可选单次策略覆盖；为空时读取持久化生效策略
+    /// - `allow_overlay_fallback`：策略为 `embedded` 且曲库只读时是否自动回落本地覆盖层
+    ///
+    /// # 返回值
+    /// - `MeloResult<SongTagsUpdateResult>`：落盘模式与更新后的元数据快照
+    pub async fn update_song_tags_with_policy(
+        &self,
+        song_id: i64,
+        patch: &crate::domain::library::tag_writer::EmbeddedTagPatch,
+        strategy_override: Option<MetadataSaveStrategy>,
+        allow_overlay_fallback: bool,
+    ) -> MeloResult<SongTagsUpdateResult> {
+        let record = self
+            .repository
+            .track_content(song_id)
+            .await?
+            .ok_or(MeloError::SongNotFound(song_id))?;
+
+        let requested_strategy = match strategy_override {
+            Some(s) => s,
+            None => {
+                self.repository
+                    .get_edit_policy()
+                    .await?
+                    .metadata_save_strategy
+            }
+        };
+
+        let audio_path = std::path::PathBuf::from(&record.path);
+        let is_writable = self.check_writable(&audio_path).await.is_ok();
+        let (effective_strategy, used_overlay_fallback) = match requested_strategy {
+            MetadataSaveStrategy::Overlay => (MetadataSaveStrategy::Overlay, false),
+            MetadataSaveStrategy::Embedded => {
+                if is_writable {
+                    (MetadataSaveStrategy::Embedded, false)
+                } else if allow_overlay_fallback {
+                    (MetadataSaveStrategy::Overlay, true)
+                } else {
+                    return Err(MeloError::LibraryReadOnly);
+                }
+            }
+        };
+
+        match effective_strategy {
+            MetadataSaveStrategy::Embedded => {
+                let verified = self.update_embedded_tags(song_id, patch).await?;
+                Ok(SongTagsUpdateResult {
+                    song_id,
+                    title: verified.title,
+                    artist: verified.artist,
+                    album: verified.album,
+                    genre: verified.genre,
+                    track_no: verified.track_no,
+                    disc_no: verified.disc_no,
+                    has_lyrics: verified.lyrics.is_some(),
+                    lyrics_source_kind: verified.lyrics_source_kind.as_str().to_string(),
+                    storage_mode: MetadataSaveStrategy::Embedded.as_str().to_string(),
+                    used_overlay_fallback: false,
+                })
+            }
+            MetadataSaveStrategy::Overlay => {
+                let meta_patch = MetadataOverlayPatch {
+                    title: patch.title.clone(),
+                    artist: patch.artist.clone(),
+                    album: patch.album.clone(),
+                    genre: patch.genre.clone(),
+                    track_no: patch.track_no,
+                    disc_no: patch.disc_no,
+                };
+                if !meta_patch.is_empty() {
+                    self.repository
+                        .apply_song_metadata_overlay(song_id, &meta_patch)
+                        .await?;
+                }
+                if let Some(ref raw_lyrics) = patch.lyrics
+                    && !raw_lyrics.trim().is_empty()
+                {
+                    let _ = save_song_assets(
+                        self,
+                        song_id,
+                        SaveSongAssetsInput {
+                            target: AssetSaveTarget::Overlay,
+                            lyrics_target: Some(AssetSaveTarget::Overlay),
+                            cover_target: None,
+                            allow_overlay_fallback: true,
+                            lyrics: Some(raw_lyrics.clone()),
+                            lyrics_format: None,
+                            cover_base64: None,
+                            cover_mime: None,
+                            cover_scope: Default::default(),
+                        },
+                    )
+                    .await?;
+                }
+                self.publish(LibraryEvent::SongUpdated { song_id });
+
+                let updated = self
+                    .repository
+                    .track_content(song_id)
+                    .await?
+                    .ok_or(MeloError::SongNotFound(song_id))?;
+                Ok(SongTagsUpdateResult {
+                    song_id,
+                    title: updated.title,
+                    artist: updated.artist,
+                    album: updated.album,
+                    genre: updated.genre,
+                    track_no: updated.track_no,
+                    disc_no: updated.disc_no,
+                    has_lyrics: updated
+                        .lyrics
+                        .as_deref()
+                        .is_some_and(|t| !t.trim().is_empty()),
+                    lyrics_source_kind: updated.lyrics_source_kind,
+                    storage_mode: MetadataSaveStrategy::Overlay.as_str().to_string(),
+                    used_overlay_fallback,
+                })
+            }
+        }
     }
 
     /// 将数据库歌曲详情记录转换为曲目内容快照。

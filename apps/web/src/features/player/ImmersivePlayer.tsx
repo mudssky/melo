@@ -69,7 +69,7 @@ interface ImmersivePlayerProps {
  * - `audioStatus`：当前纯 Rust 音频引擎状态
  * - `audioPopoverOpen`：音质与出声通道浮窗是否展开
  * - `onToggleAudioPopover`：切换音质与出声通道浮窗回调
- * - `onEditTags`：跳转到内嵌标签编辑器的回调
+ * - `onEditTags`：打开「编辑歌曲信息」抽屉的回调
  * - `onInspectSong`：查看单曲听歌足迹抽屉的回调
  *
  * # 返回值

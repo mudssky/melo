@@ -143,6 +143,7 @@ async fn readonly_overlay_stored_in_blob_store_can_writeback_after_unlock() {
             OverlayWritebackInput {
                 song_ids: None,
                 gc_orphans: true,
+                dry_run: false,
             },
         )
         .await
@@ -155,6 +156,129 @@ async fn readonly_overlay_stored_in_blob_store_can_writeback_after_unlock() {
     let embedded = LoftyMetadataReader.read(&song_path).unwrap();
     assert_eq!(embedded.lyrics.as_deref(), Some("[00:01.00]故事的小黄花"));
     assert!(embedded.embedded_artwork.is_some());
+    assert_eq!(
+        store
+            .list_active_overlays(&rw_library)
+            .await
+            .unwrap()
+            .total_songs,
+        0
+    );
+}
+
+#[tokio::test]
+async fn metadata_overlay_survives_rescan_supports_dry_run_and_atomic_writeback() {
+    let temp = tempdir().unwrap();
+    let music_dir = temp.path().join("music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+    let song_path = music_dir.join("夜曲.mp3");
+    std::fs::copy(fixture_mp3(), &song_path).unwrap();
+    let original_bytes = std::fs::read(&song_path).unwrap();
+
+    // 1. 只读曲库下即使请求 embedded 也会自动安全回落到本地覆盖层，零修改原文件且绝不改路径
+    let (mut settings, ro_library, store) = setup_env(&temp, true).await;
+    let song_id = ro_library
+        .ensure_song_id_for_path(&song_path)
+        .await
+        .unwrap();
+
+    let patch = EmbeddedTagPatch {
+        title: Some("夜曲（覆盖层新版）".to_string()),
+        artist: Some("周杰伦".to_string()),
+        album: Some("十一月的萧邦".to_string()),
+        genre: Some("Pop".to_string()),
+        ..Default::default()
+    };
+    let updated = ro_library
+        .update_song_tags_with_policy(
+            song_id,
+            &patch,
+            Some(crate::core::config::settings::MetadataSaveStrategy::Embedded),
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.storage_mode, "overlay");
+    assert!(updated.used_overlay_fallback);
+    assert_eq!(updated.title, "夜曲（覆盖层新版）");
+    assert_eq!(updated.artist.as_deref(), Some("周杰伦"));
+    assert_eq!(updated.album.as_deref(), Some("十一月的萧邦"));
+    assert_eq!(updated.genre.as_deref(), Some("Pop"));
+    assert!(song_path.is_file());
+    assert_eq!(std::fs::read(&song_path).unwrap(), original_bytes);
+
+    // 2. 重扫曲库后基础元数据覆盖层必须自动保留不丢失
+    ro_library
+        .ensure_song_id_for_path(&song_path)
+        .await
+        .unwrap();
+    let after_rescan = ro_library
+        .repository()
+        .track_content(song_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(after_rescan.title, "夜曲（覆盖层新版）");
+    assert_eq!(after_rescan.artist.as_deref(), Some("周杰伦"));
+    assert_eq!(after_rescan.album.as_deref(), Some("十一月的萧邦"));
+    assert_eq!(after_rescan.genre.as_deref(), Some("Pop"));
+    assert!(after_rescan.has_metadata_overlay);
+
+    // 3. 覆盖层清单准确展示基础元数据覆盖明细
+    let overlays = store.list_active_overlays(&ro_library).await.unwrap();
+    assert_eq!(overlays.total_songs, 1);
+    assert_eq!(overlays.read_only_count, 1);
+    assert!(overlays.items[0].has_metadata_overlay);
+    assert_eq!(
+        overlays.items[0]
+            .metadata_overlay
+            .as_ref()
+            .and_then(|m| m.title.as_deref()),
+        Some("夜曲（覆盖层新版）")
+    );
+
+    // 4. 解除只读后先 dry_run 预览（不改文件与数据库），再正式原子写回音频本体
+    settings.library.read_only = false;
+    let rw_library = LibraryService::with_lofty(settings.clone());
+
+    let preview = store
+        .writeback_overlays_into_audio(
+            &rw_library,
+            OverlayWritebackInput {
+                song_ids: Some(vec![song_id]),
+                gc_orphans: true,
+                dry_run: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(preview.dry_run);
+    assert_eq!(preview.written_songs, 1);
+    assert_eq!(preview.items[0].status, "would_write_back");
+    assert!(preview.items[0].wrote_metadata);
+    assert_eq!(std::fs::read(&song_path).unwrap(), original_bytes);
+
+    let wb = store
+        .writeback_overlays_into_audio(
+            &rw_library,
+            OverlayWritebackInput {
+                song_ids: Some(vec![song_id]),
+                gc_orphans: true,
+                dry_run: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!wb.dry_run);
+    assert_eq!(wb.written_songs, 1);
+    assert!(wb.items[0].wrote_metadata);
+
+    // 验证音频本体已真实写入并释放覆盖层
+    let embedded = LoftyMetadataReader.read(&song_path).unwrap();
+    assert_eq!(embedded.title, "夜曲（覆盖层新版）");
+    assert_eq!(embedded.artist.as_deref(), Some("周杰伦"));
+    assert_eq!(embedded.album.as_deref(), Some("十一月的萧邦"));
+    assert_eq!(embedded.genre.as_deref(), Some("Pop"));
     assert_eq!(
         store
             .list_active_overlays(&rw_library)

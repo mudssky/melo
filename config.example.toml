@@ -86,6 +86,12 @@ background_jobs = 4
 [library]
 # 全局只读保护开关：设为 true 时禁止任何音频文件内嵌标签/封面/歌词写回操作。
 read_only = false
+# 基础元数据（标题/艺人/专辑/流派）默认保存策略：overlay（默认，快速本地覆盖层不碰原文件） / embedded（直接原子写回音频本体，只读自动回落 overlay）。
+metadata_save_strategy = "overlay"
+# 封面默认保存策略：sidecar（默认，外置文件，只读自动回落 overlay） / embedded（原子写回音频本体） / follow（智能跟随当前来源）。
+cover_save_strategy = "sidecar"
+# 歌词默认保存策略：sidecar（默认，外置文件，只读自动回落 overlay） / embedded（原子写回音频本体） / follow（智能跟随当前来源）。
+lyrics_save_strategy = "sidecar"
 # daemon 启动后是否自动触发一次后台增量扫描（自托管推荐 true）。
 scan_on_startup = false
 # 后台定时增量扫描间隔（分钟）；0 表示禁用（自托管推荐 360，即每 6 小时）。

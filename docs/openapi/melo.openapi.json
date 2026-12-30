@@ -471,6 +471,68 @@
         }
       }
     },
+    "/api/library/edit-policy": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询当前生效的歌曲信息默认保存策略（基础元数据 / 封面 / 歌词）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryEditPolicy>>, ApiError>`：当前生效的三类保存策略",
+        "operationId": "library_get_edit_policy",
+        "responses": {
+          "200": {
+            "description": "歌曲信息默认保存策略",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryEditPolicy"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "持久化更新歌曲信息默认保存策略（基础元数据 / 封面 / 歌词；纯 SQLite 持久化，只读曲库可用）。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：待更新的保存策略补丁\n\n# 返回值\n- `Result<Json<ApiResponse<LibraryEditPolicy>>, ApiError>`：更新后的完整保存策略",
+        "operationId": "library_update_edit_policy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLibraryEditPolicyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的歌曲信息保存策略",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LibraryEditPolicy"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/library/folders": {
       "get": {
         "tags": [
@@ -1578,8 +1640,8 @@
         "tags": [
           "crate::api::library"
         ],
-        "summary": "原子写回歌曲音频文件本体的内嵌标签与 LRC 歌词，并同步更新曲库索引。",
-        "description": "# 参数\n- `state`：应用状态\n- `song_id`：目标歌曲 ID\n- `req`：内嵌标签补丁\n\n# 返回值\n- `Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError>`：回读验证后的最新标签摘要",
+        "summary": "按策略保存歌曲基础元数据（支持快速本地覆盖层 `overlay` 或原子写回音频本体 `embedded`，只读自动回落，绝不修改文件路径）。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：目标歌曲 ID\n- `req`：基础元数据补丁与可选单次策略覆盖\n\n# 返回值\n- `Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError>`：落盘模式与最新元数据摘要",
         "operationId": "update_song_tags",
         "parameters": [
           {
@@ -1605,7 +1667,7 @@
         },
         "responses": {
           "200": {
-            "description": "原子写回并回读校验后的最新标签摘要",
+            "description": "保存并校验后的最新元数据摘要",
             "content": {
               "application/json": {
                 "schema": {
@@ -1615,7 +1677,7 @@
             }
           },
           "403": {
-            "description": "曲库只读"
+            "description": "曲库只读且关闭了覆盖层回落"
           },
           "404": {
             "description": "歌曲或文件不存在"
@@ -6195,6 +6257,48 @@
           }
         }
       },
+      "ApiResponse_LibraryEditPolicy": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "当前生效的歌曲信息保存策略快照（SQLite 持久化配置优先，未设置项回落 `config.toml`）。",
+            "required": [
+              "metadata_save_strategy",
+              "cover_save_strategy",
+              "lyrics_save_strategy"
+            ],
+            "properties": {
+              "cover_save_strategy": {
+                "$ref": "#/components/schemas/AssetSaveStrategy",
+                "description": "封面默认保存策略。"
+              },
+              "lyrics_save_strategy": {
+                "$ref": "#/components/schemas/AssetSaveStrategy",
+                "description": "歌词默认保存策略。"
+              },
+              "metadata_save_strategy": {
+                "$ref": "#/components/schemas/MetadataSaveStrategy",
+                "description": "基础元数据（标题/艺人/专辑/流派）默认保存策略。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_LibraryFolderBrowseResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -6672,6 +6776,20 @@
               "lyrics_source_kind"
             ],
             "properties": {
+              "album": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "专辑名。"
+              },
+              "artist": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "艺术家名。"
+              },
               "audio_hash": {
                 "type": [
                   "string",
@@ -6688,6 +6806,15 @@
                 "description": "源音频码率（kbps）。",
                 "minimum": 0
               },
+              "disc_no": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "碟片号。",
+                "minimum": 0
+              },
               "duration_seconds": {
                 "type": [
                   "number",
@@ -6702,6 +6829,17 @@
                   "null"
                 ],
                 "description": "源音频容器/编码格式（如 `flac` / `mp3` / `m4a`）。"
+              },
+              "genre": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "流派。"
+              },
+              "has_metadata_overlay": {
+                "type": "boolean",
+                "description": "是否存在尚未写回音频本体的基础元数据本地覆盖层。"
               },
               "id": {
                 "type": "integer",
@@ -6723,6 +6861,10 @@
                 "type": "string",
                 "description": "歌词来源类型。"
               },
+              "metadata_source_kind": {
+                "type": "string",
+                "description": "基础元数据当前来源类型（`overlay` 或 `embedded`）。"
+              },
               "path": {
                 "type": "string",
                 "description": "文件路径。"
@@ -6740,6 +6882,10 @@
                 "description": "半星评分（`0..=10`，`0` 表示未评分）。",
                 "minimum": 0
               },
+              "read_only": {
+                "type": "boolean",
+                "description": "该歌曲所在曲库当前是否处于只读保护状态。"
+              },
               "sample_rate": {
                 "type": [
                   "integer",
@@ -6752,6 +6898,15 @@
               "title": {
                 "type": "string",
                 "description": "标题。"
+              },
+              "track_no": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "曲目号。",
+                "minimum": 0
               }
             }
           },
@@ -7215,6 +7370,10 @@
               "items"
             ],
             "properties": {
+              "dry_run": {
+                "type": "boolean",
+                "description": "本次是否为 `--dry-run` 预览模式。"
+              },
               "error_count": {
                 "type": "integer",
                 "description": "失败数。",
@@ -7246,7 +7405,7 @@
               },
               "written_songs": {
                 "type": "integer",
-                "description": "成功回写并释放覆盖层的曲目数。",
+                "description": "成功回写并释放覆盖层的曲目数（`dry_run` 时为计划可写回的曲目数）。",
                 "minimum": 0
               }
             }
@@ -7285,6 +7444,10 @@
               "items"
             ],
             "properties": {
+              "dry_run": {
+                "type": "boolean",
+                "description": "本次是否为 `--dry-run` 只读预览模式。"
+              },
               "embedded_cover_count": {
                 "type": "integer",
                 "description": "本次成功内嵌封面的曲目数。",
@@ -7316,7 +7479,7 @@
               },
               "packed_songs": {
                 "type": "integer",
-                "description": "成功内嵌写回的曲目数。",
+                "description": "成功内嵌写回的曲目数（`dry_run` 时为计划内嵌的曲目数）。",
                 "minimum": 0
               },
               "skipped_existing": {
@@ -8415,9 +8578,20 @@
                 ],
                 "description": "封面落盘路径（sidecar / overlay 时有值）。"
               },
+              "cover_storage_mode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "封面实际落盘位置：`embedded` / `sidecar` / `overlay`。"
+              },
               "cover_updated": {
                 "type": "boolean",
                 "description": "是否更新了封面。"
+              },
+              "cover_used_overlay_fallback": {
+                "type": "boolean",
+                "description": "封面是否触发了只读本地覆盖层回退。"
               },
               "lyrics_format": {
                 "type": [
@@ -8433,9 +8607,20 @@
                 ],
                 "description": "歌词落盘路径（sidecar / overlay 时有值）。"
               },
+              "lyrics_storage_mode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌词实际落盘位置：`embedded` / `sidecar` / `overlay`。"
+              },
               "lyrics_updated": {
                 "type": "boolean",
                 "description": "是否更新了歌词。"
+              },
+              "lyrics_used_overlay_fallback": {
+                "type": "boolean",
+                "description": "歌词是否触发了只读本地覆盖层回退。"
               },
               "song_id": {
                 "type": "integer",
@@ -8444,7 +8629,7 @@
               },
               "storage_mode": {
                 "type": "string",
-                "description": "实际落盘位置：`embedded` / `sidecar` / `overlay`。"
+                "description": "实际落盘位置汇总：`embedded` / `sidecar` / `overlay`（若封面与歌词落盘目标不同则为 `mixed`）。"
               },
               "used_overlay_fallback": {
                 "type": "boolean",
@@ -8778,7 +8963,7 @@
           },
           "data": {
             "type": "object",
-            "description": "只读曲库覆盖层列表响应。",
+            "description": "本地覆盖层列表响应。",
             "required": [
               "total_songs",
               "read_only_count",
@@ -9324,7 +9509,7 @@
           },
           "data": {
             "type": "object",
-            "description": "内嵌标签写回校验结果。",
+            "description": "歌曲基础元数据保存结果。",
             "required": [
               "song_id",
               "title",
@@ -9337,14 +9522,14 @@
                   "string",
                   "null"
                 ],
-                "description": "回读校验后的专辑。"
+                "description": "生效后的专辑。"
               },
               "artist": {
                 "type": [
                   "string",
                   "null"
                 ],
-                "description": "回读校验后的艺人。"
+                "description": "生效后的艺人。"
               },
               "disc_no": {
                 "type": [
@@ -9352,7 +9537,7 @@
                   "null"
                 ],
                 "format": "int32",
-                "description": "回读校验后的碟片号。",
+                "description": "生效后的碟片号。",
                 "minimum": 0
               },
               "genre": {
@@ -9360,11 +9545,11 @@
                   "string",
                   "null"
                 ],
-                "description": "回读校验后的流派。"
+                "description": "生效后的流派。"
               },
               "has_lyrics": {
                 "type": "boolean",
-                "description": "是否包含内嵌歌词。"
+                "description": "是否包含歌词。"
               },
               "lyrics_source_kind": {
                 "type": "string",
@@ -9375,9 +9560,13 @@
                 "format": "int64",
                 "description": "歌曲 ID。"
               },
+              "storage_mode": {
+                "type": "string",
+                "description": "本次基础元数据实际落盘模式：`overlay` 或 `embedded`。"
+              },
               "title": {
                 "type": "string",
-                "description": "回读校验后的标题。"
+                "description": "生效后的标题。"
               },
               "track_no": {
                 "type": [
@@ -9385,8 +9574,12 @@
                   "null"
                 ],
                 "format": "int32",
-                "description": "回读校验后的曲目号。",
+                "description": "生效后的曲目号。",
                 "minimum": 0
+              },
+              "used_overlay_fallback": {
+                "type": "boolean",
+                "description": "是否因只读曲库保护自动安全回落至本地覆盖层。"
               }
             }
           },
@@ -9941,13 +10134,23 @@
           }
         }
       },
+      "AssetSaveStrategy": {
+        "type": "string",
+        "description": "封面或歌词的独立默认保存策略。",
+        "enum": [
+          "sidecar",
+          "embedded",
+          "follow"
+        ]
+      },
       "AssetSaveTarget": {
         "type": "string",
-        "description": "封面与歌词保存目标存储位置。",
+        "description": "封面与歌词保存目标存储策略。",
         "enum": [
           "embedded",
           "sidecar",
-          "overlay"
+          "overlay",
+          "follow"
         ]
       },
       "AudioConfigUpdateRequest": {
@@ -11787,6 +11990,29 @@
           }
         }
       },
+      "LibraryEditPolicy": {
+        "type": "object",
+        "description": "当前生效的歌曲信息保存策略快照（SQLite 持久化配置优先，未设置项回落 `config.toml`）。",
+        "required": [
+          "metadata_save_strategy",
+          "cover_save_strategy",
+          "lyrics_save_strategy"
+        ],
+        "properties": {
+          "cover_save_strategy": {
+            "$ref": "#/components/schemas/AssetSaveStrategy",
+            "description": "封面默认保存策略。"
+          },
+          "lyrics_save_strategy": {
+            "$ref": "#/components/schemas/AssetSaveStrategy",
+            "description": "歌词默认保存策略。"
+          },
+          "metadata_save_strategy": {
+            "$ref": "#/components/schemas/MetadataSaveStrategy",
+            "description": "基础元数据（标题/艺人/专辑/流派）默认保存策略。"
+          }
+        }
+      },
       "LibraryFolderBrowseResponse": {
         "type": "object",
         "description": "`GET /api/library/folders` 响应载荷。",
@@ -12431,6 +12657,20 @@
           "lyrics_source_kind"
         ],
         "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑名。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺术家名。"
+          },
           "audio_hash": {
             "type": [
               "string",
@@ -12447,6 +12687,15 @@
             "description": "源音频码率（kbps）。",
             "minimum": 0
           },
+          "disc_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "碟片号。",
+            "minimum": 0
+          },
           "duration_seconds": {
             "type": [
               "number",
@@ -12461,6 +12710,17 @@
               "null"
             ],
             "description": "源音频容器/编码格式（如 `flac` / `mp3` / `m4a`）。"
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "流派。"
+          },
+          "has_metadata_overlay": {
+            "type": "boolean",
+            "description": "是否存在尚未写回音频本体的基础元数据本地覆盖层。"
           },
           "id": {
             "type": "integer",
@@ -12482,6 +12742,10 @@
             "type": "string",
             "description": "歌词来源类型。"
           },
+          "metadata_source_kind": {
+            "type": "string",
+            "description": "基础元数据当前来源类型（`overlay` 或 `embedded`）。"
+          },
           "path": {
             "type": "string",
             "description": "文件路径。"
@@ -12499,6 +12763,10 @@
             "description": "半星评分（`0..=10`，`0` 表示未评分）。",
             "minimum": 0
           },
+          "read_only": {
+            "type": "boolean",
+            "description": "该歌曲所在曲库当前是否处于只读保护状态。"
+          },
           "sample_rate": {
             "type": [
               "integer",
@@ -12511,6 +12779,15 @@
           "title": {
             "type": "string",
             "description": "标题。"
+          },
+          "track_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "曲目号。",
+            "minimum": 0
           }
         }
       },
@@ -12803,6 +13080,66 @@
           }
         }
       },
+      "MetadataOverlayPatch": {
+        "type": "object",
+        "description": "单曲基础元数据本地覆盖层字段补丁（仅包含用户在 SQLite 覆盖层中覆写过的字段）。",
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "覆写的专辑名。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "覆写的艺人名。"
+          },
+          "disc_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "覆写的碟片号。",
+            "minimum": 0
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "覆写的流派。"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "覆写的歌曲标题。"
+          },
+          "track_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "覆写的曲目号。",
+            "minimum": 0
+          }
+        }
+      },
+      "MetadataSaveStrategy": {
+        "type": "string",
+        "description": "基础元数据（标题/艺人/专辑/流派等）默认保存策略。",
+        "enum": [
+          "overlay",
+          "embedded"
+        ]
+      },
       "MetadataScrapeResponse": {
         "type": "object",
         "description": "扩展点 3：元数据/封面刮削响应。",
@@ -12937,6 +13274,10 @@
         "type": "object",
         "description": "批量将本地覆盖层回写进音频本体的请求入参。",
         "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "description": "仅预览待写回清单，不修改任何音频文件或数据库（默认 `false`）。"
+          },
           "gc_orphans": {
             "type": "boolean",
             "description": "回写并释放覆盖层后，是否顺手清理因此产生的孤儿 Blob（默认 `true`）。"
@@ -12979,7 +13320,7 @@
           },
           "status": {
             "type": "string",
-            "description": "状态：`written_back` / `skipped_read_only` / `error`。"
+            "description": "状态：`written_back` / `would_write_back` / `skipped_read_only` / `error`。"
           },
           "title": {
             "type": "string",
@@ -12987,11 +13328,15 @@
           },
           "wrote_artwork": {
             "type": "boolean",
-            "description": "是否回写了封面。"
+            "description": "是否回写了（或计划回写）封面。"
           },
           "wrote_lyrics": {
             "type": "boolean",
-            "description": "是否回写了歌词。"
+            "description": "是否回写了（或计划回写）歌词。"
+          },
+          "wrote_metadata": {
+            "type": "boolean",
+            "description": "是否回写了（或计划回写）基础元数据。"
           }
         }
       },
@@ -13007,6 +13352,10 @@
           "items"
         ],
         "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "description": "本次是否为 `--dry-run` 预览模式。"
+          },
           "error_count": {
             "type": "integer",
             "description": "失败数。",
@@ -13038,7 +13387,7 @@
           },
           "written_songs": {
             "type": "integer",
-            "description": "成功回写并释放覆盖层的曲目数。",
+            "description": "成功回写并释放覆盖层的曲目数（`dry_run` 时为计划可写回的曲目数）。",
             "minimum": 0
           }
         }
@@ -13057,11 +13406,11 @@
         "properties": {
           "embedded_cover": {
             "type": "boolean",
-            "description": "本次是否内嵌了封面。"
+            "description": "本次是否内嵌了（或计划内嵌）封面。"
           },
           "embedded_lyrics": {
             "type": "boolean",
-            "description": "本次是否内嵌了歌词。"
+            "description": "本次是否内嵌了（或计划内嵌）歌词。"
           },
           "message": {
             "type": [
@@ -13077,7 +13426,7 @@
           },
           "status": {
             "type": "string",
-            "description": "执行状态：`packed` / `skipped_read_only` / `skipped_existing` / `error`。"
+            "description": "执行状态：`packed` / `would_pack` / `skipped_read_only` / `skipped_existing` / `error`。"
           },
           "title": {
             "type": "string",
@@ -13088,7 +13437,7 @@
             "items": {
               "type": "string"
             },
-            "description": "本次移入回收站的旁置文件路径列表。"
+            "description": "本次移入（或计划移入）回收站的旁置文件路径列表。"
           }
         }
       },
@@ -13099,6 +13448,10 @@
           "after_pack": {
             "$ref": "#/components/schemas/SidecarAfterPackAction",
             "description": "打包成功后的原旁置文件处理策略（`keep` 或 `trash`）。"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "仅演练预览待内嵌计划，不修改任何音频文件、旁置文件或数据库（默认 `false`）。"
           },
           "overwrite_embedded": {
             "type": "boolean",
@@ -13148,6 +13501,10 @@
           "items"
         ],
         "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "description": "本次是否为 `--dry-run` 只读预览模式。"
+          },
           "embedded_cover_count": {
             "type": "integer",
             "description": "本次成功内嵌封面的曲目数。",
@@ -13179,7 +13536,7 @@
           },
           "packed_songs": {
             "type": "integer",
-            "description": "成功内嵌写回的曲目数。",
+            "description": "成功内嵌写回的曲目数（`dry_run` 时为计划内嵌的曲目数）。",
             "minimum": 0
           },
           "skipped_existing": {
@@ -15470,11 +15827,11 @@
       },
       "SaveSongAssetsInput": {
         "type": "object",
-        "description": "保存单曲歌词/封面的领域入参。",
+        "description": "保存单曲歌词/封面的领域入参（支持封面与歌词各自独立指定保存策略）。",
         "properties": {
           "allow_overlay_fallback": {
             "type": "boolean",
-            "description": "当 `target == sidecar` 且曲库根目录为只读时，是否自动回退到本地覆盖层（默认 `true`）。"
+            "description": "当目标为 `sidecar` 或 `follow` 且曲库根目录为只读时，是否自动回退到本地覆盖层（默认 `true`）。"
           },
           "cover_base64": {
             "type": [
@@ -15494,6 +15851,17 @@
             "$ref": "#/components/schemas/SaveCoverScope",
             "description": "保存为旁置封面时的范围：`track`（单曲同名）或 `directory`（目录 `cover.*`）。"
           },
+          "cover_target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetSaveTarget",
+                "description": "可选单独指定封面保存策略：`sidecar` / `embedded` / `overlay` / `follow`（优先于 `target`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lyrics": {
             "type": [
               "string",
@@ -15508,9 +15876,20 @@
             ],
             "description": "可选歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`；留空按正文自动识别）。"
           },
+          "lyrics_target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetSaveTarget",
+                "description": "可选单独指定歌词保存策略：`sidecar` / `embedded` / `overlay` / `follow`（优先于 `target`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "target": {
             "$ref": "#/components/schemas/AssetSaveTarget",
-            "description": "目标存储模式：`embedded` / `sidecar` / `overlay`。"
+            "description": "通用目标存储模式：`embedded` / `sidecar` / `overlay` / `follow`（当 `lyrics_target` 或 `cover_target` 未单独指定时生效）。"
           }
         }
       },
@@ -15532,9 +15911,20 @@
             ],
             "description": "封面落盘路径（sidecar / overlay 时有值）。"
           },
+          "cover_storage_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面实际落盘位置：`embedded` / `sidecar` / `overlay`。"
+          },
           "cover_updated": {
             "type": "boolean",
             "description": "是否更新了封面。"
+          },
+          "cover_used_overlay_fallback": {
+            "type": "boolean",
+            "description": "封面是否触发了只读本地覆盖层回退。"
           },
           "lyrics_format": {
             "type": [
@@ -15550,9 +15940,20 @@
             ],
             "description": "歌词落盘路径（sidecar / overlay 时有值）。"
           },
+          "lyrics_storage_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词实际落盘位置：`embedded` / `sidecar` / `overlay`。"
+          },
           "lyrics_updated": {
             "type": "boolean",
             "description": "是否更新了歌词。"
+          },
+          "lyrics_used_overlay_fallback": {
+            "type": "boolean",
+            "description": "歌词是否触发了只读本地覆盖层回退。"
           },
           "song_id": {
             "type": "integer",
@@ -15561,7 +15962,7 @@
           },
           "storage_mode": {
             "type": "string",
-            "description": "实际落盘位置：`embedded` / `sidecar` / `overlay`。"
+            "description": "实际落盘位置汇总：`embedded` / `sidecar` / `overlay`（若封面与歌词落盘目标不同则为 `mixed`）。"
           },
           "used_overlay_fallback": {
             "type": "boolean",
@@ -15996,7 +16397,7 @@
       },
       "SongOverlayItem": {
         "type": "object",
-        "description": "一首存在本地覆盖层（封面和/或歌词）的曲目摘要。",
+        "description": "一首存在本地覆盖层（基础元数据、封面和/或歌词）的曲目摘要。",
         "required": [
           "song_id",
           "title",
@@ -16033,6 +16434,10 @@
             "type": "boolean",
             "description": "是否存在覆盖层歌词。"
           },
+          "has_metadata_overlay": {
+            "type": "boolean",
+            "description": "是否存在基础元数据本地覆盖层（标题/艺人/专辑/流派/曲目号/碟片号）。"
+          },
           "lyrics_blob_sha256": {
             "type": [
               "string",
@@ -16046,6 +16451,17 @@
               "null"
             ],
             "description": "覆盖层歌词格式（如 `lrc` / `ttml`）。"
+          },
+          "metadata_overlay": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetadataOverlayPatch",
+                "description": "基础元数据覆盖层字段明细（供待同步预览展示）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "read_only": {
             "type": "boolean",
@@ -16068,7 +16484,7 @@
       },
       "SongOverlayListResponse": {
         "type": "object",
-        "description": "只读曲库覆盖层列表响应。",
+        "description": "本地覆盖层列表响应。",
         "required": [
           "total_songs",
           "read_only_count",
@@ -16723,6 +17139,45 @@
           }
         }
       },
+      "UpdateLibraryEditPolicyInput": {
+        "type": "object",
+        "description": "更新歌曲信息默认保存策略的部分补丁入参（仅更新提供的字段）。",
+        "properties": {
+          "cover_save_strategy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetSaveStrategy",
+                "description": "可选更新封面默认保存策略（`sidecar` / `embedded` / `follow`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lyrics_save_strategy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetSaveStrategy",
+                "description": "可选更新歌词默认保存策略（`sidecar` / `embedded` / `follow`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metadata_save_strategy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetadataSaveStrategy",
+                "description": "可选更新基础元数据默认保存策略（`overlay` / `embedded`）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "UpdateLibraryRootRequest": {
         "type": "object",
         "description": "更新曲库根目录请求体。",
@@ -16781,7 +17236,7 @@
       },
       "UpdateSongTagsRequest": {
         "type": "object",
-        "description": "内嵌标签编辑请求（仅提供需要更新的字段；遵循 `library.read_only` 保护）。",
+        "description": "歌曲基础元数据编辑请求（支持本地覆盖层 `overlay` 或原子写回音频本体 `embedded`，绝不修改磁盘路径）。",
         "properties": {
           "album": {
             "type": [
@@ -16789,6 +17244,13 @@
               "null"
             ],
             "description": "专辑名。"
+          },
+          "allow_overlay_fallback": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "当策略为 `embedded` 且曲库只读时是否自动安全回落至本地覆盖层（默认 `true`）。"
           },
           "artist": {
             "type": [
@@ -16820,6 +17282,17 @@
             ],
             "description": "歌词文本（支持带 `[mm:ss.xx]` 时间轴的 LRC 或纯文本）。"
           },
+          "strategy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetadataSaveStrategy",
+                "description": "可选单次保存策略覆盖：`overlay`（快速本地覆盖层）或 `embedded`（原子写回音频本体）；缺省读取持久化策略。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "type": [
               "string",
@@ -16840,7 +17313,7 @@
       },
       "UpdateSongTagsResponse": {
         "type": "object",
-        "description": "内嵌标签写回校验结果。",
+        "description": "歌曲基础元数据保存结果。",
         "required": [
           "song_id",
           "title",
@@ -16853,14 +17326,14 @@
               "string",
               "null"
             ],
-            "description": "回读校验后的专辑。"
+            "description": "生效后的专辑。"
           },
           "artist": {
             "type": [
               "string",
               "null"
             ],
-            "description": "回读校验后的艺人。"
+            "description": "生效后的艺人。"
           },
           "disc_no": {
             "type": [
@@ -16868,7 +17341,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "回读校验后的碟片号。",
+            "description": "生效后的碟片号。",
             "minimum": 0
           },
           "genre": {
@@ -16876,11 +17349,11 @@
               "string",
               "null"
             ],
-            "description": "回读校验后的流派。"
+            "description": "生效后的流派。"
           },
           "has_lyrics": {
             "type": "boolean",
-            "description": "是否包含内嵌歌词。"
+            "description": "是否包含歌词。"
           },
           "lyrics_source_kind": {
             "type": "string",
@@ -16891,9 +17364,13 @@
             "format": "int64",
             "description": "歌曲 ID。"
           },
+          "storage_mode": {
+            "type": "string",
+            "description": "本次基础元数据实际落盘模式：`overlay` 或 `embedded`。"
+          },
           "title": {
             "type": "string",
-            "description": "回读校验后的标题。"
+            "description": "生效后的标题。"
           },
           "track_no": {
             "type": [
@@ -16901,8 +17378,12 @@
               "null"
             ],
             "format": "int32",
-            "description": "回读校验后的曲目号。",
+            "description": "生效后的曲目号。",
             "minimum": 0
+          },
+          "used_overlay_fallback": {
+            "type": "boolean",
+            "description": "是否因只读曲库保护自动安全回落至本地覆盖层。"
           }
         }
       },

@@ -120,6 +120,24 @@ about = "按 id 显示单曲详情"
 [cli.library.stats]
 about = "打印媒体库统计"
 
+[cli.library.sidecars]
+about = "检测并批量原子内嵌外置封面与歌词（Sidecar）"
+
+[cli.library.sidecars.scan]
+about = "扫描包含外置封面或歌词的待内嵌曲目"
+
+[cli.library.sidecars.pack]
+about = "将外置封面与歌词批量原子内嵌进音频文件"
+
+[cli.library.overlays]
+about = "查看并按需原子写回 SQLite 本地覆盖层"
+
+[cli.library.overlays.list]
+about = "列出所有待同步的本地覆盖层（基础元数据/封面/歌词）"
+
+[cli.library.overlays.writeback]
+about = "将本地覆盖层原子写回音频文件本体"
+
 [cli.library.organize]
 about = "预览或执行库整理规则"
 

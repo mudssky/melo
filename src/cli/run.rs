@@ -392,13 +392,25 @@ async fn run_clap(
                 LibraryCommand::List { .. }
                 | LibraryCommand::Search { .. }
                 | LibraryCommand::Show { .. }
-                | LibraryCommand::Stats => match observe_read_only_daemon().await? {
+                | LibraryCommand::Stats
+                | LibraryCommand::Sidecars {
+                    command: crate::cli::args::LibrarySidecarsCommand::Scan { .. },
+                }
+                | LibraryCommand::Overlays {
+                    command: crate::cli::args::LibraryOverlaysCommand::List,
+                } => match observe_read_only_daemon().await? {
                     ObservedDaemon::Running { client, .. } => client,
                     ObservedDaemon::Unavailable { reason, hint } => {
                         return Err(print_unavailable_and_error(&reason, &hint));
                     }
                 },
-                LibraryCommand::Scan { .. } => daemon_client_with_autostart(logging).await?,
+                LibraryCommand::Scan { .. }
+                | LibraryCommand::Sidecars {
+                    command: crate::cli::args::LibrarySidecarsCommand::Pack { .. },
+                }
+                | LibraryCommand::Overlays {
+                    command: crate::cli::args::LibraryOverlaysCommand::Writeback { .. },
+                } => daemon_client_with_autostart(logging).await?,
             };
             crate::cli::library::run_library_command(command, &client).await?;
         }

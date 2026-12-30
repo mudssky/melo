@@ -346,6 +346,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/edit-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询当前生效的歌曲信息默认保存策略（基础元数据 / 封面 / 歌词）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<LibraryEditPolicy>>, ApiError>`：当前生效的三类保存策略
+         */
+        get: operations["library_get_edit_policy"];
+        /**
+         * 持久化更新歌曲信息默认保存策略（基础元数据 / 封面 / 歌词；纯 SQLite 持久化，只读曲库可用）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：待更新的保存策略补丁
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<LibraryEditPolicy>>, ApiError>`：更新后的完整保存策略
+         */
+        put: operations["library_update_edit_policy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/folders": {
         parameters: {
             query?: never;
@@ -862,14 +895,14 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * 原子写回歌曲音频文件本体的内嵌标签与 LRC 歌词，并同步更新曲库索引。
+         * 按策略保存歌曲基础元数据（支持快速本地覆盖层 `overlay` 或原子写回音频本体 `embedded`，只读自动回落，绝不修改文件路径）。
          * @description # 参数
          *     - `state`：应用状态
          *     - `song_id`：目标歌曲 ID
-         *     - `req`：内嵌标签补丁
+         *     - `req`：基础元数据补丁与可选单次策略覆盖
          *
          *     # 返回值
-         *     - `Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError>`：回读验证后的最新标签摘要
+         *     - `Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError>`：落盘模式与最新元数据摘要
          */
         patch: operations["update_song_tags"];
         trace?: never;
@@ -3796,6 +3829,33 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_LibraryEditPolicy: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 当前生效的歌曲信息保存策略快照（SQLite 持久化配置优先，未设置项回落 `config.toml`）。 */
+            data?: {
+                /** @description 封面默认保存策略。 */
+                cover_save_strategy: components["schemas"]["AssetSaveStrategy"];
+                /** @description 歌词默认保存策略。 */
+                lyrics_save_strategy: components["schemas"]["AssetSaveStrategy"];
+                /** @description 基础元数据（标题/艺人/专辑/流派）默认保存策略。 */
+                metadata_save_strategy: components["schemas"]["MetadataSaveStrategy"];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_LibraryFolderBrowseResponse: {
             /**
              * Format: int32
@@ -4060,6 +4120,10 @@ export interface components {
             code: number;
             /** @description 歌曲详情。 */
             data?: {
+                /** @description 专辑名。 */
+                album?: string | null;
+                /** @description 艺术家名。 */
+                artist?: string | null;
                 /** @description 音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。 */
                 audio_hash?: string | null;
                 /**
@@ -4068,12 +4132,21 @@ export interface components {
                  */
                 bitrate?: number | null;
                 /**
+                 * Format: int32
+                 * @description 碟片号。
+                 */
+                disc_no?: number | null;
+                /**
                  * Format: double
                  * @description 时长（秒）。
                  */
                 duration_seconds?: number | null;
                 /** @description 源音频容器/编码格式（如 `flac` / `mp3` / `m4a`）。 */
                 format?: string | null;
+                /** @description 流派。 */
+                genre?: string | null;
+                /** @description 是否存在尚未写回音频本体的基础元数据本地覆盖层。 */
+                has_metadata_overlay?: boolean;
                 /**
                  * Format: int64
                  * @description 歌曲 ID。
@@ -4085,6 +4158,8 @@ export interface components {
                 lyrics?: string | null;
                 /** @description 歌词来源类型。 */
                 lyrics_source_kind: string;
+                /** @description 基础元数据当前来源类型（`overlay` 或 `embedded`）。 */
+                metadata_source_kind?: string;
                 /** @description 文件路径。 */
                 path: string;
                 /** @description 最近评分更新时间（RFC3339）。 */
@@ -4094,6 +4169,8 @@ export interface components {
                  * @description 半星评分（`0..=10`，`0` 表示未评分）。
                  */
                 rating?: number;
+                /** @description 该歌曲所在曲库当前是否处于只读保护状态。 */
+                read_only?: boolean;
                 /**
                  * Format: int32
                  * @description 源音频采样率（Hz）。
@@ -4101,6 +4178,11 @@ export interface components {
                 sample_rate?: number | null;
                 /** @description 标题。 */
                 title: string;
+                /**
+                 * Format: int32
+                 * @description 曲目号。
+                 */
+                track_no?: number | null;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -4395,6 +4477,8 @@ export interface components {
             code: number;
             /** @description 批量回写本地覆盖层的汇总响应。 */
             data?: {
+                /** @description 本次是否为 `--dry-run` 预览模式。 */
+                dry_run?: boolean;
                 /** @description 失败数。 */
                 error_count: number;
                 /**
@@ -4411,7 +4495,7 @@ export interface components {
                 items: components["schemas"]["OverlayWritebackItemResult"][];
                 /** @description 因只读保护跳过的曲目数。 */
                 skipped_read_only: number;
-                /** @description 成功回写并释放覆盖层的曲目数。 */
+                /** @description 成功回写并释放覆盖层的曲目数（`dry_run` 时为计划可写回的曲目数）。 */
                 written_songs: number;
             };
             /** @description 对调用方稳定的文本消息。 */
@@ -4434,6 +4518,8 @@ export interface components {
             code: number;
             /** @description 一键打包旁置 Sidecar 的汇总结果。 */
             data?: {
+                /** @description 本次是否为 `--dry-run` 只读预览模式。 */
+                dry_run?: boolean;
                 /** @description 本次成功内嵌封面的曲目数。 */
                 embedded_cover_count: number;
                 /** @description 本次成功内嵌歌词的曲目数。 */
@@ -4444,7 +4530,7 @@ export interface components {
                 items: components["schemas"]["PackSidecarItemResult"][];
                 /** @description 保留未移入回收站的共享目录封面路径（同目录仍有其他曲目依赖）。 */
                 kept_shared_covers: string[];
-                /** @description 成功内嵌写回的曲目数。 */
+                /** @description 成功内嵌写回的曲目数（`dry_run` 时为计划内嵌的曲目数）。 */
                 packed_songs: number;
                 /** @description 因音频本体已有内嵌内容且未开启覆盖而跳过的曲目数。 */
                 skipped_existing: number;
@@ -5037,20 +5123,28 @@ export interface components {
             data?: {
                 /** @description 封面落盘路径（sidecar / overlay 时有值）。 */
                 cover_path?: string | null;
+                /** @description 封面实际落盘位置：`embedded` / `sidecar` / `overlay`。 */
+                cover_storage_mode?: string | null;
                 /** @description 是否更新了封面。 */
                 cover_updated: boolean;
+                /** @description 封面是否触发了只读本地覆盖层回退。 */
+                cover_used_overlay_fallback?: boolean;
                 /** @description 歌词规范格式。 */
                 lyrics_format?: string | null;
                 /** @description 歌词落盘路径（sidecar / overlay 时有值）。 */
                 lyrics_path?: string | null;
+                /** @description 歌词实际落盘位置：`embedded` / `sidecar` / `overlay`。 */
+                lyrics_storage_mode?: string | null;
                 /** @description 是否更新了歌词。 */
                 lyrics_updated: boolean;
+                /** @description 歌词是否触发了只读本地覆盖层回退。 */
+                lyrics_used_overlay_fallback?: boolean;
                 /**
                  * Format: int64
                  * @description 歌曲 ID。
                  */
                 song_id: number;
-                /** @description 实际落盘位置：`embedded` / `sidecar` / `overlay`。 */
+                /** @description 实际落盘位置汇总：`embedded` / `sidecar` / `overlay`（若封面与歌词落盘目标不同则为 `mixed`）。 */
                 storage_mode: string;
                 /** @description 是否触发了只读曲库到本地覆盖层的自动回退。 */
                 used_overlay_fallback: boolean;
@@ -5222,7 +5316,7 @@ export interface components {
              * @description 业务错误码，`0` 表示成功。
              */
             code: number;
-            /** @description 只读曲库覆盖层列表响应。 */
+            /** @description 本地覆盖层列表响应。 */
             data?: {
                 /** @description 逐曲目覆盖层明细。 */
                 items: components["schemas"]["SongOverlayItem"][];
@@ -5550,20 +5644,20 @@ export interface components {
              * @description 业务错误码，`0` 表示成功。
              */
             code: number;
-            /** @description 内嵌标签写回校验结果。 */
+            /** @description 歌曲基础元数据保存结果。 */
             data?: {
-                /** @description 回读校验后的专辑。 */
+                /** @description 生效后的专辑。 */
                 album?: string | null;
-                /** @description 回读校验后的艺人。 */
+                /** @description 生效后的艺人。 */
                 artist?: string | null;
                 /**
                  * Format: int32
-                 * @description 回读校验后的碟片号。
+                 * @description 生效后的碟片号。
                  */
                 disc_no?: number | null;
-                /** @description 回读校验后的流派。 */
+                /** @description 生效后的流派。 */
                 genre?: string | null;
-                /** @description 是否包含内嵌歌词。 */
+                /** @description 是否包含歌词。 */
                 has_lyrics: boolean;
                 /** @description 歌词来源标识。 */
                 lyrics_source_kind: string;
@@ -5572,13 +5666,17 @@ export interface components {
                  * @description 歌曲 ID。
                  */
                 song_id: number;
-                /** @description 回读校验后的标题。 */
+                /** @description 本次基础元数据实际落盘模式：`overlay` 或 `embedded`。 */
+                storage_mode?: string;
+                /** @description 生效后的标题。 */
                 title: string;
                 /**
                  * Format: int32
-                 * @description 回读校验后的曲目号。
+                 * @description 生效后的曲目号。
                  */
                 track_no?: number | null;
+                /** @description 是否因只读曲库保护自动安全回落至本地覆盖层。 */
+                used_overlay_fallback?: boolean;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -5892,10 +5990,15 @@ export interface components {
             terminal_summary: string;
         };
         /**
-         * @description 封面与歌词保存目标存储位置。
+         * @description 封面或歌词的独立默认保存策略。
          * @enum {string}
          */
-        AssetSaveTarget: "embedded" | "sidecar" | "overlay";
+        AssetSaveStrategy: "sidecar" | "embedded" | "follow";
+        /**
+         * @description 封面与歌词保存目标存储策略。
+         * @enum {string}
+         */
+        AssetSaveTarget: "embedded" | "sidecar" | "overlay" | "follow";
         /** @description 运行时切换音频引擎输出配置请求（独占/Bit-Perfect 与声卡选择）。 */
         AudioConfigUpdateRequest: {
             /** @description 可选：是否启用独占 / Bit-Perfect 输出模式。 */
@@ -6700,6 +6803,15 @@ export interface components {
             /** @description 封面路径（sidecar 时有值）。 */
             source_path?: string | null;
         };
+        /** @description 当前生效的歌曲信息保存策略快照（SQLite 持久化配置优先，未设置项回落 `config.toml`）。 */
+        LibraryEditPolicy: {
+            /** @description 封面默认保存策略。 */
+            cover_save_strategy: components["schemas"]["AssetSaveStrategy"];
+            /** @description 歌词默认保存策略。 */
+            lyrics_save_strategy: components["schemas"]["AssetSaveStrategy"];
+            /** @description 基础元数据（标题/艺人/专辑/流派）默认保存策略。 */
+            metadata_save_strategy: components["schemas"]["MetadataSaveStrategy"];
+        };
         /** @description `GET /api/library/folders` 响应载荷。 */
         LibraryFolderBrowseResponse: {
             /** @description 当前浏览的相对目录（空字符串表示根目录顶层）。 */
@@ -6958,6 +7070,10 @@ export interface components {
         };
         /** @description 歌曲详情。 */
         LibrarySongDetail: {
+            /** @description 专辑名。 */
+            album?: string | null;
+            /** @description 艺术家名。 */
+            artist?: string | null;
             /** @description 音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。 */
             audio_hash?: string | null;
             /**
@@ -6966,12 +7082,21 @@ export interface components {
              */
             bitrate?: number | null;
             /**
+             * Format: int32
+             * @description 碟片号。
+             */
+            disc_no?: number | null;
+            /**
              * Format: double
              * @description 时长（秒）。
              */
             duration_seconds?: number | null;
             /** @description 源音频容器/编码格式（如 `flac` / `mp3` / `m4a`）。 */
             format?: string | null;
+            /** @description 流派。 */
+            genre?: string | null;
+            /** @description 是否存在尚未写回音频本体的基础元数据本地覆盖层。 */
+            has_metadata_overlay?: boolean;
             /**
              * Format: int64
              * @description 歌曲 ID。
@@ -6983,6 +7108,8 @@ export interface components {
             lyrics?: string | null;
             /** @description 歌词来源类型。 */
             lyrics_source_kind: string;
+            /** @description 基础元数据当前来源类型（`overlay` 或 `embedded`）。 */
+            metadata_source_kind?: string;
             /** @description 文件路径。 */
             path: string;
             /** @description 最近评分更新时间（RFC3339）。 */
@@ -6992,6 +7119,8 @@ export interface components {
              * @description 半星评分（`0..=10`，`0` 表示未评分）。
              */
             rating?: number;
+            /** @description 该歌曲所在曲库当前是否处于只读保护状态。 */
+            read_only?: boolean;
             /**
              * Format: int32
              * @description 源音频采样率（Hz）。
@@ -6999,6 +7128,11 @@ export interface components {
             sample_rate?: number | null;
             /** @description 标题。 */
             title: string;
+            /**
+             * Format: int32
+             * @description 曲目号。
+             */
+            track_no?: number | null;
         };
         /** @description 分页歌曲列表。 */
         LibrarySongPage: {
@@ -7146,6 +7280,32 @@ export interface components {
             /** @description 当前是否已通过鉴权（个人模式恒为 true）。 */
             authenticated: boolean;
         };
+        /** @description 单曲基础元数据本地覆盖层字段补丁（仅包含用户在 SQLite 覆盖层中覆写过的字段）。 */
+        MetadataOverlayPatch: {
+            /** @description 覆写的专辑名。 */
+            album?: string | null;
+            /** @description 覆写的艺人名。 */
+            artist?: string | null;
+            /**
+             * Format: int32
+             * @description 覆写的碟片号。
+             */
+            disc_no?: number | null;
+            /** @description 覆写的流派。 */
+            genre?: string | null;
+            /** @description 覆写的歌曲标题。 */
+            title?: string | null;
+            /**
+             * Format: int32
+             * @description 覆写的曲目号。
+             */
+            track_no?: number | null;
+        };
+        /**
+         * @description 基础元数据（标题/艺人/专辑/流派等）默认保存策略。
+         * @enum {string}
+         */
+        MetadataSaveStrategy: "overlay" | "embedded";
         /** @description 扩展点 3：元数据/封面刮削响应。 */
         MetadataScrapeResponse: {
             /** @description 刮削候选列表。 */
@@ -7203,6 +7363,8 @@ export interface components {
         };
         /** @description 批量将本地覆盖层回写进音频本体的请求入参。 */
         OverlayWritebackInput: {
+            /** @description 仅预览待写回清单，不修改任何音频文件或数据库（默认 `false`）。 */
+            dry_run?: boolean;
             /** @description 回写并释放覆盖层后，是否顺手清理因此产生的孤儿 Blob（默认 `true`）。 */
             gc_orphans?: boolean;
             /** @description 指定回写的歌曲 ID 列表；留空时处理全部可写曲目的覆盖层。 */
@@ -7217,17 +7379,21 @@ export interface components {
              * @description 歌曲 ID。
              */
             song_id: number;
-            /** @description 状态：`written_back` / `skipped_read_only` / `error`。 */
+            /** @description 状态：`written_back` / `would_write_back` / `skipped_read_only` / `error`。 */
             status: string;
             /** @description 歌曲标题。 */
             title: string;
-            /** @description 是否回写了封面。 */
+            /** @description 是否回写了（或计划回写）封面。 */
             wrote_artwork: boolean;
-            /** @description 是否回写了歌词。 */
+            /** @description 是否回写了（或计划回写）歌词。 */
             wrote_lyrics: boolean;
+            /** @description 是否回写了（或计划回写）基础元数据。 */
+            wrote_metadata?: boolean;
         };
         /** @description 批量回写本地覆盖层的汇总响应。 */
         OverlayWritebackResult: {
+            /** @description 本次是否为 `--dry-run` 预览模式。 */
+            dry_run?: boolean;
             /** @description 失败数。 */
             error_count: number;
             /**
@@ -7244,14 +7410,14 @@ export interface components {
             items: components["schemas"]["OverlayWritebackItemResult"][];
             /** @description 因只读保护跳过的曲目数。 */
             skipped_read_only: number;
-            /** @description 成功回写并释放覆盖层的曲目数。 */
+            /** @description 成功回写并释放覆盖层的曲目数（`dry_run` 时为计划可写回的曲目数）。 */
             written_songs: number;
         };
         /** @description 单首歌曲的打包执行明细。 */
         PackSidecarItemResult: {
-            /** @description 本次是否内嵌了封面。 */
+            /** @description 本次是否内嵌了（或计划内嵌）封面。 */
             embedded_cover: boolean;
-            /** @description 本次是否内嵌了歌词。 */
+            /** @description 本次是否内嵌了（或计划内嵌）歌词。 */
             embedded_lyrics: boolean;
             /** @description 附加说明或错误信息。 */
             message?: string | null;
@@ -7260,17 +7426,19 @@ export interface components {
              * @description 歌曲 ID。
              */
             song_id: number;
-            /** @description 执行状态：`packed` / `skipped_read_only` / `skipped_existing` / `error`。 */
+            /** @description 执行状态：`packed` / `would_pack` / `skipped_read_only` / `skipped_existing` / `error`。 */
             status: string;
             /** @description 歌曲标题。 */
             title: string;
-            /** @description 本次移入回收站的旁置文件路径列表。 */
+            /** @description 本次移入（或计划移入）回收站的旁置文件路径列表。 */
             trashed_paths: string[];
         };
         /** @description 一键将旁置 Sidecar 打包内嵌进音频本体的请求入参。 */
         PackSidecarsInput: {
             /** @description 打包成功后的原旁置文件处理策略（`keep` 或 `trash`）。 */
             after_pack?: components["schemas"]["SidecarAfterPackAction"];
+            /** @description 仅演练预览待内嵌计划，不修改任何音频文件、旁置文件或数据库（默认 `false`）。 */
+            dry_run?: boolean;
             /** @description 若音频本体已存在内嵌歌词/封面，是否允许覆盖（默认 `false`，跳过已有字段）。 */
             overwrite_embedded?: boolean;
             /** @description 是否将旁置封面内嵌进音频（默认 `true`）。 */
@@ -7287,6 +7455,8 @@ export interface components {
         };
         /** @description 一键打包旁置 Sidecar 的汇总结果。 */
         PackSidecarsResult: {
+            /** @description 本次是否为 `--dry-run` 只读预览模式。 */
+            dry_run?: boolean;
             /** @description 本次成功内嵌封面的曲目数。 */
             embedded_cover_count: number;
             /** @description 本次成功内嵌歌词的曲目数。 */
@@ -7297,7 +7467,7 @@ export interface components {
             items: components["schemas"]["PackSidecarItemResult"][];
             /** @description 保留未移入回收站的共享目录封面路径（同目录仍有其他曲目依赖）。 */
             kept_shared_covers: string[];
-            /** @description 成功内嵌写回的曲目数。 */
+            /** @description 成功内嵌写回的曲目数（`dry_run` 时为计划内嵌的曲目数）。 */
             packed_songs: number;
             /** @description 因音频本体已有内嵌内容且未开启覆盖而跳过的曲目数。 */
             skipped_existing: number;
@@ -8179,9 +8349,9 @@ export interface components {
          * @enum {string}
          */
         SaveCoverScope: "track" | "directory";
-        /** @description 保存单曲歌词/封面的领域入参。 */
+        /** @description 保存单曲歌词/封面的领域入参（支持封面与歌词各自独立指定保存策略）。 */
         SaveSongAssetsInput: {
-            /** @description 当 `target == sidecar` 且曲库根目录为只读时，是否自动回退到本地覆盖层（默认 `true`）。 */
+            /** @description 当目标为 `sidecar` 或 `follow` 且曲库根目录为只读时，是否自动回退到本地覆盖层（默认 `true`）。 */
             allow_overlay_fallback?: boolean;
             /** @description 可选上传封面（支持纯 Base64 或 `data:image/...;base64,...` Data URL）。 */
             cover_base64?: string | null;
@@ -8189,31 +8359,41 @@ export interface components {
             cover_mime?: string | null;
             /** @description 保存为旁置封面时的范围：`track`（单曲同名）或 `directory`（目录 `cover.*`）。 */
             cover_scope?: components["schemas"]["SaveCoverScope"];
+            cover_target?: components["schemas"]["AssetSaveTarget"] | null;
             /** @description 待保存的歌词正文（支持 LRC / TTML / YRC / QRC / ESLRC / 纯文本；`None` 表示不改动歌词）。 */
             lyrics?: string | null;
             /** @description 可选歌词格式扩展名（如 `ttml` / `yrc` / `qrc` / `eslrc` / `lrc` / `txt`；留空按正文自动识别）。 */
             lyrics_format?: string | null;
-            /** @description 目标存储模式：`embedded` / `sidecar` / `overlay`。 */
+            lyrics_target?: components["schemas"]["AssetSaveTarget"] | null;
+            /** @description 通用目标存储模式：`embedded` / `sidecar` / `overlay` / `follow`（当 `lyrics_target` 或 `cover_target` 未单独指定时生效）。 */
             target?: components["schemas"]["AssetSaveTarget"];
         };
         /** @description 保存单曲歌词/封面结果。 */
         SaveSongAssetsResult: {
             /** @description 封面落盘路径（sidecar / overlay 时有值）。 */
             cover_path?: string | null;
+            /** @description 封面实际落盘位置：`embedded` / `sidecar` / `overlay`。 */
+            cover_storage_mode?: string | null;
             /** @description 是否更新了封面。 */
             cover_updated: boolean;
+            /** @description 封面是否触发了只读本地覆盖层回退。 */
+            cover_used_overlay_fallback?: boolean;
             /** @description 歌词规范格式。 */
             lyrics_format?: string | null;
             /** @description 歌词落盘路径（sidecar / overlay 时有值）。 */
             lyrics_path?: string | null;
+            /** @description 歌词实际落盘位置：`embedded` / `sidecar` / `overlay`。 */
+            lyrics_storage_mode?: string | null;
             /** @description 是否更新了歌词。 */
             lyrics_updated: boolean;
+            /** @description 歌词是否触发了只读本地覆盖层回退。 */
+            lyrics_used_overlay_fallback?: boolean;
             /**
              * Format: int64
              * @description 歌曲 ID。
              */
             song_id: number;
-            /** @description 实际落盘位置：`embedded` / `sidecar` / `overlay`。 */
+            /** @description 实际落盘位置汇总：`embedded` / `sidecar` / `overlay`（若封面与歌词落盘目标不同则为 `mixed`）。 */
             storage_mode: string;
             /** @description 是否触发了只读曲库到本地覆盖层的自动回退。 */
             used_overlay_fallback: boolean;
@@ -8379,7 +8559,7 @@ export interface components {
             /** @description 新建静态歌单名。 */
             name: string;
         };
-        /** @description 一首存在本地覆盖层（封面和/或歌词）的曲目摘要。 */
+        /** @description 一首存在本地覆盖层（基础元数据、封面和/或歌词）的曲目摘要。 */
         SongOverlayItem: {
             /** @description 艺人名。 */
             artist?: string | null;
@@ -8391,10 +8571,13 @@ export interface components {
             has_artwork_overlay: boolean;
             /** @description 是否存在覆盖层歌词。 */
             has_lyrics_overlay: boolean;
+            /** @description 是否存在基础元数据本地覆盖层（标题/艺人/专辑/流派/曲目号/碟片号）。 */
+            has_metadata_overlay?: boolean;
             /** @description 覆盖层歌词 Blob SHA-256。 */
             lyrics_blob_sha256?: string | null;
             /** @description 覆盖层歌词格式（如 `lrc` / `ttml`）。 */
             lyrics_format?: string | null;
+            metadata_overlay?: components["schemas"]["MetadataOverlayPatch"] | null;
             /** @description 当前是否处于只读保护（只读时无法回写音频本体，需先关闭只读保护）。 */
             read_only: boolean;
             /**
@@ -8407,7 +8590,7 @@ export interface components {
             /** @description 最近更新时间。 */
             updated_at: string;
         };
-        /** @description 只读曲库覆盖层列表响应。 */
+        /** @description 本地覆盖层列表响应。 */
         SongOverlayListResponse: {
             /** @description 逐曲目覆盖层明细。 */
             items: components["schemas"]["SongOverlayItem"][];
@@ -8715,6 +8898,12 @@ export interface components {
             /** @description 是否递归包含子目录。 */
             recursive: boolean;
         };
+        /** @description 更新歌曲信息默认保存策略的部分补丁入参（仅更新提供的字段）。 */
+        UpdateLibraryEditPolicyInput: {
+            cover_save_strategy?: components["schemas"]["AssetSaveStrategy"] | null;
+            lyrics_save_strategy?: components["schemas"]["AssetSaveStrategy"] | null;
+            metadata_save_strategy?: components["schemas"]["MetadataSaveStrategy"] | null;
+        };
         /** @description 更新曲库根目录请求体。 */
         UpdateLibraryRootRequest: {
             /** @description 可选更新启用开关。 */
@@ -8736,10 +8925,12 @@ export interface components {
              */
             rating?: number | null;
         };
-        /** @description 内嵌标签编辑请求（仅提供需要更新的字段；遵循 `library.read_only` 保护）。 */
+        /** @description 歌曲基础元数据编辑请求（支持本地覆盖层 `overlay` 或原子写回音频本体 `embedded`，绝不修改磁盘路径）。 */
         UpdateSongTagsRequest: {
             /** @description 专辑名。 */
             album?: string | null;
+            /** @description 当策略为 `embedded` 且曲库只读时是否自动安全回落至本地覆盖层（默认 `true`）。 */
+            allow_overlay_fallback?: boolean | null;
             /** @description 艺人名。 */
             artist?: string | null;
             /**
@@ -8751,6 +8942,7 @@ export interface components {
             genre?: string | null;
             /** @description 歌词文本（支持带 `[mm:ss.xx]` 时间轴的 LRC 或纯文本）。 */
             lyrics?: string | null;
+            strategy?: components["schemas"]["MetadataSaveStrategy"] | null;
             /** @description 歌曲标题。 */
             title?: string | null;
             /**
@@ -8759,20 +8951,20 @@ export interface components {
              */
             track_no?: number | null;
         };
-        /** @description 内嵌标签写回校验结果。 */
+        /** @description 歌曲基础元数据保存结果。 */
         UpdateSongTagsResponse: {
-            /** @description 回读校验后的专辑。 */
+            /** @description 生效后的专辑。 */
             album?: string | null;
-            /** @description 回读校验后的艺人。 */
+            /** @description 生效后的艺人。 */
             artist?: string | null;
             /**
              * Format: int32
-             * @description 回读校验后的碟片号。
+             * @description 生效后的碟片号。
              */
             disc_no?: number | null;
-            /** @description 回读校验后的流派。 */
+            /** @description 生效后的流派。 */
             genre?: string | null;
-            /** @description 是否包含内嵌歌词。 */
+            /** @description 是否包含歌词。 */
             has_lyrics: boolean;
             /** @description 歌词来源标识。 */
             lyrics_source_kind: string;
@@ -8781,13 +8973,17 @@ export interface components {
              * @description 歌曲 ID。
              */
             song_id: number;
-            /** @description 回读校验后的标题。 */
+            /** @description 本次基础元数据实际落盘模式：`overlay` 或 `embedded`。 */
+            storage_mode?: string;
+            /** @description 生效后的标题。 */
             title: string;
             /**
              * Format: int32
-             * @description 回读校验后的曲目号。
+             * @description 生效后的曲目号。
              */
             track_no?: number | null;
+            /** @description 是否因只读曲库保护自动安全回落至本地覆盖层。 */
+            used_overlay_fallback?: boolean;
         };
         /** @description 更新视图排序偏好请求。 */
         UpdateViewPreferenceRequest: {
@@ -9182,6 +9378,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_LibraryArtworkResponse"];
+                };
+            };
+        };
+    };
+    library_get_edit_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 歌曲信息默认保存策略 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LibraryEditPolicy"];
+                };
+            };
+        };
+    };
+    library_update_edit_policy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLibraryEditPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description 更新后的歌曲信息保存策略 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_LibraryEditPolicy"];
                 };
             };
         };
@@ -9918,7 +10158,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 原子写回并回读校验后的最新标签摘要 */
+            /** @description 保存并校验后的最新元数据摘要 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9927,7 +10167,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponse_UpdateSongTagsResponse"];
                 };
             };
-            /** @description 曲库只读 */
+            /** @description 曲库只读且关闭了覆盖层回落 */
             403: {
                 headers: {
                     [name: string]: unknown;

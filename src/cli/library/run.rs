@@ -2,10 +2,18 @@ use crate::api::library::{
     LibraryScanRequest, LibraryScanResponse, LibrarySongDetail, LibrarySongPage,
     LibraryStatsResponse,
 };
-use crate::cli::args::LibraryCommand;
+use crate::cli::args::{
+    LibraryCommand, LibraryOverlaysCommand, LibrarySidecarsCommand, SidecarAfterPackArg,
+};
 use crate::cli::client::ApiClient;
 use crate::cli::output::emit_success;
 use crate::core::error::{MeloError, MeloResult};
+use crate::domain::library::sidecar::{
+    PackSidecarsInput, PackSidecarsResult, SidecarAfterPackAction, SidecarPackPreview,
+};
+use crate::domain::storage::{
+    OverlayWritebackInput, OverlayWritebackResult, SongOverlayListResponse,
+};
 
 /// 执行 library 子命令，统一经 daemon HTTP 面落地。
 ///
@@ -53,6 +61,72 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
             let response: LibraryStatsResponse = client.get_json("/api/library/stats").await?;
             emit_success(&response)?;
         }
+        LibraryCommand::Sidecars { command } => match command {
+            LibrarySidecarsCommand::Scan { root_id, limit } => {
+                let mut path = "/api/library/sidecars/scan".to_string();
+                let mut pairs = Vec::new();
+                if let Some(root_id) = root_id {
+                    pairs.push(format!("root_id={root_id}"));
+                }
+                if let Some(limit) = limit {
+                    pairs.push(format!("limit={limit}"));
+                }
+                if !pairs.is_empty() {
+                    path.push('?');
+                    path.push_str(&pairs.join("&"));
+                }
+                let response: SidecarPackPreview = client.get_json(&path).await?;
+                emit_success(&response)?;
+            }
+            LibrarySidecarsCommand::Pack {
+                root_id,
+                song_id,
+                dry_run,
+                after,
+                no_lyrics,
+                no_cover,
+                overwrite_embedded,
+            } => {
+                let input = PackSidecarsInput {
+                    song_ids: (!song_id.is_empty()).then_some(song_id),
+                    root_id,
+                    pack_lyrics: !no_lyrics,
+                    pack_cover: !no_cover,
+                    overwrite_embedded,
+                    after_pack: match after {
+                        SidecarAfterPackArg::Keep => SidecarAfterPackAction::Keep,
+                        SidecarAfterPackArg::Trash => SidecarAfterPackAction::Trash,
+                    },
+                    dry_run,
+                };
+                let response: PackSidecarsResult = client
+                    .post_json_data("/api/library/sidecars/pack", serde_json::json!(input))
+                    .await?;
+                emit_success(&response)?;
+            }
+        },
+        LibraryCommand::Overlays { command } => match command {
+            LibraryOverlaysCommand::List => {
+                let response: SongOverlayListResponse =
+                    client.get_json("/api/storage/overlays").await?;
+                emit_success(&response)?;
+            }
+            LibraryOverlaysCommand::Writeback {
+                song_id,
+                dry_run,
+                no_gc,
+            } => {
+                let input = OverlayWritebackInput {
+                    song_ids: (!song_id.is_empty()).then_some(song_id),
+                    gc_orphans: !no_gc,
+                    dry_run,
+                };
+                let response: OverlayWritebackResult = client
+                    .post_json_data("/api/storage/overlays/writeback", serde_json::json!(input))
+                    .await?;
+                emit_success(&response)?;
+            }
+        },
     }
 
     Ok(())

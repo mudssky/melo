@@ -610,6 +610,77 @@ fn library_tools() -> Vec<ToolSpec> {
             t.needs_daemon = true;
             t
         },
+        {
+            let mut t = tool(
+                "library.sidecars.scan",
+                "melo library sidecars scan [--root-id N] [--limit N]",
+                "Scan tracks that have external sidecar covers or lyrics pending embed",
+            );
+            t.args = vec![
+                ArgSpec::new("root_id", "i64", false),
+                ArgSpec::new("limit", "usize", false),
+            ];
+            t.openapi_path = Some("/api/library/sidecars/scan".into());
+            t.http_method = Some("GET".into());
+            t.needs_daemon = true;
+            t
+        },
+        {
+            let mut t = tool(
+                "library.sidecars.pack",
+                "melo library sidecars pack [--root-id N] [--song-id N...] [--dry-run] [--after keep|trash]",
+                "Atomically pack external sidecar covers and lyrics into audio files",
+            );
+            t.args = vec![
+                ArgSpec::new("root_id", "i64", false),
+                ArgSpec::new("song_id", "i64[]", false),
+                ArgSpec::new("dry_run", "bool", false),
+                ArgSpec::new("after", "string", false)
+                    .with_summary("keep (default) | trash (move packed sidecars to OS trash)"),
+                ArgSpec::new("no_lyrics", "bool", false),
+                ArgSpec::new("no_cover", "bool", false),
+                ArgSpec::new("overwrite_embedded", "bool", false),
+            ];
+            t.openapi_path = Some("/api/library/sidecars/pack".into());
+            t.http_method = Some("POST".into());
+            t.needs_daemon = true;
+            t.side_effects = vec![
+                "writes_audio_files".into(),
+                "may_trash_sidecars".into(),
+                "writes_library_db".into(),
+            ];
+            t.danger_level = DangerLevel::Mutates;
+            t
+        },
+        {
+            let mut t = tool(
+                "library.overlays.list",
+                "melo library overlays list",
+                "List SQLite local overlays (metadata/cover/lyrics) pending writeback",
+            );
+            t.openapi_path = Some("/api/storage/overlays".into());
+            t.http_method = Some("GET".into());
+            t.needs_daemon = true;
+            t
+        },
+        {
+            let mut t = tool(
+                "library.overlays.writeback",
+                "melo library overlays writeback [--song-id N...] [--dry-run] [--no-gc]",
+                "Atomically write SQLite local overlays back into audio files",
+            );
+            t.args = vec![
+                ArgSpec::new("song_id", "i64[]", false),
+                ArgSpec::new("dry_run", "bool", false),
+                ArgSpec::new("no_gc", "bool", false),
+            ];
+            t.openapi_path = Some("/api/storage/overlays/writeback".into());
+            t.http_method = Some("POST".into());
+            t.needs_daemon = true;
+            t.side_effects = vec!["writes_audio_files".into(), "writes_library_db".into()];
+            t.danger_level = DangerLevel::Mutates;
+            t
+        },
     ]
 }
 

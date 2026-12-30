@@ -25,6 +25,7 @@ import { usePlayerStore } from '../player/playerStore'
 import { DeviceManagementPanel } from '../stats/DeviceManagementPanel'
 import { DesktopRemotePanel } from './DesktopRemotePanel'
 import { DesktopSettingsPanel } from './DesktopSettingsPanel'
+import { SongEditPolicyPanel } from './SongEditPolicyPanel'
 import { StorageCachePanel } from './StorageCachePanel'
 
 interface AudioSettingsViewProps {
@@ -137,6 +138,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
         <DesktopSettingsPanel onNotify={onNotify} />
         <DesktopRemotePanel onNotify={onNotify} />
         <LibraryRootsPanel onNotify={onNotify} />
+        <SongEditPolicyPanel onNotify={onNotify} />
         <SidecarPackPanel onNotify={onNotify} />
         <StorageCachePanel onNotify={onNotify} />
 

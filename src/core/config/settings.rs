@@ -485,6 +485,94 @@ pub enum AssetSourcePriority {
     EmbeddedFirst,
 }
 
+/// 基础元数据（标题/艺人/专辑/流派等）默认保存策略。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MetadataSaveStrategy {
+    /// 快速本地覆盖层（默认）：毫秒级写入 SQLite，不修改原音频文件，增量/全量扫描自动保留，并支持按需批量原子写回。
+    #[default]
+    Overlay,
+    /// 直接原子写回音频本体（可写曲库下直接写回，只读曲库下自动安全回落至本地覆盖层）。
+    Embedded,
+}
+
+impl MetadataSaveStrategy {
+    /// 返回基础元数据保存策略的稳定字符串表示。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `&'static str`：`overlay` 或 `embedded`
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Overlay => "overlay",
+            Self::Embedded => "embedded",
+        }
+    }
+
+    /// 从字符串解析基础元数据保存策略。
+    ///
+    /// # 参数
+    /// - `raw`：策略字符串
+    ///
+    /// # 返回值
+    /// - `Option<Self>`：解析成功时返回对应枚举
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "overlay" => Some(Self::Overlay),
+            "embedded" => Some(Self::Embedded),
+            _ => None,
+        }
+    }
+}
+
+/// 封面或歌词的独立默认保存策略。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AssetSaveStrategy {
+    /// 旁置 Sidecar 文件（默认）：高性能不碰原音频，只读曲库自动回落至本地覆盖层。
+    #[default]
+    Sidecar,
+    /// 直接原子写回音频本体（受只读保护校验）。
+    Embedded,
+    /// 智能跟随当前来源：原为内嵌则写内嵌，原为外置则写外置，为空时回落旁置 Sidecar（只读曲库安全回落本地覆盖层）。
+    Follow,
+}
+
+impl AssetSaveStrategy {
+    /// 返回资产保存策略的稳定字符串表示。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `&'static str`：`sidecar` / `embedded` / `follow`
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sidecar => "sidecar",
+            Self::Embedded => "embedded",
+            Self::Follow => "follow",
+        }
+    }
+
+    /// 从字符串解析资产保存策略。
+    ///
+    /// # 参数
+    /// - `raw`：策略字符串
+    ///
+    /// # 返回值
+    /// - `Option<Self>`：解析成功时返回对应枚举
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "sidecar" => Some(Self::Sidecar),
+            "embedded" => Some(Self::Embedded),
+            "follow" => Some(Self::Follow),
+            _ => None,
+        }
+    }
+}
+
 /// 媒体库配置。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -493,6 +581,12 @@ pub struct LibrarySettings {
     pub read_only: bool,
     /// 封面与歌词的读取优先级（默认 `sidecar_first`，可按需切为 `embedded_first`）。
     pub sidecar_priority: AssetSourcePriority,
+    /// 基础元数据默认保存策略（默认 `overlay`，可配为 `embedded`）。
+    pub metadata_save_strategy: MetadataSaveStrategy,
+    /// 封面默认保存策略（默认 `sidecar`，可配为 `embedded` 或 `follow`）。
+    pub cover_save_strategy: AssetSaveStrategy,
+    /// 歌词默认保存策略（默认 `sidecar`，可配为 `embedded` 或 `follow`）。
+    pub lyrics_save_strategy: AssetSaveStrategy,
     /// 声明式初始曲库根目录列表；daemon 启动时会与 SQLite `library_roots` 合并同步。
     pub roots: Vec<LibraryRootConfig>,
     /// daemon 启动后是否自动触发一次后台增量扫描。
@@ -516,6 +610,9 @@ impl Default for LibrarySettings {
         Self {
             read_only: false,
             sidecar_priority: AssetSourcePriority::SidecarFirst,
+            metadata_save_strategy: MetadataSaveStrategy::Overlay,
+            cover_save_strategy: AssetSaveStrategy::Sidecar,
+            lyrics_save_strategy: AssetSaveStrategy::Sidecar,
             roots: Vec::new(),
             scan_on_startup: false,
             scan_interval_minutes: 0,

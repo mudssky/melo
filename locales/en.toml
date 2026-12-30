@@ -120,6 +120,24 @@ about = "Show a single song by id"
 [cli.library.stats]
 about = "Print library statistics"
 
+[cli.library.sidecars]
+about = "Scan and pack external sidecar covers/lyrics"
+
+[cli.library.sidecars.scan]
+about = "Scan tracks that have external sidecar covers or lyrics"
+
+[cli.library.sidecars.pack]
+about = "Atomically pack external sidecar covers/lyrics into audio files"
+
+[cli.library.overlays]
+about = "Inspect and write back SQLite local overlays"
+
+[cli.library.overlays.list]
+about = "List active SQLite local overlays pending writeback"
+
+[cli.library.overlays.writeback]
+about = "Atomically write local overlays back into audio files"
+
 [cli.library.organize]
 about = "Preview or apply library organize rules"
 

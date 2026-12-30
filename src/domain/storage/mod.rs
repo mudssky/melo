@@ -14,6 +14,7 @@ use crate::core::error::{MeloError, MeloResult};
 use crate::domain::events::LibraryEvent;
 use crate::domain::library::cover_cache::CoverCache;
 use crate::domain::library::metadata::EmbeddedArtwork;
+use crate::domain::library::repository::MetadataOverlayPatch;
 use crate::domain::library::service::LibraryService;
 use crate::domain::library::tag_writer::{EmbeddedTagPatch, write_embedded_tags_atomic};
 
@@ -127,7 +128,7 @@ pub struct BlobGcResult {
     pub remaining_bytes: u64,
 }
 
-/// 一首存在本地覆盖层（封面和/或歌词）的曲目摘要。
+/// 一首存在本地覆盖层（基础元数据、封面和/或歌词）的曲目摘要。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SongOverlayItem {
     /// 歌曲 ID。
@@ -140,6 +141,12 @@ pub struct SongOverlayItem {
     pub audio_path: String,
     /// 当前是否处于只读保护（只读时无法回写音频本体，需先关闭只读保护）。
     pub read_only: bool,
+    /// 是否存在基础元数据本地覆盖层（标题/艺人/专辑/流派/曲目号/碟片号）。
+    #[serde(default)]
+    pub has_metadata_overlay: bool,
+    /// 基础元数据覆盖层字段明细（供待同步预览展示）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_overlay: Option<MetadataOverlayPatch>,
     /// 是否存在覆盖层歌词。
     pub has_lyrics_overlay: bool,
     /// 覆盖层歌词格式（如 `lrc` / `ttml`）。
@@ -154,7 +161,7 @@ pub struct SongOverlayItem {
     pub updated_at: String,
 }
 
-/// 只读曲库覆盖层列表响应。
+/// 本地覆盖层列表响应。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SongOverlayListResponse {
     /// 存在覆盖层的曲目总数。
@@ -174,6 +181,9 @@ pub struct OverlayWritebackInput {
     /// 回写并释放覆盖层后，是否顺手清理因此产生的孤儿 Blob（默认 `true`）。
     #[serde(default = "default_true")]
     pub gc_orphans: bool,
+    /// 仅预览待写回清单，不修改任何音频文件或数据库（默认 `false`）。
+    #[serde(default)]
+    pub dry_run: bool,
 }
 
 fn default_true() -> bool {
@@ -187,11 +197,14 @@ pub struct OverlayWritebackItemResult {
     pub song_id: i64,
     /// 歌曲标题。
     pub title: String,
-    /// 状态：`written_back` / `skipped_read_only` / `error`。
+    /// 状态：`written_back` / `would_write_back` / `skipped_read_only` / `error`。
     pub status: String,
-    /// 是否回写了歌词。
+    /// 是否回写了（或计划回写）基础元数据。
+    #[serde(default)]
+    pub wrote_metadata: bool,
+    /// 是否回写了（或计划回写）歌词。
     pub wrote_lyrics: bool,
-    /// 是否回写了封面。
+    /// 是否回写了（或计划回写）封面。
     pub wrote_artwork: bool,
     /// 附加说明或错误原因。
     pub message: Option<String>,
@@ -200,7 +213,10 @@ pub struct OverlayWritebackItemResult {
 /// 批量回写本地覆盖层的汇总响应。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct OverlayWritebackResult {
-    /// 成功回写并释放覆盖层的曲目数。
+    /// 本次是否为 `--dry-run` 预览模式。
+    #[serde(default)]
+    pub dry_run: bool,
+    /// 成功回写并释放覆盖层的曲目数（`dry_run` 时为计划可写回的曲目数）。
     pub written_songs: usize,
     /// 因只读保护跳过的曲目数。
     pub skipped_read_only: usize,
@@ -489,11 +505,17 @@ impl BlobStore {
         .map_err(|err| MeloError::Message(err.to_string()))?;
         let referenced: BTreeSet<String> = referenced_rows.into_iter().collect();
 
-        let active_overlay_entries: i64 =
+        let active_asset_overlays: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM song_asset_overlays")
                 .fetch_one(&pool)
                 .await
                 .map_err(|err| MeloError::Message(err.to_string()))?;
+        let active_metadata_overlays: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM song_metadata_overlays")
+                .fetch_one(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+        let active_overlay_entries = active_asset_overlays.saturating_add(active_metadata_overlays);
 
         let mut total_blobs = 0u64;
         let mut total_blob_bytes = 0u64;
@@ -698,6 +720,8 @@ impl BlobStore {
                 artist,
                 audio_path,
                 read_only: false,
+                has_metadata_overlay: false,
+                metadata_overlay: None,
                 has_lyrics_overlay: false,
                 lyrics_format: None,
                 lyrics_blob_sha256: None,
@@ -718,7 +742,39 @@ impl BlobStore {
             }
         }
 
+        // 合并基础元数据本地覆盖层记录，按 song_id 聚合成统一待同步清单。
+        let meta_overlays = library.repository().list_song_metadata_overlays().await?;
+        for meta in meta_overlays {
+            let entry = grouped
+                .entry(meta.song_id)
+                .or_insert_with(|| SongOverlayItem {
+                    song_id: meta.song_id,
+                    title: meta.song_title.clone(),
+                    artist: meta.song_artist.clone(),
+                    audio_path: meta.audio_path.clone(),
+                    read_only: false,
+                    has_metadata_overlay: false,
+                    metadata_overlay: None,
+                    has_lyrics_overlay: false,
+                    lyrics_format: None,
+                    lyrics_blob_sha256: None,
+                    has_artwork_overlay: false,
+                    artwork_blob_sha256: None,
+                    updated_at: meta.updated_at.clone(),
+                });
+            if meta.updated_at > entry.updated_at {
+                entry.updated_at = meta.updated_at;
+            }
+            entry.has_metadata_overlay = true;
+            entry.metadata_overlay = Some(meta.patch);
+        }
+
         let mut items: Vec<SongOverlayItem> = grouped.into_values().collect();
+        items.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| a.song_id.cmp(&b.song_id))
+        });
         let mut read_only_count = 0usize;
         for item in &mut items {
             let is_ro = library
@@ -738,11 +794,12 @@ impl BlobStore {
         })
     }
 
-    /// 解除只读后，一键将本地覆盖层中的封面/歌词原子回写进音频本体，并释放对应覆盖层记录。
+    /// 解除只读或按需同步时，一键将本地覆盖层中的基础元数据/封面/歌词原子回写进音频本体，
+    /// 并释放对应覆盖层记录（支持 `dry_run` 只读预览）。
     ///
     /// # 参数
     /// - `library`：媒体库服务
-    /// - `input`：回写曲目过滤与是否顺手 GC 孤儿 Blob
+    /// - `input`：回写曲目过滤、是否预览及是否顺手 GC 孤儿 Blob
     ///
     /// # 返回值
     /// - `MeloResult<OverlayWritebackResult>`：回写汇总与逐曲目明细
@@ -771,6 +828,7 @@ impl BlobStore {
                     song_id: item.song_id,
                     title: item.title,
                     status: "skipped_read_only".to_string(),
+                    wrote_metadata: false,
                     wrote_lyrics: false,
                     wrote_artwork: false,
                     message: Some("所在曲库仍开启只读保护，请先关闭只读后再回写".to_string()),
@@ -778,9 +836,45 @@ impl BlobStore {
                 continue;
             }
 
+            if input.dry_run {
+                let will_meta = item
+                    .metadata_overlay
+                    .as_ref()
+                    .is_some_and(|p| !p.is_empty());
+                let will_lyrics = item.has_lyrics_overlay;
+                let will_artwork = item.has_artwork_overlay;
+                if !will_meta && !will_lyrics && !will_artwork {
+                    continue;
+                }
+                written_songs += 1;
+                items.push(OverlayWritebackItemResult {
+                    song_id: item.song_id,
+                    title: item.title,
+                    status: "would_write_back".to_string(),
+                    wrote_metadata: will_meta,
+                    wrote_lyrics: will_lyrics,
+                    wrote_artwork: will_artwork,
+                    message: Some("演练预览：未修改磁盘文件或数据库".to_string()),
+                });
+                continue;
+            }
+
             let mut patch = EmbeddedTagPatch::default();
+            let mut wrote_metadata = false;
             let mut wrote_lyrics = false;
             let mut wrote_artwork = false;
+
+            if let Some(ref meta) = item.metadata_overlay
+                && !meta.is_empty()
+            {
+                patch.title = meta.title.clone();
+                patch.artist = meta.artist.clone();
+                patch.album = meta.album.clone();
+                patch.genre = meta.genre.clone();
+                patch.track_no = meta.track_no;
+                patch.disc_no = meta.disc_no;
+                wrote_metadata = true;
+            }
 
             if let Some(ref lyr_sha) = item.lyrics_blob_sha256 {
                 match self.read_blob(lyr_sha).await {
@@ -797,6 +891,7 @@ impl BlobStore {
                             song_id: item.song_id,
                             title: item.title,
                             status: "error".to_string(),
+                            wrote_metadata: false,
                             wrote_lyrics: false,
                             wrote_artwork: false,
                             message: Some(format!("读取覆盖层歌词失败: {err}")),
@@ -822,6 +917,7 @@ impl BlobStore {
                             song_id: item.song_id,
                             title: item.title,
                             status: "error".to_string(),
+                            wrote_metadata: false,
                             wrote_lyrics: false,
                             wrote_artwork: false,
                             message: Some(format!("读取覆盖层封面失败: {err}")),
@@ -831,8 +927,12 @@ impl BlobStore {
                 }
             }
 
-            if !wrote_lyrics && !wrote_artwork {
+            if !wrote_metadata && !wrote_lyrics && !wrote_artwork {
                 let _ = self.clear_song_overlay(item.song_id, None).await;
+                let _ = library
+                    .repository()
+                    .clear_song_metadata_overlay(item.song_id)
+                    .await;
                 continue;
             }
 
@@ -845,6 +945,7 @@ impl BlobStore {
                         song_id: item.song_id,
                         title: item.title,
                         status: "error".to_string(),
+                        wrote_metadata: false,
                         wrote_lyrics: false,
                         wrote_artwork: false,
                         message: Some(err.to_string()),
@@ -863,24 +964,36 @@ impl BlobStore {
             match write_res {
                 Ok(Ok((_verified, _guard))) => {
                     // 先解除 SQLite 中的 overlay 锁定标记，再重新索引，让音频内嵌版本自然生效。
+                    if wrote_metadata {
+                        library
+                            .repository()
+                            .clear_song_metadata_overlay(item.song_id)
+                            .await?;
+                    }
                     let pool = connect(&self.settings).await?;
-                    sqlx::query(
-                        "UPDATE songs SET lyrics_source_kind = 'embedded', lyrics_source_path = NULL
-                         WHERE id = ? AND lyrics_source_kind = 'overlay'",
-                    )
-                    .bind(item.song_id)
-                    .execute(&pool)
-                    .await
-                    .map_err(|err| MeloError::Message(err.to_string()))?;
-                    sqlx::query(
-                        "DELETE FROM artwork_refs
-                         WHERE owner_kind = 'song' AND owner_id = ? AND source_kind = 'overlay'",
-                    )
-                    .bind(item.song_id)
-                    .execute(&pool)
-                    .await
-                    .map_err(|err| MeloError::Message(err.to_string()))?;
-                    self.clear_song_overlay(item.song_id, None).await?;
+                    if wrote_lyrics {
+                        sqlx::query(
+                            "UPDATE songs SET lyrics_source_kind = 'embedded', lyrics_source_path = NULL
+                             WHERE id = ? AND lyrics_source_kind = 'overlay'",
+                        )
+                        .bind(item.song_id)
+                        .execute(&pool)
+                        .await
+                        .map_err(|err| MeloError::Message(err.to_string()))?;
+                    }
+                    if wrote_artwork {
+                        sqlx::query(
+                            "DELETE FROM artwork_refs
+                             WHERE owner_kind = 'song' AND owner_id = ? AND source_kind = 'overlay'",
+                        )
+                        .bind(item.song_id)
+                        .execute(&pool)
+                        .await
+                        .map_err(|err| MeloError::Message(err.to_string()))?;
+                    }
+                    if wrote_lyrics || wrote_artwork {
+                        self.clear_song_overlay(item.song_id, None).await?;
+                    }
                     library.reindex_locked(&audio_path).await?;
                     library.emit_event(LibraryEvent::SongUpdated {
                         song_id: item.song_id,
@@ -891,6 +1004,7 @@ impl BlobStore {
                         song_id: item.song_id,
                         title: item.title,
                         status: "written_back".to_string(),
+                        wrote_metadata,
                         wrote_lyrics,
                         wrote_artwork,
                         message: None,
@@ -902,6 +1016,7 @@ impl BlobStore {
                         song_id: item.song_id,
                         title: item.title,
                         status: "error".to_string(),
+                        wrote_metadata: false,
                         wrote_lyrics: false,
                         wrote_artwork: false,
                         message: Some(err.to_string()),
@@ -913,6 +1028,7 @@ impl BlobStore {
                         song_id: item.song_id,
                         title: item.title,
                         status: "error".to_string(),
+                        wrote_metadata: false,
                         wrote_lyrics: false,
                         wrote_artwork: false,
                         message: Some(format!("writeback_join_failed: {join_err}")),
@@ -921,14 +1037,16 @@ impl BlobStore {
             }
         }
 
-        let (gc_deleted_blobs, gc_freed_bytes) = if input.gc_orphans && written_songs > 0 {
-            let gc = self.gc_orphan_blobs().await?;
-            (gc.deleted_blobs, gc.freed_bytes)
-        } else {
-            (0, 0)
-        };
+        let (gc_deleted_blobs, gc_freed_bytes) =
+            if !input.dry_run && input.gc_orphans && written_songs > 0 {
+                let gc = self.gc_orphan_blobs().await?;
+                (gc.deleted_blobs, gc.freed_bytes)
+            } else {
+                (0, 0)
+            };
 
         Ok(OverlayWritebackResult {
+            dry_run: input.dry_run,
             written_songs,
             skipped_read_only,
             error_count,

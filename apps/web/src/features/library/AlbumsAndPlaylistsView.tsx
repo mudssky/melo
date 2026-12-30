@@ -142,7 +142,7 @@ interface PlaylistsViewProps {
  * # 参数
  * - `activeTarget`：当前打开的歌单目标（`null` 表示歌单总览墙）
  * - `onSelectTarget`：切换目标回调
- * - `onEditTags`：打开内嵌标签编辑器回调
+ * - `onEditTags`：打开「编辑歌曲信息」抽屉回调
  * - `onNotify`：通知回调
  *
  * # 返回值

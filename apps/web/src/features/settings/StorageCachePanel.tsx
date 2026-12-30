@@ -1,15 +1,36 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Database,
+  Eye,
   FileText,
   HardDrive,
   Image as ImageIcon,
   Lock,
   RefreshCw,
+  Tag,
   Trash2,
   UploadCloud,
 } from 'lucide-react'
+import { useState } from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
+import type { components } from '../../api/schema'
+
+type MetadataOverlayPatch = components['schemas']['MetadataOverlayPatch']
+type OverlayWritebackResult = components['schemas']['OverlayWritebackResult']
+
+function formatMetadataOverlaySummary(
+  patch?: MetadataOverlayPatch | null,
+): string | null {
+  if (!patch) return null
+  const parts: string[] = []
+  if (patch.title) parts.push(`标题: ${patch.title}`)
+  if (patch.artist) parts.push(`艺人: ${patch.artist}`)
+  if (patch.album) parts.push(`专辑: ${patch.album}`)
+  if (patch.genre) parts.push(`流派: ${patch.genre}`)
+  if (patch.track_no != null) parts.push(`曲目号: ${patch.track_no}`)
+  if (patch.disc_no != null) parts.push(`碟号: ${patch.disc_no}`)
+  return parts.length > 0 ? parts.join(' · ') : null
+}
 
 interface StorageCachePanelProps {
   onNotify: (msg: string) => void
@@ -57,6 +78,8 @@ function formatBlobKindLabel(kind: string): string {
  */
 export function StorageCachePanel({ onNotify }: StorageCachePanelProps) {
   const queryClient = useQueryClient()
+  const [dryRunPreview, setDryRunPreview] =
+    useState<OverlayWritebackResult | null>(null)
 
   const {
     data: overview,
@@ -100,17 +123,27 @@ export function StorageCachePanel({ onNotify }: StorageCachePanelProps) {
   })
 
   const writebackMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (dryRun: boolean) => {
       const api = createApiClient()
       const resp = await api.POST('/api/storage/overlays/writeback', {
-        body: { gc_orphans: true },
+        body: { gc_orphans: true, dry_run: dryRun },
       })
       return unwrapApiData(resp)
     },
     onSuccess: (res) => {
+      if (res.dry_run) {
+        setDryRunPreview(res)
+        onNotify(
+          `✓ 预演完成：可写回 ${res.written_songs} 首，只读跳过 ${res.skipped_read_only} 首（未修改任何文件）`,
+        )
+        return
+      }
+      setDryRunPreview(null)
       void queryClient.invalidateQueries({ queryKey: ['storage-overview'] })
       void queryClient.invalidateQueries({ queryKey: ['storage-overlays'] })
       void queryClient.invalidateQueries({ queryKey: ['library-songs'] })
+      void queryClient.invalidateQueries({ queryKey: ['library-albums'] })
+      void queryClient.invalidateQueries({ queryKey: ['song-detail'] })
       void queryClient.invalidateQueries({ queryKey: ['song-lyrics'] })
       onNotify(
         res.written_songs > 0
@@ -342,7 +375,7 @@ export function StorageCachePanel({ onNotify }: StorageCachePanelProps) {
         </div>
       )}
 
-      {/* 只读曲库覆盖层清单与解除只读后一键批量回写 */}
+      {/* 本地覆盖层待同步清单（基础元数据 / 封面 / 歌词）与按需批量回写 */}
       {overlays && overlays.total_songs > 0 && (
         <div
           className="mt-3 rounded-lg border p-3"
@@ -354,99 +387,165 @@ export function StorageCachePanel({ onNotify }: StorageCachePanelProps) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs">
               <span className="font-semibold">
-                已保存本地覆盖层（{overlays.total_songs} 首曲目）
+                待同步本地覆盖层（{overlays.total_songs} 首曲目）
               </span>
               <span
                 className="ml-2 text-[11px]"
                 style={{ color: 'var(--text-secondary)' }}
               >
                 {writableOverlayCount > 0
-                  ? `${writableOverlayCount} 首已解锁可回写音频本体`
+                  ? `${writableOverlayCount} 首可原子写回音频本体`
                   : '全部处于只读保护，关闭对应曲库只读开关后可一键回写'}
               </span>
             </div>
-            <button
-              type="button"
-              disabled={
-                writebackMutation.isPending || writableOverlayCount === 0
-              }
-              onClick={() => writebackMutation.mutate()}
-              className="melo-pressable inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-45"
-              style={{
-                background: 'var(--accent-primary)',
-                color: '#fff',
-              }}
-            >
-              <UploadCloud className="h-3.5 w-3.5" />
-              <span>
-                {writebackMutation.isPending
-                  ? '正在批量回写…'
-                  : `一键批量回写音频本体 (${writableOverlayCount})`}
-              </span>
-            </button>
-          </div>
-
-          <div className="mt-2 max-h-40 space-y-1 overflow-y-auto text-[11px]">
-            {overlays.items.map((item) => (
-              <div
-                key={item.song_id}
-                className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5"
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={writebackMutation.isPending}
+                onClick={() => writebackMutation.mutate(true)}
+                className="melo-pressable inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-[var(--bg-hover)] disabled:opacity-45"
                 style={{
                   background: 'var(--bg-surface)',
                   borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
                 }}
               >
-                <div className="min-w-0 truncate">
-                  <span className="font-medium">{item.title}</span>
-                  {item.artist && (
-                    <span
-                      className="ml-1.5"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      - {item.artist}
-                    </span>
-                  )}
+                <Eye className="h-3 w-3" />
+                <span>预览待写回</span>
+              </button>
+              <button
+                type="button"
+                disabled={
+                  writebackMutation.isPending || writableOverlayCount === 0
+                }
+                onClick={() => writebackMutation.mutate(false)}
+                className="melo-pressable inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-45"
+                style={{
+                  background: 'var(--accent-primary)',
+                  color: '#fff',
+                }}
+              >
+                <UploadCloud className="h-3.5 w-3.5" />
+                <span>
+                  {writebackMutation.isPending
+                    ? '正在处理…'
+                    : `一键批量写回音频本体 (${writableOverlayCount})`}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {dryRunPreview && (
+            <div
+              className="mt-2 rounded border px-2.5 py-1.5 text-[11px]"
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--accent-primary)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              预演计划：将原子写回{' '}
+              <strong className="text-[var(--text-primary)]">
+                {dryRunPreview.written_songs}
+              </strong>{' '}
+              首（基础元数据{' '}
+              {dryRunPreview.items.filter((i) => i.wrote_metadata).length} ·
+              歌词 {dryRunPreview.items.filter((i) => i.wrote_lyrics).length} ·
+              封面 {dryRunPreview.items.filter((i) => i.wrote_artwork).length}
+              ），只读跳过 {dryRunPreview.skipped_read_only} 首。
+            </div>
+          )}
+
+          <div className="mt-2 max-h-48 space-y-1 overflow-y-auto text-[11px]">
+            {overlays.items.map((item) => {
+              const metaSummary = formatMetadataOverlaySummary(
+                item.metadata_overlay,
+              )
+              return (
+                <div
+                  key={item.song_id}
+                  className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate">
+                      <span className="font-medium">{item.title}</span>
+                      {item.artist && (
+                        <span
+                          className="ml-1.5"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          - {item.artist}
+                        </span>
+                      )}
+                    </div>
+                    {metaSummary && (
+                      <div
+                        className="truncate text-[10px]"
+                        style={{ color: 'var(--text-secondary)' }}
+                        title={metaSummary}
+                      >
+                        {metaSummary}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {item.has_metadata_overlay && (
+                      <span
+                        className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px]"
+                        style={{
+                          borderColor: 'var(--accent-primary)',
+                          background: 'var(--accent-soft)',
+                          color: 'var(--accent-primary)',
+                        }}
+                      >
+                        <Tag className="h-2.5 w-2.5" />
+                        基础元数据
+                      </span>
+                    )}
+                    {item.has_lyrics_overlay && (
+                      <span
+                        className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px]"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        <FileText className="h-2.5 w-2.5" />
+                        歌词{item.lyrics_format ? `.${item.lyrics_format}` : ''}
+                      </span>
+                    )}
+                    {item.has_artwork_overlay && (
+                      <span
+                        className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px]"
+                        style={{
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        <ImageIcon className="h-2.5 w-2.5" />
+                        封面
+                      </span>
+                    )}
+                    {item.read_only && (
+                      <span
+                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px]"
+                        style={{
+                          background: 'rgba(245, 158, 11, 0.12)',
+                          color: '#d97706',
+                        }}
+                      >
+                        <Lock className="h-2.5 w-2.5" />
+                        只读
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  {item.has_lyrics_overlay && (
-                    <span
-                      className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px]"
-                      style={{
-                        borderColor: 'var(--border-subtle)',
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      <FileText className="h-2.5 w-2.5" />
-                      歌词{item.lyrics_format ? `.${item.lyrics_format}` : ''}
-                    </span>
-                  )}
-                  {item.has_artwork_overlay && (
-                    <span
-                      className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px]"
-                      style={{
-                        borderColor: 'var(--border-subtle)',
-                        color: 'var(--text-secondary)',
-                      }}
-                    >
-                      <ImageIcon className="h-2.5 w-2.5" />
-                      封面
-                    </span>
-                  )}
-                  {item.read_only && (
-                    <span
-                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px]"
-                      style={{
-                        background: 'rgba(245, 158, 11, 0.12)',
-                        color: '#d97706',
-                      }}
-                    >
-                      <Lock className="h-2.5 w-2.5" />
-                      只读
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}

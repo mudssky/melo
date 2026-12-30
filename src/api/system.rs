@@ -511,6 +511,9 @@ pub fn public_settings_value(
         },
         "library": {
             "read_only": settings.library.read_only,
+            "metadata_save_strategy": settings.library.metadata_save_strategy.as_str(),
+            "cover_save_strategy": settings.library.cover_save_strategy.as_str(),
+            "lyrics_save_strategy": settings.library.lyrics_save_strategy.as_str(),
             "scan_on_startup": settings.library.scan_on_startup,
             "scan_interval_minutes": settings.library.scan_interval_minutes,
             "scan_concurrency": settings.library.scan_concurrency,

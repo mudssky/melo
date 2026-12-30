@@ -1,4 +1,4 @@
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 /// 顶层全局日志与输出参数。
 #[derive(Debug, Clone, Args, Default)]
@@ -268,6 +268,77 @@ pub enum PlaylistCommand {
     },
 }
 
+/// 打包旁置 Sidecar 后原文件的处置方式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum SidecarAfterPackArg {
+    /// 保留原旁置文件不动（默认）。
+    #[default]
+    Keep,
+    /// 安全移入系统回收站（严禁永久硬删，共享目录封面自动保护）。
+    Trash,
+}
+
+/// `melo library sidecars` 子命令。
+#[derive(Debug, Subcommand)]
+pub enum LibrarySidecarsCommand {
+    /// 扫描曲库中存在外置封面或歌词的待内嵌候选曲目。
+    #[command(about = "Scan tracks that have external sidecar covers or lyrics")]
+    Scan {
+        /// 可选曲库根目录 ID 过滤。
+        #[arg(long = "root-id")]
+        root_id: Option<i64>,
+        /// 最多检查的已索引曲目数（默认 5000）。
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// 将外置封面与歌词批量原子内嵌进音频本体（支持 --dry-run 与 --after keep|trash）。
+    #[command(about = "Atomically pack external sidecar covers/lyrics into audio files")]
+    Pack {
+        /// 可选曲库根目录 ID 过滤。
+        #[arg(long = "root-id")]
+        root_id: Option<i64>,
+        /// 指定要打包的歌曲 ID（可重复传递或逗号分隔）；留空处理全部可写候选。
+        #[arg(long = "song-id", value_delimiter = ',')]
+        song_id: Vec<i64>,
+        /// 仅演练预览待内嵌清单，不修改任何磁盘文件或回收站。
+        #[arg(long = "dry-run", default_value_t = false)]
+        dry_run: bool,
+        /// 打包完成后的原旁置文件处理方式：keep（保留，默认）或 trash（安全移入回收站）。
+        #[arg(long, value_enum, default_value_t = SidecarAfterPackArg::Keep)]
+        after: SidecarAfterPackArg,
+        /// 跳过内嵌旁置歌词（仅处理封面）。
+        #[arg(long = "no-lyrics", default_value_t = false)]
+        no_lyrics: bool,
+        /// 跳过内嵌旁置封面（仅处理歌词）。
+        #[arg(long = "no-cover", default_value_t = false)]
+        no_cover: bool,
+        /// 允许覆盖音频本体已有的内嵌歌词/封面（默认跳过已有项）。
+        #[arg(long = "overwrite-embedded", default_value_t = false)]
+        overwrite_embedded: bool,
+    },
+}
+
+/// `melo library overlays` 子命令。
+#[derive(Debug, Subcommand)]
+pub enum LibraryOverlaysCommand {
+    /// 列出所有待同步的 SQLite 本地覆盖层（基础元数据、封面与歌词）。
+    #[command(about = "List active SQLite local overlays pending writeback")]
+    List,
+    /// 按需将本地覆盖层中的基础元数据/封面/歌词原子写回音频本体（支持 --dry-run 预览）。
+    #[command(about = "Atomically write local overlays back into audio files")]
+    Writeback {
+        /// 指定写回的歌曲 ID（可重复传递或逗号分隔）；留空处理全部可写覆盖层。
+        #[arg(long = "song-id", value_delimiter = ',')]
+        song_id: Vec<i64>,
+        /// 仅演练预览待写回清单，不修改任何音频文件或数据库。
+        #[arg(long = "dry-run", default_value_t = false)]
+        dry_run: bool,
+        /// 写回完成后不自动清理因此释放的孤儿 Blob。
+        #[arg(long = "no-gc", default_value_t = false)]
+        no_gc: bool,
+    },
+}
+
 /// 媒体库管理子命令。
 #[derive(Debug, Subcommand)]
 pub enum LibraryCommand {
@@ -302,6 +373,18 @@ pub enum LibraryCommand {
     /// 输出库统计。
     #[command(about = "Print library statistics")]
     Stats,
+    /// 检测与批量原子内嵌外置 Sidecar（封面/歌词）。
+    #[command(about = "Scan and pack external sidecar covers/lyrics")]
+    Sidecars {
+        #[command(subcommand)]
+        command: LibrarySidecarsCommand,
+    },
+    /// 预览与批量原子写回 SQLite 本地覆盖层（元数据/封面/歌词）。
+    #[command(about = "Inspect and write back SQLite local overlays")]
+    Overlays {
+        #[command(subcommand)]
+        command: LibraryOverlaysCommand,
+    },
 }
 
 /// Melo 第一层命令定义。

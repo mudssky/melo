@@ -756,6 +756,8 @@ impl MeloMcpServer {
                             "track_no": input.track_no,
                             "disc_no": input.disc_no,
                             "lyrics": input.lyrics,
+                            "strategy": "embedded",
+                            "allow_overlay_fallback": false,
                         }),
                     )
                     .await

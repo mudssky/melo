@@ -53,7 +53,7 @@ interface PlaylistDetailViewProps {
  * # 参数
  * - `target`：当前展示的歌单或文件夹目标
  * - `onSelectTarget`：切换子目录或返回「我的歌单」总览的回调
- * - `onEditTags`：打开内嵌标签编辑抽屉回调
+ * - `onEditTags`：打开「编辑歌曲信息」抽屉回调
  * - `onNotify`：通知回调
  *
  * # 返回值

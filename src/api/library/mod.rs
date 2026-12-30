@@ -17,9 +17,12 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::api::error::ApiError;
 use crate::api::response::ApiResponse;
+use crate::core::config::settings::MetadataSaveStrategy;
 use crate::daemon::app::AppState;
 use crate::domain::library::query::{SortOrder, TrackSortBy};
-use crate::domain::library::repository::{LibraryRepository, ViewPreferenceRecord};
+use crate::domain::library::repository::{
+    LibraryEditPolicy, LibraryRepository, UpdateLibraryEditPolicyInput, ViewPreferenceRecord,
+};
 use crate::domain::library::scanner::{ScanMode, ScanOptions};
 use crate::domain::playlist::query::SmartQuery;
 
@@ -177,6 +180,30 @@ pub struct LibrarySongDetail {
     pub audio_hash: Option<String>,
     /// 标题。
     pub title: String,
+    /// 艺术家名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    /// 专辑名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+    /// 流派。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
+    /// 曲目号。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_no: Option<u32>,
+    /// 碟片号。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disc_no: Option<u32>,
+    /// 基础元数据当前来源类型（`overlay` 或 `embedded`）。
+    #[serde(default)]
+    pub metadata_source_kind: String,
+    /// 是否存在尚未写回音频本体的基础元数据本地覆盖层。
+    #[serde(default)]
+    pub has_metadata_overlay: bool,
+    /// 该歌曲所在曲库当前是否处于只读保护状态。
+    #[serde(default)]
+    pub read_only: bool,
     /// 文件路径。
     pub path: String,
     /// 时长（秒）。
@@ -345,7 +372,7 @@ pub struct LibraryLyricsResponse {
     pub lyrics_source_path: Option<String>,
 }
 
-/// 内嵌标签编辑请求（仅提供需要更新的字段；遵循 `library.read_only` 保护）。
+/// 歌曲基础元数据编辑请求（支持本地覆盖层 `overlay` 或原子写回音频本体 `embedded`，绝不修改磁盘路径）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 pub struct UpdateSongTagsRequest {
     /// 歌曲标题。
@@ -369,29 +396,41 @@ pub struct UpdateSongTagsRequest {
     /// 歌词文本（支持带 `[mm:ss.xx]` 时间轴的 LRC 或纯文本）。
     #[serde(default)]
     pub lyrics: Option<String>,
+    /// 可选单次保存策略覆盖：`overlay`（快速本地覆盖层）或 `embedded`（原子写回音频本体）；缺省读取持久化策略。
+    #[serde(default)]
+    pub strategy: Option<MetadataSaveStrategy>,
+    /// 当策略为 `embedded` 且曲库只读时是否自动安全回落至本地覆盖层（默认 `true`）。
+    #[serde(default)]
+    pub allow_overlay_fallback: Option<bool>,
 }
 
-/// 内嵌标签写回校验结果。
+/// 歌曲基础元数据保存结果。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UpdateSongTagsResponse {
     /// 歌曲 ID。
     pub song_id: i64,
-    /// 回读校验后的标题。
+    /// 生效后的标题。
     pub title: String,
-    /// 回读校验后的艺人。
+    /// 生效后的艺人。
     pub artist: Option<String>,
-    /// 回读校验后的专辑。
+    /// 生效后的专辑。
     pub album: Option<String>,
-    /// 回读校验后的流派。
+    /// 生效后的流派。
     pub genre: Option<String>,
-    /// 回读校验后的曲目号。
+    /// 生效后的曲目号。
     pub track_no: Option<u32>,
-    /// 回读校验后的碟片号。
+    /// 生效后的碟片号。
     pub disc_no: Option<u32>,
-    /// 是否包含内嵌歌词。
+    /// 是否包含歌词。
     pub has_lyrics: bool,
     /// 歌词来源标识。
     pub lyrics_source_kind: String,
+    /// 本次基础元数据实际落盘模式：`overlay` 或 `embedded`。
+    #[serde(default)]
+    pub storage_mode: String,
+    /// 是否因只读曲库保护自动安全回落至本地覆盖层。
+    #[serde(default)]
+    pub used_overlay_fallback: bool,
 }
 
 /// 规范化分页参数。
@@ -620,10 +659,30 @@ pub async fn show_song(
         .map_err(ApiError::from)?
         .ok_or_else(|| ApiError::not_found(format!("song_not_found:{song_id}")))?;
 
+    let read_only = state
+        .library
+        .check_writable(std::path::Path::new(&record.path))
+        .await
+        .is_err();
+    let metadata_source_kind = if record.has_metadata_overlay {
+        "overlay"
+    } else {
+        "embedded"
+    }
+    .to_string();
+
     Ok(Json(ApiResponse::ok(LibrarySongDetail {
         id: record.song_id,
         audio_hash: record.audio_hash,
         title: record.title,
+        artist: record.artist,
+        album: record.album,
+        genre: record.genre,
+        track_no: record.track_no,
+        disc_no: record.disc_no,
+        metadata_source_kind,
+        has_metadata_overlay: record.has_metadata_overlay,
+        read_only,
         path: record.path,
         duration_seconds: record.duration_seconds,
         lyrics: record.lyrics,
@@ -1090,15 +1149,15 @@ pub async fn song_lyrics(
         .into_response())
 }
 
-/// 原子写回歌曲音频文件本体的内嵌标签与 LRC 歌词，并同步更新曲库索引。
+/// 按策略保存歌曲基础元数据（支持快速本地覆盖层 `overlay` 或原子写回音频本体 `embedded`，只读自动回落，绝不修改文件路径）。
 ///
 /// # 参数
 /// - `state`：应用状态
 /// - `song_id`：目标歌曲 ID
-/// - `req`：内嵌标签补丁
+/// - `req`：基础元数据补丁与可选单次策略覆盖
 ///
 /// # 返回值
-/// - `Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError>`：回读验证后的最新标签摘要
+/// - `Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError>`：落盘模式与最新元数据摘要
 #[utoipa::path(
     patch,
     path = "/api/library/songs/{id}/tags",
@@ -1107,10 +1166,10 @@ pub async fn song_lyrics(
     ),
     request_body = UpdateSongTagsRequest,
     responses(
-        (status = 403, description = "曲库只读"),
+        (status = 403, description = "曲库只读且关闭了覆盖层回落"),
         (status = 404, description = "歌曲或文件不存在"),
         (status = 409, description = "写入期间文件发生变化"),
-        (status = 200, description = "原子写回并回读校验后的最新标签摘要", body = crate::api::response::ApiResponse<UpdateSongTagsResponse>)
+        (status = 200, description = "保存并校验后的最新元数据摘要", body = crate::api::response::ApiResponse<UpdateSongTagsResponse>)
     )
 )]
 pub async fn update_song_tags(
@@ -1129,17 +1188,76 @@ pub async fn update_song_tags(
         cover: None,
     };
 
-    let verified = state.library.update_embedded_tags(song_id, &patch).await?;
+    let saved = state
+        .library
+        .update_song_tags_with_policy(
+            song_id,
+            &patch,
+            req.strategy,
+            req.allow_overlay_fallback.unwrap_or(true),
+        )
+        .await?;
 
     Ok(Json(ApiResponse::ok(UpdateSongTagsResponse {
-        song_id,
-        title: verified.title,
-        artist: verified.artist,
-        album: verified.album,
-        genre: verified.genre,
-        track_no: verified.track_no,
-        disc_no: verified.disc_no,
-        has_lyrics: verified.lyrics.is_some(),
-        lyrics_source_kind: verified.lyrics_source_kind.as_str().to_string(),
+        song_id: saved.song_id,
+        title: saved.title,
+        artist: saved.artist,
+        album: saved.album,
+        genre: saved.genre,
+        track_no: saved.track_no,
+        disc_no: saved.disc_no,
+        has_lyrics: saved.has_lyrics,
+        lyrics_source_kind: saved.lyrics_source_kind,
+        storage_mode: saved.storage_mode,
+        used_overlay_fallback: saved.used_overlay_fallback,
     })))
+}
+
+/// 查询当前生效的歌曲信息默认保存策略（基础元数据 / 封面 / 歌词）。
+///
+/// # 参数
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibraryEditPolicy>>, ApiError>`：当前生效的三类保存策略
+#[utoipa::path(
+    get,
+    path = "/api/library/edit-policy",
+    operation_id = "library_get_edit_policy",
+    responses(
+        (status = 200, description = "歌曲信息默认保存策略", body = crate::api::response::ApiResponse<LibraryEditPolicy>)
+    ),
+    security(("bearerAuth" = []))
+)]
+pub async fn get_edit_policy(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<LibraryEditPolicy>>, ApiError> {
+    let policy = state.library.repository().get_edit_policy().await?;
+    Ok(Json(ApiResponse::ok(policy)))
+}
+
+/// 持久化更新歌曲信息默认保存策略（基础元数据 / 封面 / 歌词；纯 SQLite 持久化，只读曲库可用）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `req`：待更新的保存策略补丁
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<LibraryEditPolicy>>, ApiError>`：更新后的完整保存策略
+#[utoipa::path(
+    put,
+    path = "/api/library/edit-policy",
+    operation_id = "library_update_edit_policy",
+    request_body = UpdateLibraryEditPolicyInput,
+    responses(
+        (status = 200, description = "更新后的歌曲信息保存策略", body = crate::api::response::ApiResponse<LibraryEditPolicy>)
+    ),
+    security(("bearerAuth" = []))
+)]
+pub async fn update_edit_policy(
+    State(state): State<AppState>,
+    Json(req): Json<UpdateLibraryEditPolicyInput>,
+) -> Result<Json<ApiResponse<LibraryEditPolicy>>, ApiError> {
+    let policy = state.library.repository().upsert_edit_policy(&req).await?;
+    Ok(Json(ApiResponse::ok(policy)))
 }
