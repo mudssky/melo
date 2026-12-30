@@ -1020,7 +1020,11 @@ async fn execute_scan_job(
         let mut root_errors = 0usize;
         let mut first_root_error: Option<String> = None;
 
-        let sidecar_priority = library.settings().library.sidecar_priority;
+        let sidecar_priority = repo
+            .get_server_runtime_config()
+            .await
+            .map(|c| c.sidecar_priority)
+            .unwrap_or(library.settings().library.sidecar_priority);
         // 并发解析元数据，再串行复用单一 SQLite 连接池落库，避免 SQLite 锁争用同时打满 I/O。
         let mut read_stream = stream::iter(to_index)
             .map(|item| {

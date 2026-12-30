@@ -490,6 +490,7 @@ export function DuplicatesWorkspacePanel({
                     (coverage?.total_songs ?? 0) === 0
                   }
                   onClick={() => startComputeMutation.mutate(true)}
+                  title="忽略音频内嵌 ACOUSTID 标签，对全库音频重新只读解码计算声学指纹"
                   className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-45"
                   style={{
                     borderColor: 'var(--border-subtle)',
@@ -497,7 +498,7 @@ export function DuplicatesWorkspacePanel({
                   }}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>全量重算</span>
+                  <span>强制解码重算</span>
                 </button>
               </>
             )}

@@ -26,6 +26,7 @@ import { usePlayerStore } from '../player/playerStore'
 import { DeviceManagementPanel } from '../stats/DeviceManagementPanel'
 import { DesktopRemotePanel } from './DesktopRemotePanel'
 import { DesktopSettingsPanel } from './DesktopSettingsPanel'
+import { ServerConfigPanel } from './ServerConfigPanel'
 import { SongEditPolicyPanel } from './SongEditPolicyPanel'
 import { StorageCachePanel } from './StorageCachePanel'
 
@@ -145,6 +146,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
       <div className="mx-auto w-full max-w-[1040px] space-y-4">
         <DesktopSettingsPanel onNotify={onNotify} />
         <DesktopRemotePanel onNotify={onNotify} />
+        <ServerConfigPanel onNotify={onNotify} />
         <LibraryRootsPanel onNotify={onNotify} />
         <DuplicatesSummaryCard
           onNotify={onNotify}

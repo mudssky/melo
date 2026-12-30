@@ -276,7 +276,8 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         let now = crate::core::db::now_text();
 
-        // POST 重复登记和配置同步只允许收紧权限；解除只读必须使用显式 PATCH。
+        // 启动时的 config.toml 种子同步（from_config=true）仅用于首次登记，绝不覆写用户在 UI 中已解锁的 read_only；
+        // 手动重复 POST 登记（from_config=false）仍保留只允许收紧权限的安全约束（解除只读须走显式 PATCH）。
         let id=sqlx::query_scalar::<_,i64>(
             "INSERT INTO library_roots
              (path,name,read_only,enabled,from_config,created_at,updated_at)
@@ -285,7 +286,8 @@ impl LibraryRepository {
                 from_config = max(library_roots.from_config,excluded.from_config),
                 name = CASE WHEN excluded.from_config THEN COALESCE(library_roots.name,excluded.name)
                        ELSE COALESCE(excluded.name,library_roots.name) END,
-                read_only = max(library_roots.read_only,excluded.read_only),
+                read_only = CASE WHEN excluded.from_config THEN library_roots.read_only
+                            ELSE max(library_roots.read_only,excluded.read_only) END,
                 enabled = CASE WHEN excluded.from_config THEN library_roots.enabled ELSE excluded.enabled END,
                 updated_at=excluded.updated_at
              RETURNING id"
@@ -576,34 +578,50 @@ impl LibraryRepository {
         Ok(())
     }
 
-    /// 检查给定音频路径是否命中任何开启 `read_only = 1` 的曲库根目录。
+    /// 全链路唯一的路径只读保护判定真源（单目录优先，全局运行态默认只读兜底）：
+    /// 1. 优先匹配 SQLite `library_roots` 中已注册的目录（含符号链接 canonicalize 校验与最长前缀优先）；
+    ///    只要目标文件命中已注册目录，直接以该目录在 SQLite 中的 `read_only` 为准，彻底消除 `config.toml` 内存旧值二次拦截；
+    /// 2. 仅对尚未同步进 `library_roots` 的声明式配置目录作回退补充；
+    /// 3. 未归属任何已注册目录的路径，回落至运行态有效默认只读开关（`server_runtime_settings.default_read_only` -> `settings.library.read_only`）。
     ///
     /// # 参数
     /// - `path`：目标音频文件路径
     ///
     /// # 返回值
-    /// - `MeloResult<bool>`：命中只读根目录时返回 `true`
-    pub async fn is_path_under_read_only_root(&self, path: &Path) -> MeloResult<bool> {
+    /// - `MeloResult<bool>`：受只读保护禁止写入时返回 `true`
+    pub async fn resolve_path_read_only(&self, path: &Path) -> MeloResult<bool> {
         let pool = connect(&self.settings).await?;
-        let mut roots =
-            sqlx::query_scalar::<_, String>("SELECT path FROM library_roots WHERE read_only != 0")
+        let db_rows =
+            sqlx::query_as::<_, (String, i64)>("SELECT path, read_only FROM library_roots")
                 .fetch_all(&pool)
                 .await
                 .map_err(db_error)?;
-        roots.extend(
-            self.settings
-                .library
-                .roots
-                .iter()
-                .filter(|r| r.read_only && !r.path.trim().is_empty())
-                .map(|r| r.path.trim().to_owned()),
-        );
-        if roots.is_empty() {
-            return Ok(false);
+        let default_read_only = self.effective_default_read_only_with_pool(&pool).await?;
+
+        let mut db_normalized = std::collections::HashSet::with_capacity(db_rows.len());
+        let mut candidates: Vec<(String, bool)> = Vec::with_capacity(db_rows.len());
+        for (raw_path, ro) in db_rows {
+            let norm = Self::normalize_root_path(&raw_path);
+            if !norm.is_empty() {
+                db_normalized.insert(norm.clone());
+                candidates.push((norm, ro != 0));
+            }
         }
+        // 仅补充尚未同步入 SQLite 的声明式种子目录，已入库目录一律以 SQLite 运行态为准
+        for cfg_root in &self.settings.library.roots {
+            let norm = Self::normalize_root_path(&cfg_root.path);
+            if !norm.is_empty() && !db_normalized.contains(&norm) {
+                candidates.push((norm, cfg_root.read_only));
+            }
+        }
+
+        if candidates.is_empty() {
+            return Ok(default_read_only);
+        }
+
         let absolute = std::path::absolute(path).map_err(|_| MeloError::LibraryReadOnly)?;
         tokio::task::spawn_blocking(move || {
-            // 对尚未创建的目标，解析最近的真实祖先并补回缺失后缀。
+            // 对尚未创建的目标，解析最近的真实祖先并补回缺失后缀，防符号链接穿越绕过保护。
             let mut ancestor = absolute.as_path();
             while !ancestor
                 .try_exists()
@@ -619,21 +637,51 @@ impl LibraryRepository {
                         .strip_prefix(ancestor)
                         .map_err(|_| MeloError::LibraryReadOnly)?,
                 );
-            for root in roots {
-                let raw = std::path::absolute(root).map_err(|_| MeloError::LibraryReadOnly)?;
-                if absolute.starts_with(&raw)
-                    || resolved.starts_with(&raw)
-                    || raw
-                        .canonicalize()
-                        .is_ok_and(|canonical| resolved.starts_with(canonical))
+
+            let mut best_match: Option<(usize, bool)> = None;
+            for (root_str, is_ro) in candidates {
+                let raw = std::path::absolute(&root_str).map_err(|_| MeloError::LibraryReadOnly)?;
+                let canonical = raw.canonicalize().ok();
+                let matched_len = if let Some(ref canon) = canonical
+                    && resolved.starts_with(canon)
                 {
-                    return Ok(true);
+                    Some(canon.as_os_str().len())
+                } else if resolved.starts_with(&raw) || absolute.starts_with(&raw) {
+                    Some(raw.as_os_str().len())
+                } else {
+                    None
+                };
+
+                if let Some(len) = matched_len {
+                    match best_match {
+                        None => best_match = Some((len, is_ro)),
+                        Some((best_len, _)) if len > best_len => {
+                            best_match = Some((len, is_ro));
+                        }
+                        Some((best_len, best_ro)) if len == best_len => {
+                            // 同路径重叠时保守取只读
+                            best_match = Some((len, best_ro || is_ro));
+                        }
+                        _ => {}
+                    }
                 }
             }
-            Ok(false)
+
+            Ok(best_match.map(|(_, ro)| ro).unwrap_or(default_read_only))
         })
         .await
         .map_err(|e| MeloError::Message(e.to_string()))?
+    }
+
+    /// 检查给定音频路径是否受只读保护（兼容旧调用点，统一委托给 `resolve_path_read_only`）。
+    ///
+    /// # 参数
+    /// - `path`：目标音频文件路径
+    ///
+    /// # 返回值
+    /// - `MeloResult<bool>`：受只读保护时返回 `true`
+    pub async fn is_path_under_read_only_root(&self, path: &Path) -> MeloResult<bool> {
+        self.resolve_path_read_only(path).await
     }
 
     /// 一次性查询指定根目录下全部已索引歌曲的文件指纹，用于增量扫描快速比对。

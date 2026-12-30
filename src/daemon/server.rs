@@ -221,6 +221,11 @@ pub fn router(state: AppState) -> Router {
             "/api/system/config",
             axum::routing::get(crate::api::system::config),
         )
+        .route(
+            "/api/system/runtime-config",
+            axum::routing::get(crate::api::system::get_runtime_config)
+                .put(crate::api::system::update_runtime_config),
+        )
         .route("/api/system/me", axum::routing::get(crate::api::system::me))
         .route(
             "/api/system/fs/browse",

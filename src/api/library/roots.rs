@@ -336,10 +336,17 @@ pub async fn start_scan_job(
         return Err(ApiError::invalid_request("no_enabled_library_roots"));
     }
 
+    let concurrency = state
+        .library
+        .repository()
+        .get_server_runtime_config()
+        .await
+        .map(|c| c.scan_concurrency)
+        .unwrap_or(state.settings.library.scan_concurrency);
     let options = ScanOptions {
         mode: request.mode,
         prune_missing: request.prune_missing,
-        concurrency: state.settings.library.scan_concurrency,
+        concurrency,
     };
 
     let snapshot = state.scan_manager.start_background_scan(

@@ -83,36 +83,55 @@ pub async fn run_daemon_server() -> MeloResult<()> {
     Ok(())
 }
 
-/// 按配置启动可选的“启动后自动增量扫描”与“定时增量扫描”后台循环。
+/// 按运行态有效配置启动“启动后自动增量扫描”与热生效的“定时增量扫描”后台循环。
+///
+/// 定时循环每分钟检查一次 SQLite 运行态 `scan_interval_minutes`，在 Web 设置页修改定时扫描间隔后无需重启 daemon 即刻生效。
 ///
 /// # 参数
 /// - `state`：daemon 应用状态
 ///
 /// # 返回值
-/// - `Option<tokio::task::JoinHandle<()>>`：后台任务句柄（未启用自动扫描时返回 `None`）
+/// - `Option<tokio::task::JoinHandle<()>>`：后台任务句柄
 fn spawn_library_auto_scan_tasks(state: AppState) -> Option<tokio::task::JoinHandle<()>> {
-    let scan_on_startup = state.settings.library.scan_on_startup;
-    let interval_minutes = state.settings.library.scan_interval_minutes;
-    if !scan_on_startup && interval_minutes == 0 {
-        return None;
-    }
-
     Some(tokio::spawn(async move {
+        let runtime_cfg = state
+            .library
+            .repository()
+            .get_server_runtime_config()
+            .await
+            .ok();
+        let scan_on_startup = runtime_cfg
+            .as_ref()
+            .map(|c| c.scan_on_startup)
+            .unwrap_or(state.settings.library.scan_on_startup);
+
         if scan_on_startup {
             trigger_enabled_roots_incremental_scan(&state, "startup").await;
         }
-        if interval_minutes == 0 {
-            return;
-        }
-        let period = Duration::from_secs(interval_minutes.saturating_mul(60));
-        let mut ticker = tokio::time::interval(period);
-        // 跳过首拍立即触发，确保间隔严格生效。
+
+        let mut last_periodic_at = std::time::Instant::now();
+        let mut ticker = tokio::time::interval(Duration::from_secs(60));
+        // 跳过首拍立即触发，确保按间隔执行。
         ticker.tick().await;
         loop {
             tokio::select! {
                 _ = state.wait_for_shutdown() => break,
                 _ = ticker.tick() => {
-                    trigger_enabled_roots_incremental_scan(&state, "periodic").await;
+                    let interval_minutes = state
+                        .library
+                        .repository()
+                        .get_server_runtime_config()
+                        .await
+                        .map(|c| c.scan_interval_minutes)
+                        .unwrap_or(state.settings.library.scan_interval_minutes);
+                    if interval_minutes == 0 {
+                        continue;
+                    }
+                    let period = Duration::from_secs(interval_minutes.saturating_mul(60));
+                    if last_periodic_at.elapsed() >= period {
+                        last_periodic_at = std::time::Instant::now();
+                        trigger_enabled_roots_incremental_scan(&state, "periodic").await;
+                    }
                 }
             }
         }
@@ -142,10 +161,17 @@ async fn trigger_enabled_roots_incremental_scan(state: &AppState, reason: &'stat
     if enabled_paths.is_empty() || state.shutdown_requested() {
         return;
     }
+    let concurrency = state
+        .library
+        .repository()
+        .get_server_runtime_config()
+        .await
+        .map(|c| c.scan_concurrency)
+        .unwrap_or(state.settings.library.scan_concurrency);
     let options = ScanOptions {
         mode: ScanMode::Incremental,
         prune_missing: true,
-        concurrency: state.settings.library.scan_concurrency,
+        concurrency,
     };
     match state.scan_manager.start_background_scan(
         state.library.clone(),

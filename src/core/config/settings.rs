@@ -475,7 +475,7 @@ pub struct LibraryRootConfig {
 }
 
 /// 封面与歌词资源来源优先级策略。
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetSourcePriority {
     /// 默认优先读取旁置 Sidecar 文件，缺失时回退音频内嵌元数据。
@@ -483,6 +483,37 @@ pub enum AssetSourcePriority {
     SidecarFirst,
     /// 优先读取音频内嵌元数据，缺失时回退旁置 Sidecar 文件。
     EmbeddedFirst,
+}
+
+impl AssetSourcePriority {
+    /// 返回资源来源优先级的稳定字符串表示。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `&'static str`：`sidecar_first` 或 `embedded_first`
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SidecarFirst => "sidecar_first",
+            Self::EmbeddedFirst => "embedded_first",
+        }
+    }
+
+    /// 从字符串解析资源来源优先级。
+    ///
+    /// # 参数
+    /// - `raw`：原始策略字符串
+    ///
+    /// # 返回值
+    /// - `Option<Self>`：解析成功时返回对应枚举
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "sidecar_first" => Some(Self::SidecarFirst),
+            "embedded_first" => Some(Self::EmbeddedFirst),
+            _ => None,
+        }
+    }
 }
 
 /// 基础元数据（标题/艺人/专辑/流派等）默认保存策略。
@@ -796,6 +827,22 @@ pub struct Settings {
     pub tui: TuiSettings,
     /// 插件配置。
     pub plugins: PluginSettings,
+    /// 运行时配置来源元信息（不参与 TOML 反序列化，用于 `/api/system/config`、Web 与 CLI 透明展示）。
+    #[serde(skip)]
+    pub runtime_meta: SettingsRuntimeMeta,
+}
+
+/// 进程加载 `Settings` 时记录的路径与来源元信息。
+#[derive(Debug, Clone, Default)]
+pub struct SettingsRuntimeMeta {
+    /// 实际解析到的配置文件路径。
+    pub config_path: PathBuf,
+    /// 配置文件路径命中的来源优先级。
+    pub config_source: paths::ConfigLocationSource,
+    /// 加载时刻配置文件是否存在于磁盘。
+    pub config_exists: bool,
+    /// 显式设置的 `MELO_DATA_DIR`（若存在）。
+    pub env_data_dir: Option<PathBuf>,
 }
 
 impl Settings {
@@ -807,11 +854,8 @@ impl Settings {
     /// # 返回值
     /// - `MeloResult<Self>`：解析后的配置
     pub fn load() -> MeloResult<Self> {
-        let path = std::env::var("MELO_CONFIG_PATH")
-            .or_else(|_| std::env::var("MELO_CONFIG"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| paths::default_config_path());
-        Self::load_from_path(path)
+        let resolved = paths::resolve_config_location();
+        Self::load_from_location(resolved)
     }
 
     /// 通过 `Figment` 按「默认值 < TOML 文件 < `MELO_*__*` 环境变量 < 专用快捷环境变量」分层加载配置。
@@ -822,7 +866,18 @@ impl Settings {
     /// # 返回值
     /// - `MeloResult<Self>`：解析后的强类型配置
     pub fn load_from_path(path: impl AsRef<std::path::Path>) -> MeloResult<Self> {
-        let config_path = path.as_ref().to_path_buf();
+        let path_buf = path.as_ref().to_path_buf();
+        let exists = path_buf.is_file();
+        Self::load_from_location(paths::ResolvedConfigLocation {
+            path: path_buf,
+            source: paths::ConfigLocationSource::ExplicitPath,
+            exists,
+        })
+    }
+
+    /// 基于已解析的配置定位对象执行分层加载并填充 `runtime_meta`。
+    fn load_from_location(location: paths::ResolvedConfigLocation) -> MeloResult<Self> {
+        let config_path = location.path.clone();
         let mut defaults = Self::default();
         // 相对配置文件目录的默认数据库名，保持与历史 `melo.db` 锚点语义一致。
         defaults.database.path = Utf8PathBuf::from("melo.db");
@@ -875,6 +930,13 @@ impl Settings {
             }
         }
 
+        settings.runtime_meta = SettingsRuntimeMeta {
+            config_path: location.path,
+            config_source: location.source,
+            config_exists: location.exists,
+            env_data_dir: paths::explicit_data_dir(),
+        };
+
         Ok(settings)
     }
 
@@ -905,9 +967,20 @@ impl Settings {
     /// # 返回值
     /// - `Self`：测试用配置
     pub fn for_test(path: std::path::PathBuf) -> Self {
+        let config_path = path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("config.toml");
+        let config_exists = config_path.is_file();
         Self {
             database: DatabaseSettings {
                 path: Utf8PathBuf::from_path_buf(path).expect("测试数据库路径必须是 UTF-8"),
+            },
+            runtime_meta: SettingsRuntimeMeta {
+                config_path,
+                config_source: paths::ConfigLocationSource::ExplicitPath,
+                config_exists,
+                env_data_dir: None,
             },
             ..Self::default()
         }

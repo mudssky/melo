@@ -579,8 +579,18 @@ pub enum Command {
 /// 配置维护子命令。
 #[derive(Debug, Subcommand)]
 pub enum ConfigCommand {
-    #[command(about = "Print the effective configuration with secrets redacted")]
-    Show,
+    #[command(
+        about = "Print the effective configuration with secrets redacted",
+        long_about = "Print the effective configuration with secrets redacted. By default, queries a running daemon when reachable so server-side MELO_DATA_DIR and SQLite runtime overrides are visible; pass --local to inspect local CLI file resolution only."
+    )]
+    Show {
+        /// 强制查询运行中的服务端生效配置（不可达时返回错误）。
+        #[arg(long, conflicts_with = "local")]
+        server: bool,
+        /// 仅解析并展示当前终端本地的配置文件与环境变量，不连接服务端。
+        #[arg(long, conflicts_with = "server")]
+        local: bool,
+    },
     #[command(about = "Open the configuration file in $EDITOR")]
     Edit,
     #[command(about = "Validate the configuration file")]

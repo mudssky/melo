@@ -20,10 +20,14 @@ use crate::domain::playlist::query::SmartQuery;
 mod artwork;
 mod overlays;
 mod roots;
+mod runtime_config;
 
 pub use overlays::{
     LibraryEditPolicy, MetadataOverlayPatch, SongMetadataOverlayRecord,
     UpdateLibraryEditPolicyInput,
+};
+pub use runtime_config::{
+    ConfigValueSource, ServerRuntimeConfig, ServerRuntimePaths, UpdateServerRuntimeConfigInput,
 };
 
 fn db_error(err: sqlx::Error) -> MeloError {

@@ -2066,12 +2066,14 @@ pub async fn find_library_duplicates_with_cache(
         None
     };
 
+    let repo = crate::domain::library::repository::LibraryRepository::new(settings.clone());
+    let default_read_only = repo.effective_default_read_only_with_pool(&pool).await?;
+
     // 1. 尝试命中进程内声学边缓存（跳过 SQLite BLOB 读取与全库倒排索引）
     if let (Some(mgr), Some(ver)) = (cache_manager, version.as_ref())
         && let Some(cached_edges) = mgr.get_cached_acoustic_edges(ver, clamped_threshold)
     {
-        let candidates =
-            load_duplicate_candidate_rows(&pool, settings.library.read_only, false).await?;
+        let candidates = load_duplicate_candidate_rows(&pool, default_read_only, false).await?;
         let report = tokio::task::spawn_blocking(move || {
             assemble_duplicates_report_from_edges(
                 &candidates,
@@ -2087,8 +2089,8 @@ pub async fn find_library_duplicates_with_cache(
         return Ok(report);
     }
 
-    // 2. 缓存未命中：全量读取 BLOB 并在 blocking 线程执行 20-bit 倒排索引精算，同时按缓存底线（0.75）写入缓存
-    let candidates = load_duplicate_candidate_rows(&pool, settings.library.read_only, true).await?;
+    // 2. 缓存未命中：全量读取 BLOB 并在 blocking 线程执行 22-bit 倒排索引精算，同时按缓存底线（0.75）写入缓存
+    let candidates = load_duplicate_candidate_rows(&pool, default_read_only, true).await?;
     let compute_floor = if cache_manager.is_some() {
         clamped_threshold.min(ACOUSTIC_CACHE_FLOOR)
     } else {
@@ -2296,6 +2298,9 @@ pub async fn resolve_duplicate_group(
         rated_at: Option<String>,
     }
 
+    let repo = crate::domain::library::repository::LibraryRepository::new(settings.clone());
+    let default_read_only = repo.effective_default_read_only_with_pool(&pool).await?;
+
     let mut targets = Vec::with_capacity(remove_ids.len());
     for song_id in &remove_ids {
         let row = sqlx::query(
@@ -2306,26 +2311,24 @@ pub async fn resolve_duplicate_group(
              LEFT JOIN library_roots lr ON lr.id = s.root_id
              WHERE s.id = ?",
         )
-        .bind(if settings.library.read_only {
-            1i64
-        } else {
-            0i64
-        })
+        .bind(if default_read_only { 1i64 } else { 0i64 })
         .bind(*song_id)
         .fetch_optional(&pool)
         .await
         .map_err(|err| MeloError::Message(err.to_string()))?
         .ok_or_else(|| MeloError::Message(format!("待清理曲目 #{song_id} 不存在")))?;
 
-        let read_only = row.get::<i64, _>("read_only") != 0;
-        if read_only {
+        let target_path = PathBuf::from(row.get::<String, _>("path"));
+        let root_read_only = row.get::<i64, _>("read_only") != 0;
+        let path_read_only = repo.resolve_path_read_only(&target_path).await?;
+        if root_read_only || path_read_only {
             return Err(MeloError::LibraryReadOnly);
         }
 
         targets.push(TargetToTrash {
             song_id: row.get("id"),
             title: row.get("title"),
-            path: PathBuf::from(row.get::<String, _>("path")),
+            path: target_path,
             is_favorite: row.get::<i64, _>("is_favorite") != 0,
             rating: row.get("rating"),
             rated_at: row.get("rated_at"),

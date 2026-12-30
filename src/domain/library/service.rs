@@ -96,13 +96,12 @@ impl LibraryService {
             .await)
     }
 
-    /// 校验全局、声明式与数据库中的只读根。允许尚未创建的导入目录，但不得向上穿越。
+    /// 统一校验路径写回权限（单目录 SQLite 状态优先，未归属路径回落运行态默认只读），并禁止向上路径穿越。
     pub async fn check_writable(&self, path: &Path) -> MeloResult<()> {
-        if self.settings.library.read_only
-            || path
-                .components()
-                .any(|c| c == std::path::Component::ParentDir)
-            || self.repository.is_path_under_read_only_root(path).await?
+        if path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+            || self.repository.resolve_path_read_only(path).await?
         {
             return Err(MeloError::LibraryReadOnly);
         }
@@ -246,6 +245,12 @@ impl LibraryService {
             }
         }
         if !directories.is_empty() {
+            let concurrency = self
+                .repository
+                .get_server_runtime_config()
+                .await
+                .map(|c| c.scan_concurrency)
+                .unwrap_or(self.settings.library.scan_concurrency);
             let result = self
                 .scanner
                 .run_scan_and_wait(
@@ -255,7 +260,7 @@ impl LibraryService {
                     super::scanner::ScanOptions {
                         mode: super::scanner::ScanMode::Full,
                         prune_missing: false,
-                        concurrency: self.settings.library.scan_concurrency,
+                        concurrency,
                     },
                 )
                 .await?;
@@ -306,7 +311,12 @@ impl LibraryService {
     pub(crate) async fn reindex_locked(&self, path: &Path) -> MeloResult<i64> {
         let path_buf = path.to_path_buf();
         let reader = Arc::clone(&self.reader);
-        let priority = self.settings.library.sidecar_priority;
+        let priority = self
+            .repository
+            .get_server_runtime_config()
+            .await
+            .map(|c| c.sidecar_priority)
+            .unwrap_or(self.settings.library.sidecar_priority);
         let (metadata, lyrics, cover, fingerprint) = tokio::task::spawn_blocking(move || {
             crate::domain::library::assets::safe_file(&path_buf)?;
             let fingerprint = LibraryRepository::file_stats(&path_buf)?;

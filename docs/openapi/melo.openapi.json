@@ -4931,6 +4931,78 @@
         }
       }
     },
+    "/api/system/runtime-config": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "查询服务端运行态配置（含实际生效的 `config.toml` 路径、来源与 SQLite 运行态覆盖项）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<ServerRuntimeConfig>>, ApiError>`：运行态服务端配置快照",
+        "operationId": "get_runtime_config",
+        "responses": {
+          "200": {
+            "description": "服务端运行态配置与路径摘要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ServerRuntimeConfig"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "读取失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "更新服务端运行态配置（纯 SQLite 持久化，热生效且重启不丢，绝不反向改写 `config.toml`）。",
+        "description": "# 参数\n- `state`：应用状态\n- `payload`：待更新的运行态字段或 `reset_to_file` 重置指令\n\n# 返回值\n- `Result<Json<ApiResponse<ServerRuntimeConfig>>, ApiError>`：更新后的运行态配置快照",
+        "operationId": "update_runtime_config",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateServerRuntimeConfigInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已更新的服务端运行态配置",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ServerRuntimeConfig"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "保存失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/system/shutdown": {
       "post": {
         "tags": [
@@ -9666,6 +9738,103 @@
           }
         }
       },
+      "ApiResponse_ServerRuntimeConfig": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "服务端运行态可变配置快照（SQLite 持久化覆盖，未覆盖项自动回落 `config.toml`）。",
+            "required": [
+              "paths",
+              "default_read_only",
+              "default_read_only_source",
+              "scan_on_startup",
+              "scan_on_startup_source",
+              "scan_interval_minutes",
+              "scan_interval_minutes_source",
+              "scan_concurrency",
+              "scan_concurrency_source",
+              "sidecar_priority",
+              "sidecar_priority_source",
+              "has_runtime_overrides"
+            ],
+            "properties": {
+              "default_read_only": {
+                "type": "boolean",
+                "description": "全局默认只读保护（作用于未归属任何已注册目录的路径，以及新建目录的默认只读值；已注册目录以各自 `library_roots.read_only` 为准）。"
+              },
+              "default_read_only_source": {
+                "$ref": "#/components/schemas/ConfigValueSource",
+                "description": "`default_read_only` 当前生效来源。"
+              },
+              "has_runtime_overrides": {
+                "type": "boolean",
+                "description": "是否存在任何 SQLite 运行态覆盖字段。"
+              },
+              "paths": {
+                "$ref": "#/components/schemas/ServerRuntimePaths",
+                "description": "服务端配置文件与数据目录路径摘要。"
+              },
+              "scan_concurrency": {
+                "type": "integer",
+                "description": "扫描时并行读取音频标签的并发度（`1..=16`）。",
+                "minimum": 0
+              },
+              "scan_concurrency_source": {
+                "$ref": "#/components/schemas/ConfigValueSource",
+                "description": "`scan_concurrency` 当前生效来源。"
+              },
+              "scan_interval_minutes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "定时后台增量扫描间隔（分钟，`0` 表示关闭定时扫描）。",
+                "minimum": 0
+              },
+              "scan_interval_minutes_source": {
+                "$ref": "#/components/schemas/ConfigValueSource",
+                "description": "`scan_interval_minutes` 当前生效来源。"
+              },
+              "scan_on_startup": {
+                "type": "boolean",
+                "description": "daemon 启动后是否自动触发后台增量扫描。"
+              },
+              "scan_on_startup_source": {
+                "$ref": "#/components/schemas/ConfigValueSource",
+                "description": "`scan_on_startup` 当前生效来源。"
+              },
+              "sidecar_priority": {
+                "$ref": "#/components/schemas/AssetSourcePriority",
+                "description": "封面与歌词读取优先级（`sidecar_first` / `embedded_first`）。"
+              },
+              "sidecar_priority_source": {
+                "$ref": "#/components/schemas/ConfigValueSource",
+                "description": "`sidecar_priority` 当前生效来源。"
+              },
+              "updated_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "最近一次在 SQLite 更新运行态配置的时间（RFC3339）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_SidecarPackPreview": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -11021,6 +11190,14 @@
           "follow"
         ]
       },
+      "AssetSourcePriority": {
+        "type": "string",
+        "description": "封面与歌词资源来源优先级策略。",
+        "enum": [
+          "sidecar_first",
+          "embedded_first"
+        ]
+      },
       "AudioConfigUpdateRequest": {
         "type": "object",
         "description": "运行时切换音频引擎输出配置请求（独占/Bit-Perfect 与声卡选择）。",
@@ -11943,6 +12120,25 @@
             "description": "该设备累计收听秒数。"
           }
         }
+      },
+      "ConfigLocationSource": {
+        "type": "string",
+        "description": "配置文件路径的解析来源标识（供 `/api/system/config`、Web 设置页与 CLI 透明展示）。",
+        "enum": [
+          "env_config_path",
+          "env_config",
+          "env_data_dir",
+          "user_config_dir",
+          "explicit_path"
+        ]
+      },
+      "ConfigValueSource": {
+        "type": "string",
+        "description": "单个配置字段的生效来源（SQLite 运行态覆盖 vs `config.toml`/环境变量默认）。",
+        "enum": [
+          "sqlite",
+          "config_file"
+        ]
       },
       "ContextStatsRequest": {
         "type": "object",
@@ -17879,6 +18075,124 @@
           }
         }
       },
+      "ServerRuntimeConfig": {
+        "type": "object",
+        "description": "服务端运行态可变配置快照（SQLite 持久化覆盖，未覆盖项自动回落 `config.toml`）。",
+        "required": [
+          "paths",
+          "default_read_only",
+          "default_read_only_source",
+          "scan_on_startup",
+          "scan_on_startup_source",
+          "scan_interval_minutes",
+          "scan_interval_minutes_source",
+          "scan_concurrency",
+          "scan_concurrency_source",
+          "sidecar_priority",
+          "sidecar_priority_source",
+          "has_runtime_overrides"
+        ],
+        "properties": {
+          "default_read_only": {
+            "type": "boolean",
+            "description": "全局默认只读保护（作用于未归属任何已注册目录的路径，以及新建目录的默认只读值；已注册目录以各自 `library_roots.read_only` 为准）。"
+          },
+          "default_read_only_source": {
+            "$ref": "#/components/schemas/ConfigValueSource",
+            "description": "`default_read_only` 当前生效来源。"
+          },
+          "has_runtime_overrides": {
+            "type": "boolean",
+            "description": "是否存在任何 SQLite 运行态覆盖字段。"
+          },
+          "paths": {
+            "$ref": "#/components/schemas/ServerRuntimePaths",
+            "description": "服务端配置文件与数据目录路径摘要。"
+          },
+          "scan_concurrency": {
+            "type": "integer",
+            "description": "扫描时并行读取音频标签的并发度（`1..=16`）。",
+            "minimum": 0
+          },
+          "scan_concurrency_source": {
+            "$ref": "#/components/schemas/ConfigValueSource",
+            "description": "`scan_concurrency` 当前生效来源。"
+          },
+          "scan_interval_minutes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "定时后台增量扫描间隔（分钟，`0` 表示关闭定时扫描）。",
+            "minimum": 0
+          },
+          "scan_interval_minutes_source": {
+            "$ref": "#/components/schemas/ConfigValueSource",
+            "description": "`scan_interval_minutes` 当前生效来源。"
+          },
+          "scan_on_startup": {
+            "type": "boolean",
+            "description": "daemon 启动后是否自动触发后台增量扫描。"
+          },
+          "scan_on_startup_source": {
+            "$ref": "#/components/schemas/ConfigValueSource",
+            "description": "`scan_on_startup` 当前生效来源。"
+          },
+          "sidecar_priority": {
+            "$ref": "#/components/schemas/AssetSourcePriority",
+            "description": "封面与歌词读取优先级（`sidecar_first` / `embedded_first`）。"
+          },
+          "sidecar_priority_source": {
+            "$ref": "#/components/schemas/ConfigValueSource",
+            "description": "`sidecar_priority` 当前生效来源。"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近一次在 SQLite 更新运行态配置的时间（RFC3339）。"
+          }
+        }
+      },
+      "ServerRuntimePaths": {
+        "type": "object",
+        "description": "服务端实际生效的配置与数据目录路径摘要（供 Web 设置页与 CLI 透明核对）。",
+        "required": [
+          "config_path",
+          "config_source",
+          "config_exists",
+          "data_dir",
+          "database_path"
+        ],
+        "properties": {
+          "config_exists": {
+            "type": "boolean",
+            "description": "加载时刻该配置文件是否存在于磁盘。"
+          },
+          "config_path": {
+            "type": "string",
+            "description": "服务端实际解析到的配置文件路径。"
+          },
+          "config_source": {
+            "$ref": "#/components/schemas/ConfigLocationSource",
+            "description": "配置文件路径命中的来源优先级。"
+          },
+          "data_dir": {
+            "type": "string",
+            "description": "服务端数据根目录（用于数据库、缓存、隔离回收站等相对路径解析）。"
+          },
+          "database_path": {
+            "type": "string",
+            "description": "当前生效的 SQLite 数据库文件路径。"
+          },
+          "env_data_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "若显式注入了 `MELO_DATA_DIR`，展示其原值。"
+          }
+        }
+      },
       "SidecarAfterPackAction": {
         "type": "string",
         "description": "打包内嵌完成后对原旁置 Sidecar 文件的处置方式。",
@@ -18899,6 +19213,58 @@
               "null"
             ],
             "description": "可选更新只读保护开关。"
+          }
+        }
+      },
+      "UpdateServerRuntimeConfigInput": {
+        "type": "object",
+        "description": "更新服务端运行态配置请求体（仅传需要修改的字段；设 `reset_to_file = true` 可清空 SQLite 覆盖回落 `config.toml`）。",
+        "properties": {
+          "default_read_only": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "更新全局默认只读保护。"
+          },
+          "reset_to_file": {
+            "type": "boolean",
+            "description": "若为 `true`，清空 SQLite 运行态覆盖，使全部运行态参数回落至 `config.toml` / 环境变量值。"
+          },
+          "scan_concurrency": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "更新扫描并发度（`1..=16`）。",
+            "minimum": 0
+          },
+          "scan_interval_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "更新定时增量扫描间隔（分钟，`0` 表示禁用）。",
+            "minimum": 0
+          },
+          "scan_on_startup": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "更新启动自动增量扫描开关。"
+          },
+          "sidecar_priority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetSourcePriority",
+                "description": "更新封面与歌词读取优先级。"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

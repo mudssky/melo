@@ -12,6 +12,7 @@ use crate::api::error::ApiError;
 use crate::api::response::ApiResponse;
 use crate::daemon::app::AppState;
 use crate::daemon::auth::AuthPrincipal;
+use crate::domain::library::repository::{ServerRuntimeConfig, UpdateServerRuntimeConfigInput};
 
 /// 健康检查响应（匿名可访问，适配 Gatus /反代 / systemd 探活）。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
@@ -164,6 +165,39 @@ pub async fn shutdown(
 )]
 pub async fn config(State(state): State<AppState>) -> Json<ApiResponse<serde_json::Value>> {
     let mut payload = public_settings_value(&state.settings);
+    if let Ok(runtime_cfg) = state.library.repository().get_server_runtime_config().await {
+        if let Some(library) = payload
+            .get_mut("library")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            library.insert(
+                "read_only".to_string(),
+                serde_json::Value::Bool(runtime_cfg.default_read_only),
+            );
+            library.insert(
+                "scan_on_startup".to_string(),
+                serde_json::Value::Bool(runtime_cfg.scan_on_startup),
+            );
+            library.insert(
+                "scan_interval_minutes".to_string(),
+                serde_json::json!(runtime_cfg.scan_interval_minutes),
+            );
+            library.insert(
+                "scan_concurrency".to_string(),
+                serde_json::json!(runtime_cfg.scan_concurrency),
+            );
+            library.insert(
+                "sidecar_priority".to_string(),
+                serde_json::Value::String(runtime_cfg.sidecar_priority.as_str().to_string()),
+            );
+        }
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert(
+                "runtime_settings".to_string(),
+                serde_json::to_value(&runtime_cfg).unwrap_or(serde_json::Value::Null),
+            );
+        }
+    }
     if let Some(stream) = payload
         .get_mut("stream")
         .and_then(serde_json::Value::as_object_mut)
@@ -194,6 +228,63 @@ pub async fn config(State(state): State<AppState>) -> Json<ApiResponse<serde_jso
         );
     }
     Json(ApiResponse::ok(payload))
+}
+
+/// 查询服务端运行态配置（含实际生效的 `config.toml` 路径、来源与 SQLite 运行态覆盖项）。
+///
+/// # 参数
+/// - `state`：应用状态
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<ServerRuntimeConfig>>, ApiError>`：运行态服务端配置快照
+#[utoipa::path(
+    get,
+    path = "/api/system/runtime-config",
+    responses(
+        (status = 200, description = "服务端运行态配置与路径摘要", body = crate::api::response::ApiResponse<ServerRuntimeConfig>),
+        (status = 500, description = "读取失败", body = crate::api::response::ApiResponse<serde_json::Value>)
+    )
+)]
+pub async fn get_runtime_config(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<ServerRuntimeConfig>>, ApiError> {
+    let cfg = state
+        .library
+        .repository()
+        .get_server_runtime_config()
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(ApiResponse::ok(cfg)))
+}
+
+/// 更新服务端运行态配置（纯 SQLite 持久化，热生效且重启不丢，绝不反向改写 `config.toml`）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `payload`：待更新的运行态字段或 `reset_to_file` 重置指令
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<ServerRuntimeConfig>>, ApiError>`：更新后的运行态配置快照
+#[utoipa::path(
+    put,
+    path = "/api/system/runtime-config",
+    request_body = UpdateServerRuntimeConfigInput,
+    responses(
+        (status = 200, description = "已更新的服务端运行态配置", body = crate::api::response::ApiResponse<ServerRuntimeConfig>),
+        (status = 500, description = "保存失败", body = crate::api::response::ApiResponse<serde_json::Value>)
+    )
+)]
+pub async fn update_runtime_config(
+    State(state): State<AppState>,
+    Json(payload): Json<UpdateServerRuntimeConfigInput>,
+) -> Result<Json<ApiResponse<ServerRuntimeConfig>>, ApiError> {
+    let cfg = state
+        .library
+        .repository()
+        .update_server_runtime_config(&payload)
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(ApiResponse::ok(cfg)))
 }
 
 /// 浏览服务端可见目录（供 Web 端可视化点选曲库根目录）。
@@ -474,7 +565,25 @@ pub async fn me(
 pub fn public_settings_value(
     settings: &crate::core::config::settings::Settings,
 ) -> serde_json::Value {
+    let meta = &settings.runtime_meta;
+    let config_path = if !meta.config_path.as_os_str().is_empty() {
+        meta.config_path.to_string_lossy().into_owned()
+    } else {
+        settings
+            .config_base_dir()
+            .join("config.toml")
+            .to_string_lossy()
+            .into_owned()
+    };
     serde_json::json!({
+        "runtime_paths": {
+            "config_path": config_path,
+            "config_source": meta.config_source.as_str(),
+            "config_exists": meta.config_exists,
+            "data_dir": settings.config_base_dir().to_string_lossy().into_owned(),
+            "database_path": settings.database.path.as_str(),
+            "env_data_dir": meta.env_data_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
+        },
         "database": {
             "path": settings.database.path.as_str(),
         },

@@ -2894,6 +2894,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/runtime-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询服务端运行态配置（含实际生效的 `config.toml` 路径、来源与 SQLite 运行态覆盖项）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ServerRuntimeConfig>>, ApiError>`：运行态服务端配置快照
+         */
+        get: operations["get_runtime_config"];
+        /**
+         * 更新服务端运行态配置（纯 SQLite 持久化，热生效且重启不丢，绝不反向改写 `config.toml`）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `payload`：待更新的运行态字段或 `reset_to_file` 重置指令
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ServerRuntimeConfig>>, ApiError>`：更新后的运行态配置快照
+         */
+        put: operations["update_runtime_config"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/shutdown": {
         parameters: {
             query?: never;
@@ -5732,6 +5765,56 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_ServerRuntimeConfig: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 服务端运行态可变配置快照（SQLite 持久化覆盖，未覆盖项自动回落 `config.toml`）。 */
+            data?: {
+                /** @description 全局默认只读保护（作用于未归属任何已注册目录的路径，以及新建目录的默认只读值；已注册目录以各自 `library_roots.read_only` 为准）。 */
+                default_read_only: boolean;
+                /** @description `default_read_only` 当前生效来源。 */
+                default_read_only_source: components["schemas"]["ConfigValueSource"];
+                /** @description 是否存在任何 SQLite 运行态覆盖字段。 */
+                has_runtime_overrides: boolean;
+                /** @description 服务端配置文件与数据目录路径摘要。 */
+                paths: components["schemas"]["ServerRuntimePaths"];
+                /** @description 扫描时并行读取音频标签的并发度（`1..=16`）。 */
+                scan_concurrency: number;
+                /** @description `scan_concurrency` 当前生效来源。 */
+                scan_concurrency_source: components["schemas"]["ConfigValueSource"];
+                /**
+                 * Format: int64
+                 * @description 定时后台增量扫描间隔（分钟，`0` 表示关闭定时扫描）。
+                 */
+                scan_interval_minutes: number;
+                /** @description `scan_interval_minutes` 当前生效来源。 */
+                scan_interval_minutes_source: components["schemas"]["ConfigValueSource"];
+                /** @description daemon 启动后是否自动触发后台增量扫描。 */
+                scan_on_startup: boolean;
+                /** @description `scan_on_startup` 当前生效来源。 */
+                scan_on_startup_source: components["schemas"]["ConfigValueSource"];
+                /** @description 封面与歌词读取优先级（`sidecar_first` / `embedded_first`）。 */
+                sidecar_priority: components["schemas"]["AssetSourcePriority"];
+                /** @description `sidecar_priority` 当前生效来源。 */
+                sidecar_priority_source: components["schemas"]["ConfigValueSource"];
+                /** @description 最近一次在 SQLite 更新运行态配置的时间（RFC3339）。 */
+                updated_at?: string | null;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_SidecarPackPreview: {
             /**
              * Format: int32
@@ -6505,6 +6588,11 @@ export interface components {
          * @enum {string}
          */
         AssetSaveTarget: "embedded" | "sidecar" | "overlay" | "follow";
+        /**
+         * @description 封面与歌词资源来源优先级策略。
+         * @enum {string}
+         */
+        AssetSourcePriority: "sidecar_first" | "embedded_first";
         /** @description 运行时切换音频引擎输出配置请求（独占/Bit-Perfect 与声卡选择）。 */
         AudioConfigUpdateRequest: {
             /** @description 可选：是否启用独占 / Bit-Perfect 输出模式。 */
@@ -6901,6 +6989,16 @@ export interface components {
              */
             total_listened_seconds: number;
         };
+        /**
+         * @description 配置文件路径的解析来源标识（供 `/api/system/config`、Web 设置页与 CLI 透明展示）。
+         * @enum {string}
+         */
+        ConfigLocationSource: "env_config_path" | "env_config" | "env_data_dir" | "user_config_dir" | "explicit_path";
+        /**
+         * @description 单个配置字段的生效来源（SQLite 运行态覆盖 vs `config.toml`/环境变量默认）。
+         * @enum {string}
+         */
+        ConfigValueSource: "sqlite" | "config_file";
         /** @description 歌单/文件夹/专辑上下文统计请求。 */
         ContextStatsRequest: {
             /** @description 来源稳定键（如 `playlist:夏日精选` / `folder:1:Anime` / `album:42`）。 */
@@ -9384,6 +9482,53 @@ export interface components {
              */
             size_bytes: number;
         };
+        /** @description 服务端运行态可变配置快照（SQLite 持久化覆盖，未覆盖项自动回落 `config.toml`）。 */
+        ServerRuntimeConfig: {
+            /** @description 全局默认只读保护（作用于未归属任何已注册目录的路径，以及新建目录的默认只读值；已注册目录以各自 `library_roots.read_only` 为准）。 */
+            default_read_only: boolean;
+            /** @description `default_read_only` 当前生效来源。 */
+            default_read_only_source: components["schemas"]["ConfigValueSource"];
+            /** @description 是否存在任何 SQLite 运行态覆盖字段。 */
+            has_runtime_overrides: boolean;
+            /** @description 服务端配置文件与数据目录路径摘要。 */
+            paths: components["schemas"]["ServerRuntimePaths"];
+            /** @description 扫描时并行读取音频标签的并发度（`1..=16`）。 */
+            scan_concurrency: number;
+            /** @description `scan_concurrency` 当前生效来源。 */
+            scan_concurrency_source: components["schemas"]["ConfigValueSource"];
+            /**
+             * Format: int64
+             * @description 定时后台增量扫描间隔（分钟，`0` 表示关闭定时扫描）。
+             */
+            scan_interval_minutes: number;
+            /** @description `scan_interval_minutes` 当前生效来源。 */
+            scan_interval_minutes_source: components["schemas"]["ConfigValueSource"];
+            /** @description daemon 启动后是否自动触发后台增量扫描。 */
+            scan_on_startup: boolean;
+            /** @description `scan_on_startup` 当前生效来源。 */
+            scan_on_startup_source: components["schemas"]["ConfigValueSource"];
+            /** @description 封面与歌词读取优先级（`sidecar_first` / `embedded_first`）。 */
+            sidecar_priority: components["schemas"]["AssetSourcePriority"];
+            /** @description `sidecar_priority` 当前生效来源。 */
+            sidecar_priority_source: components["schemas"]["ConfigValueSource"];
+            /** @description 最近一次在 SQLite 更新运行态配置的时间（RFC3339）。 */
+            updated_at?: string | null;
+        };
+        /** @description 服务端实际生效的配置与数据目录路径摘要（供 Web 设置页与 CLI 透明核对）。 */
+        ServerRuntimePaths: {
+            /** @description 加载时刻该配置文件是否存在于磁盘。 */
+            config_exists: boolean;
+            /** @description 服务端实际解析到的配置文件路径。 */
+            config_path: string;
+            /** @description 配置文件路径命中的来源优先级。 */
+            config_source: components["schemas"]["ConfigLocationSource"];
+            /** @description 服务端数据根目录（用于数据库、缓存、隔离回收站等相对路径解析）。 */
+            data_dir: string;
+            /** @description 当前生效的 SQLite 数据库文件路径。 */
+            database_path: string;
+            /** @description 若显式注入了 `MELO_DATA_DIR`，展示其原值。 */
+            env_data_dir?: string | null;
+        };
         /**
          * @description 打包内嵌完成后对原旁置 Sidecar 文件的处置方式。
          * @enum {string}
@@ -9816,6 +9961,23 @@ export interface components {
             path?: string | null;
             /** @description 可选更新只读保护开关。 */
             read_only?: boolean | null;
+        };
+        /** @description 更新服务端运行态配置请求体（仅传需要修改的字段；设 `reset_to_file = true` 可清空 SQLite 覆盖回落 `config.toml`）。 */
+        UpdateServerRuntimeConfigInput: {
+            /** @description 更新全局默认只读保护。 */
+            default_read_only?: boolean | null;
+            /** @description 若为 `true`，清空 SQLite 运行态覆盖，使全部运行态参数回落至 `config.toml` / 环境变量值。 */
+            reset_to_file?: boolean;
+            /** @description 更新扫描并发度（`1..=16`）。 */
+            scan_concurrency?: number | null;
+            /**
+             * Format: int64
+             * @description 更新定时增量扫描间隔（分钟，`0` 表示禁用）。
+             */
+            scan_interval_minutes?: number | null;
+            /** @description 更新启动自动增量扫描开关。 */
+            scan_on_startup?: boolean | null;
+            sidecar_priority?: components["schemas"]["AssetSourcePriority"] | null;
         };
         /** @description 更新单曲个人偏好请求（红心喜欢与半星评分完全独立，仅写入 SQLite）。 */
         UpdateSongPreferenceRequest: {
@@ -13609,6 +13771,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    get_runtime_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 服务端运行态配置与路径摘要 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ServerRuntimeConfig"];
+                };
+            };
+            /** @description 读取失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    update_runtime_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateServerRuntimeConfigInput"];
+            };
+        };
+        responses: {
+            /** @description 已更新的服务端运行态配置 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ServerRuntimeConfig"];
+                };
+            };
+            /** @description 保存失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
             };
         };
     };

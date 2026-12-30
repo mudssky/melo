@@ -1179,3 +1179,99 @@ async fn duplicate_resolve_supports_multi_keep_and_auto_dismisses_kept_pairs() {
     assert_eq!(report["total_groups"], 0);
     assert_eq!(report["dismissed_pairs_count"], 1);
 }
+
+#[tokio::test]
+async fn system_runtime_config_api_updates_merges_and_resets() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let mut settings = harness.settings.clone();
+    settings.library.read_only = true;
+    settings.library.scan_concurrency = 3;
+    let app = melo::daemon::app::test_router_with_settings(settings).await;
+
+    // 1. GET /api/system/runtime-config 返回路径摘要与初始 config_file 来源
+    let get_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/system/runtime-config")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(get_resp.status(), StatusCode::OK);
+    let initial = data_from_body(&to_bytes(get_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(initial["default_read_only"], true);
+    assert_eq!(initial["default_read_only_source"], "config_file");
+    assert_eq!(initial["scan_concurrency"], 3);
+    assert!(initial["paths"]["config_path"].as_str().is_some());
+    assert!(initial["paths"]["database_path"].as_str().is_some());
+
+    // 2. PUT /api/system/runtime-config 写入 SQLite 运行态覆盖
+    let put_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/system/runtime-config")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "default_read_only": false,
+                        "scan_on_startup": true,
+                        "scan_interval_minutes": 45,
+                        "scan_concurrency": 6,
+                        "sidecar_priority": "embedded_first"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put_resp.status(), StatusCode::OK);
+    let updated = data_from_body(&to_bytes(put_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(updated["default_read_only"], false);
+    assert_eq!(updated["default_read_only_source"], "sqlite");
+    assert_eq!(updated["scan_interval_minutes"], 45);
+    assert_eq!(updated["scan_concurrency"], 6);
+    assert_eq!(updated["sidecar_priority"], "embedded_first");
+    assert_eq!(updated["has_runtime_overrides"], true);
+
+    // 3. GET /api/system/config 自动合并运行态有效值并暴露 runtime_paths / runtime_settings
+    let full_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/system/config")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(full_resp.status(), StatusCode::OK);
+    let full = data_from_body(&to_bytes(full_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(full["library"]["read_only"], false);
+    assert_eq!(full["library"]["scan_interval_minutes"], 45);
+    assert_eq!(full["library"]["scan_concurrency"], 6);
+    assert_eq!(full["library"]["sidecar_priority"], "embedded_first");
+    assert!(full["runtime_paths"]["config_path"].as_str().is_some());
+
+    // 4. reset_to_file = true 恢复回落 config.toml 默认值
+    let reset_resp = app
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/system/runtime-config")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"reset_to_file":true}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reset_resp.status(), StatusCode::OK);
+    let reset = data_from_body(&to_bytes(reset_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(reset["default_read_only"], true);
+    assert_eq!(reset["default_read_only_source"], "config_file");
+    assert_eq!(reset["has_runtime_overrides"], false);
+}

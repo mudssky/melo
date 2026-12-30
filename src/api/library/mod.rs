@@ -556,6 +556,13 @@ pub async fn scan(
     if !root.is_dir() {
         return Err(ApiError::invalid_request("scan_path_not_directory"));
     }
+    let concurrency = state
+        .library
+        .repository()
+        .get_server_runtime_config()
+        .await
+        .map(|c| c.scan_concurrency)
+        .unwrap_or(state.settings.library.scan_concurrency);
     let job = state
         .scan_manager
         .run_scan_and_wait(
@@ -565,7 +572,7 @@ pub async fn scan(
             ScanOptions {
                 mode: ScanMode::Full,
                 prune_missing: false,
-                concurrency: state.settings.library.scan_concurrency,
+                concurrency,
             },
         )
         .await?;
