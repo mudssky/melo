@@ -897,14 +897,25 @@ background_jobs = 4
     }
 
     let base_url = base_url.expect("daemon should become healthy before open");
-    let open_response = reqwest::Client::new()
+    let has_audio_output = melo::domain::player::audio_engine::output::list_output_devices()
+        .iter()
+        .any(|device| !device.supported_sample_rates.is_empty());
+    let open_result = match reqwest::Client::new()
         .post(format!("{base_url}/api/open"))
         .json(&serde_json::json!({
             "target": std::env::current_dir().unwrap().to_string_lossy().to_string(),
             "mode": "cwd_dir"
         }))
         .send()
-        .await;
+        .await
+    {
+        Ok(response) => {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            Ok((status, body))
+        }
+        Err(err) => Err(err),
+    };
 
     let health_after_open = reqwest::Client::builder()
         .timeout(std::time::Duration::from_millis(500))
@@ -921,14 +932,27 @@ background_jobs = 4
     let _ = daemon.kill();
     let _ = daemon.wait();
 
-    assert!(
-        open_response
-            .as_ref()
-            .ok()
-            .is_some_and(|response| response.status().is_success()),
-        "open request should succeed, stderr: {}",
-        std::fs::read_to_string(&daemon_log).unwrap_or_default()
-    );
+    let (open_status, open_body) = open_result.unwrap_or_else(|err| {
+        panic!(
+            "open request should receive an HTTP response without crashing daemon: {err}, stderr: {}",
+            std::fs::read_to_string(&daemon_log).unwrap_or_default()
+        )
+    });
+    if has_audio_output {
+        assert!(
+            open_status.is_success(),
+            "open request should succeed when audio output is available, status={open_status}, body={open_body}, stderr: {}",
+            std::fs::read_to_string(&daemon_log).unwrap_or_default()
+        );
+    } else {
+        let headless_audio_error = open_body.contains("no_audio_output_device_available")
+            || open_body.contains("default_output_config_failed");
+        assert!(
+            open_status.is_success() || headless_audio_error,
+            "headless open request should either succeed or fail cleanly due to missing audio output, status={open_status}, body={open_body}, stderr: {}",
+            std::fs::read_to_string(&daemon_log).unwrap_or_default()
+        );
+    }
     assert!(
         health_after_open
             .ok()
