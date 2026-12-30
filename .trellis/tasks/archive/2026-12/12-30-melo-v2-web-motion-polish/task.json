@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-web-motion-polish",
+  "name": "melo-v2-web-motion-polish",
+  "title": "Web 端动效体系修复与全面交互动效优化",
+  "description": "修复既有零依赖动效原语的首次挂载跳帧、CSS 冲突与漏接问题，并系统性补齐 Web 端页面切换、弹窗浮层、播控微交互与高感知过渡动效",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
