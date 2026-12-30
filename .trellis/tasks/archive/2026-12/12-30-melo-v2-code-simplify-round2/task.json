@@ -1,0 +1,35 @@
+{
+  "id": "melo-v2-code-simplify-round2",
+  "name": "melo-v2-code-simplify-round2",
+  "title": "全仓第二轮代码简化、轮子替换与巨石文件拆分",
+  "description": "在行为等价前提下分批推进全仓 SAFE 整理、闲置依赖与配置漂移清理、歌单 XML/CSV 成熟库替换，以及 Rust 与 Web 巨石文件按职责拆分。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": "refactor/code-simplify-round2",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
