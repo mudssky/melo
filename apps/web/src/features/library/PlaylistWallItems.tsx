@@ -42,9 +42,9 @@ export function PlaylistKindBadge({
   if (overlay) {
     return (
       <span
-        className="pointer-events-none inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium backdrop-blur-md"
+        className="pointer-events-none inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium"
         style={{
-          background: 'rgba(15, 23, 42, 0.56)',
+          background: 'rgba(15, 23, 42, 0.72)',
           color: '#fff',
         }}
       >

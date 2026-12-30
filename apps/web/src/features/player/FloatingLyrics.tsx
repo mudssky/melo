@@ -285,7 +285,10 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
-  const positionSeconds = usePlayerStore((s) => s.positionSeconds)
+  // 悬浮歌词未开启时停止订阅 4Hz 进度，避免主页面空转重渲染
+  const positionSeconds = usePlayerStore((s) =>
+    s.floatingLyricsOpen ? s.positionSeconds : 0,
+  )
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const stepPrev = usePlayerStore((s) => s.stepPrev)
   const stepNext = usePlayerStore((s) => s.stepNext)

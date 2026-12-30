@@ -59,11 +59,11 @@ export function SkinGalleryTab({
 
                 {overrideCount > 0 && (
                   <span
-                    className="absolute top-2 left-2 rounded-full px-1.5 py-0.5 text-[9.5px] font-medium backdrop-blur-sm"
+                    className="absolute top-2 left-2 rounded-full px-1.5 py-0.5 text-[9.5px] font-medium"
                     style={{
                       background: isDarkPreview
-                        ? 'rgba(15, 23, 42, 0.72)'
-                        : 'rgba(255, 255, 255, 0.85)',
+                        ? 'rgba(15, 23, 42, 0.86)'
+                        : 'rgba(255, 255, 255, 0.92)',
                       color: 'var(--accent-primary)',
                     }}
                   >
@@ -113,11 +113,11 @@ export function SkinGalleryTab({
               }}
               title={`定制「${skin.name}」外观与专属覆写`}
               aria-label={`定制 ${skin.name}`}
-              className="melo-pressable absolute top-[62px] right-2 flex h-6 w-6 items-center justify-center rounded-full border shadow-sm backdrop-blur-md transition hover:scale-105 hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+              className="melo-pressable absolute top-[62px] right-2 flex h-6 w-6 items-center justify-center rounded-full border shadow-sm transition-colors hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
               style={{
                 background: isDarkPreview
-                  ? 'rgba(15, 23, 42, 0.72)'
-                  : 'rgba(255, 255, 255, 0.85)',
+                  ? 'rgba(15, 23, 42, 0.86)'
+                  : 'rgba(255, 255, 255, 0.94)',
                 borderColor:
                   overrideCount > 0
                     ? 'var(--accent-primary)'

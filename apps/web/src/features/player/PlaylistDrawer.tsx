@@ -99,7 +99,6 @@ const PlaylistTrackRow = memo(function PlaylistTrackRow({
  */
 export function PlaylistDrawer() {
   const open = usePlayerStore((s) => s.playlistDrawerOpen)
-  const immersiveOpen = usePlayerStore((s) => s.immersiveOpen)
   const playlistLabel = usePlayerStore((s) => s.playlistLabel)
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
@@ -135,7 +134,6 @@ export function PlaylistDrawer() {
       onClose={() => setOpen(false)}
       ariaLabel="当前播放列表"
       widthClassName="w-96 max-w-[92vw]"
-      backdropBlur={!immersiveOpen}
     >
       <div
         className="flex items-center justify-between border-b px-4 py-3"

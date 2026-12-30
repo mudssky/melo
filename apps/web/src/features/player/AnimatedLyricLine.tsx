@@ -164,7 +164,7 @@ function WordSequence({
           const lift = -3.4 * arc
           const scale = 1 + 0.055 * arc
           wordStyle.transform = `translateY(${lift.toFixed(2)}px) scale(${scale.toFixed(3)})`
-          wordStyle.filter = `drop-shadow(0 0 8px color-mix(in srgb, ${accentColor} 38%, transparent))`
+          wordStyle.textShadow = `0 0 10px color-mix(in srgb, ${accentColor} 38%, transparent)`
         }
 
         return (

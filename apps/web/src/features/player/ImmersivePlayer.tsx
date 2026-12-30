@@ -64,7 +64,10 @@ export function ImmersivePlayer({
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const playlistLabel = usePlayerStore((s) => s.playlistLabel)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
-  const positionSeconds = usePlayerStore((s) => s.positionSeconds)
+  // 沉浸页收起时停止订阅 4Hz 播放进度，避免隐藏状态下每 250ms 空转重渲染
+  const positionSeconds = usePlayerStore((s) =>
+    s.immersiveOpen ? s.positionSeconds : 0,
+  )
   const durationSeconds = usePlayerStore((s) => s.durationSeconds)
   const repeatMode = usePlayerStore((s) => s.repeatMode)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
@@ -394,23 +397,23 @@ export function ImmersivePlayer({
                 className="pointer-events-none absolute inset-0 z-[1] overflow-hidden"
               >
                 <div
-                  className={`absolute -top-24 -left-24 h-[420px] w-[420px] rounded-full opacity-35 blur-3xl transition-colors duration-1000 ${
+                  className={`absolute -top-36 -left-36 h-[560px] w-[560px] rounded-full opacity-35 ${
                     isPlaying && !playlistDrawerOpen && !skinDrawerOpen
                       ? 'melo-aurora-breathe'
                       : ''
                   }`}
                   style={{
-                    background: palette.accentDark,
+                    background: `radial-gradient(circle, ${palette.accentDark} 0%, transparent 70%)`,
                   }}
                 />
                 <div
-                  className={`absolute -right-24 bottom-12 h-[380px] w-[380px] rounded-full opacity-30 blur-3xl transition-colors duration-1000 ${
+                  className={`absolute -right-36 -bottom-4 h-[520px] w-[520px] rounded-full opacity-30 ${
                     isPlaying && !playlistDrawerOpen && !skinDrawerOpen
                       ? 'melo-aurora-breathe'
                       : ''
                   }`}
                   style={{
-                    background: palette.spectrumDark[1],
+                    background: `radial-gradient(circle, ${palette.spectrumDark[1]} 0%, transparent 70%)`,
                     animationDelay:
                       isPlaying && !playlistDrawerOpen && !skinDrawerOpen
                         ? '-3.2s'

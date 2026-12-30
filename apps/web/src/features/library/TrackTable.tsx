@@ -485,11 +485,11 @@ export function TrackTable({
       className={className}
       style={{ background: 'var(--bg-surface)' }}
     >
-      {/* 粘性可排序表头 */}
+      {/* 粘性可排序表头（使用实底背景避免滚动与全屏沉浸页下触发 backdrop-filter 金属管线回读） */}
       <div
-        className={`sticky top-0 z-10 grid h-8.5 ${gridClass} items-center gap-1 border-b px-3 text-[11px] font-medium backdrop-blur-md sm:px-4`}
+        className={`sticky top-0 z-10 grid h-8.5 ${gridClass} items-center gap-1 border-b px-3 text-[11px] font-medium sm:px-4`}
         style={{
-          background: 'color-mix(in srgb, var(--bg-canvas) 93%, transparent)',
+          background: 'var(--bg-canvas)',
           borderColor: 'var(--border-subtle)',
           color: 'var(--text-muted)',
         }}

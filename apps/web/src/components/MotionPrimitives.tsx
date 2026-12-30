@@ -77,15 +77,13 @@ interface DrawerShellProps {
   ariaLabel: string
   widthClassName?: string
   zIndexClassName?: string
-  /** 是否对背景遮罩启用实时高斯模糊（默认 `true`；叠加在沉浸播放页之上时可关闭以避免 Retina 双层合成卡顿）。 */
-  backdropBlur?: boolean
   children: ReactNode
 }
 
 /**
  * 统一右侧顶层抽屉壳（基于 `motion/react` 的 `AnimatePresence`，彻底解决懒加载首次打开跳帧问题）：
  * - 遮罩柔和淡入淡出 + 右侧面板轻阻尼滑入；
- * - 支持点遮罩关闭，可平稳叠在主工作台与 `z-50` 沉浸歌词页之上。
+ * - 遮罩统一使用纯半透明压暗（禁用全屏 `backdrop-blur`，避免 macOS Chrome Metal/Dawn 管线卡顿），可平稳叠在主工作台与 `z-50` 沉浸歌词页之上。
  *
  * # 参数
  * - `open`：是否开启
@@ -104,7 +102,6 @@ export function DrawerShell({
   ariaLabel,
   widthClassName = 'w-96 max-w-[94vw]',
   zIndexClassName = 'z-[60]',
-  backdropBlur = true,
   children,
 }: DrawerShellProps) {
   return (
@@ -122,9 +119,7 @@ export function DrawerShell({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: MOTION_DURATION.base, ease: MOTION_EASE }}
-            className={`fixed inset-0 ${
-              backdropBlur ? 'bg-black/32 backdrop-blur-[2px]' : 'bg-black/45'
-            }`}
+            className="fixed inset-0 bg-black/45"
           />
           <m.aside
             initial={{ opacity: 0, x: 72 }}
@@ -231,7 +226,7 @@ export function ModalShell({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2, ease: MOTION_EASE }}
-            className="fixed inset-0 cursor-default bg-black/42 backdrop-blur-[2px]"
+            className="fixed inset-0 cursor-default bg-black/45"
           />
           <m.div
             initial={{ opacity: 0, y: initialY, scale: 0.95 }}

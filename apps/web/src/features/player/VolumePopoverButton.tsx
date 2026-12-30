@@ -215,7 +215,7 @@ export function VolumePopoverButton({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 6, scale: 0.95 }}
               transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
-              className="relative flex w-12 flex-col items-center gap-2 rounded-xl border px-2 py-3 shadow-xl backdrop-blur-md"
+              className="relative flex w-12 flex-col items-center gap-2 rounded-xl border px-2 py-3 shadow-xl"
               style={{
                 transformOrigin: 'bottom center',
                 background: panelBg,

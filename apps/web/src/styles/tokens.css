@@ -279,27 +279,6 @@ body,
   transform: scaleY(0.32);
 }
 
-/* 经典唱机播放态唱臂微摆动效：模拟黑胶旋转偏心与声轨自然律动 */
-@keyframes melo-tonearm-sway {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  28% {
-    transform: rotate(1.15deg);
-  }
-  56% {
-    transform: rotate(-0.65deg);
-  }
-  82% {
-    transform: rotate(0.75deg);
-  }
-}
-
-.melo-tonearm-sway {
-  animation: melo-tonearm-sway 3.6s ease-in-out infinite;
-}
-
 /* 流动歌词背景极光缓慢呼吸 */
 @keyframes melo-aurora-breathe {
   0%,
@@ -326,7 +305,6 @@ html[data-motion="reduced"] {
 html[data-motion="reduced"] .melo-view-enter,
 html[data-motion="reduced"] .melo-pressable,
 html[data-motion="reduced"] .melo-card-lift,
-html[data-motion="reduced"] .melo-tonearm-sway,
 html[data-motion="reduced"] .melo-aurora-breathe,
 html[data-motion="reduced"] .melo-eq-bar,
 html[data-motion="reduced"] .vinyl-spin {
@@ -348,7 +326,6 @@ html[data-motion="reduced"] .melo-card-lift:hover {
   html:not([data-motion="full"]) .melo-view-enter,
   html:not([data-motion="full"]) .melo-pressable,
   html:not([data-motion="full"]) .melo-card-lift,
-  html:not([data-motion="full"]) .melo-tonearm-sway,
   html:not([data-motion="full"]) .melo-aurora-breathe,
   html:not([data-motion="full"]) .melo-eq-bar,
   html:not([data-motion="full"]) .vinyl-spin {

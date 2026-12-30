@@ -261,14 +261,14 @@ export function FloatingLyricsSurface({
           ? 'h-full w-full px-4 py-3'
           : isDesktop
             ? 'h-full w-full rounded-2xl px-5 py-3'
-            : 'h-full w-full rounded-2xl border px-5 py-3 shadow-2xl backdrop-blur-md'
+            : 'h-full w-full rounded-2xl border px-5 py-3 shadow-2xl'
       }`}
       style={{
         background: isDesktop
           ? 'rgba(15, 17, 21, 0.35)'
           : isPip
             ? 'linear-gradient(135deg, #16181e 0%, #1e212a 100%)'
-            : 'rgba(20, 22, 28, 0.84)',
+            : 'rgba(20, 22, 28, 0.92)',
         borderColor: isPip ? 'transparent' : 'rgba(255, 255, 255, 0.14)',
         color: '#f5f6f8',
       }}

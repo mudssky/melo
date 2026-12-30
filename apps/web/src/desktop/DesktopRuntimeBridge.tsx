@@ -53,15 +53,20 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
   const notifyRef = useRef(onNotify)
   notifyRef.current = onNotify
 
+  const desktopLyricsOpen = useDesktopOfflineStore((s) => s.desktopLyricsOpen)
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const durationSeconds = usePlayerStore((s) => s.durationSeconds)
-  const positionSeconds = usePlayerStore((s) => s.positionSeconds)
+  // 仅在桌面端开启独立悬浮歌词窗时订阅精细进度，Web 端及常态按 5 秒分桶避免 4Hz 空转重渲染
+  const positionSeconds = usePlayerStore((s) =>
+    isTauriDesktop() && desktopLyricsOpen
+      ? s.positionSeconds
+      : Math.floor(s.positionSeconds / 5) * 5,
+  )
 
   const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
   const activeProfileId = useDesktopOfflineStore((s) => s.activeProfileId)
-  const desktopLyricsOpen = useDesktopOfflineStore((s) => s.desktopLyricsOpen)
   const lyricsFontFamily = usePlayerSkinStore((s) => s.lyricsFontFamily)
   const lyricsFontId = usePlayerSkinStore((s) => s.lyricsFontId)
   const lyricsFontWeight = usePlayerSkinStore((s) => s.lyricsFontWeight)
