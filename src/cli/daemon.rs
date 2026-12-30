@@ -1,7 +1,7 @@
 use crate::cli::args::DaemonCommand;
 use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon, print_unavailable_and_error};
 use crate::core::config::settings::Settings;
-use crate::core::error::MeloResult;
+use crate::core::error::{MeloError, MeloResult};
 use crate::daemon::manager;
 use crate::daemon::observe::{DaemonObservation, DoctorReport};
 
@@ -20,7 +20,9 @@ pub async fn run_daemon_command(command: Option<DaemonCommand>) -> MeloResult<()
         Some(DaemonCommand::Status { json, verbose }) => {
             let observation = crate::daemon::observe::observe_with_paths(&settings, &paths).await?;
             if json {
-                println!("{}", serde_json::to_string_pretty(&observation).unwrap());
+                let formatted = serde_json::to_string_pretty(&observation)
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                println!("{formatted}");
             } else {
                 println!("{}", format_status_human(&observation, verbose));
             }
@@ -55,7 +57,9 @@ pub async fn run_daemon_command(command: Option<DaemonCommand>) -> MeloResult<()
             let observation = crate::daemon::observe::observe_with_paths(&settings, &paths).await?;
             let report = crate::daemon::observe::build_doctor_report(&observation);
             if json {
-                println!("{}", serde_json::to_string_pretty(&report).unwrap());
+                let formatted = serde_json::to_string_pretty(&report)
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                println!("{formatted}");
             } else {
                 println!("{}", format_doctor_human(&report));
             }

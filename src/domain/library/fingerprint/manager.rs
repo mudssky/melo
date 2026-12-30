@@ -371,11 +371,12 @@ async fn run_fingerprint_batch(
         let mut handles = Vec::with_capacity(batch_end - cursor);
 
         for row in &rows[cursor..batch_end] {
-            let song_id: i64 = row.get("id");
-            let title: String = row.get("title");
-            let path = PathBuf::from(row.get::<String, _>("path"));
-            let file_mtime: i64 = row.get("file_mtime");
-            let file_size: i64 = row.get("file_size");
+            let db_err = |err: sqlx::Error| MeloError::Message(err.to_string());
+            let song_id: i64 = row.try_get("id").map_err(db_err)?;
+            let title: String = row.try_get("title").map_err(db_err)?;
+            let path = PathBuf::from(row.try_get::<String, _>("path").map_err(db_err)?);
+            let file_mtime: i64 = row.try_get("file_mtime").map_err(db_err)?;
+            let file_size: i64 = row.try_get("file_size").map_err(db_err)?;
 
             manager.update_snapshot(|s| {
                 s.current_title = Some(title.clone());

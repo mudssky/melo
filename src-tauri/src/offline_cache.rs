@@ -931,12 +931,32 @@ fn prune_subdir(dir: &Path, sub: &str, referenced: &HashSet<&str>) {
 }
 
 fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("create parent dir failed: {e}"))?;
     }
-    let tmp = target.with_extension("tmp");
-    fs::write(&tmp, bytes).map_err(|e| format!("write tmp file failed: {e}"))?;
-    fs::rename(&tmp, target).map_err(|e| format!("rename tmp file failed: {e}"))?;
+    let file_name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("cache");
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_name = format!(".{file_name}.tmp-{}-{seq}", std::process::id());
+    let tmp = target
+        .parent()
+        .map(|p| p.join(&tmp_name))
+        .unwrap_or_else(|| PathBuf::from(&tmp_name));
+
+    if let Err(err) = fs::write(&tmp, bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write tmp file failed: {err}"));
+    }
+    if let Err(err) = fs::rename(&tmp, target) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("rename tmp file failed: {err}"));
+    }
     Ok(())
 }
 

@@ -334,3 +334,39 @@ async fn server_runtime_config_persists_overrides_and_resets_to_file() {
         crate::domain::library::repository::ConfigValueSource::ConfigFile
     );
 }
+
+#[tokio::test]
+async fn search_fts_short_term_escapes_like_wildcards() {
+    let dir = tempdir().unwrap();
+    let settings = Settings::for_test(dir.path().join("melo.db"));
+    DatabaseBootstrap::new(&settings)
+        .prepare_runtime_database()
+        .await
+        .unwrap();
+    let pool = connect(&settings).await.unwrap();
+    for (path, title) in [
+        ("music/plain.mp3", "Night Sky"),
+        ("music/pct.mp3", "100% Pure"),
+        ("music/under.mp3", "lo_fi beat"),
+    ] {
+        sqlx::query(
+            "INSERT INTO songs(path, title, added_at, scanned_at, updated_at)
+             VALUES (?, ?, '0', '0', '0')",
+        )
+        .bind(path)
+        .bind(title)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let repo = LibraryRepository::new(settings);
+
+    // 短词 `%` 与 `_` 只能命中字面包含对应符号的歌曲，不得退化为全表通配符
+    let hit_pct = repo.search_fts("%", 20).await.unwrap();
+    assert_eq!(hit_pct.len(), 1);
+    assert_eq!(hit_pct[0].title, "100% Pure");
+
+    let hit_under = repo.search_fts("_", 20).await.unwrap();
+    assert_eq!(hit_under.len(), 1);
+    assert_eq!(hit_under[0].title, "lo_fi beat");
+}

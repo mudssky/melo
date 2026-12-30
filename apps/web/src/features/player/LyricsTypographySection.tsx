@@ -134,17 +134,28 @@ export function LyricsTypographySection({
   const [systemHint, setSystemHint] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const refreshServerFonts = useCallback(async () => {
     setLoadingRemote(true)
     try {
       const data = await listCustomFonts()
+      if (!mountedRef.current) return
       setCustomFonts(data.fonts)
       setCatalogFonts(data.catalog)
     } catch {
       // 离线或单测未提供后端时保持静默，不影响系统字体与字重/字号调节
     } finally {
-      setLoadingRemote(false)
+      if (mountedRef.current) {
+        setLoadingRemote(false)
+      }
     }
   }, [])
 

@@ -32,10 +32,9 @@ pub async fn run_config_command(command: ConfigCommand) -> MeloResult<()> {
                                         serde_json::Value::String("server".to_string()),
                                     );
                                 }
-                                println!(
-                                    "{}",
-                                    serde_json::to_string_pretty(&server_value).unwrap()
-                                );
+                                let formatted = serde_json::to_string_pretty(&server_value)
+                                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                                println!("{formatted}");
                                 return Ok(());
                             }
                             Err(err) if server => return Err(err),
@@ -60,7 +59,9 @@ pub async fn run_config_command(command: ConfigCommand) -> MeloResult<()> {
                 );
             }
             // 输出脱敏后的生效配置与解析路径来源，便于脚本与人工审阅。
-            println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            let formatted = serde_json::to_string_pretty(&value)
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            println!("{formatted}");
         }
         ConfigCommand::Edit => {
             let path = resolve_config_path();

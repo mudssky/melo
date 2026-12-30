@@ -831,21 +831,38 @@ export function AudioPlaybackBridge() {
     }
   }, [outputTarget, currentTrack, isPlaying, setPlaying])
 
-  // 5. Daemon 遥控模式进度轮询（保证沉浸歌词平滑滚动）
+  // 5. Daemon 遥控模式进度轮询（保证沉浸歌词平滑滚动；加取消守卫、在途防并发锁与异常兜底）
   useEffect(() => {
     if (outputTarget !== 'daemon' || !isPlaying) return
     const api = createApiClient()
-    const timer = window.setInterval(async () => {
-      const resp = await api.GET('/api/player/status')
-      const snap = resp.data?.data
-      if (snap && snap.position_seconds != null) {
-        syncClock(
-          snap.position_seconds,
-          snap.current_song?.duration_seconds ?? undefined,
-        )
-      }
+    let cancelled = false
+    let inFlight = false
+    const timer = window.setInterval(() => {
+      if (cancelled || inFlight) return
+      inFlight = true
+      void api
+        .GET('/api/player/status')
+        .then((resp) => {
+          if (cancelled) return
+          const snap = resp.data?.data
+          if (snap && snap.position_seconds != null) {
+            syncClock(
+              snap.position_seconds,
+              snap.current_song?.duration_seconds ?? undefined,
+            )
+          }
+        })
+        .catch(() => {
+          // 远端网络闪断或 daemon 重启期间温和忽略单次轮询失败
+        })
+        .finally(() => {
+          inFlight = false
+        })
     }, 500)
-    return () => window.clearInterval(timer)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
   }, [outputTarget, isPlaying, syncClock])
 
   // 6. Media Session API：接入手机锁屏封面、控制中心进度条与蓝牙耳机/车载切歌

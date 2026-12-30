@@ -1,9 +1,11 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat, Stream, StreamConfig};
+use ringbuf::traits::{Consumer, Producer, Split};
+use ringbuf::{HeapCons, HeapProd, HeapRb};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -11,7 +13,7 @@ use uuid::Uuid;
 use crate::core::config::settings::Settings;
 use crate::core::error::{MeloError, MeloResult};
 use crate::domain::library::landmark::{
-    LANDMARK_TARGET_SAMPLE_RATE, LandmarkIndexManager, MIN_MATCH_ALIGNED_VOTES, RecognizeMatchItem,
+    LandmarkIndexManager, MIN_MATCH_ALIGNED_VOTES, RecognizeMatchItem,
 };
 
 #[cfg(test)]
@@ -276,12 +278,47 @@ fn platform_loopback_guidance(loopback_supported: bool) -> (&'static str, String
     }
 }
 
-/// 采集回调与识曲协程共享的实时 PCM 缓冲状态。
-struct SharedCaptureBuffer {
-    mono_samples: Vec<f32>,
+/// 采集回调与识曲协程共享的轻量控制状态（实时 PCM 经无锁 SPSC `ringbuf` 传递，避免音频回调内加锁或分配）。
+struct SharedCaptureState {
+    /// 最近一帧回调的 RMS 音量电平（按 `f32::to_bits()` 原子存储，音频回调无锁更新）。
+    latest_rms_bits: AtomicU32,
+    /// 流错误回调写入的故障原因（仅异常路径触发，不在正常实时采样路径上）。
+    stream_error: Mutex<Option<String>>,
+}
+
+impl SharedCaptureState {
+    fn new() -> Self {
+        Self {
+            latest_rms_bits: AtomicU32::new(0.0f32.to_bits()),
+            stream_error: Mutex::new(None),
+        }
+    }
+
+    fn store_rms(&self, rms: f32) {
+        self.latest_rms_bits.store(rms.to_bits(), Ordering::Relaxed);
+    }
+
+    fn load_rms(&self) -> f32 {
+        f32::from_bits(self.latest_rms_bits.load(Ordering::Relaxed))
+    }
+
+    fn set_error(&self, err: String) {
+        if let Ok(mut guard) = self.stream_error.lock() {
+            *guard = Some(err);
+        }
+    }
+
+    fn take_error(&self) -> Option<String> {
+        self.stream_error.lock().ok().and_then(|g| g.clone())
+    }
+}
+
+/// 采集流就绪后通过 oneshot 传回异步会话的元数据与无锁消费端。
+struct ReadyCaptureHandle {
+    device_name: String,
+    is_loopback: bool,
     sample_rate: u32,
-    latest_rms: f32,
-    stream_error: Option<String>,
+    consumer: HeapCons<f32>,
 }
 
 /// 本机实时听歌识曲会话管理器（单活跃会话，支持 4s/8s/12s 渐进早停与随时取消）。
@@ -416,18 +453,12 @@ impl LiveRecognizeManager {
         top_k: usize,
         stop_flag: Arc<AtomicBool>,
     ) {
-        let shared = Arc::new(Mutex::new(SharedCaptureBuffer {
-            mono_samples: Vec::with_capacity(
-                (usize::from(max_seconds) + 2) * (LANDMARK_TARGET_SAMPLE_RATE as usize),
-            ),
-            sample_rate: LANDMARK_TARGET_SAMPLE_RATE,
-            latest_rms: 0.0,
-            stream_error: None,
-        }));
+        let shared = Arc::new(SharedCaptureState::new());
 
         let thread_stop = Arc::clone(&stop_flag);
         let thread_shared = Arc::clone(&shared);
-        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<MeloResult<(String, bool)>>();
+        let (ready_tx, ready_rx) =
+            tokio::sync::oneshot::channel::<MeloResult<ReadyCaptureHandle>>();
 
         // cpal::Stream 非 Send，因此放在专用轻量线程内托管其生命周期，直到 stop_flag 置位即刻 Drop 释放声卡
         let capture_thread = std::thread::Builder::new()
@@ -438,14 +469,14 @@ impl LiveRecognizeManager {
                     prefer_loopback,
                     Arc::clone(&thread_shared),
                 ) {
-                    Ok((stream, actual_name, actual_loopback)) => {
+                    Ok((stream, handle)) => {
                         if let Err(err) = stream.play() {
                             let _ = ready_tx.send(Err(MeloError::Message(format!(
                                 "capture_stream_play_failed: {err}"
                             ))));
                             return;
                         }
-                        let _ = ready_tx.send(Ok((actual_name, actual_loopback)));
+                        let _ = ready_tx.send(Ok(handle));
                         while !thread_stop.load(Ordering::Relaxed) {
                             std::thread::sleep(Duration::from_millis(50));
                         }
@@ -467,12 +498,13 @@ impl LiveRecognizeManager {
             return;
         }
 
-        match ready_rx.await {
-            Ok(Ok((actual_name, actual_loopback))) => {
+        let (sample_rate, mut consumer) = match ready_rx.await {
+            Ok(Ok(handle)) => {
                 self.update_session(&session_id, |snap| {
-                    snap.device_name = Some(actual_name);
-                    snap.is_loopback = actual_loopback;
+                    snap.device_name = Some(handle.device_name);
+                    snap.is_loopback = handle.is_loopback;
                 });
+                (handle.sample_rate, handle.consumer)
             }
             Ok(Err(err)) => {
                 stop_flag.store(true, Ordering::SeqCst);
@@ -494,7 +526,13 @@ impl LiveRecognizeManager {
                 );
                 return;
             }
-        }
+        };
+
+        // 消费者独占累积缓冲（上限保护：最多缓存 30 秒原采样率单声道样本），彻底免锁
+        let max_samples = (sample_rate.max(1) as usize) * 30;
+        let mut mono_samples = Vec::with_capacity(
+            ((usize::from(max_seconds) + 2) * (sample_rate as usize)).min(max_samples),
+        );
 
         let started = Instant::now();
         let max_dur = f64::from(max_seconds);
@@ -505,15 +543,18 @@ impl LiveRecognizeManager {
             tokio::time::sleep(Duration::from_millis(200)).await;
             let elapsed = started.elapsed().as_secs_f64();
 
-            let (rms, stream_err, pcm_len, sample_rate) = {
-                let guard = shared.lock().unwrap_or_else(|e| e.into_inner());
-                (
-                    guard.latest_rms,
-                    guard.stream_error.clone(),
-                    guard.mono_samples.len(),
-                    guard.sample_rate,
-                )
-            };
+            // 从无锁环形缓冲排空新采集的单声道样本
+            if mono_samples.len() < max_samples {
+                let remain = max_samples - mono_samples.len();
+                mono_samples.extend(consumer.pop_iter().take(remain));
+            } else {
+                // 已达 30 秒上限，丢弃后续样本防止环形缓冲堆积
+                for _ in consumer.pop_iter() {}
+            }
+
+            let rms = shared.load_rms();
+            let stream_err = shared.take_error();
+            let pcm_len = mono_samples.len();
 
             self.update_session(&session_id, |snap| {
                 snap.elapsed_seconds = (elapsed * 10.0).round() / 10.0;
@@ -552,10 +593,7 @@ impl LiveRecognizeManager {
                 if reached_checkpoint {
                     next_checkpoint_idx += 1;
                 }
-                let snapshot_pcm = {
-                    let guard = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    guard.mono_samples.clone()
-                };
+                let snapshot_pcm = mono_samples.clone();
                 self.update_session(&session_id, |snap| {
                     snap.probe_count = snap.probe_count.saturating_add(1);
                 });
@@ -670,38 +708,35 @@ fn resolve_selected_device_preview(
 fn open_cpal_capture_stream(
     device_id: Option<&str>,
     prefer_loopback: bool,
-    shared: Arc<Mutex<SharedCaptureBuffer>>,
-) -> MeloResult<(Stream, String, bool)> {
+    shared: Arc<SharedCaptureState>,
+) -> MeloResult<(Stream, ReadyCaptureHandle)> {
     let host = cpal::default_host();
     let (device, name, is_loopback, config, sample_format) =
         select_cpal_device(&host, device_id, prefer_loopback)?;
 
     let channels = usize::from(config.channels.max(1));
-    let src_rate = config.sample_rate;
-    {
-        let mut guard = shared.lock().unwrap_or_else(|e| e.into_inner());
-        guard.sample_rate = src_rate;
-    }
+    let src_rate = config.sample_rate.max(1);
+    // 分配 4 秒单声道无锁环形缓冲，足以覆盖每 200ms 排空周期及短时调度抖动
+    let ring_capacity = (src_rate as usize).saturating_mul(4).max(16_384);
+    let (producer, consumer) = HeapRb::<f32>::new(ring_capacity).split();
 
     let err_shared = Arc::clone(&shared);
     let err_fn = move |err: cpal::Error| {
-        if let Ok(mut guard) = err_shared.lock() {
-            guard.stream_error = Some(format!("capture_stream_error: {err}"));
-        }
+        err_shared.set_error(format!("capture_stream_error: {err}"));
     };
 
     let stream = match sample_format {
         SampleFormat::F32 => {
-            build_input_capture_stream::<f32>(&device, &config, channels, shared, err_fn)?
+            build_input_capture_stream::<f32>(&device, &config, channels, producer, shared, err_fn)?
         }
         SampleFormat::I16 => {
-            build_input_capture_stream::<i16>(&device, &config, channels, shared, err_fn)?
+            build_input_capture_stream::<i16>(&device, &config, channels, producer, shared, err_fn)?
         }
         SampleFormat::I32 => {
-            build_input_capture_stream::<i32>(&device, &config, channels, shared, err_fn)?
+            build_input_capture_stream::<i32>(&device, &config, channels, producer, shared, err_fn)?
         }
         SampleFormat::U16 => {
-            build_input_capture_stream::<u16>(&device, &config, channels, shared, err_fn)?
+            build_input_capture_stream::<u16>(&device, &config, channels, producer, shared, err_fn)?
         }
         other => {
             return Err(MeloError::Message(format!(
@@ -710,7 +745,15 @@ fn open_cpal_capture_stream(
         }
     };
 
-    Ok((stream, name, is_loopback))
+    Ok((
+        stream,
+        ReadyCaptureHandle {
+            device_name: name,
+            is_loopback,
+            sample_rate: src_rate,
+            consumer,
+        },
+    ))
 }
 
 fn select_cpal_device(
@@ -821,11 +864,13 @@ fn select_cpal_device(
     Ok((dev, name, lb, supported.config(), supported.sample_format()))
 }
 
+/// 打开 `cpal` 实时音频输入流；回调内严格做到零堆分配、零互斥锁，单声道样本通过无锁 SPSC `ringbuf` 推送。
 fn build_input_capture_stream<T>(
     device: &Device,
     config: &StreamConfig,
     channels: usize,
-    shared: Arc<Mutex<SharedCaptureBuffer>>,
+    mut producer: HeapProd<f32>,
+    shared: Arc<SharedCaptureState>,
     err_fn: impl FnMut(cpal::Error) + Send + 'static,
 ) -> MeloResult<Stream>
 where
@@ -843,29 +888,21 @@ where
                 if frame_count == 0 {
                     return;
                 }
+                let inv_channels = 1.0f32 / (channels as f32);
                 let mut sum_sq = 0.0f32;
-                let mut mono_chunk = Vec::with_capacity(frame_count);
                 for f in 0..frame_count {
                     let base = f * channels;
                     let mut s = 0.0f32;
                     for ch in 0..channels {
                         s += <f32 as cpal::FromSample<T>>::from_sample_(data[base + ch]);
                     }
-                    s /= channels as f32;
+                    s *= inv_channels;
                     sum_sq += s * s;
-                    mono_chunk.push(s);
+                    // 环形缓冲偶发满时丢弃样本，绝不阻塞实时音频线程
+                    let _ = producer.try_push(s);
                 }
                 let rms = ((sum_sq / (frame_count as f32)).sqrt() * 3.0).clamp(0.0, 1.0);
-                if let Ok(mut guard) = shared.lock() {
-                    guard.latest_rms = rms;
-                    // 上限保护：最多缓存 30 秒原采样率单声道样本
-                    let max_samples = (guard.sample_rate as usize) * 30;
-                    if guard.mono_samples.len() < max_samples {
-                        let remain = max_samples - guard.mono_samples.len();
-                        let take = mono_chunk.len().min(remain);
-                        guard.mono_samples.extend_from_slice(&mono_chunk[..take]);
-                    }
-                }
+                shared.store_rms(rms);
             },
             err_fn,
             None,

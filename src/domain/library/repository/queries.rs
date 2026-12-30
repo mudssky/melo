@@ -410,7 +410,12 @@ impl LibraryRepository {
         }
         let pool = connect(&self.settings).await?;
         if term.chars().count() < 3 {
-            let pattern = format!("%{term}%");
+            // 转义 SQL LIKE 通配符，防止用户输入 `%` / `_` 触发全表匹配
+            let escaped_like = term
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            let pattern = format!("%{escaped_like}%");
             return sqlx::query_as(
                 "SELECT s.id, s.title, s.lyrics, s.lyrics_source_kind,
                 s.duration_seconds, a.name AS artist, al.title AS album,
@@ -418,7 +423,7 @@ impl LibraryRepository {
                 FROM songs s
                 LEFT JOIN artists a ON s.artist_id=a.id
                 LEFT JOIN albums al ON s.album_id=al.id
-                WHERE s.title LIKE ? OR s.lyrics LIKE ? OR s.genre LIKE ? ORDER BY s.id LIMIT ?",
+                WHERE s.title LIKE ? ESCAPE '\\' OR s.lyrics LIKE ? ESCAPE '\\' OR s.genre LIKE ? ESCAPE '\\' ORDER BY s.id LIMIT ?",
             )
             .bind(&pattern)
             .bind(&pattern)

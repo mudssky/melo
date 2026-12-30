@@ -180,27 +180,41 @@ impl LibraryRepository {
         };
 
         let mut has_override = false;
-        if let Some(ro) = row.get::<Option<i64>, _>("default_read_only") {
+        if let Some(ro) = row
+            .try_get::<Option<i64>, _>("default_read_only")
+            .map_err(db_error)?
+        {
             cfg.default_read_only = ro != 0;
             cfg.default_read_only_source = ConfigValueSource::Sqlite;
             has_override = true;
         }
-        if let Some(startup) = row.get::<Option<i64>, _>("scan_on_startup") {
+        if let Some(startup) = row
+            .try_get::<Option<i64>, _>("scan_on_startup")
+            .map_err(db_error)?
+        {
             cfg.scan_on_startup = startup != 0;
             cfg.scan_on_startup_source = ConfigValueSource::Sqlite;
             has_override = true;
         }
-        if let Some(interval) = row.get::<Option<i64>, _>("scan_interval_minutes") {
+        if let Some(interval) = row
+            .try_get::<Option<i64>, _>("scan_interval_minutes")
+            .map_err(db_error)?
+        {
             cfg.scan_interval_minutes = interval.max(0) as u64;
             cfg.scan_interval_minutes_source = ConfigValueSource::Sqlite;
             has_override = true;
         }
-        if let Some(concurrency) = row.get::<Option<i64>, _>("scan_concurrency") {
+        if let Some(concurrency) = row
+            .try_get::<Option<i64>, _>("scan_concurrency")
+            .map_err(db_error)?
+        {
             cfg.scan_concurrency = (concurrency.clamp(1, 16)) as usize;
             cfg.scan_concurrency_source = ConfigValueSource::Sqlite;
             has_override = true;
         }
-        if let Some(raw_prio) = row.get::<Option<String>, _>("sidecar_priority")
+        if let Some(raw_prio) = row
+            .try_get::<Option<String>, _>("sidecar_priority")
+            .map_err(db_error)?
             && let Some(parsed) = AssetSourcePriority::parse(&raw_prio)
         {
             cfg.sidecar_priority = parsed;
@@ -208,7 +222,9 @@ impl LibraryRepository {
             has_override = true;
         }
         cfg.has_runtime_overrides = has_override;
-        cfg.updated_at = row.get::<Option<String>, _>("updated_at");
+        cfg.updated_at = row
+            .try_get::<Option<String>, _>("updated_at")
+            .map_err(db_error)?;
 
         Ok(cfg)
     }
@@ -267,21 +283,36 @@ impl LibraryRepository {
         .await
         .map_err(db_error)?;
 
-        let cur_ro = current_row
-            .as_ref()
-            .and_then(|r| r.get::<Option<i64>, _>("default_read_only"));
-        let cur_startup = current_row
-            .as_ref()
-            .and_then(|r| r.get::<Option<i64>, _>("scan_on_startup"));
-        let cur_interval = current_row
-            .as_ref()
-            .and_then(|r| r.get::<Option<i64>, _>("scan_interval_minutes"));
-        let cur_concurrency = current_row
-            .as_ref()
-            .and_then(|r| r.get::<Option<i64>, _>("scan_concurrency"));
-        let cur_priority = current_row
-            .as_ref()
-            .and_then(|r| r.get::<Option<String>, _>("sidecar_priority"));
+        let cur_ro = match current_row.as_ref() {
+            Some(r) => r
+                .try_get::<Option<i64>, _>("default_read_only")
+                .map_err(db_error)?,
+            None => None,
+        };
+        let cur_startup = match current_row.as_ref() {
+            Some(r) => r
+                .try_get::<Option<i64>, _>("scan_on_startup")
+                .map_err(db_error)?,
+            None => None,
+        };
+        let cur_interval = match current_row.as_ref() {
+            Some(r) => r
+                .try_get::<Option<i64>, _>("scan_interval_minutes")
+                .map_err(db_error)?,
+            None => None,
+        };
+        let cur_concurrency = match current_row.as_ref() {
+            Some(r) => r
+                .try_get::<Option<i64>, _>("scan_concurrency")
+                .map_err(db_error)?,
+            None => None,
+        };
+        let cur_priority = match current_row.as_ref() {
+            Some(r) => r
+                .try_get::<Option<String>, _>("sidecar_priority")
+                .map_err(db_error)?,
+            None => None,
+        };
 
         let next_ro = input
             .default_read_only

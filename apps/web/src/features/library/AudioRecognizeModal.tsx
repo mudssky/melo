@@ -116,6 +116,13 @@ export function AudioRecognizeModal({
   const micProbeIndexRef = useRef<number>(0)
   const micProbingRef = useRef<boolean>(false)
   const micActiveRef = useRef<boolean>(false)
+  // 追踪弹窗挂载/打开状态与麦克风授权令牌，避免等待 getUserMedia 期间关窗导致音轨与定时器泄漏
+  const mountedRef = useRef<boolean>(true)
+  const openRef = useRef<boolean>(open)
+  openRef.current = open
+  const hostPollingRef = useRef<boolean>(hostPolling)
+  hostPollingRef.current = hostPolling
+  const micRequestSeqRef = useRef<number>(0)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const { data: indexStatus } = useQuery({
@@ -171,6 +178,7 @@ export function AudioRecognizeModal({
   })
 
   const stopBrowserMic = useCallback(() => {
+    micRequestSeqRef.current += 1
     micActiveRef.current = false
     setMicListening(false)
     setMicLevel(0)
@@ -239,10 +247,15 @@ export function AudioRecognizeModal({
   }, [open, stopBrowserMic, stopHostLive])
 
   useEffect(() => {
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       stopBrowserMic()
+      if (hostPollingRef.current) {
+        void stopHostLive()
+      }
     }
-  }, [stopBrowserMic])
+  }, [stopBrowserMic, stopHostLive])
 
   const probeBrowserMicBuffer = useCallback(
     async (isFinal: boolean) => {
@@ -319,6 +332,9 @@ export function AudioRecognizeModal({
       return
     }
 
+    const requestSeq = micRequestSeqRef.current + 1
+    micRequestSeqRef.current = requestSeq
+
     try {
       // 关闭回声消除与自动降噪，避免浏览器把音乐主旋律当噪声削掉
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -328,6 +344,17 @@ export function AudioRecognizeModal({
           autoGainControl: false,
         },
       })
+      // 等待用户授权期间若弹窗已关闭、卸载或已被取消，立刻停止所有音轨防止红点与后台录音泄漏
+      if (
+        !mountedRef.current ||
+        !openRef.current ||
+        micRequestSeqRef.current !== requestSeq
+      ) {
+        for (const track of stream.getTracks()) {
+          track.stop()
+        }
+        return
+      }
       const ctx = new AudioContext()
       const source = ctx.createMediaStreamSource(stream)
       const processor = ctx.createScriptProcessor(4096, 1, 1)

@@ -54,27 +54,37 @@ async fn get_fingerprint_coverage_with_pool(
     .await
     .map_err(|err| MeloError::Message(err.to_string()))?;
 
+    let db_err = |err: sqlx::Error| MeloError::Message(err.to_string());
     Ok(FingerprintCoverageSummary {
-        total_songs: row.get::<i64, _>("total_songs").max(0) as u64,
+        total_songs: row.try_get::<i64, _>("total_songs").map_err(db_err)?.max(0) as u64,
         fingerprinted_songs: row
-            .get::<Option<i64>, _>("fingerprinted_songs")
+            .try_get::<Option<i64>, _>("fingerprinted_songs")
+            .map_err(db_err)?
             .unwrap_or(0)
             .max(0) as u64,
         tag_source_songs: row
-            .get::<Option<i64>, _>("tag_source_songs")
+            .try_get::<Option<i64>, _>("tag_source_songs")
+            .map_err(db_err)?
             .unwrap_or(0)
             .max(0) as u64,
         computed_source_songs: row
-            .get::<Option<i64>, _>("computed_source_songs")
+            .try_get::<Option<i64>, _>("computed_source_songs")
+            .map_err(db_err)?
             .unwrap_or(0)
             .max(0) as u64,
         missing_songs: row
-            .get::<Option<i64>, _>("missing_songs")
+            .try_get::<Option<i64>, _>("missing_songs")
+            .map_err(db_err)?
             .unwrap_or(0)
             .max(0) as u64,
-        stale_songs: row.get::<Option<i64>, _>("stale_songs").unwrap_or(0).max(0) as u64,
+        stale_songs: row
+            .try_get::<Option<i64>, _>("stale_songs")
+            .map_err(db_err)?
+            .unwrap_or(0)
+            .max(0) as u64,
         acoustid_tagged_songs: row
-            .get::<Option<i64>, _>("acoustid_tagged_songs")
+            .try_get::<Option<i64>, _>("acoustid_tagged_songs")
+            .map_err(db_err)?
             .unwrap_or(0)
             .max(0) as u64,
     })
@@ -264,11 +274,12 @@ async fn query_acoustic_cache_version(pool: &SqlitePool) -> MeloResult<AcousticC
     .await
     .map_err(|err| MeloError::Message(err.to_string()))?;
 
+    let db_err = |err: sqlx::Error| MeloError::Message(err.to_string());
     Ok(AcousticCacheVersion {
-        total_songs: song_row.get("cnt"),
-        fingerprinted_songs: fp_row.get("cnt"),
-        max_computed_at: fp_row.get("max_c"),
-        max_song_updated_at: song_row.get("max_u"),
+        total_songs: song_row.try_get("cnt").map_err(db_err)?,
+        fingerprinted_songs: fp_row.try_get("cnt").map_err(db_err)?,
+        max_computed_at: fp_row.try_get("max_c").map_err(db_err)?,
+        max_song_updated_at: song_row.try_get("max_u").map_err(db_err)?,
     })
 }
 
@@ -327,43 +338,43 @@ async fn load_duplicate_candidate_rows(
     .await
     .map_err(|err| MeloError::Message(err.to_string()))?;
 
-    Ok(rows
-        .into_iter()
+    rows.into_iter()
         .map(|row| {
             let raw_blob: Option<Vec<u8>> = if load_raw_blobs {
-                row.get("fingerprint_raw")
+                row.try_get("fingerprint_raw")?
             } else {
                 None
             };
-            DuplicateCandidateRow {
-                song_id: row.get("song_id"),
-                title: row.get("title"),
-                artist: row.get("artist"),
-                album: row.get("album"),
-                path: row.get("path"),
-                relative_path: row.get("relative_path"),
-                root_id: row.get("root_id"),
-                root_name: row.get("root_name"),
-                read_only: row.get::<i64, _>("read_only") != 0,
-                format: row.get("format"),
-                bitrate: row.get("bitrate"),
-                sample_rate: row.get("sample_rate"),
-                bit_depth: row.get("bit_depth"),
-                channels: row.get("channels"),
-                duration_seconds: row.get("duration_seconds"),
-                file_size: row.get("file_size"),
-                audio_hash: row.get("audio_hash"),
-                has_embedded_artwork: row.get::<i64, _>("has_embedded_artwork") != 0,
-                has_lyrics: row.get::<i64, _>("has_lyrics") != 0,
-                is_favorite: row.get::<i64, _>("is_favorite") != 0,
-                rating: row.get("rating"),
-                play_count: row.get("play_count"),
-                acoustid_id: row.get("acoustid_id"),
-                fingerprint_source: row.get("fingerprint_source"),
+            Ok(DuplicateCandidateRow {
+                song_id: row.try_get("song_id")?,
+                title: row.try_get("title")?,
+                artist: row.try_get("artist")?,
+                album: row.try_get("album")?,
+                path: row.try_get("path")?,
+                relative_path: row.try_get("relative_path")?,
+                root_id: row.try_get("root_id")?,
+                root_name: row.try_get("root_name")?,
+                read_only: row.try_get::<i64, _>("read_only")? != 0,
+                format: row.try_get("format")?,
+                bitrate: row.try_get("bitrate")?,
+                sample_rate: row.try_get("sample_rate")?,
+                bit_depth: row.try_get("bit_depth")?,
+                channels: row.try_get("channels")?,
+                duration_seconds: row.try_get("duration_seconds")?,
+                file_size: row.try_get("file_size")?,
+                audio_hash: row.try_get("audio_hash")?,
+                has_embedded_artwork: row.try_get::<i64, _>("has_embedded_artwork")? != 0,
+                has_lyrics: row.try_get::<i64, _>("has_lyrics")? != 0,
+                is_favorite: row.try_get::<i64, _>("is_favorite")? != 0,
+                rating: row.try_get("rating")?,
+                play_count: row.try_get("play_count")?,
+                acoustid_id: row.try_get("acoustid_id")?,
+                fingerprint_source: row.try_get("fingerprint_source")?,
                 raw_subfingerprints: raw_blob.map(|b| decode_raw_fingerprint(&b)),
-            }
+            })
         })
-        .collect())
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(|err| MeloError::Message(err.to_string()))
 }
 
 /// 执行曲库跨格式重复曲目检测并返回分组报告（无缓存直算版本，供 CLI/单测复用）。

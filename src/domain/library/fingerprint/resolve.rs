@@ -168,10 +168,11 @@ pub async fn resolve_duplicate_group(
     .map_err(|err| MeloError::Message(err.to_string()))?
     .ok_or_else(|| MeloError::Message(format!("保留曲目 #{} 不存在", req.keep_song_id)))?;
 
-    let mut merged_fav = keep_row.get::<i64, _>("is_favorite") != 0;
-    let mut merged_rating: i64 = keep_row.get("rating");
-    let mut merged_rated_at: Option<String> = keep_row.get("rated_at");
-    let keep_audio_hash: Option<String> = keep_row.get("audio_hash");
+    let db_err = |err: sqlx::Error| MeloError::Message(err.to_string());
+    let mut merged_fav = keep_row.try_get::<i64, _>("is_favorite").map_err(db_err)? != 0;
+    let mut merged_rating: i64 = keep_row.try_get("rating").map_err(db_err)?;
+    let mut merged_rated_at: Option<String> = keep_row.try_get("rated_at").map_err(db_err)?;
+    let keep_audio_hash: Option<String> = keep_row.try_get("audio_hash").map_err(db_err)?;
 
     // 预校验全部待移除曲目的存在性与只读保护状态
     struct TargetToTrash {
@@ -203,20 +204,20 @@ pub async fn resolve_duplicate_group(
         .map_err(|err| MeloError::Message(err.to_string()))?
         .ok_or_else(|| MeloError::Message(format!("待清理曲目 #{song_id} 不存在")))?;
 
-        let target_path = PathBuf::from(row.get::<String, _>("path"));
-        let root_read_only = row.get::<i64, _>("read_only") != 0;
+        let target_path = PathBuf::from(row.try_get::<String, _>("path").map_err(db_err)?);
+        let root_read_only = row.try_get::<i64, _>("read_only").map_err(db_err)? != 0;
         let path_read_only = repo.resolve_path_read_only(&target_path).await?;
         if root_read_only || path_read_only {
             return Err(MeloError::LibraryReadOnly);
         }
 
         targets.push(TargetToTrash {
-            song_id: row.get("id"),
-            title: row.get("title"),
+            song_id: row.try_get("id").map_err(db_err)?,
+            title: row.try_get("title").map_err(db_err)?,
             path: target_path,
-            is_favorite: row.get::<i64, _>("is_favorite") != 0,
-            rating: row.get("rating"),
-            rated_at: row.get("rated_at"),
+            is_favorite: row.try_get::<i64, _>("is_favorite").map_err(db_err)? != 0,
+            rating: row.try_get("rating").map_err(db_err)?,
+            rated_at: row.try_get("rated_at").map_err(db_err)?,
         });
     }
 

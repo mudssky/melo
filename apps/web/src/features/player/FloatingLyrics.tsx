@@ -303,6 +303,8 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
   const [size, setSize] = useState<{ width: number; height: number }>(
     readInitialSize,
   )
+  const sizeRef = useRef(size)
+  sizeRef.current = size
   const [pos, setPos] = useState<{ x: number; y: number }>(() =>
     readInitialPosition(readInitialSize()),
   )
@@ -378,13 +380,9 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
         width: window.innerWidth,
         height: window.innerHeight,
       }
-      setSize((prevSize) => {
-        const clampedSize = clampFloatingSize(prevSize, viewport)
-        setPos((prevPos) =>
-          clampFloatingPosition(prevPos, clampedSize, viewport),
-        )
-        return clampedSize
-      })
+      const clampedSize = clampFloatingSize(sizeRef.current, viewport)
+      setSize(clampedSize)
+      setPos((prevPos) => clampFloatingPosition(prevPos, clampedSize, viewport))
     }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
@@ -546,6 +544,18 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     lyricsFontWeight,
   ])
 
+  const stopVideoPipStream = useCallback((video: HTMLVideoElement | null) => {
+    if (!video) return
+    const media = video.srcObject
+    if (media && 'getTracks' in media) {
+      for (const track of media.getTracks()) {
+        track.stop()
+      }
+    }
+    video.pause()
+    video.srcObject = null
+  }, [])
+
   const closeVideoPip = useCallback(() => {
     if (
       typeof document !== 'undefined' &&
@@ -554,12 +564,9 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
     ) {
       void document.exitPictureInPicture().catch(() => {})
     }
-    if (pipVideoRef.current) {
-      pipVideoRef.current.pause()
-      pipVideoRef.current.srcObject = null
-    }
+    stopVideoPipStream(pipVideoRef.current)
     setVideoPipActive(false)
-  }, [])
+  }, [stopVideoPipStream])
 
   useEffect(() => {
     return () => {
@@ -630,10 +637,12 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
           video.muted = true
           video.playsInline = true
           video.addEventListener('leavepictureinpicture', () => {
+            stopVideoPipStream(pipVideoRef.current)
             setVideoPipActive(false)
           })
           pipVideoRef.current = video
         }
+        stopVideoPipStream(video)
         const stream = canvas.captureStream(30)
         video.srcObject = stream
         await video.play()
