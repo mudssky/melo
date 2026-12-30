@@ -100,7 +100,9 @@
         "12-30-melo-v2-skin-drawer-redesign",
         "12-30-melo-v2-web-audio-cache",
         "12-30-melo-v2-web-perf-cache-audit",
-        "12-30-melo-v2-release-binary-slim"
+        "12-30-melo-v2-release-binary-slim",
+        "12-30-melo-v2-acoustid-online-live-recognition",
+        "12-30-melo-v2-server-config-layering"
       ]
     }
   ]

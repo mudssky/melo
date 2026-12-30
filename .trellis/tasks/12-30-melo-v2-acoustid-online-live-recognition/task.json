@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-acoustid-online-live-recognition",
+  "name": "melo-v2-acoustid-online-live-recognition",
+  "title": "AcoustID 在线识曲、音频片段识别与实时听歌识曲",
+  "description": "基于 Phase 1 已落地的 Chromaprint 声学指纹底座，接入 AcoustID 在线识别 API，支持无标签曲目识别与元数据回填、上传音频片段识曲、桌面端麦克风/系统音频实时听歌识曲，以及非只读模式下的显式 ACOUSTID 标签原子写回。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-29-melo-v2-acoustic-fingerprint-recognition"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
