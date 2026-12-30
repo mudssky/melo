@@ -182,7 +182,7 @@ body,
 @keyframes melo-view-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(12px);
   }
   to {
     opacity: 1;
@@ -191,7 +191,7 @@ body,
 }
 
 .melo-view-enter {
-  animation: melo-view-in var(--motion-base) var(--ease-standard);
+  animation: melo-view-in var(--motion-slow) var(--ease-standard);
 }
 
 .melo-pressable {

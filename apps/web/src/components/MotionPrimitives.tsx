@@ -133,12 +133,12 @@ export function DrawerShell({
             className="fixed inset-0 bg-black/32 backdrop-blur-[2px]"
           />
           <m.aside
-            initial={{ opacity: 0, x: 36 }}
+            initial={{ opacity: 0, x: 72 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 28 }}
+            exit={{ opacity: 0, x: 56 }}
             transition={{
-              x: { duration: 0.24, ease: MOTION_EASE },
-              opacity: { duration: 0.16, ease: MOTION_EASE },
+              x: { duration: 0.26, ease: MOTION_EASE },
+              opacity: { duration: 0.18, ease: MOTION_EASE },
             }}
             className={`relative z-10 flex h-full ${widthClassName} flex-col border-l`}
             style={{
@@ -215,7 +215,7 @@ export function ModalShell({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [open, closeOnEsc, onClose])
 
-  const initialY = align === 'top' ? -12 : 12
+  const initialY = align === 'top' ? -16 : 18
 
   return (
     <AnimatePresence>
@@ -236,15 +236,15 @@ export function ModalShell({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.18, ease: MOTION_EASE }}
+            transition={{ duration: 0.2, ease: MOTION_EASE }}
             className="fixed inset-0 cursor-default bg-black/42 backdrop-blur-[2px]"
           />
           <m.div
-            initial={{ opacity: 0, y: initialY, scale: 0.965 }}
+            initial={{ opacity: 0, y: initialY, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: align === 'top' ? -8 : 8, scale: 0.975 }}
+            exit={{ opacity: 0, y: align === 'top' ? -12 : 12, scale: 0.96 }}
             transition={{
-              duration: 0.2,
+              duration: 0.24,
               ease: MOTION_EASE,
             }}
             className={`relative z-10 ${panelClassName}`}
@@ -281,10 +281,10 @@ const POPOVER_ORIGIN_CONFIG: Record<
   PopoverOrigin,
   { transformOrigin: string; initialY: number }
 > = {
-  'top-right': { transformOrigin: 'top right', initialY: -7 },
-  'top-left': { transformOrigin: 'top left', initialY: -7 },
-  'bottom-center': { transformOrigin: 'bottom center', initialY: 8 },
-  'bottom-right': { transformOrigin: 'bottom right', initialY: 8 },
+  'top-right': { transformOrigin: 'top right', initialY: -10 },
+  'top-left': { transformOrigin: 'top left', initialY: -10 },
+  'bottom-center': { transformOrigin: 'bottom center', initialY: 10 },
+  'bottom-right': { transformOrigin: 'bottom right', initialY: 10 },
 }
 
 /**
@@ -324,10 +324,10 @@ export function PopoverShell({
             className="fixed inset-0 cursor-default bg-transparent"
           />
           <m.div
-            initial={{ opacity: 0, y: initialY, scale: 0.96 }}
+            initial={{ opacity: 0, y: initialY, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: initialY * 0.65, scale: 0.97 }}
-            transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE }}
+            exit={{ opacity: 0, y: initialY * 0.7, scale: 0.95 }}
+            transition={{ duration: 0.18, ease: MOTION_EASE }}
             className={`${className} z-10 rounded-[10px] border p-3.5`}
             style={{
               transformOrigin,

@@ -127,21 +127,17 @@ export function ImmersivePlayer({
   const [stageReady, setStageReady] = useState(false)
   const preferenceMutation = useSongPreferenceMutation()
 
-  // 打开沉浸页后延迟一帧标记舞台就绪，确保经典唱机金属唱针始终能平滑完成落盘动作
+  // 打开沉浸页后在页面滑升接近落位时标记舞台就绪，让经典唱机金属唱针在入场后优雅落盘
   useEffect(() => {
     if (!open) {
       setStageReady(false)
       return
     }
-    let raf2 = 0
-    const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        setStageReady(true)
-      })
-    })
+    const timer = window.setTimeout(() => {
+      setStageReady(true)
+    }, 240)
     return () => {
-      window.cancelAnimationFrame(raf1)
-      window.cancelAnimationFrame(raf2)
+      window.clearTimeout(timer)
     }
   }, [open])
 
@@ -418,16 +414,37 @@ export function ImmersivePlayer({
   return (
     <AnimatePresence>
       {open && (
+        <m.div
+          key="immersive-backdrop"
+          aria-hidden="true"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.28, ease: MOTION_EASE }}
+          className="fixed inset-0 z-[49] bg-black/38 backdrop-blur-[2px]"
+        />
+      )}
+      {open && (
         <m.section
           key="immersive-player"
-          initial={{ opacity: 0, y: 34, scale: 0.985 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 26, scale: 0.99 }}
-          transition={{
-            duration: MOTION_DURATION.slow,
-            ease: MOTION_EASE,
+          initial={{ y: '100%', borderRadius: 24 }}
+          animate={{
+            y: '0%',
+            borderRadius: 0,
+            transition: {
+              y: { duration: 0.4, ease: MOTION_EASE },
+              borderRadius: { duration: 0.36, ease: MOTION_EASE },
+            },
           }}
-          className="fixed inset-0 z-50 grid grid-rows-[58px_1fr_62px_96px] overflow-hidden"
+          exit={{
+            y: '100%',
+            borderRadius: 24,
+            transition: {
+              y: { duration: 0.32, ease: [0.32, 0.72, 0, 1] },
+              borderRadius: { duration: 0.24, ease: [0.32, 0.72, 0, 1] },
+            },
+          }}
+          className="fixed inset-0 z-50 grid grid-rows-[58px_1fr_62px_96px] overflow-hidden shadow-2xl"
           style={
             {
               background: fallbackBaseBg,
@@ -510,9 +527,9 @@ export function ImmersivePlayer({
 
           {/* Main Stage（随皮肤形态切换双栏/单栏） */}
           <m.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 22 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28, delay: 0.05, ease: MOTION_EASE }}
+            transition={{ duration: 0.34, delay: 0.1, ease: MOTION_EASE }}
             className="relative z-10 flex min-h-0 items-center justify-center px-8"
           >
             <div
