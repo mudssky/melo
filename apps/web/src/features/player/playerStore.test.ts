@@ -8,7 +8,13 @@ import {
 } from './playerStore'
 
 const SAMPLE_TRACKS: PlayableTrack[] = [
-  { id: 1, title: '风起之时', artist: '王子健', durationSeconds: 250 },
+  {
+    id: 1,
+    title: '风起之时',
+    artist: '王子健',
+    durationSeconds: 250,
+    fileMtime: 1735520000,
+  },
   { id: 2, title: 'Blue Bird', artist: 'Ikimonogakari', durationSeconds: 212 },
   { id: 3, title: '红豆', artist: '王菲', durationSeconds: 259 },
 ]
@@ -99,6 +105,8 @@ describe('playerStore 播放列表与双出声通道模型', () => {
     const restored = loadPersistedPlayerSession()
     expect(restored.playlistLabel).toBe('歌单 · 通勤')
     expect(restored.tracks.map((t) => t.id)).toEqual([1, 2, 3])
+    expect(restored.tracks[0]?.fileMtime).toBe(1735520000)
+    expect(restored.tracks[1]?.fileMtime).toBeNull()
     expect(restored.currentIndex).toBe(1)
     expect(restored.positionSeconds).toBeCloseTo(73.4, 1)
     expect(restored.volume).toBe(64)

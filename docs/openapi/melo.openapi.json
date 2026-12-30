@@ -1515,6 +1515,18 @@
               ],
               "format": "double"
             }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "可选曲目版本指纹（源音频 `file_mtime` 秒数）；匹配当前源文件时放宽浏览器原生缓存有效期。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
           }
         ],
         "responses": {

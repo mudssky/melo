@@ -291,6 +291,7 @@ export async function probeSongStreamSignal(
   })
   const resp = await fetch(url, {
     method: 'HEAD',
+    cache: 'no-store',
     credentials: token ? 'omit' : 'include',
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   })
@@ -597,15 +598,17 @@ export interface SongStreamUrlOptions {
   format?: StreamFormat
   /** 可选起播时间偏移（秒，> 0 时用于实时流尚未落盘前的快速 Seek）。 */
   offsetSeconds?: number
+  /** 可选曲目版本指纹（源音频 `file_mtime` 秒数）；附带后服务端对完整流放宽浏览器原生缓存有效期。 */
+  version?: string | number | null
 }
 
 /**
- * 构造音频流 URL（供浏览器原生 `<audio>` 拉流播放，支持按需流式转码、编码协商、实时 Seek 偏移与可选短期票据）。
+ * 构造音频流 URL（供浏览器原生 `<audio>` 拉流播放，支持按需流式转码、编码协商、实时 Seek 偏移、版本指纹与可选短期票据）。
  *
  * # 参数
  * - `songId`：歌曲 ID
  * - `quality`：可选音质档位（`saver` / `balanced` / `high` / `original`）
- * - `options`：可选格式与起播偏移参数
+ * - `options`：可选格式、起播偏移与版本指纹参数
  *
  * # 返回值
  * - `string`：可直接赋值给 `audio.src` 的完整流地址
@@ -630,6 +633,17 @@ export function buildSongStreamUrl(
     options.offsetSeconds > 0
   ) {
     params.set('offset', options.offsetSeconds.toFixed(2))
+  }
+  const rawVersion = options?.version
+  if (typeof rawVersion === 'number') {
+    if (Number.isFinite(rawVersion) && rawVersion > 0) {
+      params.set('v', String(Math.trunc(rawVersion)))
+    }
+  } else if (typeof rawVersion === 'string') {
+    const trimmed = rawVersion.trim()
+    if (trimmed) {
+      params.set('v', trimmed)
+    }
   }
   if (token) {
     params.set('token', token)

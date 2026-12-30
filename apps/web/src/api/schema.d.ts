@@ -10057,6 +10057,8 @@ export interface operations {
                 format?: string | null;
                 /** @description 可选起播时间偏移（秒，非负有限浮点数）；用于实时流尚未落盘前的快速 Seek。 */
                 offset?: number | null;
+                /** @description 可选曲目版本指纹（源音频 `file_mtime` 秒数）；匹配当前源文件时放宽浏览器原生缓存有效期。 */
+                v?: string | null;
             };
             header?: never;
             path: {

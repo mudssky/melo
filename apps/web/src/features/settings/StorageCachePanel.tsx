@@ -371,6 +371,17 @@ export function StorageCachePanel({ onNotify }: StorageCachePanelProps) {
                 )
               })}
             </div>
+
+            <div
+              className="border-t pt-2.5 text-[10.5px] leading-relaxed"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-muted)',
+              }}
+            >
+              此处展示服务端存储与转码缓存；Web 端重播自动复用浏览器原生 HTTP
+              磁盘缓存，本地离线缓存池由桌面端提供。
+            </div>
           </div>
         </div>
       )}

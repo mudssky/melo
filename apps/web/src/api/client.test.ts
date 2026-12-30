@@ -39,6 +39,24 @@ describe('api/client URL 与单 Bearer Token 组装', () => {
     expect(
       buildSongStreamUrl(42, 'original', { format: 'opus', offsetSeconds: 0 }),
     ).toBe('/api/library/songs/42/stream?quality=original')
+    // 附带有效版本指纹 v 以启用浏览器原生磁盘缓存，忽略 0 / 空值
+    expect(
+      buildSongStreamUrl(42, 'balanced', {
+        format: 'opus',
+        version: 1735520000,
+      }),
+    ).toBe(
+      '/api/library/songs/42/stream?quality=balanced&format=opus&v=1735520000',
+    )
+    expect(
+      buildSongStreamUrl(42, 'original', { version: '  1735520001  ' }),
+    ).toBe('/api/library/songs/42/stream?quality=original&v=1735520001')
+    expect(buildSongStreamUrl(42, 'balanced', { version: 0 })).toBe(
+      '/api/library/songs/42/stream?quality=balanced',
+    )
+    expect(buildSongStreamUrl(42, 'balanced', { version: null })).toBe(
+      '/api/library/songs/42/stream?quality=balanced',
+    )
     expect(buildSongArtworkUrl(42, 'full')).toBe(
       '/api/library/songs/42/artwork?size=full',
     )

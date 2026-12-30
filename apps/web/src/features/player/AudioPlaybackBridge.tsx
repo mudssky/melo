@@ -559,6 +559,7 @@ export function AudioPlaybackBridge() {
         el.src = buildSongStreamUrl(currentTrack.id, streamQuality, {
           format: preferredFormat,
           offsetSeconds: useServerOffset ? position : undefined,
+          version: currentTrack.fileMtime ?? undefined,
         })
         el.load()
 
@@ -726,6 +727,7 @@ export function AudioPlaybackBridge() {
         el.src = buildSongStreamUrl(currentTrack.id, streamQuality, {
           format: preferredFormat,
           offsetSeconds: nextOffset > 0 ? nextOffset : undefined,
+          version: currentTrack.fileMtime ?? undefined,
         })
         el.load()
         if (!useServerOffset && target > 0) {

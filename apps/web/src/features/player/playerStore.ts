@@ -38,6 +38,8 @@ export interface PlayableTrack {
   isFavorite?: boolean
   /** 半星评分（`0..=10`，`0` 表示未评分，`1..=10` 对应 `0.5..=5.0` 星）。 */
   rating?: number
+  /** 源音频文件修改时间戳（秒，用于音频流 URL 版本指纹以启用浏览器原生 HTTP 缓存）。 */
+  fileMtime?: number | null
 }
 
 interface PlayerStoreState {
@@ -163,6 +165,12 @@ function sanitizeTrack(raw: unknown): PlayableTrack | null {
       typeof item.rating === 'number' && Number.isFinite(item.rating)
         ? item.rating
         : undefined,
+    fileMtime:
+      typeof item.fileMtime === 'number' &&
+      Number.isFinite(item.fileMtime) &&
+      item.fileMtime > 0
+        ? Math.trunc(item.fileMtime)
+        : null,
   }
 }
 

@@ -58,6 +58,7 @@ export function trackRowToPlayable(row: TrackTableRow): PlayableTrack {
     lyricsSourceKind: row.lyrics_source_kind ?? 'none',
     isFavorite: Boolean(row.is_favorite),
     rating: row.rating ?? 0,
+    fileMtime: row.file_mtime ?? null,
   }
 }
 

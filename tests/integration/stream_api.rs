@@ -608,3 +608,91 @@ async fn stream_transcodes_real_flac_with_cache_range_and_304() {
         Some("queued" | "in_flight")
     ));
 }
+
+#[tokio::test]
+async fn stream_enables_browser_cache_only_when_version_matches_source_mtime() {
+    let payload = b"0123456789abcdefCACHE_CONTROL_TEST";
+    let (harness, app, song_id) = scan_song_fixture(payload).await;
+    let song_path = harness.root.path().join("music/stream-demo.mp3");
+    let mtime = std::fs::metadata(&song_path)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    assert!(mtime > 0);
+
+    // 1. 不带版本参数 v 时保持协商缓存（max-age=0）
+    let unversioned = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/songs/{song_id}/stream"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unversioned.status(), StatusCode::OK);
+    assert_eq!(
+        unversioned.headers().get(header::CACHE_CONTROL).unwrap(),
+        "private, max-age=0, no-transform"
+    );
+
+    // 2. 携带与源音频 mtime 匹配的版本指纹 v 时放宽为 7 天私有缓存（支持 200 与 206 Range）
+    let versioned_full = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/songs/{song_id}/stream?v={mtime}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(versioned_full.status(), StatusCode::OK);
+    assert_eq!(
+        versioned_full.headers().get(header::CACHE_CONTROL).unwrap(),
+        "private, max-age=604800, no-transform"
+    );
+
+    let versioned_range = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/songs/{song_id}/stream?v={mtime}"))
+                .header(header::RANGE, "bytes=0-9")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(versioned_range.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        versioned_range
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .unwrap(),
+        "private, max-age=604800, no-transform"
+    );
+
+    // 3. 携带过期的版本指纹 v 时退回 max-age=0，避免旧 URL 污染浏览器磁盘缓存
+    let stale_version = mtime.saturating_sub(1);
+    let stale_resp = app
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/songs/{song_id}/stream?v={stale_version}"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stale_resp.status(), StatusCode::OK);
+    assert_eq!(
+        stale_resp.headers().get(header::CACHE_CONTROL).unwrap(),
+        "private, max-age=0, no-transform"
+    );
+}

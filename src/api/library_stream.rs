@@ -246,6 +246,8 @@ pub struct LibraryStreamQuery {
     pub format: Option<String>,
     /// 可选起播时间偏移（秒，非负有限浮点数）；用于实时流尚未落盘前的快速 Seek。
     pub offset: Option<f64>,
+    /// 可选曲目版本指纹（源音频 `file_mtime` 秒数）；匹配当前源文件时放宽浏览器原生缓存有效期。
+    pub v: Option<String>,
 }
 
 /// 后台预热查询参数。
@@ -339,6 +341,37 @@ fn parse_optional_offset(raw: Option<f64>) -> Result<Option<f64>, ApiError> {
         return Ok(None);
     }
     Ok(Some(secs))
+}
+
+/// 完整静态/已缓存音频流的浏览器长期缓存头（带匹配版本指纹 `v` 时启用，7 天有效）。
+const STATIC_STREAM_VERSIONED_CACHE_CONTROL: &str = "private, max-age=604800, no-transform";
+/// 未携带版本指纹或指纹过期时的协商缓存头，避免旧 URL 污染浏览器磁盘缓存。
+const STATIC_STREAM_UNVERSIONED_CACHE_CONTROL: &str = "private, max-age=0, no-transform";
+
+/// 根据请求携带的版本指纹 `v` 与当前源音频 `mtime` 计算完整音频流的 `Cache-Control` 策略。
+///
+/// 仅当 `v` 非空且与当前源音频 `mtime` 一致时放宽为 7 天私有缓存，使浏览器原生 HTTP
+/// 磁盘缓存可直接复用 `206 Partial Content` 分片并在重播/单曲循环时省下重复流量；
+/// 若未传 `v` 或 `v` 已过期（例如音频文件更新但前端持有旧快照），退回 `max-age=0`。
+///
+/// # 参数
+/// - `version_token`：查询参数 `v`
+/// - `source_mtime`：当前源音频文件修改时间戳（秒）
+///
+/// # 返回值
+/// - `&'static str`：响应 `Cache-Control` 头值
+fn resolve_static_stream_cache_control(
+    version_token: Option<&str>,
+    source_mtime: u64,
+) -> &'static str {
+    let Some(token) = version_token.map(str::trim).filter(|s| !s.is_empty()) else {
+        return STATIC_STREAM_UNVERSIONED_CACHE_CONTROL;
+    };
+    if source_mtime > 0 && token == source_mtime.to_string() {
+        STATIC_STREAM_VERSIONED_CACHE_CONTROL
+    } else {
+        STATIC_STREAM_UNVERSIONED_CACHE_CONTROL
+    }
 }
 
 /// 格式化 `Server-Timing` 观测头。
@@ -526,7 +559,8 @@ pub async fn stream_song(
                 }
             };
 
-            let cache_control = "private, max-age=0, no-transform";
+            let cache_control =
+                resolve_static_stream_cache_control(query.v.as_deref(), source.mtime);
             if headers.get(header::RANGE).is_none()
                 && headers
                     .get(header::IF_NONE_MATCH)
