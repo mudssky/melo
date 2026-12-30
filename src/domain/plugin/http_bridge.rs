@@ -23,6 +23,10 @@ pub const DEFAULT_HTTP_TIMEOUT_MS: u64 = 8_000;
 pub struct HttpBridgePolicy {
     /// 是否阻止访问回环地址与私网 IP（生产默认 `true` 防 SSRF；仅本地 mock 测试按需关闭）。
     pub block_private_ips: bool,
+    /// 是否允许白名单域名经 DNS 解析到 `198.18.0.0/15`（TUN Fake-IP）；默认 `false`。
+    pub allow_fake_ip_proxy: bool,
+    /// 可选显式出站代理 URL（如 `http://127.0.0.1:7890`）；留空时默认禁代理直连。
+    pub proxy_url: Option<String>,
     /// 单次文本/JSON 响应最大字节数。
     pub max_response_bytes: usize,
     /// 单插件滑动窗口（60s）内最大请求次数。
@@ -38,10 +42,12 @@ impl Default for HttpBridgePolicy {
     /// - 无
     ///
     /// # 返回值
-    /// - `Self`：默认策略（阻止私网 IP、8 MiB 上限、60 req/min）
+    /// - `Self`：默认策略（阻止私网 IP、禁 Fake-IP、禁隐式代理、8 MiB 上限、60 req/min）
     fn default() -> Self {
         Self {
             block_private_ips: true,
+            allow_fake_ip_proxy: false,
+            proxy_url: None,
             max_response_bytes: DEFAULT_MAX_HTTP_RESPONSE_BYTES,
             max_requests_per_minute: DEFAULT_MAX_REQUESTS_PER_MINUTE,
             request_timeout: Duration::from_millis(DEFAULT_HTTP_TIMEOUT_MS),
@@ -149,10 +155,25 @@ impl PluginHttpBridge {
     /// - `PluginResult<Self>`：初始化后的桥接器
     pub fn new(manifest: PluginManifest, policy: HttpBridgePolicy) -> PluginResult<Self> {
         // 禁止自动跟随重定向，避免攻击者通过 302 跳转到未授权域名或内网地址绕过白名单
-        let mut builder = Client::builder().no_proxy();
-        // 只让连接器消费本次已校验的解析结果，不走环境代理或二次 DNS 查询。
-        if policy.block_private_ips {
-            builder = builder.dns_resolver(PublicResolver);
+        let mut builder = Client::builder();
+        let explicit_proxy = policy
+            .proxy_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(proxy_raw) = explicit_proxy {
+            let proxy = reqwest::Proxy::all(proxy_raw).map_err(|err| {
+                PluginError::Http(format!("invalid plugin proxy_url `{proxy_raw}`: {err}"))
+            })?;
+            builder = builder.proxy(proxy);
+        } else {
+            builder = builder.no_proxy();
+            // 直连模式下强制让连接器消费已通过 SSRF 校验的解析结果。
+            if policy.block_private_ips {
+                builder = builder.dns_resolver(PublicResolver {
+                    allow_fake_ip_proxy: policy.allow_fake_ip_proxy,
+                });
+            }
         }
         let client = builder
             .redirect(reqwest::redirect::Policy::none())
@@ -455,9 +476,18 @@ fn is_private_or_loopback_host(host: &str) -> bool {
 
 /// 仅允许常规公网单播目的地；映射地址与 IPv4 字面量遵循同一个规则。
 pub(super) fn is_public_destination(ip: IpAddr) -> bool {
+    is_public_destination_with_options(ip, false)
+}
+
+/// 校验目标 IP 是否为公网单播地址（可选放行 `198.18.0.0/15` TUN Fake-IP 代理段）。
+pub(super) fn is_public_destination_with_options(ip: IpAddr, allow_fake_ip_proxy: bool) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(ip) => {
             let [a, b, c, _] = ip.octets();
+            let is_fake_ip_range = a == 198 && matches!(b, 18 | 19);
+            if allow_fake_ip_proxy && is_fake_ip_range {
+                return true;
+            }
             !(ip.is_private()
                 || ip.is_loopback()
                 || ip.is_link_local()
@@ -466,7 +496,7 @@ pub(super) fn is_public_destination(ip: IpAddr) -> bool {
                 || a >= 224
                 || (a == 100 && (64..=127).contains(&b))
                 || (a == 192 && matches!((b, c), (0, 0) | (88, 99)))
-                || (a == 198 && matches!(b, 18 | 19)))
+                || is_fake_ip_range)
         }
         IpAddr::V6(ip) => {
             let [a, b, ..] = ip.segments();
@@ -479,13 +509,20 @@ pub(super) fn is_public_destination(ip: IpAddr) -> bool {
     }
 }
 
-struct PublicResolver;
+struct PublicResolver {
+    allow_fake_ip_proxy: bool,
+}
 
 impl Resolve for PublicResolver {
     fn resolve(&self, name: Name) -> Resolving {
+        let allow_fake_ip_proxy = self.allow_fake_ip_proxy;
         Box::pin(async move {
             let addrs: Vec<_> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
-            if addrs.is_empty() || addrs.iter().any(|addr| !is_public_destination(addr.ip())) {
+            if addrs.is_empty()
+                || addrs
+                    .iter()
+                    .any(|addr| !is_public_destination_with_options(addr.ip(), allow_fake_ip_proxy))
+            {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::PermissionDenied,
                     "non-public plugin destination",

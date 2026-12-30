@@ -674,6 +674,10 @@ pub struct PluginSettings {
     pub stream_cache_dir: String,
     /// 一键收入本地曲库的默认目标目录（留空则使用数据库目录下的 `downloads`）。
     pub import_target_dir: Option<String>,
+    /// 是否允许插件请求在 DNS 解析到 `198.18.0.0/15`（常见 Clash/Mihomo/Sing-box TUN Fake-IP）时放行；默认 `false` 保持严格 SSRF 防护。
+    pub allow_fake_ip_proxy: bool,
+    /// 可选显式代理地址（如 `http://127.0.0.1:7890`）；留空时默认直连且禁用环境变量代理。
+    pub proxy_url: Option<String>,
 }
 
 impl Default for PluginSettings {
@@ -686,6 +690,8 @@ impl Default for PluginSettings {
             timeout_ms: 10_000,
             stream_cache_dir: "cache/streams".to_string(),
             import_target_dir: None,
+            allow_fake_ip_proxy: false,
+            proxy_url: None,
         }
     }
 }

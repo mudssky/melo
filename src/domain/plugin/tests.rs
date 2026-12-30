@@ -703,3 +703,16 @@ fn plugin_entry_cannot_follow_outside_link() {
     assert!(registry.load_report().loaded.is_empty());
     assert_eq!(registry.load_report().failed.len(), 1);
 }
+
+#[test]
+fn fake_ip_proxy_option_only_allows_rfc2544_range_not_private_or_loopback() {
+    use super::http_bridge::is_public_destination_with_options;
+    let fake_ip: std::net::IpAddr = "198.18.7.242".parse().unwrap();
+    let loopback: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let lan: std::net::IpAddr = "192.168.1.10".parse().unwrap();
+
+    assert!(!is_public_destination_with_options(fake_ip, false));
+    assert!(is_public_destination_with_options(fake_ip, true));
+    assert!(!is_public_destination_with_options(loopback, true));
+    assert!(!is_public_destination_with_options(lan, true));
+}

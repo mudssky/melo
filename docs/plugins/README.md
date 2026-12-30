@@ -31,3 +31,4 @@ Melo v2 内置基于 `rquickjs` 的轻量无头 JS 沙盒插件引擎。插件�
 - 在 Web UI「插件」页点击 **安装插件 (.zip)** 上传压缩包（根目录或单层子目录包含 `manifest.json` 即可），宿主机预校验通过后自动热重载。
 - 手工修改本地插件目录中的 `index.js` 后，点击 **热重载** 或调用 `POST /api/plugins/reload` 即可免重启生效。
 - 面向 AI 辅助开发新插件时，可直接复用仓库内置 Skill：`.agents/skills/melo-plugin-dev/SKILL.md`。
+- 若宿主机运行 Clash / Mihomo / Sing-box TUN（Fake-IP 段 `198.18.0.0/15`）或需走显式出站代理访问海外源（如 iTunes / LRCLIB），可在 `config.toml` 的 `[plugins]` 段显式开启 `allow_fake_ip_proxy = true` 或配置 `proxy_url = "http://127.0.0.1:7890"`（默认关闭以保持严格 SSRF 防护）。

@@ -144,7 +144,12 @@ impl PluginRegistry {
     /// # 返回值
     /// - `Self`：已加载的插件注册表
     pub fn load_from_settings(settings: &Settings) -> Self {
-        Self::load_from_settings_with_policy(settings, HttpBridgePolicy::default())
+        let policy = HttpBridgePolicy {
+            allow_fake_ip_proxy: settings.plugins.allow_fake_ip_proxy,
+            proxy_url: settings.plugins.proxy_url.clone(),
+            ..HttpBridgePolicy::default()
+        };
+        Self::load_from_settings_with_policy(settings, policy)
     }
 
     /// 按全局配置与指定 HTTP 策略加载插件（供集成测试允许本地回环 Mock 使用）。
