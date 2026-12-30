@@ -1,4 +1,5 @@
 import createClient from 'openapi-fetch'
+import { triggerBlobDownload } from '../lib/format'
 import type { components, paths } from './schema.d.ts'
 
 export type SongSummary = components['schemas']['LibrarySongSummary']
@@ -168,14 +169,7 @@ export async function downloadPlaylistExport(
     resp.headers.get('content-disposition'),
     fallback,
   )
-  const objectUrl = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = objectUrl
-  anchor.download = fileName
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+  triggerBlobDownload(blob, fileName)
   return fileName
 }
 
@@ -449,8 +443,7 @@ export async function ensureMediaTicket(force = false): Promise<void> {
  */
 export function isTauriDesktop(): boolean {
   return (
-    typeof window !== 'undefined' &&
-    '__TAURI_INTERNALS__' in (window as unknown as Record<string, unknown>)
+    typeof window !== 'undefined' && window.__TAURI_INTERNALS__ !== undefined
   )
 }
 
@@ -900,7 +893,7 @@ export async function fetchUserPreference(
  */
 export async function saveUserPreference(
   namespace: string,
-  payload: Record<string, unknown>,
+  payload: object,
 ): Promise<void> {
   const api = createApiClient()
   const resp = await api.PUT('/api/user/preferences/{namespace}', {

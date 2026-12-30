@@ -152,6 +152,10 @@ const STATIC_CONDITION_CATALOG: readonly ConditionCatalogEntry[] = [
   },
 ]
 
+const RULE_TYPE_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+  STATIC_CONDITION_CATALOG.map((item) => [item.type, item.label]),
+)
+
 const SORT_OPTIONS: readonly {
   id: string
   label: string
@@ -1145,37 +1149,9 @@ export function SmartPlaylistBuilderModal({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold">
-                          {rule.type === 'bpm'
-                            ? 'BPM 节奏体感'
-                            : rule.type === 'rating'
-                              ? '最低星级评分'
-                              : rule.type === 'favorite'
-                                ? '红心收藏状态'
-                                : rule.type === 'lang'
-                                  ? '歌词 / 音频语言'
-                                  : rule.type === 'grouping'
-                                    ? '主分类 Grouping'
-                                    : rule.type === 'year'
-                                      ? '发行年份区间'
-                                      : rule.type === 'format'
-                                        ? '音频格式'
-                                        : rule.type === 'artist'
-                                          ? '艺人名'
-                                          : rule.type === 'album'
-                                            ? '专辑名'
-                                            : rule.type === 'genre'
-                                              ? '音乐流派'
-                                              : rule.type === 'composer'
-                                                ? '作曲'
-                                                : rule.type === 'lyricist'
-                                                  ? '作词'
-                                                  : rule.type === 'arranger'
-                                                    ? '编曲'
-                                                    : rule.type === 'comment'
-                                                      ? '备注 / 出处'
-                                                      : rule.type === 'dir'
-                                                        ? '所在物理目录'
-                                                        : `自定义字段：${rule.fieldKey}`}
+                          {rule.type === 'field'
+                            ? `自定义字段：${rule.fieldKey}`
+                            : RULE_TYPE_LABELS[rule.type]}
                         </span>
                         <button
                           type="button"

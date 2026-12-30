@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
+import { parseRichLyrics, type RichLyricLine } from '../../lib/lyrics'
 
 /** 歌词数据较稳定，前端内存缓存 5 分钟免重复请求；编辑或写回歌词时由 `invalidateQueries` 即时失效。 */
 export const SONG_LYRICS_STALE_TIME_MS = 5 * 60_000
@@ -51,4 +53,43 @@ export function useSongLyrics(
       return unwrapApiData(resp)
     },
   })
+}
+
+/**
+ * 基于 `useSongLyrics` 派生已归一化的富歌词时间轴行（供沉浸播放页与悬浮歌词条共享，避免重复映射 `timed`）。
+ *
+ * # 参数
+ * - `songId`：目标歌曲 ID
+ * - `enabled`：是否允许发起查询
+ * - `durationSeconds`：当前曲目总时长（秒），用于最后一行末字扫色估算
+ *
+ * # 返回值
+ * - `{ data, timedLines }`：原始歌词响应与解析后的富歌词行数组
+ */
+export function useRichSongLyrics(
+  songId: number | null | undefined,
+  enabled: boolean,
+  durationSeconds?: number | null,
+): {
+  data: ReturnType<typeof useSongLyrics>['data']
+  timedLines: RichLyricLine[]
+} {
+  const { data } = useSongLyrics(songId, enabled)
+  const timedLines = useMemo(() => {
+    if (!data) return []
+    const fallbackTimed =
+      data.timed && data.timed.length > 0
+        ? data.timed.map((line) => ({
+            timestampSeconds: line.timestamp_seconds,
+            text: line.text,
+          }))
+        : null
+    return parseRichLyrics(
+      data.raw ?? data.lyrics ?? data.plain,
+      fallbackTimed,
+      durationSeconds ?? undefined,
+    )
+  }, [data, durationSeconds])
+
+  return { data, timedLines }
 }

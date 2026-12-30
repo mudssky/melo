@@ -17,9 +17,6 @@ import { useSkinStore } from '../features/theme/skinStore'
 /** 克制精致标准缓动曲线（Apple Music / Linear 风格的柔和阻尼感）。 */
 export const MOTION_EASE = [0.22, 1, 0.36, 1] as const
 
-/** 退场缓动曲线（轻快收束不拖沓）。 */
-export const MOTION_EASE_EXIT = [0.4, 0, 1, 1] as const
-
 /** 统一动效时长（秒）。 */
 export const MOTION_DURATION = {
   instant: 0.12,
@@ -27,14 +24,6 @@ export const MOTION_DURATION = {
   base: 0.22,
   slow: 0.3,
 } as const
-
-/** 利落微弹簧（按钮/红心/徽章微反馈，克制无夸张弹跳）。 */
-export const MOTION_SPRING_SNAPPY = {
-  type: 'spring' as const,
-  stiffness: 480,
-  damping: 32,
-  mass: 0.78,
-}
 
 /** 分段 Tab / 导航滑动指示器专用阻尼弹簧。 */
 export const MOTION_SPRING_TAB = {

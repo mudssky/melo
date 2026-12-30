@@ -6,9 +6,9 @@ import { MOTION_DURATION, MOTION_EASE } from '../../components/MotionPrimitives'
 import {
   computeWordProgress,
   findActiveLyricIndex,
-  parseRichLyrics,
   type RichLyricLine,
 } from '../../lib/lyrics'
+import type { DocumentPictureInPictureApi } from '../../types/window'
 import { useLivePlaybackTime } from './AnimatedLyricLine'
 import {
   clampFloatingPosition,
@@ -24,7 +24,7 @@ import {
 } from './lyricsFontLoader'
 import { usePlayerSkinStore } from './playerSkinStore'
 import { usePlayerStore } from './playerStore'
-import { useSongLyrics } from './useSongLyrics'
+import { useRichSongLyrics } from './useSongLyrics'
 
 const POS_STORAGE_KEY = 'melo.v2.floatingLyrics.pos'
 const SIZE_STORAGE_KEY = 'melo.v2.floatingLyrics.size'
@@ -32,13 +32,6 @@ const PREF_STORAGE_KEY = 'melo.v2.floatingLyrics.pref'
 const DEFAULT_SIZE = { width: 540, height: 112 }
 
 type ResizeEdge = 'e' | 'w' | 's' | 'se'
-
-interface DocumentPictureInPictureApi {
-  requestWindow: (options?: {
-    width?: number
-    height?: number
-  }) => Promise<Window>
-}
 
 interface FloatingPrefs {
   fontSize: FloatingLyricsFontSize
@@ -48,11 +41,7 @@ interface FloatingPrefs {
 
 function getDocumentPipApi(): DocumentPictureInPictureApi | null {
   if (typeof window === 'undefined') return null
-  const api = (
-    window as unknown as {
-      documentPictureInPicture?: DocumentPictureInPictureApi
-    }
-  ).documentPictureInPicture
+  const api = window.documentPictureInPicture
   return api && typeof api.requestWindow === 'function' ? api : null
 }
 
@@ -341,22 +330,11 @@ export function FloatingLyrics({ onNotify }: FloatingLyricsProps) {
       ? tracks[currentIndex]
       : null
 
-  const { data: lyricsData } = useSongLyrics(current?.id, open)
-
-  const timedLines = useMemo(() => {
-    const fallbackTimed =
-      lyricsData?.timed && lyricsData.timed.length > 0
-        ? lyricsData.timed.map((line) => ({
-            timestampSeconds: line.timestamp_seconds,
-            text: line.text,
-          }))
-        : null
-    return parseRichLyrics(
-      lyricsData?.raw ?? lyricsData?.lyrics ?? lyricsData?.plain,
-      fallbackTimed,
-      current?.durationSeconds,
-    )
-  }, [lyricsData, current?.durationSeconds])
+  const { data: lyricsData, timedLines } = useRichSongLyrics(
+    current?.id,
+    open,
+    current?.durationSeconds,
+  )
 
   const liveTimeSeconds = useLivePlaybackTime(
     open && timedLines.length > 0,

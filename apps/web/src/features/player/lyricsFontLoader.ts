@@ -305,8 +305,7 @@ export function invalidateCustomFontCache(fontId?: number): void {
 export function supportsBrowserLocalFonts(): boolean {
   return (
     typeof window !== 'undefined' &&
-    typeof (window as unknown as { queryLocalFonts?: unknown })
-      .queryLocalFonts === 'function'
+    typeof window.queryLocalFonts === 'function'
   )
 }
 
@@ -335,11 +334,8 @@ export async function enumerateSystemFonts(): Promise<string[] | null> {
     return null
   }
   try {
-    const queryLocalFonts = (
-      window as unknown as {
-        queryLocalFonts: () => Promise<Array<{ family?: string }>>
-      }
-    ).queryLocalFonts
+    const queryLocalFonts = window.queryLocalFonts
+    if (!queryLocalFonts) return null
     const entries = await queryLocalFonts()
     const set = new Set<string>()
     for (const item of entries) {

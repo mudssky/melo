@@ -24,6 +24,7 @@ import {
 } from '../../api/client'
 import type { components } from '../../api/schema'
 import { DrawerShell } from '../../components/MotionPrimitives'
+import { getErrorMessage, readImageFileAsDataUrl } from '../../lib/format'
 
 type AssetSaveTarget = components['schemas']['AssetSaveTarget']
 type MetadataSaveStrategy = components['schemas']['MetadataSaveStrategy']
@@ -478,19 +479,13 @@ export function TagEditorDrawer({
 
   const handleCoverPick = (file: File | undefined) => {
     if (!file) return
-    if (file.size > 10 * 1024 * 1024) {
-      onNotify('封面图片超过 10 MiB 上限，请压缩后再试')
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCoverDataUrl(reader.result)
+    void readImageFileAsDataUrl(file)
+      .then((dataUrl) => {
+        setCoverDataUrl(dataUrl)
         setCoverFileName(file.name)
         setCoverLoadFailed(false)
-      }
-    }
-    reader.readAsDataURL(file)
+      })
+      .catch((err) => onNotify(getErrorMessage(err)))
   }
 
   const readOnly = detail?.read_only ?? false

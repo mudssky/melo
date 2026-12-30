@@ -26,6 +26,7 @@ import {
 } from '../../api/client'
 import { MotionTabIndicator } from '../../components/MotionPrimitives'
 import { coverFallbackGradient } from '../../lib/format'
+import { useContainerInnerWidth } from '../../lib/useContainerInnerWidth'
 import { usePlayerStore } from '../player/playerStore'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import { formatPlaylistUpdatedDate } from './playlistWallLayout'
@@ -500,7 +501,10 @@ export function ArtistsView({
         : null,
     ),
   )
-  const [containerWidth, setContainerWidth] = useState(960)
+  const containerWidth = useContainerInnerWidth(
+    scrollRef,
+    selectedArtistId == null,
+  )
 
   const handleSelectViewMode = useCallback((next: ArtistWallViewMode) => {
     setViewMode(next)
@@ -515,25 +519,6 @@ export function ArtistsView({
       window.localStorage.setItem(ARTIST_WALL_SORT_STORAGE_KEY, next)
     }
   }, [])
-
-  useEffect(() => {
-    if (selectedArtistId != null) return
-    const el = scrollRef.current
-    if (!el) return
-    const measure = () => {
-      const style = window.getComputedStyle(el)
-      const padX =
-        Number.parseFloat(style.paddingLeft || '0') +
-        Number.parseFloat(style.paddingRight || '0')
-      const next = Math.max(260, Math.floor(el.clientWidth - padX))
-      if (next > 0) setContainerWidth(next)
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [selectedArtistId])
 
   const { data: artists = [], isLoading } = useQuery({
     queryKey: ['library-artists'],

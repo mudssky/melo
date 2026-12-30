@@ -52,6 +52,8 @@ import {
   ModalShell,
   MotionTabIndicator,
 } from '../../components/MotionPrimitives'
+import { getErrorMessage, readImageFileAsDataUrl } from '../../lib/format'
+import { useContainerInnerWidth } from '../../lib/useContainerInnerWidth'
 import { usePlayerStore } from '../player/playerStore'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import { PlaylistCoverCollage } from './PlaylistCoverCollage'
@@ -79,8 +81,6 @@ import { trackRowToPlayable } from './TrackTable'
 
 /** 默认隐藏的杂项目录名（可随时一键显示）。 */
 export const DEFAULT_MISC_FOLDERS = new Set(['others', 'trashsongs', 'trash'])
-
-const MAX_PLAYLIST_COVER_BYTES = 10 * 1024 * 1024
 
 const LazySmartPlaylistBuilderModal = lazy(() =>
   import('./SmartPlaylistBuilderModal').then((m) => ({
@@ -341,7 +341,7 @@ export function PlaylistsView({
   const [exportPathMode, setExportPathMode] =
     useState<ExportPathMode>('relative')
 
-  const [containerWidth, setContainerWidth] = useState(960)
+  const containerWidth = useContainerInnerWidth(scrollRef, activeTarget == null)
 
   const handleSelectViewMode = useCallback((next: PlaylistWallViewMode) => {
     setViewMode(next)
@@ -393,25 +393,6 @@ export function PlaylistsView({
       window.removeEventListener('click', closeMenu)
     }
   }, [openMenuKey])
-
-  useEffect(() => {
-    if (activeTarget != null) return
-    const el = scrollRef.current
-    if (!el) return
-    const measure = () => {
-      const style = window.getComputedStyle(el)
-      const padX =
-        Number.parseFloat(style.paddingLeft || '0') +
-        Number.parseFloat(style.paddingRight || '0')
-      const next = Math.max(260, Math.floor(el.clientWidth - padX))
-      if (next > 0) setContainerWidth(next)
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [activeTarget])
 
   const { data: playlists = [], isLoading: playlistsLoading } = useQuery({
     queryKey: ['playlists'],
@@ -687,20 +668,11 @@ export function PlaylistsView({
     const targetName = coverUploadTarget
     setCoverUploadTarget(null)
     if (!file || !targetName) return
-    if (file.size > MAX_PLAYLIST_COVER_BYTES) {
-      onNotify('封面图片超过 10 MiB 上限，请压缩后再试')
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        uploadCoverMutation.mutate({
-          name: targetName,
-          coverBase64: reader.result,
-        })
-      }
-    }
-    reader.readAsDataURL(file)
+    void readImageFileAsDataUrl(file)
+      .then((coverBase64) => {
+        uploadCoverMutation.mutate({ name: targetName, coverBase64 })
+      })
+      .catch((err) => onNotify(getErrorMessage(err)))
   }
 
   if (activeTarget) {

@@ -30,7 +30,7 @@ import {
   RangeSlider,
 } from '../../components/MotionPrimitives'
 import { formatDuration } from '../../lib/format'
-import { findActiveLyricIndex, parseRichLyrics } from '../../lib/lyrics'
+import { findActiveLyricIndex } from '../../lib/lyrics'
 import {
   FavoriteButton,
   HalfStarRating,
@@ -54,7 +54,7 @@ import {
 import { PlayerSkinDrawer } from './PlayerSkinDrawer'
 import { getPlayerSkinPreset, usePlayerSkinStore } from './playerSkinStore'
 import { usePlayerStore } from './playerStore'
-import { useSongLyrics } from './useSongLyrics'
+import { useRichSongLyrics } from './useSongLyrics'
 import { VolumePopoverButton } from './VolumePopoverButton'
 
 interface ImmersivePlayerProps {
@@ -193,23 +193,11 @@ export function ImmersivePlayer({
     void ensureCustomLyricsFontLoaded(lyricsFontId, lyricsFontFamily, document)
   }, [open, lyricsFontId, lyricsFontFamily])
 
-  const { data: lyricsData } = useSongLyrics(current?.id, open)
-
-  const timedLines = useMemo(() => {
-    if (!lyricsData) return []
-    const fallbackTimed =
-      lyricsData.timed && lyricsData.timed.length > 0
-        ? lyricsData.timed.map((line) => ({
-            timestampSeconds: line.timestamp_seconds,
-            text: line.text,
-          }))
-        : null
-    return parseRichLyrics(
-      lyricsData.raw ?? lyricsData.lyrics ?? lyricsData.plain,
-      fallbackTimed,
-      durationSeconds || current?.durationSeconds,
-    )
-  }, [lyricsData, durationSeconds, current?.durationSeconds])
+  const { data: lyricsData, timedLines } = useRichSongLyrics(
+    current?.id,
+    open,
+    durationSeconds || current?.durationSeconds,
+  )
 
   const liveTimeSeconds = useLivePlaybackTime(
     open && timedLines.length > 0,
@@ -270,9 +258,6 @@ export function ImmersivePlayer({
           ? palette.accentSoftLight
           : palette.accentSoftDark
 
-  // 音频频谱、歌词动效与模糊度为跨皮肤全局通用偏好，全部 4 套皮肤一致生效
-  const effectiveSpectrumStyle = spectrumStyle
-
   const spectrumColors: [string, string, string] =
     skinId === 'retro-tape'
       ? ['#f0a858', '#d97a41', '#f6cf8a']
@@ -287,9 +272,6 @@ export function ImmersivePlayer({
         ? lyricsAlign
         : 'left'
 
-  const effectiveLyricsMotion = lyricsMotion
-
-  const effectiveLyricsBlur = lyricsBlur
   const lyricsFontStack = buildLyricsFontStack(lyricsFontFamily)
   // 激活行较非激活行保持高一档字重以稳住视觉聚焦（常规 500 对应 600/400，与历史默认一致）
   const activeLyricsWeight = Math.min(700, lyricsFontWeight + 100)
@@ -964,15 +946,15 @@ export function ImmersivePlayer({
                       const active = idx === activeLyricIdx
                       const distance = Math.abs(idx - activeLyricIdx)
                       const blurPx =
-                        active || effectiveLyricsBlur <= 0
+                        active || lyricsBlur <= 0
                           ? 0
                           : Math.min(
-                              effectiveLyricsBlur,
-                              effectiveLyricsBlur *
+                              lyricsBlur,
+                              lyricsBlur *
                                 (0.55 + Math.min(distance, 3) * 0.15),
                             )
                       const activeScale = active
-                        ? effectiveLyricsMotion === 'simple'
+                        ? lyricsMotion === 'simple'
                           ? 1.12
                           : 1.2
                         : 1
@@ -1022,7 +1004,7 @@ export function ImmersivePlayer({
                               line={line}
                               active={active}
                               liveTimeSeconds={liveTimeSeconds}
-                              motion={effectiveLyricsMotion}
+                              motion={lyricsMotion}
                               accentColor={accentColor}
                               unplayedColor={fgPrimary}
                               inactiveColor={fgMuted}
@@ -1080,9 +1062,9 @@ export function ImmersivePlayer({
           {/* 控制区正上方的宽幅多峰 60fps 声波天际线（z-[5] 位于主舞台 z-10 之下，定高裁剪杜绝遮挡与溢出） */}
           <div className="pointer-events-none absolute inset-x-0 bottom-[96px] z-[5] mx-auto flex w-full max-w-[920px] items-end overflow-hidden px-6">
             <AnimatePresence mode="wait">
-              {effectiveSpectrumStyle !== 'none' && (
+              {spectrumStyle !== 'none' && (
                 <m.div
-                  key={effectiveSpectrumStyle}
+                  key={spectrumStyle}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 4 }}
@@ -1093,7 +1075,7 @@ export function ImmersivePlayer({
                   className="w-full"
                 >
                   <AudioSpectrumCanvas
-                    styleType={effectiveSpectrumStyle}
+                    styleType={spectrumStyle}
                     isPlaying={isPlaying}
                     active={open}
                     colors={spectrumColors}

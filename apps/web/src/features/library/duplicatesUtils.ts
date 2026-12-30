@@ -21,18 +21,10 @@ export const DEFAULT_DUPLICATE_SIMILARITY_PCT = 90
  * # 返回值
  * - `string`：格式化后的体积文案
  */
+import { formatBytes, triggerBlobDownload } from '../../lib/format'
+
 export function formatFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  let value = bytes
-  let idx = 0
-  while (value >= 1024 && idx < units.length - 1) {
-    value /= 1024
-    idx += 1
-  }
-  return idx === 0
-    ? `${Math.round(value)} B`
-    : `${value.toFixed(1)} ${units[idx]}`
+  return formatBytes(bytes, { gbDecimals: 1 })
 }
 
 /**
@@ -328,13 +320,5 @@ export function downloadTextFile(
   content: string,
   mimeType: string,
 ) {
-  const blob = new Blob([content], { type: mimeType })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
+  triggerBlobDownload(new Blob([content], { type: mimeType }), fileName)
 }

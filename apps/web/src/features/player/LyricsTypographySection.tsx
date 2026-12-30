@@ -19,6 +19,7 @@ import {
   uploadCustomFont,
 } from '../../api/client'
 import { RangeSlider } from '../../components/MotionPrimitives'
+import { formatBytes } from '../../lib/format'
 import {
   buildLyricsFontStack,
   detectInstalledSystemFontPresets,
@@ -46,9 +47,7 @@ const MAX_UPLOAD_FONT_BYTES = 32 * 1024 * 1024
 const ALLOWED_FONT_EXT_RE = /\.(woff2|ttf|otf)$/i
 
 function formatByteSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return formatBytes(bytes, { kbDecimals: 0 })
 }
 
 export interface LyricsTypographySectionProps {

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { fetchUserPreference, saveUserPreference } from '../../api/client'
+import { clamp } from '../../lib/format'
 
 /** 沉浸播放页内置皮肤 ID（后续支持平滑扩展新皮肤）。 */
 export type PlayerSkinId =
@@ -356,21 +357,15 @@ function isSpectrumStyle(val: unknown): val is SpectrumStyle {
 }
 
 function clampBlur(val: number): number {
-  return Math.max(0, Math.min(4, Math.round(val * 10) / 10))
+  return clamp(Math.round(val * 10) / 10, 0, 4)
 }
 
 function clampLyricsFontSize(val: number): number {
-  return Math.max(
-    LYRICS_FONT_SIZE_MIN,
-    Math.min(LYRICS_FONT_SIZE_MAX, Math.round(val)),
-  )
+  return clamp(Math.round(val), LYRICS_FONT_SIZE_MIN, LYRICS_FONT_SIZE_MAX)
 }
 
 function clampSpectrumHeight(val: number): number {
-  return Math.max(
-    SPECTRUM_HEIGHT_MIN,
-    Math.min(SPECTRUM_HEIGHT_MAX, Math.round(val)),
-  )
+  return clamp(Math.round(val), SPECTRUM_HEIGHT_MIN, SPECTRUM_HEIGHT_MAX)
 }
 
 function sanitizeSpectrumHeight(val: unknown): SpectrumHeightSetting | null {
@@ -382,16 +377,18 @@ function sanitizeSpectrumHeight(val: unknown): SpectrumHeightSetting | null {
 }
 
 function clampSpectrumIntensity(val: number): number {
-  return Math.max(
+  return clamp(
+    Math.round(val * 100) / 100,
     SPECTRUM_INTENSITY_MIN,
-    Math.min(SPECTRUM_INTENSITY_MAX, Math.round(val * 100) / 100),
+    SPECTRUM_INTENSITY_MAX,
   )
 }
 
 function clampSpectrumOpacity(val: number): number {
-  return Math.max(
+  return clamp(
+    Math.round(val * 100) / 100,
     SPECTRUM_OPACITY_MIN,
-    Math.min(SPECTRUM_OPACITY_MAX, Math.round(val * 100) / 100),
+    SPECTRUM_OPACITY_MAX,
   )
 }
 
@@ -671,10 +668,7 @@ function scheduleServerPush(next: PersistedPlayerSkin): void {
   }
   serverSyncTimer = window.setTimeout(() => {
     serverSyncTimer = null
-    void saveUserPreference(
-      SERVER_PREF_NAMESPACE,
-      next as unknown as Record<string, unknown>,
-    ).catch(() => {
+    void saveUserPreference(SERVER_PREF_NAMESPACE, next).catch(() => {
       // 离线或服务端未就绪时保留 localStorage 本地副本，不打断用户交互
     })
   }, 450)
@@ -962,10 +956,9 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
             globalSpectrumIntensity: curr.globalSpectrumIntensity,
             globalSpectrumOpacity: curr.globalSpectrumOpacity,
           })
-          await saveUserPreference(
-            SERVER_PREF_NAMESPACE,
-            snapshot as unknown as Record<string, unknown>,
-          ).catch(() => {})
+          await saveUserPreference(SERVER_PREF_NAMESPACE, snapshot).catch(
+            () => {},
+          )
         }
       } catch {
         // 离线或尚未鉴权时保持本地缓存

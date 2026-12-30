@@ -67,6 +67,7 @@ import { usePlayerStore } from './features/player/playerStore'
 import type { SongFootprintTarget } from './features/stats/SongFootprintDrawer'
 import { SkinCenterPopover } from './features/theme/SkinCenterPopover'
 import { useSkinStore } from './features/theme/skinStore'
+import { useHasMounted } from './lib/useContainerInnerWidth'
 
 // 首屏非必需的低频视图、抽屉、歌词动效引擎与桌面专属桥接按需懒加载，显著减小主入口 JS 体积
 const CommandPalette = lazy(() =>
@@ -250,33 +251,12 @@ export function App() {
   const [inspectingSong, setInspectingSong] =
     useState<SongFootprintTarget | null>(null)
   // 延迟挂载但首次打开后保持常驻，兼顾首屏减重与抽屉/沉浸页退场动效完整性
-  const [hasMountedImmersive, setHasMountedImmersive] = useState(immersiveOpen)
-  const [hasMountedFloatingLyrics, setHasMountedFloatingLyrics] =
-    useState(floatingLyricsOpen)
-  const [hasMountedCmd, setHasMountedCmd] = useState(false)
-  const [hasMountedTagEditor, setHasMountedTagEditor] = useState(false)
-  const [hasMountedFootprint, setHasMountedFootprint] = useState(false)
+  const hasMountedImmersive = useHasMounted(immersiveOpen)
+  const hasMountedFloatingLyrics = useHasMounted(floatingLyricsOpen)
+  const hasMountedCmd = useHasMounted(cmdOpen)
+  const hasMountedTagEditor = useHasMounted(editingSong != null)
+  const hasMountedFootprint = useHasMounted(inspectingSong != null)
   const [toast, setToast] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (immersiveOpen) setHasMountedImmersive(true)
-  }, [immersiveOpen])
-
-  useEffect(() => {
-    if (floatingLyricsOpen) setHasMountedFloatingLyrics(true)
-  }, [floatingLyricsOpen])
-
-  useEffect(() => {
-    if (cmdOpen) setHasMountedCmd(true)
-  }, [cmdOpen])
-
-  useEffect(() => {
-    if (editingSong) setHasMountedTagEditor(true)
-  }, [editingSong])
-
-  useEffect(() => {
-    if (inspectingSong) setHasMountedFootprint(true)
-  }, [inspectingSong])
 
   const notify = useCallback((msg: string) => {
     setToast(msg)

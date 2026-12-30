@@ -208,14 +208,6 @@ export async function listDesktopOfflineTracks(
   return await commands.desktopOfflineListTracks(profileId)
 }
 
-/** 从远端服务端下载单曲三件套并缓存到本地离线池。 */
-export async function cacheDesktopTrackOffline(
-  req: CacheTrackRequest,
-): Promise<OfflineTrackEntry | null> {
-  if (!isTauriDesktop()) return null
-  return await commands.desktopOfflineCacheTrack(req)
-}
-
 /** 切换离线曲目的固定保护（Pinned）状态。 */
 export async function setDesktopOfflinePinned(
   profileId: string,
@@ -257,15 +249,6 @@ export async function revealDesktopOfflineTrack(
   await commands.desktopOfflineRevealTrack(profileId, cacheKey)
 }
 
-/** 将离线听歌事件追加记账到本地队列。 */
-export async function enqueueDesktopOfflinePlayEvent(
-  profileId: string,
-  event: OfflinePlayEventInput,
-): Promise<number> {
-  if (!isTauriDesktop()) return 0
-  return await commands.desktopOfflineEnqueuePlayEvent(profileId, event)
-}
-
 /** 批量幂等补报指定 Profile 的离线听歌记录。 */
 export async function flushDesktopOfflinePlayEvents(
   profileId: string,
@@ -288,12 +271,6 @@ export async function installDesktopUpdate(
 ): Promise<boolean> {
   if (!isTauriDesktop()) return false
   return await commands.desktopInstallUpdate(mirrorPrefix ?? null)
-}
-
-/** 读取桌面端迷你模式与独立桌面歌词窗口当前状态。 */
-export async function getDesktopWindowState(): Promise<DesktopWindowStateSnapshot | null> {
-  if (!isTauriDesktop()) return null
-  return await commands.desktopWindowState()
 }
 
 /** 主窗口单 WebView 原地切换为 `340×68` 无边框置顶迷你胶囊。 */

@@ -26,6 +26,7 @@ import {
   type PlaylistFileFormat,
   unwrapApiData,
 } from '../../api/client'
+import { getErrorMessage, readImageFileAsDataUrl } from '../../lib/format'
 import { usePlayerStore } from '../player/playerStore'
 import { ContextStatsStrip } from '../stats/ContextStatsStrip'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
@@ -443,20 +444,11 @@ export function PlaylistDetailView({
 
   const handleCoverFileChange = (file: File | undefined) => {
     if (!file || target.type !== 'stored') return
-    if (file.size > 10 * 1024 * 1024) {
-      onNotify('歌单封面超过 10 MiB 上限，请压缩后再上传')
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        uploadCoverMutation.mutate({
-          name: target.name,
-          coverBase64: reader.result,
-        })
-      }
-    }
-    reader.readAsDataURL(file)
+    void readImageFileAsDataUrl(file)
+      .then((coverBase64) => {
+        uploadCoverMutation.mutate({ name: target.name, coverBase64 })
+      })
+      .catch((err) => onNotify(getErrorMessage(err)))
   }
 
   const isLoading = isStored ? storedLoading : folderLoading

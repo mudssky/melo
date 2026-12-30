@@ -146,10 +146,7 @@ function ensureAnalyserBinding(): AnalyserBinding | null {
     return binding
   }
 
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
   if (!AudioCtx) return null
 
   try {
