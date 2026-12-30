@@ -107,11 +107,27 @@ pub struct BridgeHttpResponse {
     pub ok: bool,
     /// 响应头（键统一小写）。
     pub headers: BTreeMap<String, String>,
+    /// 保留全部重复的 `Set-Cookie` 响应头原值（避免同名头被覆盖）。
+    #[serde(default)]
+    pub set_cookies: Vec<String>,
     /// UTF-8 文本响应体（当 `response_as_base64=false` 时填充）。
     pub body: String,
     /// Base64 响应体（当 `response_as_base64=true` 时填充）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body_base64: Option<String>,
+}
+
+/// 经由插件白名单代理抓取到的封面图片载荷与探测尺寸。
+#[derive(Debug, Clone)]
+pub struct FetchedPluginImage {
+    /// 原始图片字节。
+    pub bytes: Vec<u8>,
+    /// 探测或响应头给出的图片 MIME 类型（如 `image/jpeg`）。
+    pub mime: String,
+    /// 图片像素宽度（若可解码尺寸）。
+    pub width: Option<u32>,
+    /// 图片像素高度（若可解码尺寸）。
+    pub height: Option<u32>,
 }
 
 /// 宿主机受控 HTTP 桥接器（绑定单个插件清单与滑动窗口限流器）。
@@ -247,6 +263,12 @@ impl PluginHttpBridge {
                 headers.insert(name.as_str().to_ascii_lowercase(), text.to_string());
             }
         }
+        let set_cookies: Vec<String> = resp
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|val| val.to_str().ok().map(str::to_string))
+            .collect();
 
         let bytes = read_limited_bytes(resp, self.policy.max_response_bytes).await?;
         let (body, body_base64) = if req.response_as_base64 {
@@ -262,8 +284,58 @@ impl PluginHttpBridge {
             status: status.as_u16(),
             ok: status.is_success(),
             headers,
+            set_cookies,
             body,
             body_base64,
+        })
+    }
+
+    /// 经由插件域名白名单受控抓取图片字节并嗅探 MIME 与像素尺寸（上限 10 MiB）。
+    ///
+    /// 用于工作台跨域安全预览封面与下载落盘，避免浏览器直接外链遭遇防盗链或 CORS 失败。
+    ///
+    /// # 参数
+    /// - `raw_url`：封面图片 URL（必须命中该插件 `permissions.domains`）
+    /// - `max_bytes`：最大允许字节数（上限截断至 10 MiB）
+    ///
+    /// # 返回值
+    /// - `PluginResult<FetchedPluginImage>`：图片原始字节、MIME 与宽高
+    pub async fn fetch_image_bytes(
+        &self,
+        raw_url: &str,
+        max_bytes: usize,
+    ) -> PluginResult<FetchedPluginImage> {
+        let cap = max_bytes.clamp(1024, 10 * 1024 * 1024);
+        let resp = self.open_allowed_stream(raw_url, &BTreeMap::new()).await?;
+        let header_mime = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| {
+                s.split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase()
+            })
+            .filter(|s| s.starts_with("image/"));
+        let bytes = read_limited_bytes(resp, cap).await?;
+        let format = image::guess_format(&bytes).ok();
+        let mime = format
+            .map(|fmt| fmt.to_mime_type().to_string())
+            .or(header_mime)
+            .ok_or_else(|| PluginError::Http("cover response is not a valid image".to_string()))?;
+        let (width, height) = image::ImageReader::new(std::io::Cursor::new(&bytes))
+            .with_guessed_format()
+            .ok()
+            .and_then(|reader| reader.into_dimensions().ok())
+            .map(|(w, h)| (Some(w), Some(h)))
+            .unwrap_or((None, None));
+        Ok(FetchedPluginImage {
+            bytes,
+            mime,
+            width,
+            height,
         })
     }
 

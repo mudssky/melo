@@ -241,6 +241,8 @@ impl PluginMediaManager {
                     artist: non_empty(&req.track.artist),
                     album: non_empty(&req.track.album),
                     duration_seconds: req.track.duration_seconds,
+                    external_id: None,
+                    prefer_verbatim: Some(true),
                 },
             )
             .await

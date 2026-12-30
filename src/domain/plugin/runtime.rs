@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use rquickjs::prelude::Async;
@@ -8,8 +9,21 @@ use serde::de::DeserializeOwned;
 use tracing::{debug, info, warn};
 
 use super::error::{PluginError, PluginResult};
+use super::host_ops::{dispatch_codec_op, dispatch_crypto_op};
 use super::http_bridge::{BridgeHttpRequest, HttpBridgePolicy, PluginHttpBridge};
 use super::manifest::PluginManifest;
+use super::store::{PluginStore, redact_secrets};
+
+/// 单次插件调用的宿主机上下文（注入配置、日志脱敏词与持久化 KV 缓存句柄）。
+#[derive(Clone, Default)]
+pub struct PluginInvocationContext {
+    /// 注入 `melo.config` 的有效配置键值表（含已合并的默认值与密钥）。
+    pub config_values: BTreeMap<String, serde_json::Value>,
+    /// 供 `melo.log` 实时打码的敏感配置值列表。
+    pub secret_values_for_redaction: Vec<String>,
+    /// 可选 SQLite 插件仓储（为 `None` 时 `melo.cache` 退化为单次调用内存缓存）。
+    pub store: Option<PluginStore>,
+}
 
 /// 插件单次执行的沙盒资源预算。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +126,36 @@ impl LoadedPlugin {
         In: Serialize,
         Out: DeserializeOwned,
     {
+        self.invoke_with_context(
+            method_name,
+            input,
+            budget,
+            PluginInvocationContext::default(),
+        )
+        .await
+    }
+
+    /// 在隔离沙盒中执行扩展点方法，并注入运行期配置、`melo.cache`、`melo.crypto` 与 `melo.codec`。
+    ///
+    /// # 参数
+    /// - `method_name`：插件导出的异步/同步方法名
+    /// - `input`：可序列化为 JSON 的输入请求
+    /// - `budget`：内存/栈/超时预算
+    /// - `invocation_ctx`：单次调用宿主机上下文（配置、脱敏词与 SQLite 缓存）
+    ///
+    /// # 返回值
+    /// - `PluginResult<Out>`：反序列化后的强类型响应
+    pub async fn invoke_with_context<In, Out>(
+        &self,
+        method_name: &str,
+        input: &In,
+        budget: SandboxBudget,
+        invocation_ctx: PluginInvocationContext,
+    ) -> PluginResult<Out>
+    where
+        In: Serialize,
+        Out: DeserializeOwned,
+    {
         // 同步 JS 在单次 poll 内可能占满时间预算，不能占用 Tokio 的 I/O 工作线程。
         // 把许可移入阻塞任务，调用方断开后也不会突破并发上限。
         static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
@@ -125,7 +169,13 @@ impl LoadedPlugin {
         let raw_json = tokio::task::spawn_blocking(move || {
             let _slot = slot;
             handle.block_on(Self::run_isolated(
-                input_json, method, source, plugin_id, bridge, budget,
+                input_json,
+                method,
+                source,
+                plugin_id,
+                bridge,
+                budget,
+                invocation_ctx,
             ))
         })
         .await
@@ -145,6 +195,7 @@ impl LoadedPlugin {
         plugin_id: String,
         bridge: Arc<PluginHttpBridge>,
         budget: SandboxBudget,
+        invocation_ctx: PluginInvocationContext,
     ) -> PluginResult<String> {
         let timeout_ms = budget.timeout_ms.max(10);
         let timeout_dur = Duration::from_millis(timeout_ms);
@@ -161,10 +212,16 @@ impl LoadedPlugin {
             .await
             .map_err(|err| PluginError::Script(format!("create_quickjs_context_failed: {err}")))?;
 
+        let config_json = serde_json::to_string(&invocation_ctx.config_values)?;
+        let redaction_secrets = Arc::new(invocation_ctx.secret_values_for_redaction);
+        let store_opt = invocation_ctx.store;
+        let fallback_mem_cache: Arc<Mutex<BTreeMap<String, String>>> =
+            Arc::new(Mutex::new(BTreeMap::new()));
+
         let fut = async move {
             let output_json: PluginResult<String> = ctx
                 .async_with(async |ctx| {
-                    // 1. 注入最小宿主机对象 `melo = { http: { fetch }, log }`（零 fs / 零 os / 零 exec）
+                    // 1. 注入最小宿主机对象 `melo = { http, config, cache, crypto, codec, log }`（零 fs / 零 os / 零 exec）
                     let globals = ctx.globals();
                     let melo_obj = Object::new(ctx.clone()).map_err(|err| {
                         PluginError::Script(format!("create_melo_global_failed: {err}"))
@@ -208,17 +265,121 @@ impl LoadedPlugin {
                         PluginError::Script(format!("register_http_fetch_failed: {err}"))
                     })?;
 
+                    let cache_plugin_id = plugin_id.clone();
+                    let cache_store = store_opt.clone();
+                    let cache_fallback = Arc::clone(&fallback_mem_cache);
+                    let cache_fn = Function::new(
+                        ctx.clone(),
+                        Async(move |req_json: String| {
+                            let pid = cache_plugin_id.clone();
+                            let store = cache_store.clone();
+                            let fallback = Arc::clone(&cache_fallback);
+                            async move {
+                                #[derive(serde::Deserialize)]
+                                struct CacheOpReq {
+                                    op: String,
+                                    key: String,
+                                    #[serde(default)]
+                                    value: Option<String>,
+                                    #[serde(default)]
+                                    ttl_seconds: Option<i64>,
+                                }
+                                let parsed: CacheOpReq = match serde_json::from_str(&req_json) {
+                                    Ok(v) => v,
+                                    Err(err) => {
+                                        return serde_json::json!({
+                                            "__melo_error": format!("invalid cache request: {err}")
+                                        })
+                                        .to_string();
+                                    }
+                                };
+                                let result: PluginResult<serde_json::Value> = match (parsed.op.as_str(), store) {
+                                    ("get", Some(s)) => s
+                                        .cache_get(&pid, &parsed.key)
+                                        .await
+                                        .map(|v| v.map(serde_json::Value::String).unwrap_or(serde_json::Value::Null)),
+                                    ("set", Some(s)) => s
+                                        .cache_set(
+                                            &pid,
+                                            &parsed.key,
+                                            parsed.value.as_deref().unwrap_or(""),
+                                            parsed.ttl_seconds,
+                                        )
+                                        .await
+                                        .map(|()| serde_json::Value::Bool(true)),
+                                    ("delete", Some(s)) => s
+                                        .cache_delete(&pid, &parsed.key)
+                                        .await
+                                        .map(|()| serde_json::Value::Bool(true)),
+                                    ("get", None) => {
+                                        let guard = fallback.lock().unwrap_or_else(|p| p.into_inner());
+                                        Ok(guard
+                                            .get(&parsed.key)
+                                            .cloned()
+                                            .map(serde_json::Value::String)
+                                            .unwrap_or(serde_json::Value::Null))
+                                    }
+                                    ("set", None) => {
+                                        let mut guard = fallback.lock().unwrap_or_else(|p| p.into_inner());
+                                        guard.insert(
+                                            parsed.key,
+                                            parsed.value.unwrap_or_default(),
+                                        );
+                                        Ok(serde_json::Value::Bool(true))
+                                    }
+                                    ("delete", None) => {
+                                        let mut guard = fallback.lock().unwrap_or_else(|p| p.into_inner());
+                                        guard.remove(&parsed.key);
+                                        Ok(serde_json::Value::Bool(true))
+                                    }
+                                    (other, _) => Err(PluginError::Execution(format!(
+                                        "unsupported melo.cache op `{other}`"
+                                    ))),
+                                };
+                                match result {
+                                    Ok(val) => serde_json::json!({ "ok": true, "value": val }).to_string(),
+                                    Err(err) => serde_json::json!({ "__melo_error": err.to_string() }).to_string(),
+                                }
+                            }
+                        }),
+                    )
+                    .map_err(|err| {
+                        PluginError::Script(format!("register_cache_fn_failed: {err}"))
+                    })?;
+
+                    let crypto_fn = Function::new(ctx.clone(), move |op: String, payload_json: String| {
+                        match dispatch_crypto_op(&op, &payload_json) {
+                            Ok(val) => serde_json::json!({ "value": val }).to_string(),
+                            Err(err) => serde_json::json!({ "__melo_error": err.to_string() }).to_string(),
+                        }
+                    })
+                    .map_err(|err| {
+                        PluginError::Script(format!("register_crypto_fn_failed: {err}"))
+                    })?;
+
+                    let codec_fn = Function::new(ctx.clone(), move |op: String, payload_json: String| {
+                        match dispatch_codec_op(&op, &payload_json) {
+                            Ok(val) => serde_json::json!({ "value": val }).to_string(),
+                            Err(err) => serde_json::json!({ "__melo_error": err.to_string() }).to_string(),
+                        }
+                    })
+                    .map_err(|err| {
+                        PluginError::Script(format!("register_codec_fn_failed: {err}"))
+                    })?;
+
                     let log_plugin_id = plugin_id.clone();
+                    let log_secrets = Arc::clone(&redaction_secrets);
                     let log_fn = Function::new(ctx.clone(), move |level: String, msg: String| {
+                        let safe_msg = redact_secrets(&msg, &log_secrets);
                         match level.as_str() {
                             "warn" | "error" => {
-                                warn!(plugin_id = %log_plugin_id, level = %level, "plugin log: {msg}")
+                                warn!(plugin_id = %log_plugin_id, level = %level, "plugin log: {safe_msg}")
                             }
                             "debug" => {
-                                debug!(plugin_id = %log_plugin_id, "plugin log: {msg}")
+                                debug!(plugin_id = %log_plugin_id, "plugin log: {safe_msg}")
                             }
                             _ => {
-                                info!(plugin_id = %log_plugin_id, "plugin log: {msg}")
+                                info!(plugin_id = %log_plugin_id, "plugin log: {safe_msg}")
                             }
                         }
                     })
@@ -231,26 +392,173 @@ impl LoadedPlugin {
                         .set("http", http_obj)
                         .map_err(|err| PluginError::Script(format!("bind_melo_http_failed: {err}")))?;
                     melo_obj
+                        .set("__rawCache", cache_fn)
+                        .map_err(|err| PluginError::Script(format!("bind_raw_cache_failed: {err}")))?;
+                    melo_obj
+                        .set("__rawCrypto", crypto_fn)
+                        .map_err(|err| PluginError::Script(format!("bind_raw_crypto_failed: {err}")))?;
+                    melo_obj
+                        .set("__rawCodec", codec_fn)
+                        .map_err(|err| PluginError::Script(format!("bind_raw_codec_failed: {err}")))?;
+                    melo_obj
+                        .set("__configJson", config_json.as_str())
+                        .map_err(|err| PluginError::Script(format!("bind_config_json_failed: {err}")))?;
+                    melo_obj
                         .set("log", log_fn)
                         .map_err(|err| PluginError::Script(format!("bind_melo_log_failed: {err}")))?;
                     globals
                         .set("melo", melo_obj)
                         .map_err(|err| PluginError::Script(format!("bind_melo_failed: {err}")))?;
 
-                    // 2. 注入轻量 JS 封装：`melo.http.fetch(reqOrUrl, opts)` + CommonJS `module.exports` 垫片
+                    // 2. 注入轻量 JS 封装：`melo.http` / `melo.config` / `melo.cache` / `melo.crypto` / `melo.codec` + CommonJS 垫片
                     let bootstrap_js = r#"
                         globalThis.module = { exports: {} };
                         globalThis.exports = globalThis.module.exports;
-                        globalThis.melo.http.fetch = async function(input, init) {
-                            const req = typeof input === "string"
-                                ? Object.assign({ url: input }, init || {})
-                                : Object.assign({}, input || {});
-                            const raw = await globalThis.melo.http.__rawFetch(JSON.stringify(req));
+                        const __unwrapHost = (raw) => {
                             const parsed = JSON.parse(raw);
                             if (parsed && typeof parsed.__melo_error === "string") {
                                 throw new Error(parsed.__melo_error);
                             }
                             return parsed;
+                        };
+                        globalThis.melo.http.fetch = async function(input, init) {
+                            const req = typeof input === "string"
+                                ? Object.assign({ url: input }, init || {})
+                                : Object.assign({}, input || {});
+                            const raw = await globalThis.melo.http.__rawFetch(JSON.stringify(req));
+                            return __unwrapHost(raw);
+                        };
+                        const __cfgSnapshot = Object.freeze(JSON.parse(globalThis.melo.__configJson || "{}"));
+                        globalThis.melo.config = {
+                            get(key) {
+                                return Object.prototype.hasOwnProperty.call(__cfgSnapshot, key)
+                                    ? __cfgSnapshot[key]
+                                    : null;
+                            },
+                            all() {
+                                return Object.assign({}, __cfgSnapshot);
+                            },
+                        };
+                        globalThis.melo.cache = {
+                            async get(key) {
+                                const raw = await globalThis.melo.__rawCache(JSON.stringify({ op: "get", key: String(key) }));
+                                return __unwrapHost(raw).value;
+                            },
+                            async set(key, value, ttlSeconds) {
+                                const payload = { op: "set", key: String(key), value: String(value) };
+                                if (typeof ttlSeconds === "number" && Number.isFinite(ttlSeconds)) {
+                                    payload.ttl_seconds = Math.trunc(ttlSeconds);
+                                }
+                                const raw = await globalThis.melo.__rawCache(JSON.stringify(payload));
+                                __unwrapHost(raw);
+                            },
+                            async delete(key) {
+                                const raw = await globalThis.melo.__rawCache(JSON.stringify({ op: "delete", key: String(key) }));
+                                __unwrapHost(raw);
+                            },
+                        };
+                        const __callCrypto = (op, payload) => {
+                            const raw = globalThis.melo.__rawCrypto(op, JSON.stringify(payload || {}));
+                            return __unwrapHost(raw).value;
+                        };
+                        const __callCodec = (op, payload) => {
+                            const raw = globalThis.melo.__rawCodec(op, JSON.stringify(payload || {}));
+                            return __unwrapHost(raw).value;
+                        };
+                        globalThis.melo.crypto = {
+                            md5(input, inputEncoding) {
+                                return __callCrypto("md5", { input: String(input), input_encoding: inputEncoding || "utf8" });
+                            },
+                            sha1(input, inputEncoding) {
+                                return __callCrypto("sha1", { input: String(input), input_encoding: inputEncoding || "utf8" });
+                            },
+                            sha256(input, inputEncoding) {
+                                return __callCrypto("sha256", { input: String(input), input_encoding: inputEncoding || "utf8" });
+                            },
+                            hmacSha256(key, data, opts) {
+                                const o = opts || {};
+                                return __callCrypto("hmacSha256", {
+                                    key: String(key),
+                                    data: String(data),
+                                    key_encoding: o.keyEncoding || o.key_encoding || "utf8",
+                                    data_encoding: o.dataEncoding || o.data_encoding || "utf8",
+                                    output_encoding: o.outputEncoding || o.output_encoding || "hex",
+                                });
+                            },
+                            aesEncrypt(opts) {
+                                const o = opts || {};
+                                return __callCrypto("aesEncrypt", {
+                                    mode: o.mode || "ecb",
+                                    data: String(o.data ?? ""),
+                                    key: String(o.key ?? ""),
+                                    iv: o.iv !== undefined && o.iv !== null ? String(o.iv) : undefined,
+                                    padding: o.padding || "pkcs7",
+                                    data_encoding: o.dataEncoding || o.data_encoding || "utf8",
+                                    key_encoding: o.keyEncoding || o.key_encoding || "utf8",
+                                    iv_encoding: o.ivEncoding || o.iv_encoding || "utf8",
+                                    output_encoding: o.outputEncoding || o.output_encoding || "hex",
+                                });
+                            },
+                            aesDecrypt(opts) {
+                                const o = opts || {};
+                                return __callCrypto("aesDecrypt", {
+                                    mode: o.mode || "ecb",
+                                    data: String(o.data ?? ""),
+                                    key: String(o.key ?? ""),
+                                    iv: o.iv !== undefined && o.iv !== null ? String(o.iv) : undefined,
+                                    padding: o.padding || "pkcs7",
+                                    data_encoding: o.dataEncoding || o.data_encoding || "base64",
+                                    key_encoding: o.keyEncoding || o.key_encoding || "utf8",
+                                    iv_encoding: o.ivEncoding || o.iv_encoding || "utf8",
+                                    output_encoding: o.outputEncoding || o.output_encoding || "utf8",
+                                });
+                            },
+                            des3Decrypt(opts) {
+                                const o = opts || {};
+                                return __callCrypto("des3Decrypt", {
+                                    mode: o.mode || "ecb",
+                                    variant: o.variant || "standard",
+                                    data: String(o.data ?? ""),
+                                    key: String(o.key ?? ""),
+                                    iv: o.iv !== undefined && o.iv !== null ? String(o.iv) : undefined,
+                                    padding: o.padding || undefined,
+                                    data_encoding: o.dataEncoding || o.data_encoding || "hex",
+                                    key_encoding: o.keyEncoding || o.key_encoding || "utf8",
+                                    iv_encoding: o.ivEncoding || o.iv_encoding || "utf8",
+                                    output_encoding: o.outputEncoding || o.output_encoding || "base64",
+                                });
+                            },
+                            randomHex(bytes) {
+                                return __callCrypto("randomHex", { bytes: Math.trunc(Number(bytes)) });
+                            },
+                            uuid() {
+                                return __callCrypto("uuid", {});
+                            },
+                        };
+                        globalThis.melo.codec = {
+                            base64Encode(input, inputEncoding) {
+                                return __callCodec("base64Encode", { input: String(input), input_encoding: inputEncoding || "utf8" });
+                            },
+                            base64Decode(input, outputEncoding) {
+                                return __callCodec("base64Decode", { input: String(input), output_encoding: outputEncoding || "utf8" });
+                            },
+                            zlibInflate(input, opts) {
+                                const o = opts || {};
+                                return __callCodec("zlibInflate", {
+                                    input: String(input),
+                                    input_encoding: o.inputEncoding || o.input_encoding || "base64",
+                                    output_encoding: o.outputEncoding || o.output_encoding || "utf8",
+                                    raw_deflate: Boolean(o.rawDeflate || o.raw_deflate),
+                                });
+                            },
+                            gzipDecompress(input, opts) {
+                                const o = opts || {};
+                                return __callCodec("gzipDecompress", {
+                                    input: String(input),
+                                    input_encoding: o.inputEncoding || o.input_encoding || "base64",
+                                    output_encoding: o.outputEncoding || o.output_encoding || "utf8",
+                                });
+                            },
                         };
                     "#;
                     ctx.eval::<(), _>(bootstrap_js)

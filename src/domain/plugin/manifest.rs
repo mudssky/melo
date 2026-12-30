@@ -48,6 +48,55 @@ pub struct PluginPermissions {
     pub domains: Vec<String>,
 }
 
+/// 插件配置表单字段类型。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginConfigFieldType {
+    /// 明文文本输入。
+    Text,
+    /// 敏感凭据（Cookie / API Key 等；API 返回时脱敏、日志自动打码）。
+    Secret,
+    /// 枚举下拉选择。
+    Select,
+    /// 布尔开关。
+    Boolean,
+}
+
+/// `select` 类型配置项的单个候选项。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginConfigSelectOption {
+    /// 实际保存并传给插件的枚举值。
+    pub value: String,
+    /// 展示给用户的可读标签。
+    pub label: String,
+}
+
+/// 插件清单声明的单条配置表单字段。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginConfigField {
+    /// 配置键名（须匹配 `[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}`）。
+    pub key: String,
+    /// 面向用户的字段显示标签。
+    pub label: String,
+    /// 字段类型（`text` / `secret` / `select` / `boolean`）。
+    #[serde(rename = "type")]
+    pub field_type: PluginConfigFieldType,
+    /// 是否必填。
+    #[serde(default)]
+    pub required: bool,
+    /// 字段说明提示。
+    #[serde(default)]
+    pub description: String,
+    /// 默认值（`boolean` 字段支持 `true`/`false`，其余字段为字符串）。
+    #[serde(default)]
+    pub default: Option<serde_json::Value>,
+    /// 当 `type == "select"` 时的合法选项列表。
+    #[serde(default)]
+    pub options: Vec<PluginConfigSelectOption>,
+}
+
 /// 单目录插件包 `manifest.json` 清单。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -65,6 +114,15 @@ pub struct PluginManifest {
     /// 可选作者信息。
     #[serde(default)]
     pub author: String,
+    /// 可选插件主页 URL（供社区索引与插件详情展示）。
+    #[serde(default)]
+    pub homepage: Option<String>,
+    /// 可选插件源码仓库 URL。
+    #[serde(default)]
+    pub repository: Option<String>,
+    /// 可选声明要求的最低 Melo 版本号。
+    #[serde(default)]
+    pub min_melo_version: Option<String>,
     /// JS 入口文件名（相对插件目录，默认 `index.js`，严禁路径穿越）。
     #[serde(default = "default_entry")]
     pub entry: String,
@@ -74,6 +132,9 @@ pub struct PluginManifest {
     /// 权限声明。
     #[serde(default)]
     pub permissions: PluginPermissions,
+    /// 可选声明式用户配置表单定义（宿主自动渲染并在 SQLite 中加密/脱敏管理）。
+    #[serde(default)]
+    pub config_schema: Vec<PluginConfigField>,
 }
 
 /// 默认插件版本号。
@@ -141,6 +202,7 @@ impl PluginManifest {
         for domain in &self.permissions.domains {
             validate_domain_pattern(domain)?;
         }
+        validate_config_schema(&self.config_schema)?;
         Ok(())
     }
 
@@ -184,6 +246,55 @@ impl PluginManifest {
             .iter()
             .any(|pattern| domain_pattern_matches(pattern, &normalized_host))
     }
+}
+
+/// 校验插件配置表单定义合法性（键名格式、无重名、`select` 含非空选项）。
+///
+/// # 参数
+/// - `schema`：清单声明的配置字段列表
+///
+/// # 返回值
+/// - `PluginResult<()>`：合法返回 `Ok(())`
+fn validate_config_schema(schema: &[PluginConfigField]) -> PluginResult<()> {
+    let mut seen = std::collections::HashSet::new();
+    for field in schema {
+        let bytes = field.key.as_bytes();
+        if bytes.is_empty() || bytes.len() > 64 {
+            return Err(PluginError::Manifest(format!(
+                "config_schema key `{}` must be 1..=64 ASCII characters",
+                field.key
+            )));
+        }
+        if !bytes[0].is_ascii_alphanumeric()
+            || !bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
+        {
+            return Err(PluginError::Manifest(format!(
+                "config_schema key `{}` may only contain [a-zA-Z0-9_-]",
+                field.key
+            )));
+        }
+        if !seen.insert(field.key.as_str()) {
+            return Err(PluginError::Manifest(format!(
+                "duplicate config_schema key `{}`",
+                field.key
+            )));
+        }
+        if field.label.trim().is_empty() {
+            return Err(PluginError::Manifest(format!(
+                "config_schema field `{}` label is required",
+                field.key
+            )));
+        }
+        if field.field_type == PluginConfigFieldType::Select && field.options.is_empty() {
+            return Err(PluginError::Manifest(format!(
+                "config_schema select field `{}` requires non-empty options",
+                field.key
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// 校验插件 ID 格式合法性。

@@ -223,9 +223,13 @@ async fn sandbox_enforces_timeout_memory_limit_and_no_fs_access() {
         version: "0.1.0".to_string(),
         description: String::new(),
         author: String::new(),
+        homepage: None,
+        repository: None,
+        min_melo_version: None,
         entry: "index.js".to_string(),
         capabilities: vec![PluginCapability::Source],
         permissions: Default::default(),
+        config_schema: Vec::new(),
     };
 
     // 1. 死循环超时中断

@@ -2792,6 +2792,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/plugins/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 上传并安装 `.zip` 插件包（预校验 `manifest.json`、禁路径穿越与符号链接、原子落盘并自动热重载）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `body`：原始 `.zip` 二进制请求体（上限 16 MiB）
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PluginSummary>>, ApiError>`：安装完成后的插件摘要
+         */
+        post: operations["install_plugin_zip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plugins/lyrics": {
         parameters: {
             query?: never;
@@ -2867,6 +2892,155 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/plugins/reload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 热重载全部插件目录（免重启生效新安装或手工编辑的插件）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PluginListResponse>>, ApiError>`：重载后的插件清单与加载报告
+         */
+        post: operations["reload_plugins"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/scrape/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 将选定的元数据字段、高清封面与歌词按 `only_empty` / `overwrite` 模式安全写回目标曲目。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：写回请求体
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ScrapeApplyResponse>>, ApiError>`：写回与跳过字段摘要
+         */
+        post: operations["scrape_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/scrape/batch/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 扫描曲库中缺失封面、歌词或核心标签的曲目，供批量补全工作台筛选勾选。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：缺失项筛选参数
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ScrapeBatchCandidatesResponse>>, ApiError>`：候选曲目列表与总数
+         */
+        post: operations["scrape_batch_candidates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/scrape/batch/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 对勾选的缺失曲目执行限速并发匹配，返回每首歌的 `only_empty` Diff 预览。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：批量预览请求（单批最多 50 首）
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ScrapeBatchPreviewResponse>>, ApiError>`：逐曲 Diff 预览
+         */
+        post: operations["scrape_batch_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/scrape/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 两阶段解析选中元数据候选：优先同源 `external_id` 拉取精准逐字歌词，并经白名单代理抓取封面预览与分辨率。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：解析请求
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ScrapeResolveResponse>>, ApiError>`：歌词候选与跨域安全封面预览
+         */
+        post: operations["scrape_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/scrape/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 一站式多源元数据聚合搜索（并发调度全部或指定已启用 `metadata` 插件并按归一化匹配置信度排序）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：聚合搜索条件
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ScrapeSearchResponse>>, ApiError>`：排序后的聚合候选与单源错误明细
+         */
+        post: operations["scrape_search"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plugins/search": {
         parameters: {
             query?: never;
@@ -2911,6 +3085,57 @@ export interface paths {
          *     - `Result<Json<ApiResponse<CachedPluginStream>>, ApiError>`：本地缓存路径与流信息
          */
         post: operations["cache_stream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 卸载指定插件：移除受管插件目录、清理运行态与 KV 缓存并热重载。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `plugin_id`：待卸载的插件 ID
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<UninstallPluginResponse>>, ApiError>`：卸载确认结果
+         */
+        delete: operations["uninstall_plugin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/{id}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 更新指定插件的启停状态、聚合优先级或声明式配置表单。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `plugin_id`：路径中的插件 ID
+         *     - `req`：运行态与配置补丁
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<PluginSummary>>, ApiError>`：更新后的脱敏插件摘要
+         */
+        put: operations["update_plugin_state"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6766,10 +6991,68 @@ export interface components {
             code: number;
             /** @description 已加载插件摘要与加载报告响应。 */
             data?: {
-                /** @description 已加载且通过校验的插件摘要列表。 */
+                /** @description 已加载且通过校验的插件摘要列表（已合并运行态并按优先级排序）。 */
                 plugins: components["schemas"]["PluginSummary"][];
-                /** @description 启动期加载成功与失败明细。 */
+                /** @description 最近一次加载成功与失败明细。 */
                 report: components["schemas"]["PluginLoadReport"];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_PluginSummary: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 面向 API/WebUI/TUI/MCP 展示的插件摘要与运行态信息。 */
+            data?: {
+                /** @description 允许访问的域名白名单。 */
+                allowed_domains: string[];
+                /** @description 作者。 */
+                author: string;
+                /** @description 已声明的能力列表。 */
+                capabilities: components["schemas"]["PluginCapability"][];
+                /** @description 清单声明的用户配置表单定义。 */
+                config_schema?: components["schemas"]["PluginConfigField"][];
+                /** @description 当前生效配置值（所有 `secret` 类型均已脱敏为空串，不返回明文）。 */
+                config_values?: {
+                    [key: string]: unknown;
+                };
+                /** @description 已配置非空值的 `secret` 字段键名列表（便于前端提示「已配置」）。 */
+                configured_secret_keys?: string[];
+                /** @description 描述。 */
+                description: string;
+                /** @description 当前是否启用参与聚合调度。 */
+                enabled?: boolean;
+                /** @description 可选主页 URL。 */
+                homepage?: string | null;
+                /** @description 插件唯一 ID。 */
+                id: string;
+                /** @description 可选最低 Melo 版本要求。 */
+                min_melo_version?: string | null;
+                /** @description 插件名称。 */
+                name: string;
+                /**
+                 * Format: int32
+                 * @description 聚合优先级（数值越小越优先，默认 `100`）。
+                 */
+                priority?: number;
+                /** @description 是否支持通过 API 卸载删除（位于受管插件目录内）。 */
+                removable?: boolean;
+                /** @description 可选仓库 URL。 */
+                repository?: string | null;
+                /** @description 版本号。 */
+                version: string;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -7050,6 +7333,161 @@ export interface components {
                 updated_count: number;
                 /** @description 非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。 */
                 warnings: string[];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ScrapeApplyResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 刮削结果应用响应。 */
+            data?: {
+                /** @description 实际更新的字段列表。 */
+                applied_fields: string[];
+                /** @description 本次是否成功保存了封面。 */
+                cover_saved: boolean;
+                /** @description 本次是否成功保存了歌词。 */
+                lyrics_saved: boolean;
+                /** @description 因 `only_empty` 已有值而被跳过的字段列表。 */
+                skipped_fields: string[];
+                /**
+                 * Format: int64
+                 * @description 目标歌曲 ID。
+                 */
+                song_id: number;
+                /** @description 元数据实际落盘模式（`embedded` / `overlay`）。 */
+                storage_mode?: string | null;
+                /** @description 是否因曲库只读自动回落到了本地覆盖层。 */
+                used_overlay_fallback: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ScrapeBatchCandidatesResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 批量缺失曲目筛选响应。 */
+            data?: {
+                /** @description 当前页返回的候选取目列表。 */
+                items: components["schemas"]["ScrapeBatchSongSummary"][];
+                /**
+                 * Format: int64
+                 * @description 满足筛选条件的总曲目数。
+                 */
+                total_matching: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ScrapeBatchPreviewResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 批量匹配预览响应。 */
+            data?: {
+                /** @description 逐曲预览 Diff 结果。 */
+                items: components["schemas"]["ScrapeBatchPreviewItem"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ScrapeResolveResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 两阶段解析响应。 */
+            data?: {
+                /**
+                 * Format: int32
+                 * @description 封面像素高度。
+                 */
+                cover_height?: number | null;
+                /** @description 封面 MIME 类型。 */
+                cover_mime?: string | null;
+                /** @description 跨域安全的封面预览 Data URL（`data:image/...;base64,...`）。 */
+                cover_preview_data_url?: string | null;
+                /**
+                 * Format: int32
+                 * @description 封面像素宽度。
+                 */
+                cover_width?: number | null;
+                /** @description 歌词源或封面抓取过程中的局部错误明细。 */
+                errors: components["schemas"]["ScrapePluginError"][];
+                /** @description 命中的歌词候选列表（含逐字/同步/译文）。 */
+                lyrics_candidates: components["schemas"]["PluginLyricsCandidate"][];
+                /** @description 实际命中的歌词来源插件 ID。 */
+                selected_lyrics_plugin_id?: string | null;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ScrapeSearchResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 聚合元数据搜索响应。 */
+            data?: {
+                /** @description 按 `(match_score DESC, priority ASC)` 排序后的聚合候选列表。 */
+                candidates: components["schemas"]["ScrapeMetadataItem"][];
+                /** @description 单个插件超时或报错的明细列表。 */
+                errors: components["schemas"]["ScrapePluginError"][];
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -7636,6 +8074,31 @@ export interface components {
                 player: components["schemas"]["PlayerSnapshot"];
                 /** @description 歌单浏览区域快照。 */
                 playlist_browser: components["schemas"]["PlaylistBrowserSnapshot"];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_UninstallPluginResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 卸载插件成功响应。 */
+            data?: {
+                /** @description 已卸载的插件 ID。 */
+                plugin_id: string;
+                /** @description 是否已完成移除与状态清理。 */
+                removed: boolean;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -11161,6 +11624,35 @@ export interface components {
          * @enum {string}
          */
         PluginCapability: "source" | "lyrics" | "metadata" | "scrobbler" | "playlist_import";
+        /** @description 插件清单声明的单条配置表单字段。 */
+        PluginConfigField: {
+            /** @description 默认值（`boolean` 字段支持 `true`/`false`，其余字段为字符串）。 */
+            default?: unknown;
+            /** @description 字段说明提示。 */
+            description?: string;
+            /** @description 配置键名（须匹配 `[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}`）。 */
+            key: string;
+            /** @description 面向用户的字段显示标签。 */
+            label: string;
+            /** @description 当 `type == "select"` 时的合法选项列表。 */
+            options?: components["schemas"]["PluginConfigSelectOption"][];
+            /** @description 是否必填。 */
+            required?: boolean;
+            /** @description 字段类型（`text` / `secret` / `select` / `boolean`）。 */
+            type: components["schemas"]["PluginConfigFieldType"];
+        };
+        /**
+         * @description 插件配置表单字段类型。
+         * @enum {string}
+         */
+        PluginConfigFieldType: "text" | "secret" | "select" | "boolean";
+        /** @description `select` 类型配置项的单个候选项。 */
+        PluginConfigSelectOption: {
+            /** @description 展示给用户的可读标签。 */
+            label: string;
+            /** @description 实际保存并传给插件的枚举值。 */
+            value: string;
+        };
         /** @description 插件歌单导入 HTTP 请求体。 */
         PluginImportPlaylistApiRequest: {
             /** @description 目标歌单导入插件 ID。 */
@@ -11170,9 +11662,9 @@ export interface components {
         };
         /** @description 已加载插件摘要与加载报告响应。 */
         PluginListResponse: {
-            /** @description 已加载且通过校验的插件摘要列表。 */
+            /** @description 已加载且通过校验的插件摘要列表（已合并运行态并按优先级排序）。 */
             plugins: components["schemas"]["PluginSummary"][];
-            /** @description 启动期加载成功与失败明细。 */
+            /** @description 最近一次加载成功与失败明细。 */
             report: components["schemas"]["PluginLoadReport"];
         };
         /** @description 单目录/批量插件加载报告。 */
@@ -11189,18 +11681,24 @@ export interface components {
         PluginLyricsCandidate: {
             /** @description 匹配艺人。 */
             artist?: string | null;
+            /** @description 歌词格式标识（`lrc` / `yrc` / `qrc` / `krc` / `plain`）。 */
+            format?: string | null;
             /** @description 候选标识。 */
             id?: string | null;
             /** @description 纯文本歌词（无时间轴兜底）。 */
             plain_lyrics?: string | null;
             /** @description 来源插件 ID（由宿主机回填）。 */
             plugin_id?: string | null;
+            /** @description 可选罗马音/音译 LRC。 */
+            romanized_lyrics?: string | null;
             /** @description 带时间轴的 LRC 歌词文本（优先内嵌到音频文件）。 */
             synced_lyrics?: string | null;
             /** @description 匹配曲目标题。 */
             title?: string | null;
             /** @description 可选译文 LRC。 */
             translated_lyrics?: string | null;
+            /** @description 逐字歌词原文（如 YRC / QRC / KRC，优先供前端 60fps 逐字渲染）。 */
+            verbatim_lyrics?: string | null;
         };
         /** @description 单条元数据与封面刮削候选。 */
         PluginMetadataCandidate: {
@@ -11208,26 +11706,62 @@ export interface components {
             album?: string | null;
             /** @description 专辑艺人。 */
             album_artist?: string | null;
+            /** @description 编曲。 */
+            arranger?: string | null;
             /** @description 标准化艺人。 */
             artist?: string | null;
+            /**
+             * Format: int32
+             * @description BPM 节拍速度。
+             */
+            bpm?: number | null;
+            /** @description 备注说明。 */
+            comment?: string | null;
+            /** @description 作曲。 */
+            composer?: string | null;
             /**
              * Format: float
              * @description 匹配置信度（`0.0..=1.0`）。
              */
             confidence?: number | null;
+            /**
+             * Format: int32
+             * @description 封面像素高度（由插件声明或宿主探测回填）。
+             */
+            cover_height?: number | null;
             /** @description 封面图片 URL。 */
             cover_url?: string | null;
+            /**
+             * Format: int32
+             * @description 封面像素宽度（由插件声明或宿主探测回填）。
+             */
+            cover_width?: number | null;
             /**
              * Format: int32
              * @description 碟片号。
              */
             disc_number?: number | null;
+            /**
+             * Format: double
+             * @description 曲目时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /** @description 平台侧曲目唯一 ID（供两阶段精准查词与去重使用）。 */
+            external_id?: string | null;
             /** @description 流派。 */
             genre?: string | null;
+            /** @description 内容分组。 */
+            grouping?: string | null;
+            /** @description 语言（如 `zh` / `en` / `ja`）。 */
+            language?: string | null;
+            /** @description 作词。 */
+            lyricist?: string | null;
             /** @description 附带时间轴 LRC 歌词。 */
             lyrics_lrc?: string | null;
             /** @description 来源插件 ID（由宿主机回填）。 */
             plugin_id?: string | null;
+            /** @description 完整发行日期（如 `2004-08-03`）。 */
+            release_date?: string | null;
             /** @description 标准化曲目标题。 */
             title?: string | null;
             /**
@@ -11265,8 +11799,12 @@ export interface components {
              * @description 可选曲目时长（秒）。
              */
             duration_seconds?: number | null;
+            /** @description 可选平台外部曲目 ID（用于两阶段精准查词）。 */
+            external_id?: string | null;
             /** @description 可选指定歌词插件 ID。 */
             plugin_id?: string | null;
+            /** @description 是否优先返回逐字歌词。 */
+            prefer_verbatim?: boolean | null;
             /** @description 曲目标题。 */
             title: string;
         };
@@ -11286,7 +11824,7 @@ export interface components {
             /** @description 搜索关键字。 */
             query: string;
         };
-        /** @description 面向 API/TUI/MCP 展示的插件摘要信息。 */
+        /** @description 面向 API/WebUI/TUI/MCP 展示的插件摘要与运行态信息。 */
         PluginSummary: {
             /** @description 允许访问的域名白名单。 */
             allowed_domains: string[];
@@ -11294,12 +11832,35 @@ export interface components {
             author: string;
             /** @description 已声明的能力列表。 */
             capabilities: components["schemas"]["PluginCapability"][];
+            /** @description 清单声明的用户配置表单定义。 */
+            config_schema?: components["schemas"]["PluginConfigField"][];
+            /** @description 当前生效配置值（所有 `secret` 类型均已脱敏为空串，不返回明文）。 */
+            config_values?: {
+                [key: string]: unknown;
+            };
+            /** @description 已配置非空值的 `secret` 字段键名列表（便于前端提示「已配置」）。 */
+            configured_secret_keys?: string[];
             /** @description 描述。 */
             description: string;
+            /** @description 当前是否启用参与聚合调度。 */
+            enabled?: boolean;
+            /** @description 可选主页 URL。 */
+            homepage?: string | null;
             /** @description 插件唯一 ID。 */
             id: string;
+            /** @description 可选最低 Melo 版本要求。 */
+            min_melo_version?: string | null;
             /** @description 插件名称。 */
             name: string;
+            /**
+             * Format: int32
+             * @description 聚合优先级（数值越小越优先，默认 `100`）。
+             */
+            priority?: number;
+            /** @description 是否支持通过 API 卸载删除（位于受管插件目录内）。 */
+            removable?: boolean;
+            /** @description 可选仓库 URL。 */
+            repository?: string | null;
             /** @description 版本号。 */
             version: string;
         };
@@ -11799,6 +12360,285 @@ export interface components {
             updated_count: number;
             /** @description 非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。 */
             warnings: string[];
+        };
+        /** @description 待应用的元数据字段补丁（仅勾选的字段填 `Some(...)`）。 */
+        ScrapeApplyFields: {
+            album?: string | null;
+            album_artist?: string | null;
+            arranger?: string | null;
+            artist?: string | null;
+            /** Format: int32 */
+            bpm?: number | null;
+            comment?: string | null;
+            composer?: string | null;
+            /** Format: int32 */
+            disc_number?: number | null;
+            genre?: string | null;
+            grouping?: string | null;
+            language?: string | null;
+            lyricist?: string | null;
+            title?: string | null;
+            /** Format: int32 */
+            track_number?: number | null;
+            /** Format: int32 */
+            year?: number | null;
+        };
+        /**
+         * @description 刮削结果应用模式。
+         * @enum {string}
+         */
+        ScrapeApplyMode: "only_empty" | "overwrite";
+        /** @description 将刮削结果应用到指定曲目的请求体。 */
+        ScrapeApplyRequest: {
+            /** @description 曲库只读时是否允许自动回落本地覆盖层（默认 `true`）。 */
+            allow_overlay_fallback?: boolean | null;
+            /** @description 是否应用封面。 */
+            apply_cover?: boolean;
+            /** @description 是否应用歌词。 */
+            apply_lyrics?: boolean;
+            /** @description 已在解析阶段拉取好的封面 Data URL（优先复用，免二次请求）。 */
+            cover_data_url?: string | null;
+            /** @description 封面 MIME 类型（可选）。 */
+            cover_mime?: string | null;
+            /** @description 封面来源插件 ID（使用 `cover_url` 现抓时必填，用于域名白名单校验）。 */
+            cover_plugin_id?: string | null;
+            cover_target?: components["schemas"]["AssetSaveTarget"] | null;
+            /** @description 封面图片 URL。 */
+            cover_url?: string | null;
+            /** @description 待写入的元数据字段补丁。 */
+            fields?: components["schemas"]["ScrapeApplyFields"];
+            /** @description 歌词格式（`lrc` / `yrc` / `qrc` / `krc` / `txt`）。 */
+            lyrics_format?: string | null;
+            lyrics_target?: components["schemas"]["AssetSaveTarget"] | null;
+            /** @description 待保存的歌词正文（支持 LRC / YRC / QRC / KRC / 纯文本）。 */
+            lyrics_text?: string | null;
+            metadata_strategy?: components["schemas"]["MetadataSaveStrategy"] | null;
+            /** @description 应用模式（默认 `only_empty`）。 */
+            mode?: components["schemas"]["ScrapeApplyMode"];
+            /**
+             * Format: int64
+             * @description 目标歌曲 ID。
+             */
+            song_id: number;
+        };
+        /** @description 刮削结果应用响应。 */
+        ScrapeApplyResponse: {
+            /** @description 实际更新的字段列表。 */
+            applied_fields: string[];
+            /** @description 本次是否成功保存了封面。 */
+            cover_saved: boolean;
+            /** @description 本次是否成功保存了歌词。 */
+            lyrics_saved: boolean;
+            /** @description 因 `only_empty` 已有值而被跳过的字段列表。 */
+            skipped_fields: string[];
+            /**
+             * Format: int64
+             * @description 目标歌曲 ID。
+             */
+            song_id: number;
+            /** @description 元数据实际落盘模式（`embedded` / `overlay`）。 */
+            storage_mode?: string | null;
+            /** @description 是否因曲库只读自动回落到了本地覆盖层。 */
+            used_overlay_fallback: boolean;
+        };
+        /** @description 批量缺失元数据/封面/歌词曲目筛选请求。 */
+        ScrapeBatchCandidatesRequest: {
+            /**
+             * Format: int32
+             * @description 返回条数上限（默认 50，最大 200）。
+             */
+            limit?: number | null;
+            /** @description 筛选缺少封面的曲目。 */
+            missing_cover?: boolean;
+            /** @description 筛选缺少歌词的曲目。 */
+            missing_lyrics?: boolean;
+            /** @description 筛选缺少基础标签（艺人/专辑/年份/流派任一项）的曲目。 */
+            missing_tags?: boolean;
+            /** @description 可选关键字过滤（匹配标题/艺人/专辑）。 */
+            query?: string | null;
+        };
+        /** @description 批量缺失曲目筛选响应。 */
+        ScrapeBatchCandidatesResponse: {
+            /** @description 当前页返回的候选取目列表。 */
+            items: components["schemas"]["ScrapeBatchSongSummary"][];
+            /**
+             * Format: int64
+             * @description 满足筛选条件的总曲目数。
+             */
+            total_matching: number;
+        };
+        /** @description 单首歌曲的批量匹配预览 Diff 项。 */
+        ScrapeBatchPreviewItem: {
+            /** @description 歌曲当前专辑。 */
+            album?: string | null;
+            /** @description 歌曲当前艺人。 */
+            artist?: string | null;
+            best_candidate?: components["schemas"]["ScrapeMetadataItem"] | null;
+            best_lyrics?: components["schemas"]["PluginLyricsCandidate"] | null;
+            /**
+             * Format: int32
+             * @description 封面像素高度。
+             */
+            cover_height?: number | null;
+            /** @description 封面预览 Data URL（若拉取成功）。 */
+            cover_preview_data_url?: string | null;
+            /**
+             * Format: int32
+             * @description 封面像素宽度。
+             */
+            cover_width?: number | null;
+            /** @description 若该曲目未匹配到候选或发生错误时的说明。 */
+            error?: string | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 歌曲当前标题。 */
+            title: string;
+            /** @description 在 `only_empty` 模式下将会补全的字段名列表（含 `cover` / `lyrics`）。 */
+            would_fill_fields: string[];
+        };
+        /** @description 批量自动匹配与预览请求。 */
+        ScrapeBatchPreviewRequest: {
+            /** @description 是否同步抓取封面预览与分辨率（默认 `true`）。 */
+            fetch_cover?: boolean | null;
+            /** @description 是否同步解析歌词预览（默认 `true`）。 */
+            fetch_lyrics?: boolean | null;
+            /** @description 可选限定元数据插件 ID 列表。 */
+            plugin_ids?: string[] | null;
+            /** @description 待匹配预览的歌曲 ID 列表（单批最多 50 首）。 */
+            song_ids: number[];
+        };
+        /** @description 批量匹配预览响应。 */
+        ScrapeBatchPreviewResponse: {
+            /** @description 逐曲预览 Diff 结果。 */
+            items: components["schemas"]["ScrapeBatchPreviewItem"][];
+        };
+        /** @description 批量补全候选取目摘要。 */
+        ScrapeBatchSongSummary: {
+            /** @description 当前专辑。 */
+            album?: string | null;
+            /** @description 当前艺人。 */
+            artist?: string | null;
+            /**
+             * Format: double
+             * @description 当前时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /** @description 当前流派。 */
+            genre?: string | null;
+            /** @description 是否缺失封面。 */
+            missing_cover: boolean;
+            /** @description 是否缺失歌词。 */
+            missing_lyrics: boolean;
+            /** @description 缺失的基础字段名列表（如 `["album", "year"]`）。 */
+            missing_tag_fields: string[];
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 当前标题。 */
+            title: string;
+            /**
+             * Format: int32
+             * @description 当前年份。
+             */
+            year?: number | null;
+        };
+        /** @description 聚合元数据候选条目（附带来源名称与宿主归一化匹配分）。 */
+        ScrapeMetadataItem: components["schemas"]["PluginMetadataCandidate"] & {
+            /**
+             * Format: float
+             * @description 宿主机计算的综合匹配置信度（`0.0..=1.0`）。
+             */
+            match_score: number;
+            /** @description 来源插件 ID。 */
+            plugin_id: string;
+            /** @description 来源插件展示名称。 */
+            plugin_name: string;
+        };
+        /** @description 聚合搜索单插件失败记录（避免单个源故障拖垮全量聚合）。 */
+        ScrapePluginError: {
+            /** @description 可读错误说明。 */
+            message: string;
+            /** @description 失败的插件 ID。 */
+            plugin_id: string;
+        };
+        /** @description 两阶段解析请求（根据选中的元数据候选拉取精准歌词与跨域安全封面预览）。 */
+        ScrapeResolveRequest: {
+            /** @description 可选专辑名。 */
+            album?: string | null;
+            /** @description 可选艺人名。 */
+            artist?: string | null;
+            /** @description 候选封面 URL（若 `fetch_cover != false` 则由宿主经白名单代理抓取并探测分辨率）。 */
+            cover_url?: string | null;
+            /**
+             * Format: double
+             * @description 可选时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /** @description 候选携带的平台曲目 ID（用于同源两阶段精准查词）。 */
+            external_id?: string | null;
+            /** @description 是否经宿主代理抓取封面预览与分辨率（默认 `true`）。 */
+            fetch_cover?: boolean | null;
+            /** @description 可选显式指定歌词源插件 ID（用于工作台「换歌词源」功能）。 */
+            lyrics_plugin_id?: string | null;
+            /** @description 选中元数据候选的来源插件 ID。 */
+            plugin_id: string;
+            /** @description 是否优先请求逐字歌词（默认 `true`）。 */
+            prefer_verbatim?: boolean | null;
+            /** @description 曲目标题。 */
+            title: string;
+        };
+        /** @description 两阶段解析响应。 */
+        ScrapeResolveResponse: {
+            /**
+             * Format: int32
+             * @description 封面像素高度。
+             */
+            cover_height?: number | null;
+            /** @description 封面 MIME 类型。 */
+            cover_mime?: string | null;
+            /** @description 跨域安全的封面预览 Data URL（`data:image/...;base64,...`）。 */
+            cover_preview_data_url?: string | null;
+            /**
+             * Format: int32
+             * @description 封面像素宽度。
+             */
+            cover_width?: number | null;
+            /** @description 歌词源或封面抓取过程中的局部错误明细。 */
+            errors: components["schemas"]["ScrapePluginError"][];
+            /** @description 命中的歌词候选列表（含逐字/同步/译文）。 */
+            lyrics_candidates: components["schemas"]["PluginLyricsCandidate"][];
+            /** @description 实际命中的歌词来源插件 ID。 */
+            selected_lyrics_plugin_id?: string | null;
+        };
+        /** @description 聚合元数据搜索请求。 */
+        ScrapeSearchRequest: {
+            /** @description 可选专辑名。 */
+            album?: string | null;
+            /** @description 可选艺人名。 */
+            artist?: string | null;
+            /**
+             * Format: double
+             * @description 可选曲目时长（秒，用于时长吻合度打分）。
+             */
+            duration_seconds?: number | null;
+            /** @description 可选文件名提示（不含完整磁盘路径）。 */
+            file_name_hint?: string | null;
+            /** @description 可选限定查询的插件 ID 列表；留空时查询全部已启用 `metadata` 插件。 */
+            plugin_ids?: string[] | null;
+            /** @description 曲目标题（必填）。 */
+            title: string;
+        };
+        /** @description 聚合元数据搜索响应。 */
+        ScrapeSearchResponse: {
+            /** @description 按 `(match_score DESC, priority ASC)` 排序后的聚合候选列表。 */
+            candidates: components["schemas"]["ScrapeMetadataItem"][];
+            /** @description 单个插件超时或报错的明细列表。 */
+            errors: components["schemas"]["ScrapePluginError"][];
         };
         /** @description 调整播放位置的请求体。 */
         SeekRequest: {
@@ -12345,6 +13185,13 @@ export interface components {
             /** @description 需撤销忽略的曲目 ID 列表（至少 2 个）。 */
             song_ids: number[];
         };
+        /** @description 卸载插件成功响应。 */
+        UninstallPluginResponse: {
+            /** @description 已卸载的插件 ID。 */
+            plugin_id: string;
+            /** @description 是否已完成移除与状态清理。 */
+            removed: boolean;
+        };
         /** @description 设备注册/改名请求体（路径提供 `device_id`）。 */
         UpdateDeviceRequest: {
             /** @description 客户端类型（`web` / `tauri` / `tui` / `daemon`）。 */
@@ -12379,6 +13226,20 @@ export interface components {
             path?: string | null;
             /** @description 可选更新只读保护开关。 */
             read_only?: boolean | null;
+        };
+        /** @description 更新插件启停状态、聚合优先级与声明式表单配置请求体。 */
+        UpdatePluginStateApiRequest: {
+            /** @description 可选表单配置补丁（`secret` 字段传 `null` 或省略保留原值，传空串 `""` 清空）。 */
+            config?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description 可选启停开关。 */
+            enabled?: boolean | null;
+            /**
+             * Format: int32
+             * @description 可选聚合优先级（数值越小越优先）。
+             */
+            priority?: number | null;
         };
         /** @description 更新服务端运行态配置请求体（仅传需要修改的字段；设 `reset_to_file = true` 可清空 SQLite 覆盖回落 `config.toml`）。 */
         UpdateServerRuntimeConfigInput: {
@@ -16480,6 +17341,31 @@ export interface operations {
             };
         };
     };
+    install_plugin_zip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 插件 .zip 压缩包二进制字节 */
+        requestBody: {
+            content: {
+                "application/zip": number[];
+            };
+        };
+        responses: {
+            /** @description 安装并热重载成功的插件摘要 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PluginSummary"];
+                };
+            };
+        };
+    };
     search_lyrics: {
         parameters: {
             query?: never;
@@ -16552,6 +17438,146 @@ export interface operations {
             };
         };
     };
+    reload_plugins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 热重载后的插件列表与加载报告 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PluginListResponse"];
+                };
+            };
+        };
+    };
+    scrape_apply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScrapeApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description 刮削写回结果摘要 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ScrapeApplyResponse"];
+                };
+            };
+        };
+    };
+    scrape_batch_candidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScrapeBatchCandidatesRequest"];
+            };
+        };
+        responses: {
+            /** @description 缺失元数据/封面/歌词曲目列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ScrapeBatchCandidatesResponse"];
+                };
+            };
+        };
+    };
+    scrape_batch_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScrapeBatchPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量刮削 Diff 预览结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ScrapeBatchPreviewResponse"];
+                };
+            };
+        };
+    };
+    scrape_resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScrapeResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description 两阶段歌词与封面预览解析结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ScrapeResolveResponse"];
+                };
+            };
+        };
+    };
+    scrape_search: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScrapeSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description 聚合元数据搜索结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ScrapeSearchResponse"];
+                };
+            };
+        };
+    };
     search_tracks: {
         parameters: {
             query?: never;
@@ -16596,6 +17622,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_CachedPluginStream"];
+                };
+            };
+        };
+    };
+    uninstall_plugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 待卸载的插件唯一 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 插件已卸载 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_UninstallPluginResponse"];
+                };
+            };
+        };
+    };
+    update_plugin_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 插件唯一 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePluginStateApiRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的插件摘要（secret 已脱敏） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_PluginSummary"];
                 };
             };
         };

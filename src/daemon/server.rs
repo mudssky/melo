@@ -727,6 +727,44 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::plugins::list_plugins),
         )
         .route(
+            "/api/plugins/reload",
+            axum::routing::post(crate::api::plugins::reload_plugins),
+        )
+        .route(
+            "/api/plugins/install",
+            axum::routing::post(crate::api::plugins::install_plugin_zip)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            "/api/plugins/{id}",
+            axum::routing::delete(crate::api::plugins::uninstall_plugin),
+        )
+        .route(
+            "/api/plugins/{id}/state",
+            axum::routing::put(crate::api::plugins::update_plugin_state),
+        )
+        .route(
+            "/api/plugins/scrape/search",
+            axum::routing::post(crate::api::plugins::scrape_search),
+        )
+        .route(
+            "/api/plugins/scrape/resolve",
+            axum::routing::post(crate::api::plugins::scrape_resolve),
+        )
+        .route(
+            "/api/plugins/scrape/apply",
+            axum::routing::post(crate::api::plugins::scrape_apply)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            "/api/plugins/scrape/batch/candidates",
+            axum::routing::post(crate::api::plugins::scrape_batch_candidates),
+        )
+        .route(
+            "/api/plugins/scrape/batch/preview",
+            axum::routing::post(crate::api::plugins::scrape_batch_preview),
+        )
+        .route(
             "/api/plugins/search",
             axum::routing::post(crate::api::plugins::search_tracks),
         )

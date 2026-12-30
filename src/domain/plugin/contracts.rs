@@ -123,10 +123,16 @@ pub struct LyricsSearchRequest {
     /// 可选曲目时长（秒）。
     #[serde(default)]
     pub duration_seconds: Option<f64>,
+    /// 可选平台外部曲目 ID（用于从 `scrapeMetadata` 候选两阶段精准拉取歌词）。
+    #[serde(default)]
+    pub external_id: Option<String>,
+    /// 是否优先返回逐字歌词（如 YRC / QRC / KRC）。
+    #[serde(default)]
+    pub prefer_verbatim: Option<bool>,
 }
 
 /// 单条插件歌词候选。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct PluginLyricsCandidate {
     /// 候选标识。
     #[serde(default)]
@@ -137,6 +143,12 @@ pub struct PluginLyricsCandidate {
     /// 匹配艺人。
     #[serde(default)]
     pub artist: Option<String>,
+    /// 歌词格式标识（`lrc` / `yrc` / `qrc` / `krc` / `plain`）。
+    #[serde(default)]
+    pub format: Option<String>,
+    /// 逐字歌词原文（如 YRC / QRC / KRC，优先供前端 60fps 逐字渲染）。
+    #[serde(default)]
+    pub verbatim_lyrics: Option<String>,
     /// 带时间轴的 LRC 歌词文本（优先内嵌到音频文件）。
     #[serde(default)]
     pub synced_lyrics: Option<String>,
@@ -146,6 +158,9 @@ pub struct PluginLyricsCandidate {
     /// 可选译文 LRC。
     #[serde(default)]
     pub translated_lyrics: Option<String>,
+    /// 可选罗马音/音译 LRC。
+    #[serde(default)]
+    pub romanized_lyrics: Option<String>,
     /// 来源插件 ID（由宿主机回填）。
     #[serde(default)]
     pub plugin_id: Option<String>,
@@ -176,8 +191,11 @@ pub struct MetadataScrapeRequest {
 }
 
 /// 单条元数据与封面刮削候选。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct PluginMetadataCandidate {
+    /// 平台侧曲目唯一 ID（供两阶段精准查词与去重使用）。
+    #[serde(default)]
+    pub external_id: Option<String>,
     /// 标准化曲目标题。
     #[serde(default)]
     pub title: Option<String>,
@@ -193,6 +211,9 @@ pub struct PluginMetadataCandidate {
     /// 发行年份。
     #[serde(default)]
     pub year: Option<u32>,
+    /// 完整发行日期（如 `2004-08-03`）。
+    #[serde(default)]
+    pub release_date: Option<String>,
     /// 流派。
     #[serde(default)]
     pub genre: Option<String>,
@@ -202,9 +223,39 @@ pub struct PluginMetadataCandidate {
     /// 碟片号。
     #[serde(default)]
     pub disc_number: Option<u32>,
+    /// 曲目时长（秒）。
+    #[serde(default)]
+    pub duration_seconds: Option<f64>,
+    /// 作曲。
+    #[serde(default)]
+    pub composer: Option<String>,
+    /// 作词。
+    #[serde(default)]
+    pub lyricist: Option<String>,
+    /// 编曲。
+    #[serde(default)]
+    pub arranger: Option<String>,
+    /// 语言（如 `zh` / `en` / `ja`）。
+    #[serde(default)]
+    pub language: Option<String>,
+    /// 内容分组。
+    #[serde(default)]
+    pub grouping: Option<String>,
+    /// BPM 节拍速度。
+    #[serde(default)]
+    pub bpm: Option<u32>,
+    /// 备注说明。
+    #[serde(default)]
+    pub comment: Option<String>,
     /// 封面图片 URL。
     #[serde(default)]
     pub cover_url: Option<String>,
+    /// 封面像素宽度（由插件声明或宿主探测回填）。
+    #[serde(default)]
+    pub cover_width: Option<u32>,
+    /// 封面像素高度（由插件声明或宿主探测回填）。
+    #[serde(default)]
+    pub cover_height: Option<u32>,
     /// 附带时间轴 LRC 歌词。
     #[serde(default)]
     pub lyrics_lrc: Option<String>,

@@ -5262,6 +5262,44 @@
         }
       }
     },
+    "/api/plugins/install": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "上传并安装 `.zip` 插件包（预校验 `manifest.json`、禁路径穿越与符号链接、原子落盘并自动热重载）。",
+        "description": "# 参数\n- `state`：应用状态\n- `body`：原始 `.zip` 二进制请求体（上限 16 MiB）\n\n# 返回值\n- `Result<Json<ApiResponse<PluginSummary>>, ApiError>`：安装完成后的插件摘要",
+        "operationId": "install_plugin_zip",
+        "requestBody": {
+          "description": "插件 .zip 压缩包二进制字节",
+          "content": {
+            "application/zip": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "安装并热重载成功的插件摘要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PluginSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/plugins/lyrics": {
       "post": {
         "tags": [
@@ -5358,6 +5396,188 @@
         }
       }
     },
+    "/api/plugins/reload": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "热重载全部插件目录（免重启生效新安装或手工编辑的插件）。",
+        "description": "# 参数\n- `state`：应用状态\n\n# 返回值\n- `Result<Json<ApiResponse<PluginListResponse>>, ApiError>`：重载后的插件清单与加载报告",
+        "operationId": "reload_plugins",
+        "responses": {
+          "200": {
+            "description": "热重载后的插件列表与加载报告",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PluginListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/scrape/apply": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "将选定的元数据字段、高清封面与歌词按 `only_empty` / `overwrite` 模式安全写回目标曲目。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：写回请求体\n\n# 返回值\n- `Result<Json<ApiResponse<ScrapeApplyResponse>>, ApiError>`：写回与跳过字段摘要",
+        "operationId": "scrape_apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapeApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "刮削写回结果摘要",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScrapeApplyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/scrape/batch/candidates": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "扫描曲库中缺失封面、歌词或核心标签的曲目，供批量补全工作台筛选勾选。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：缺失项筛选参数\n\n# 返回值\n- `Result<Json<ApiResponse<ScrapeBatchCandidatesResponse>>, ApiError>`：候选曲目列表与总数",
+        "operationId": "scrape_batch_candidates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapeBatchCandidatesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "缺失元数据/封面/歌词曲目列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScrapeBatchCandidatesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/scrape/batch/preview": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "对勾选的缺失曲目执行限速并发匹配，返回每首歌的 `only_empty` Diff 预览。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：批量预览请求（单批最多 50 首）\n\n# 返回值\n- `Result<Json<ApiResponse<ScrapeBatchPreviewResponse>>, ApiError>`：逐曲 Diff 预览",
+        "operationId": "scrape_batch_preview",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapeBatchPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "批量刮削 Diff 预览结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScrapeBatchPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/scrape/resolve": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "两阶段解析选中元数据候选：优先同源 `external_id` 拉取精准逐字歌词，并经白名单代理抓取封面预览与分辨率。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：解析请求\n\n# 返回值\n- `Result<Json<ApiResponse<ScrapeResolveResponse>>, ApiError>`：歌词候选与跨域安全封面预览",
+        "operationId": "scrape_resolve",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapeResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "两阶段歌词与封面预览解析结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScrapeResolveResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/scrape/search": {
+      "post": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "一站式多源元数据聚合搜索（并发调度全部或指定已启用 `metadata` 插件并按归一化匹配置信度排序）。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：聚合搜索条件\n\n# 返回值\n- `Result<Json<ApiResponse<ScrapeSearchResponse>>, ApiError>`：排序后的聚合候选与单源错误明细",
+        "operationId": "scrape_search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapeSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "聚合元数据搜索结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ScrapeSearchResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/plugins/search": {
       "post": {
         "tags": [
@@ -5415,6 +5635,82 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_CachedPluginStream"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/{id}": {
+      "delete": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "卸载指定插件：移除受管插件目录、清理运行态与 KV 缓存并热重载。",
+        "description": "# 参数\n- `state`：应用状态\n- `plugin_id`：待卸载的插件 ID\n\n# 返回值\n- `Result<Json<ApiResponse<UninstallPluginResponse>>, ApiError>`：卸载确认结果",
+        "operationId": "uninstall_plugin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "待卸载的插件唯一 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "插件已卸载",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UninstallPluginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/{id}/state": {
+      "put": {
+        "tags": [
+          "crate::api::plugins"
+        ],
+        "summary": "更新指定插件的启停状态、聚合优先级或声明式配置表单。",
+        "description": "# 参数\n- `state`：应用状态\n- `plugin_id`：路径中的插件 ID\n- `req`：运行态与配置补丁\n\n# 返回值\n- `Result<Json<ApiResponse<PluginSummary>>, ApiError>`：更新后的脱敏插件摘要",
+        "operationId": "update_plugin_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "插件唯一 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePluginStateApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的插件摘要（secret 已脱敏）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_PluginSummary"
                 }
               }
             }
@@ -11870,11 +12166,135 @@
                 "items": {
                   "$ref": "#/components/schemas/PluginSummary"
                 },
-                "description": "已加载且通过校验的插件摘要列表。"
+                "description": "已加载且通过校验的插件摘要列表（已合并运行态并按优先级排序）。"
               },
               "report": {
                 "$ref": "#/components/schemas/PluginLoadReport",
-                "description": "启动期加载成功与失败明细。"
+                "description": "最近一次加载成功与失败明细。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_PluginSummary": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "面向 API/WebUI/TUI/MCP 展示的插件摘要与运行态信息。",
+            "required": [
+              "id",
+              "name",
+              "version",
+              "description",
+              "author",
+              "capabilities",
+              "allowed_domains"
+            ],
+            "properties": {
+              "allowed_domains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "允许访问的域名白名单。"
+              },
+              "author": {
+                "type": "string",
+                "description": "作者。"
+              },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginCapability"
+                },
+                "description": "已声明的能力列表。"
+              },
+              "config_schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginConfigField"
+                },
+                "description": "清单声明的用户配置表单定义。"
+              },
+              "config_values": {
+                "type": "object",
+                "description": "当前生效配置值（所有 `secret` 类型均已脱敏为空串，不返回明文）。",
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                }
+              },
+              "configured_secret_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "已配置非空值的 `secret` 字段键名列表（便于前端提示「已配置」）。"
+              },
+              "description": {
+                "type": "string",
+                "description": "描述。"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "当前是否启用参与聚合调度。"
+              },
+              "homepage": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选主页 URL。"
+              },
+              "id": {
+                "type": "string",
+                "description": "插件唯一 ID。"
+              },
+              "min_melo_version": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选最低 Melo 版本要求。"
+              },
+              "name": {
+                "type": "string",
+                "description": "插件名称。"
+              },
+              "priority": {
+                "type": "integer",
+                "format": "int32",
+                "description": "聚合优先级（数值越小越优先，默认 `100`）。"
+              },
+              "removable": {
+                "type": "boolean",
+                "description": "是否支持通过 API 卸载删除（位于受管插件目录内）。"
+              },
+              "repository": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选仓库 URL。"
+              },
+              "version": {
+                "type": "string",
+                "description": "版本号。"
               }
             }
           },
@@ -12384,6 +12804,279 @@
                   "type": "string"
                 },
                 "description": "非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ScrapeApplyResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "刮削结果应用响应。",
+            "required": [
+              "song_id",
+              "applied_fields",
+              "skipped_fields",
+              "cover_saved",
+              "lyrics_saved",
+              "used_overlay_fallback"
+            ],
+            "properties": {
+              "applied_fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "实际更新的字段列表。"
+              },
+              "cover_saved": {
+                "type": "boolean",
+                "description": "本次是否成功保存了封面。"
+              },
+              "lyrics_saved": {
+                "type": "boolean",
+                "description": "本次是否成功保存了歌词。"
+              },
+              "skipped_fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "因 `only_empty` 已有值而被跳过的字段列表。"
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "目标歌曲 ID。"
+              },
+              "storage_mode": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "元数据实际落盘模式（`embedded` / `overlay`）。"
+              },
+              "used_overlay_fallback": {
+                "type": "boolean",
+                "description": "是否因曲库只读自动回落到了本地覆盖层。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ScrapeBatchCandidatesResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "批量缺失曲目筛选响应。",
+            "required": [
+              "total_matching",
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ScrapeBatchSongSummary"
+                },
+                "description": "当前页返回的候选取目列表。"
+              },
+              "total_matching": {
+                "type": "integer",
+                "format": "int64",
+                "description": "满足筛选条件的总曲目数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ScrapeBatchPreviewResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "批量匹配预览响应。",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ScrapeBatchPreviewItem"
+                },
+                "description": "逐曲预览 Diff 结果。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ScrapeResolveResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "两阶段解析响应。",
+            "required": [
+              "lyrics_candidates",
+              "errors"
+            ],
+            "properties": {
+              "cover_height": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "封面像素高度。",
+                "minimum": 0
+              },
+              "cover_mime": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "封面 MIME 类型。"
+              },
+              "cover_preview_data_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "跨域安全的封面预览 Data URL（`data:image/...;base64,...`）。"
+              },
+              "cover_width": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "封面像素宽度。",
+                "minimum": 0
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ScrapePluginError"
+                },
+                "description": "歌词源或封面抓取过程中的局部错误明细。"
+              },
+              "lyrics_candidates": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginLyricsCandidate"
+                },
+                "description": "命中的歌词候选列表（含逐字/同步/译文）。"
+              },
+              "selected_lyrics_plugin_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "实际命中的歌词来源插件 ID。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ScrapeSearchResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "聚合元数据搜索响应。",
+            "required": [
+              "candidates",
+              "errors"
+            ],
+            "properties": {
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ScrapeMetadataItem"
+                },
+                "description": "按 `(match_score DESC, priority ASC)` 排序后的聚合候选列表。"
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ScrapePluginError"
+                },
+                "description": "单个插件超时或报错的明细列表。"
               }
             }
           },
@@ -13381,6 +14074,43 @@
               "playlist_browser": {
                 "$ref": "#/components/schemas/PlaylistBrowserSnapshot",
                 "description": "歌单浏览区域快照。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_UninstallPluginResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "卸载插件成功响应。",
+            "required": [
+              "plugin_id",
+              "removed"
+            ],
+            "properties": {
+              "plugin_id": {
+                "type": "string",
+                "description": "已卸载的插件 ID。"
+              },
+              "removed": {
+                "type": "boolean",
+                "description": "是否已完成移除与状态清理。"
               }
             }
           },
@@ -21404,6 +22134,77 @@
           "playlist_import"
         ]
       },
+      "PluginConfigField": {
+        "type": "object",
+        "description": "插件清单声明的单条配置表单字段。",
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "properties": {
+          "default": {
+            "description": "默认值（`boolean` 字段支持 `true`/`false`，其余字段为字符串）。"
+          },
+          "description": {
+            "type": "string",
+            "description": "字段说明提示。"
+          },
+          "key": {
+            "type": "string",
+            "description": "配置键名（须匹配 `[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}`）。"
+          },
+          "label": {
+            "type": "string",
+            "description": "面向用户的字段显示标签。"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginConfigSelectOption"
+            },
+            "description": "当 `type == \"select\"` 时的合法选项列表。"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "是否必填。"
+          },
+          "type": {
+            "$ref": "#/components/schemas/PluginConfigFieldType",
+            "description": "字段类型（`text` / `secret` / `select` / `boolean`）。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PluginConfigFieldType": {
+        "type": "string",
+        "description": "插件配置表单字段类型。",
+        "enum": [
+          "text",
+          "secret",
+          "select",
+          "boolean"
+        ]
+      },
+      "PluginConfigSelectOption": {
+        "type": "object",
+        "description": "`select` 类型配置项的单个候选项。",
+        "required": [
+          "value",
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "展示给用户的可读标签。"
+          },
+          "value": {
+            "type": "string",
+            "description": "实际保存并传给插件的枚举值。"
+          }
+        },
+        "additionalProperties": false
+      },
       "PluginImportPlaylistApiRequest": {
         "type": "object",
         "description": "插件歌单导入 HTTP 请求体。",
@@ -21435,11 +22236,11 @@
             "items": {
               "$ref": "#/components/schemas/PluginSummary"
             },
-            "description": "已加载且通过校验的插件摘要列表。"
+            "description": "已加载且通过校验的插件摘要列表（已合并运行态并按优先级排序）。"
           },
           "report": {
             "$ref": "#/components/schemas/PluginLoadReport",
-            "description": "启动期加载成功与失败明细。"
+            "description": "最近一次加载成功与失败明细。"
           }
         }
       },
@@ -21487,6 +22288,13 @@
             ],
             "description": "匹配艺人。"
           },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词格式标识（`lrc` / `yrc` / `qrc` / `krc` / `plain`）。"
+          },
           "id": {
             "type": [
               "string",
@@ -21508,6 +22316,13 @@
             ],
             "description": "来源插件 ID（由宿主机回填）。"
           },
+          "romanized_lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选罗马音/音译 LRC。"
+          },
           "synced_lyrics": {
             "type": [
               "string",
@@ -21528,6 +22343,13 @@
               "null"
             ],
             "description": "可选译文 LRC。"
+          },
+          "verbatim_lyrics": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "逐字歌词原文（如 YRC / QRC / KRC，优先供前端 60fps 逐字渲染）。"
           }
         }
       },
@@ -21549,12 +22371,42 @@
             ],
             "description": "专辑艺人。"
           },
+          "arranger": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "编曲。"
+          },
           "artist": {
             "type": [
               "string",
               "null"
             ],
             "description": "标准化艺人。"
+          },
+          "bpm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "BPM 节拍速度。",
+            "minimum": 0
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "备注说明。"
+          },
+          "composer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "作曲。"
           },
           "confidence": {
             "type": [
@@ -21564,12 +22416,30 @@
             "format": "float",
             "description": "匹配置信度（`0.0..=1.0`）。"
           },
+          "cover_height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "封面像素高度（由插件声明或宿主探测回填）。",
+            "minimum": 0
+          },
           "cover_url": {
             "type": [
               "string",
               "null"
             ],
             "description": "封面图片 URL。"
+          },
+          "cover_width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "封面像素宽度（由插件声明或宿主探测回填）。",
+            "minimum": 0
           },
           "disc_number": {
             "type": [
@@ -21580,12 +22450,48 @@
             "description": "碟片号。",
             "minimum": 0
           },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "曲目时长（秒）。"
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "平台侧曲目唯一 ID（供两阶段精准查词与去重使用）。"
+          },
           "genre": {
             "type": [
               "string",
               "null"
             ],
             "description": "流派。"
+          },
+          "grouping": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "内容分组。"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "语言（如 `zh` / `en` / `ja`）。"
+          },
+          "lyricist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "作词。"
           },
           "lyrics_lrc": {
             "type": [
@@ -21600,6 +22506,13 @@
               "null"
             ],
             "description": "来源插件 ID（由宿主机回填）。"
+          },
+          "release_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "完整发行日期（如 `2004-08-03`）。"
           },
           "title": {
             "type": [
@@ -21698,12 +22611,26 @@
             "format": "double",
             "description": "可选曲目时长（秒）。"
           },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选平台外部曲目 ID（用于两阶段精准查词）。"
+          },
           "plugin_id": {
             "type": [
               "string",
               "null"
             ],
             "description": "可选指定歌词插件 ID。"
+          },
+          "prefer_verbatim": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否优先返回逐字歌词。"
           },
           "title": {
             "type": "string",
@@ -21756,7 +22683,7 @@
       },
       "PluginSummary": {
         "type": "object",
-        "description": "面向 API/TUI/MCP 展示的插件摘要信息。",
+        "description": "面向 API/WebUI/TUI/MCP 展示的插件摘要与运行态信息。",
         "required": [
           "id",
           "name",
@@ -21785,17 +22712,73 @@
             },
             "description": "已声明的能力列表。"
           },
+          "config_schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginConfigField"
+            },
+            "description": "清单声明的用户配置表单定义。"
+          },
+          "config_values": {
+            "type": "object",
+            "description": "当前生效配置值（所有 `secret` 类型均已脱敏为空串，不返回明文）。",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "configured_secret_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "已配置非空值的 `secret` 字段键名列表（便于前端提示「已配置」）。"
+          },
           "description": {
             "type": "string",
             "description": "描述。"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "当前是否启用参与聚合调度。"
+          },
+          "homepage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选主页 URL。"
           },
           "id": {
             "type": "string",
             "description": "插件唯一 ID。"
           },
+          "min_melo_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选最低 Melo 版本要求。"
+          },
           "name": {
             "type": "string",
             "description": "插件名称。"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32",
+            "description": "聚合优先级（数值越小越优先，默认 `100`）。"
+          },
+          "removable": {
+            "type": "boolean",
+            "description": "是否支持通过 API 卸载删除（位于受管插件目录内）。"
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选仓库 URL。"
           },
           "version": {
             "type": "string",
@@ -23002,6 +23985,828 @@
               "type": "string"
             },
             "description": "非致命告警（例如根目录临时不可用/疑似掉盘触发的防误删保护提示）。"
+          }
+        }
+      },
+      "ScrapeApplyFields": {
+        "type": "object",
+        "description": "待应用的元数据字段补丁（仅勾选的字段填 `Some(...)`）。",
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "album_artist": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "arranger": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bpm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "composer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disc_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grouping": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lyricist": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "track_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ScrapeApplyMode": {
+        "type": "string",
+        "description": "刮削结果应用模式。",
+        "enum": [
+          "only_empty",
+          "overwrite"
+        ]
+      },
+      "ScrapeApplyRequest": {
+        "type": "object",
+        "description": "将刮削结果应用到指定曲目的请求体。",
+        "required": [
+          "song_id"
+        ],
+        "properties": {
+          "allow_overlay_fallback": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "曲库只读时是否允许自动回落本地覆盖层（默认 `true`）。"
+          },
+          "apply_cover": {
+            "type": "boolean",
+            "description": "是否应用封面。"
+          },
+          "apply_lyrics": {
+            "type": "boolean",
+            "description": "是否应用歌词。"
+          },
+          "cover_data_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "已在解析阶段拉取好的封面 Data URL（优先复用，免二次请求）。"
+          },
+          "cover_mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面 MIME 类型（可选）。"
+          },
+          "cover_plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面来源插件 ID（使用 `cover_url` 现抓时必填，用于域名白名单校验）。"
+          },
+          "cover_target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetSaveTarget",
+                "description": "可选封面保存目标覆盖；留空沿用持久化曲库策略。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面图片 URL。"
+          },
+          "fields": {
+            "$ref": "#/components/schemas/ScrapeApplyFields",
+            "description": "待写入的元数据字段补丁。"
+          },
+          "lyrics_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词格式（`lrc` / `yrc` / `qrc` / `krc` / `txt`）。"
+          },
+          "lyrics_target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetSaveTarget",
+                "description": "可选歌词保存目标覆盖；留空沿用持久化曲库策略。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lyrics_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "待保存的歌词正文（支持 LRC / YRC / QRC / KRC / 纯文本）。"
+          },
+          "metadata_strategy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MetadataSaveStrategy",
+                "description": "可选元数据保存策略覆盖；留空沿用持久化曲库策略。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ScrapeApplyMode",
+            "description": "应用模式（默认 `only_empty`）。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "目标歌曲 ID。"
+          }
+        }
+      },
+      "ScrapeApplyResponse": {
+        "type": "object",
+        "description": "刮削结果应用响应。",
+        "required": [
+          "song_id",
+          "applied_fields",
+          "skipped_fields",
+          "cover_saved",
+          "lyrics_saved",
+          "used_overlay_fallback"
+        ],
+        "properties": {
+          "applied_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "实际更新的字段列表。"
+          },
+          "cover_saved": {
+            "type": "boolean",
+            "description": "本次是否成功保存了封面。"
+          },
+          "lyrics_saved": {
+            "type": "boolean",
+            "description": "本次是否成功保存了歌词。"
+          },
+          "skipped_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "因 `only_empty` 已有值而被跳过的字段列表。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "目标歌曲 ID。"
+          },
+          "storage_mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "元数据实际落盘模式（`embedded` / `overlay`）。"
+          },
+          "used_overlay_fallback": {
+            "type": "boolean",
+            "description": "是否因曲库只读自动回落到了本地覆盖层。"
+          }
+        }
+      },
+      "ScrapeBatchCandidatesRequest": {
+        "type": "object",
+        "description": "批量缺失元数据/封面/歌词曲目筛选请求。",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "返回条数上限（默认 50，最大 200）。",
+            "minimum": 0
+          },
+          "missing_cover": {
+            "type": "boolean",
+            "description": "筛选缺少封面的曲目。"
+          },
+          "missing_lyrics": {
+            "type": "boolean",
+            "description": "筛选缺少歌词的曲目。"
+          },
+          "missing_tags": {
+            "type": "boolean",
+            "description": "筛选缺少基础标签（艺人/专辑/年份/流派任一项）的曲目。"
+          },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选关键字过滤（匹配标题/艺人/专辑）。"
+          }
+        }
+      },
+      "ScrapeBatchCandidatesResponse": {
+        "type": "object",
+        "description": "批量缺失曲目筛选响应。",
+        "required": [
+          "total_matching",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScrapeBatchSongSummary"
+            },
+            "description": "当前页返回的候选取目列表。"
+          },
+          "total_matching": {
+            "type": "integer",
+            "format": "int64",
+            "description": "满足筛选条件的总曲目数。",
+            "minimum": 0
+          }
+        }
+      },
+      "ScrapeBatchPreviewItem": {
+        "type": "object",
+        "description": "单首歌曲的批量匹配预览 Diff 项。",
+        "required": [
+          "song_id",
+          "title",
+          "would_fill_fields"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌曲当前专辑。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌曲当前艺人。"
+          },
+          "best_candidate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScrapeMetadataItem",
+                "description": "自动选中的最高匹配度元数据候选。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "best_lyrics": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PluginLyricsCandidate",
+                "description": "自动选中的首选歌词候选。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "封面像素高度。",
+            "minimum": 0
+          },
+          "cover_preview_data_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面预览 Data URL（若拉取成功）。"
+          },
+          "cover_width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "封面像素宽度。",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "若该曲目未匹配到候选或发生错误时的说明。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲当前标题。"
+          },
+          "would_fill_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "在 `only_empty` 模式下将会补全的字段名列表（含 `cover` / `lyrics`）。"
+          }
+        }
+      },
+      "ScrapeBatchPreviewRequest": {
+        "type": "object",
+        "description": "批量自动匹配与预览请求。",
+        "required": [
+          "song_ids"
+        ],
+        "properties": {
+          "fetch_cover": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否同步抓取封面预览与分辨率（默认 `true`）。"
+          },
+          "fetch_lyrics": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否同步解析歌词预览（默认 `true`）。"
+          },
+          "plugin_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "可选限定元数据插件 ID 列表。"
+          },
+          "song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "待匹配预览的歌曲 ID 列表（单批最多 50 首）。"
+          }
+        }
+      },
+      "ScrapeBatchPreviewResponse": {
+        "type": "object",
+        "description": "批量匹配预览响应。",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScrapeBatchPreviewItem"
+            },
+            "description": "逐曲预览 Diff 结果。"
+          }
+        }
+      },
+      "ScrapeBatchSongSummary": {
+        "type": "object",
+        "description": "批量补全候选取目摘要。",
+        "required": [
+          "song_id",
+          "title",
+          "missing_cover",
+          "missing_lyrics",
+          "missing_tag_fields"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前专辑。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前艺人。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "当前时长（秒）。"
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前流派。"
+          },
+          "missing_cover": {
+            "type": "boolean",
+            "description": "是否缺失封面。"
+          },
+          "missing_lyrics": {
+            "type": "boolean",
+            "description": "是否缺失歌词。"
+          },
+          "missing_tag_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "缺失的基础字段名列表（如 `[\"album\", \"year\"]`）。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "当前标题。"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "当前年份。"
+          }
+        }
+      },
+      "ScrapeMetadataItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PluginMetadataCandidate",
+            "description": "候选元数据主体。"
+          },
+          {
+            "type": "object",
+            "required": [
+              "plugin_id",
+              "plugin_name",
+              "match_score"
+            ],
+            "properties": {
+              "match_score": {
+                "type": "number",
+                "format": "float",
+                "description": "宿主机计算的综合匹配置信度（`0.0..=1.0`）。"
+              },
+              "plugin_id": {
+                "type": "string",
+                "description": "来源插件 ID。"
+              },
+              "plugin_name": {
+                "type": "string",
+                "description": "来源插件展示名称。"
+              }
+            }
+          }
+        ],
+        "description": "聚合元数据候选条目（附带来源名称与宿主归一化匹配分）。"
+      },
+      "ScrapePluginError": {
+        "type": "object",
+        "description": "聚合搜索单插件失败记录（避免单个源故障拖垮全量聚合）。",
+        "required": [
+          "plugin_id",
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "可读错误说明。"
+          },
+          "plugin_id": {
+            "type": "string",
+            "description": "失败的插件 ID。"
+          }
+        }
+      },
+      "ScrapeResolveRequest": {
+        "type": "object",
+        "description": "两阶段解析请求（根据选中的元数据候选拉取精准歌词与跨域安全封面预览）。",
+        "required": [
+          "plugin_id",
+          "title"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选专辑名。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选艺人名。"
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "候选封面 URL（若 `fetch_cover != false` 则由宿主经白名单代理抓取并探测分辨率）。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "可选时长（秒）。"
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "候选携带的平台曲目 ID（用于同源两阶段精准查词）。"
+          },
+          "fetch_cover": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否经宿主代理抓取封面预览与分辨率（默认 `true`）。"
+          },
+          "lyrics_plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选显式指定歌词源插件 ID（用于工作台「换歌词源」功能）。"
+          },
+          "plugin_id": {
+            "type": "string",
+            "description": "选中元数据候选的来源插件 ID。"
+          },
+          "prefer_verbatim": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否优先请求逐字歌词（默认 `true`）。"
+          },
+          "title": {
+            "type": "string",
+            "description": "曲目标题。"
+          }
+        }
+      },
+      "ScrapeResolveResponse": {
+        "type": "object",
+        "description": "两阶段解析响应。",
+        "required": [
+          "lyrics_candidates",
+          "errors"
+        ],
+        "properties": {
+          "cover_height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "封面像素高度。",
+            "minimum": 0
+          },
+          "cover_mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "封面 MIME 类型。"
+          },
+          "cover_preview_data_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "跨域安全的封面预览 Data URL（`data:image/...;base64,...`）。"
+          },
+          "cover_width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "封面像素宽度。",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScrapePluginError"
+            },
+            "description": "歌词源或封面抓取过程中的局部错误明细。"
+          },
+          "lyrics_candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginLyricsCandidate"
+            },
+            "description": "命中的歌词候选列表（含逐字/同步/译文）。"
+          },
+          "selected_lyrics_plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "实际命中的歌词来源插件 ID。"
+          }
+        }
+      },
+      "ScrapeSearchRequest": {
+        "type": "object",
+        "description": "聚合元数据搜索请求。",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选专辑名。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选艺人名。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "可选曲目时长（秒，用于时长吻合度打分）。"
+          },
+          "file_name_hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选文件名提示（不含完整磁盘路径）。"
+          },
+          "plugin_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "可选限定查询的插件 ID 列表；留空时查询全部已启用 `metadata` 插件。"
+          },
+          "title": {
+            "type": "string",
+            "description": "曲目标题（必填）。"
+          }
+        }
+      },
+      "ScrapeSearchResponse": {
+        "type": "object",
+        "description": "聚合元数据搜索响应。",
+        "required": [
+          "candidates",
+          "errors"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScrapeMetadataItem"
+            },
+            "description": "按 `(match_score DESC, priority ASC)` 排序后的聚合候选列表。"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScrapePluginError"
+            },
+            "description": "单个插件超时或报错的明细列表。"
           }
         }
       },
@@ -24273,6 +26078,24 @@
           }
         }
       },
+      "UninstallPluginResponse": {
+        "type": "object",
+        "description": "卸载插件成功响应。",
+        "required": [
+          "plugin_id",
+          "removed"
+        ],
+        "properties": {
+          "plugin_id": {
+            "type": "string",
+            "description": "已卸载的插件 ID。"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "是否已完成移除与状态清理。"
+          }
+        }
+      },
       "UpdateDeviceRequest": {
         "type": "object",
         "description": "设备注册/改名请求体（路径提供 `device_id`）。",
@@ -24397,6 +26220,38 @@
               "null"
             ],
             "description": "可选更新只读保护开关。"
+          }
+        }
+      },
+      "UpdatePluginStateApiRequest": {
+        "type": "object",
+        "description": "更新插件启停状态、聚合优先级与声明式表单配置请求体。",
+        "properties": {
+          "config": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "可选表单配置补丁（`secret` 字段传 `null` 或省略保留原值，传空串 `\"\"` 清空）。",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "可选启停开关。"
+          },
+          "priority": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选聚合优先级（数值越小越优先）。"
           }
         }
       },
