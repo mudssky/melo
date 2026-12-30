@@ -68,7 +68,7 @@ pub struct DaemonSettings {
     pub docs: DaemonDocsMode,
     /// 显式 CORS 允许的 Origin 列表（含 scheme/host/port）。
     pub cors_origins: Vec<String>,
-    /// 可选外部 Web UI 静态目录覆盖（留空时优先使用编译期默认内嵌的前端产物）。
+    /// 可选外部 Web UI 静态目录覆盖（留空时自动探测 `<data_dir>/web-dist` 并与编译期内嵌产物按时间择新）。
     pub web_dist_dir: Option<Utf8PathBuf>,
 }
 

@@ -2156,6 +2156,7 @@ dependencies = [
  "iocraft",
  "lofty",
  "md-5",
+ "melo-web-assets",
  "mime_guess",
  "opendal",
  "predicates",
@@ -2166,7 +2167,6 @@ dependencies = [
  "rmcp",
  "rquickjs",
  "rubato 5.2.0",
- "rust-embed",
  "rustix",
  "rusty-chromaprint",
  "schemars",
@@ -2195,6 +2195,13 @@ dependencies = [
  "uuid",
  "walkdir 3.1.1",
  "zip",
+]
+
+[[package]]
+name = "melo-web-assets"
+version = "0.1.0"
+dependencies = [
+ "rust-embed",
 ]
 
 [[package]]

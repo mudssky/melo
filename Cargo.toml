@@ -1,3 +1,7 @@
+[workspace]
+members = [".", "crates/melo-web-assets"]
+exclude = ["src-tauri"]
+
 [package]
 name = "melo"
 version = "2.3.0"
@@ -44,6 +48,7 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 iocraft = "0.9.7"
 lofty = "0.26.0"
 md-5 = "0.11.0"
+melo-web-assets = { path = "crates/melo-web-assets" }
 mime_guess = "2.0.5"
 opendal = { version = "0.60.0", default-features = false, features = ["services-fs"] }
 quick-xml = "0.42.0"
@@ -53,7 +58,6 @@ rmcp = { version = "3.17.1", features = ["server", "macros", "transport-io", "tr
 rquickjs = { version = "0.15.0", features = ["futures", "array-buffer", "parallel"] }
 realfft = "3.5.1"
 rubato = "5.2.0"
-rust-embed = { version = "8.14.0", features = ["interpolate-folder-path"] }
 rusty-chromaprint = "0.3.0"
 schemars = "1"
 serde = { version = "1.0.230", features = ["derive"] }
@@ -131,6 +135,14 @@ codegen-units = 64
 strip = "symbols"
 lto = "thin"
 codegen-units = 1
+
+[profile.release-fast]
+# 本机快速增量构建专用（CI 发版继续使用 release）：开启多核并行与增量编译，配合独立资源 crate 秒级出包
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
 
 [dev-dependencies]
 assert_cmd = "2.2.2"

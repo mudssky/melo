@@ -325,3 +325,102 @@ async fn compression_middleware_compresses_text_assets_and_skips_binary_images()
     let png_bytes = to_bytes(png_resp.into_body(), usize::MAX).await.unwrap();
     assert_eq!(png_bytes.len(), png_payload.len());
 }
+
+#[test]
+fn freshness_selector_picks_newer_between_external_and_embedded() {
+    let dir = tempdir().unwrap();
+    let web_dir = dir.path().join("web-dist");
+    std::fs::create_dir_all(&web_dir).unwrap();
+    let index_html = web_dir.join("index.html");
+    std::fs::write(&index_html, "<html>external</html>").unwrap();
+    let ext_ms = super::file_mtime_epoch_ms(&index_html).unwrap();
+
+    // 1. 外置比内嵌更新：显式与默认探测均选择外置
+    assert_eq!(
+        super::select_external_web_dir(Some(&web_dir), true, true, ext_ms.saturating_sub(5_000)),
+        Some(web_dir.clone())
+    );
+    assert_eq!(
+        super::select_external_web_dir(Some(&web_dir), false, true, ext_ms.saturating_sub(5_000)),
+        Some(web_dir.clone())
+    );
+
+    // 2. 内嵌比外置更新（二进制升级后）：显式与默认探测均自动切回内嵌，杜绝陈旧外置遮蔽
+    assert_eq!(
+        super::select_external_web_dir(Some(&web_dir), true, true, ext_ms.saturating_add(5_000)),
+        None
+    );
+    assert_eq!(
+        super::select_external_web_dir(Some(&web_dir), false, true, ext_ms.saturating_add(5_000)),
+        None
+    );
+
+    // 3. 时间戳完全相等时：显式配置偏向外部，默认探测偏向内嵌
+    assert_eq!(
+        super::select_external_web_dir(Some(&web_dir), true, true, ext_ms),
+        Some(web_dir.clone())
+    );
+    assert_eq!(
+        super::select_external_web_dir(Some(&web_dir), false, true, ext_ms),
+        None
+    );
+
+    // 4. 空内嵌兜底（未预编前端的裸构建）：始终允许外置接管
+    assert_eq!(
+        super::select_external_web_dir(Some(&web_dir), false, false, 0),
+        Some(web_dir.clone())
+    );
+
+    // 5. 缺少 index.html 的不完整目录：默认探测安全忽略，显式目录保持兼容
+    let partial_dir = dir.path().join("partial-dist");
+    std::fs::create_dir_all(&partial_dir).unwrap();
+    assert_eq!(
+        super::select_external_web_dir(Some(&partial_dir), false, true, ext_ms),
+        None
+    );
+    assert_eq!(
+        super::select_external_web_dir(Some(&partial_dir), true, true, ext_ms),
+        Some(partial_dir)
+    );
+}
+
+#[tokio::test]
+async fn implicit_data_dir_web_dist_supports_live_hot_swap_without_restart() {
+    let dir = tempdir().unwrap();
+    let settings = Settings::for_test(dir.path().join("melo.db"));
+    let app = test_router_with_settings(settings).await;
+
+    // 模拟在运行中原子热推新版前端到 <data_dir>/web-dist（无需重启路由）
+    let hot_dir = dir.path().join("web-dist");
+    std::fs::create_dir_all(&hot_dir).unwrap();
+    std::fs::write(
+        hot_dir.join("index.html"),
+        "<html><body>hot-v1</body></html>",
+    )
+    .unwrap();
+
+    let resp_v1 = app
+        .clone()
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp_v1.status(), StatusCode::OK);
+    assert_eq!(resp_v1.headers()["x-melo-web-source"], "external");
+    let body_v1 = to_bytes(resp_v1.into_body(), usize::MAX).await.unwrap();
+    assert!(std::str::from_utf8(&body_v1).unwrap().contains("hot-v1"));
+
+    // 再次热更新后同一 Router 实例立即返回 v2
+    std::fs::write(
+        hot_dir.join("index.html"),
+        "<html><body>hot-v2</body></html>",
+    )
+    .unwrap();
+    let resp_v2 = app
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp_v2.status(), StatusCode::OK);
+    assert_eq!(resp_v2.headers()["x-melo-web-source"], "external");
+    let body_v2 = to_bytes(resp_v2.into_body(), usize::MAX).await.unwrap();
+    assert!(std::str::from_utf8(&body_v2).unwrap().contains("hot-v2"));
+}
