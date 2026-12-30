@@ -229,7 +229,6 @@ export function AudioPlaybackBridge() {
   const stepNext = usePlayerStore((s) => s.stepNext)
   const stepPrev = usePlayerStore((s) => s.stepPrev)
   const seekTo = usePlayerStore((s) => s.seekTo)
-  const positionSeconds = usePlayerStore((s) => s.positionSeconds)
   const durationSeconds = usePlayerStore((s) => s.durationSeconds)
 
   const currentTrack =
@@ -914,7 +913,7 @@ export function AudioPlaybackBridge() {
     })
   }, [currentTrack, isPlaying, setPlaying, stepNext, stepPrev, seekTo])
 
-  // 7. 同步系统控制中心播放进度条
+  // 7. 同步系统控制中心播放进度条（仅在切歌/播放态切换/总时长更新/显式 Seek 时同步，系统会按 playbackRate 自动走表，避免每秒 4 次无意义重渲染与 IPC）
   useEffect(() => {
     if (
       typeof navigator === 'undefined' ||
@@ -930,16 +929,18 @@ export function AudioPlaybackBridge() {
     ) {
       return
     }
+    const position =
+      seekRequest?.seconds ?? usePlayerStore.getState().positionSeconds
     try {
       navigator.mediaSession.setPositionState({
         duration: durationSeconds,
         playbackRate: isPlaying ? 1 : 0,
-        position: Math.max(0, Math.min(positionSeconds, durationSeconds)),
+        position: Math.max(0, Math.min(position, durationSeconds)),
       })
     } catch {
       // 某些 WebKit 环境在刚切歌瞬间可能拒绝超界 position
     }
-  }, [currentTrack, isPlaying, positionSeconds, durationSeconds])
+  }, [currentTrack, isPlaying, durationSeconds, seekRequest])
 
   // 注册全局 <audio> 宿主与流偏移给频谱分析器及 60fps 逐字歌词时钟（惰性绑定，零额外开销）
   useEffect(() => {

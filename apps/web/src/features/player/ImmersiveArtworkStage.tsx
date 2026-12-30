@@ -74,7 +74,6 @@ export const ImmersiveArtworkStage = memo(function ImmersiveArtworkStage({
               boxShadow: isLightSurface
                 ? `0 26px 56px -18px rgba(${pR}, ${pG}, ${pB}, 0.32), 0 3px 12px rgba(15, 23, 42, 0.06)`
                 : '0 26px 58px -16px rgba(0, 0, 0, 0.62)',
-              backdropFilter: 'blur(20px)',
             }}
           >
             {/* 浅斜坡温润唱片盘托（柔和浅碟弧面，避免生硬深坑感） */}

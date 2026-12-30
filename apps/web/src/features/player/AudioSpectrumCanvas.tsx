@@ -212,6 +212,7 @@ export function AudioSpectrumCanvas({
         // 暂停后平滑落底约 42 帧即停止 rAF，做到真 0% 空闲 CPU
         if (idleFrames > 42) {
           ctx.clearRect(0, 0, width, height)
+          rafId = 0
           return
         }
       } else {
@@ -221,9 +222,33 @@ export function AudioSpectrumCanvas({
       rafId = window.requestAnimationFrame(renderFrame)
     }
 
-    rafId = window.requestAnimationFrame(renderFrame)
+    const scheduleFrame = () => {
+      if (rafId === 0 && !document.hidden) {
+        rafId = window.requestAnimationFrame(renderFrame)
+      }
+    }
+
+    const stopFrame = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopFrame()
+      } else {
+        idleFrames = 0
+        scheduleFrame()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    scheduleFrame()
     return () => {
-      window.cancelAnimationFrame(rafId)
+      stopFrame()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
       observer?.disconnect()
       window.removeEventListener('resize', handleWindowResize)
     }

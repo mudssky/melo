@@ -170,8 +170,8 @@ export function ImmersivePlayer({
     durationSeconds || current?.durationSeconds,
   )
 
-  // 当播放列表抽屉或换肤抽屉盖在沉浸页上方时，自动暂停背后 60fps 频谱与逐字动画，把主线程与 GPU 让给抽屉交互
-  const stageVisualsActive = open && !playlistDrawerOpen && !skinDrawerOpen
+  // 主渲染瓶颈消除后，打开播放列表与换肤抽屉时继续保持频谱与逐字歌词自然律动（兼顾换肤页实时调节预览）
+  const stageVisualsActive = open
 
   const activeLyricIdx = useActiveLyricIndex(
     open && timedLines.length > 0,
