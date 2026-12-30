@@ -41,6 +41,8 @@ impl MetadataReader for SelectiveFaultReader {
             sample_rate: Some(44100),
             bit_depth: Some(16),
             channels: Some(2),
+            acoustid_id: None,
+            acoustid_fingerprint: None,
         })
     }
 }

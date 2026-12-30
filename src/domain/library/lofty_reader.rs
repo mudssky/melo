@@ -98,6 +98,59 @@ impl LoftyMetadataReader {
             .and_then(|extension| extension.to_str())
             .map(|extension| extension.to_lowercase())
     }
+
+    /// 从音频已有标签中免费只读提取 `ACOUSTID_ID` 与 `ACOUSTID_FINGERPRINT`。
+    ///
+    /// 兼容 Picard / beets / foobar2000 等常见打标工具在 ID3v2 TXXX、Vorbis Comment、
+    /// MP4 freeform 中使用的大小写与空格/下划线变体（如 `Acoustid Id`、`ACOUSTID_ID`）。
+    ///
+    /// # 参数
+    /// - `tagged_file`：已解析的音频标签容器
+    ///
+    /// # 返回值
+    /// - `(Option<String>, Option<String>)`：`(acoustid_id, acoustid_fingerprint)`
+    fn extract_acoustid_tags(
+        tagged_file: &lofty::file::TaggedFile,
+    ) -> (Option<String>, Option<String>) {
+        let mut acoustid_id = None;
+        let mut acoustid_fp = None;
+
+        for tag in tagged_file.tags() {
+            if acoustid_id.is_none() {
+                acoustid_id = tag
+                    .get_string(ItemKey::AcoustId)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+            }
+            if acoustid_fp.is_none() {
+                acoustid_fp = tag
+                    .get_string(ItemKey::AcoustIdFingerprint)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+            }
+            if acoustid_id.is_some() && acoustid_fp.is_some() {
+                break;
+            }
+        }
+
+        (acoustid_id, acoustid_fp)
+    }
+
+    /// 极速只读提取音频文件中的 `ACOUSTID_ID` 与 `ACOUSTID_FINGERPRINT` 标签（不解析封面、歌词与音频帧）。
+    ///
+    /// # 参数
+    /// - `path`：本地音频文件路径
+    ///
+    /// # 返回值
+    /// - `MeloResult<(Option<String>, Option<String>)>`：`(acoustid_id, acoustid_fingerprint)`
+    pub fn read_acoustid_tags(
+        path: &std::path::Path,
+    ) -> MeloResult<(Option<String>, Option<String>)> {
+        let tagged_file = Self::open_tagged_file(path)?;
+        Ok(Self::extract_acoustid_tags(&tagged_file))
+    }
 }
 
 impl MetadataReader for LoftyMetadataReader {
@@ -135,6 +188,8 @@ impl MetadataReader for LoftyMetadataReader {
             })
             .ok_or_else(|| MeloError::Message("无法为音频文件解析标题".to_string()))?;
 
+        let (acoustid_id, acoustid_fingerprint) = Self::extract_acoustid_tags(&tagged_file);
+
         Ok(SongMetadata {
             title,
             artist: tag.and_then(|tag| tag.artist().map(|value| value.to_string())),
@@ -166,6 +221,8 @@ impl MetadataReader for LoftyMetadataReader {
             sample_rate: properties.sample_rate(),
             bit_depth: properties.bit_depth().map(u32::from),
             channels: properties.channels().map(u32::from),
+            acoustid_id,
+            acoustid_fingerprint,
         })
     }
 }

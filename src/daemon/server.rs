@@ -433,6 +433,34 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::library::cancel_scan),
         )
         .route(
+            "/api/library/fingerprints/status",
+            axum::routing::get(crate::api::library::fingerprint_status),
+        )
+        .route(
+            "/api/library/fingerprints/compute",
+            axum::routing::post(crate::api::library::start_fingerprint_compute),
+        )
+        .route(
+            "/api/library/fingerprints/cancel",
+            axum::routing::post(crate::api::library::cancel_fingerprint_compute),
+        )
+        .route(
+            "/api/library/duplicates",
+            axum::routing::get(crate::api::library::list_library_duplicates),
+        )
+        .route(
+            "/api/library/duplicates/dismiss",
+            axum::routing::post(crate::api::library::dismiss_duplicates),
+        )
+        .route(
+            "/api/library/duplicates/undismiss",
+            axum::routing::post(crate::api::library::undismiss_duplicates),
+        )
+        .route(
+            "/api/library/duplicates/resolve",
+            axum::routing::post(crate::api::library::resolve_duplicates),
+        )
+        .route(
             "/api/library/roots",
             axum::routing::get(crate::api::library::list_roots)
                 .post(crate::api::library::create_root),

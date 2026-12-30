@@ -371,6 +371,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 执行曲库跨格式查重（综合 `audio_hash`、`ACOUSTID_ID` 与 Chromaprint 声学指纹相似度）。
+         * @description # 参数
+         *     - `state`：应用共享状态
+         *     - `query`：阈值、忽略项显示与匹配类型过滤参数
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<DuplicatesReport>>, ApiError>`：重复曲目分组报告
+         */
+        get: operations["list_library_duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/duplicates/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 将指定重复分组标记为「忽略 / 非重复」（如 Live 版与录音室版）。
+         * @description # 参数
+         *     - `state`：应用共享状态
+         *     - `req`：需互相忽略的曲目 ID 列表与可选备注
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<DismissDuplicateResponse>>, ApiError>`：写入的配对数
+         */
+        post: operations["dismiss_duplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/duplicates/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 非只读模式下安全归并并清理重复副本（移入隔离回收站 + 可选合并收藏/评分/歌单/听歌记录）。
+         * @description # 参数
+         *     - `state`：应用共享状态
+         *     - `req`：保留曲目与待清理副本清单
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<ResolveDuplicateResult>>, ApiError>`：安全清理与合并结果
+         */
+        post: operations["resolve_duplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/duplicates/undismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 撤销指定曲目组的「忽略 / 非重复」标记。
+         * @description # 参数
+         *     - `state`：应用共享状态
+         *     - `req`：需撤销忽略的曲目 ID 列表
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<DismissDuplicateResponse>>, ApiError>`：移除的配对数
+         */
+        post: operations["undismiss_duplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/edit-policy": {
         parameters: {
             query?: never;
@@ -397,6 +497,79 @@ export interface paths {
          *     - `Result<Json<ApiResponse<LibraryEditPolicy>>, ApiError>`：更新后的完整保存策略
          */
         put: operations["library_update_edit_policy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/fingerprints/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 请求取消当前正在进行的后台声学指纹计算任务。
+         * @description # 参数
+         *     - `state`：应用共享状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<FingerprintCancelResponse>>, ApiError>`：取消结果
+         */
+        post: operations["cancel_fingerprint_compute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/fingerprints/compute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 启动后台低优先级声学指纹按需计算任务（严格只读打开原文件，结果仅写 SQLite）。
+         * @description # 参数
+         *     - `state`：应用共享状态
+         *     - `payload`：可选过滤与重算选项
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<FingerprintJobSnapshot>>, ApiError>`：任务快照
+         */
+        post: operations["start_fingerprint_compute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/fingerprints/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询曲库声学指纹覆盖率与当前后台计算任务状态。
+         * @description # 参数
+         *     - `state`：应用共享状态
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<FingerprintStatusResponse>>, ApiError>`：覆盖率与任务快照
+         */
+        get: operations["fingerprint_status"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3652,6 +3825,184 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_DismissDuplicateResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 忽略 / 撤销忽略操作结果。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 受影响的曲目配对数。
+                 */
+                affected_pairs: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_DuplicatesReport: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 跨格式查重报告响应。 */
+            data?: {
+                /** @description `acoustic` 跨格式声学指纹分组数。 */
+                acoustic_groups: number;
+                /** @description `acoustid` 分组数。 */
+                acoustid_groups: number;
+                /** @description 当前已持久化的忽略配对总数。 */
+                dismissed_pairs_count: number;
+                /** @description `exact_hash` 分组数。 */
+                exact_hash_groups: number;
+                /** @description 所有重复曲目分组。 */
+                groups: components["schemas"]["DuplicateGroup"][];
+                /**
+                 * Format: double
+                 * @description 本次查重使用的最低相似度阈值。
+                 */
+                min_similarity: number;
+                /** @description 涉及重复曲目总数。 */
+                total_duplicate_tracks: number;
+                /** @description 重复分组总数。 */
+                total_groups: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_FingerprintCancelResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 取消后台指纹计算任务响应。 */
+            data?: {
+                /** @description 是否成功向正在运行的任务发送了取消信号。 */
+                cancelled: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_FingerprintJobSnapshot: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 后台声学指纹计算任务进度快照。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 成功计算并入库的曲目数。
+                 */
+                computed: number;
+                /** @description 当前正在处理的曲目标题。 */
+                current_title?: string | null;
+                /**
+                 * Format: int64
+                 * @description 已耗时（毫秒）。
+                 */
+                elapsed_ms: number;
+                /**
+                 * Format: int64
+                 * @description 计算失败曲目数。
+                 */
+                failed: number;
+                /** @description 结束时间（RFC3339；运行中为 `None`）。 */
+                finished_at?: string | null;
+                /** @description 本次任务 ID。 */
+                job_id: string;
+                /** @description 最近一次失败原因（仅用于排查）。 */
+                last_error?: string | null;
+                /**
+                 * Format: int64
+                 * @description 已处理曲目数。
+                 */
+                processed: number;
+                /**
+                 * Format: int64
+                 * @description 跳过（无需计算或文件已消失）曲目数。
+                 */
+                skipped: number;
+                /** @description 开始时间（RFC3339）。 */
+                started_at: string;
+                /** @description 当前状态。 */
+                status: components["schemas"]["FingerprintJobStatus"];
+                /**
+                 * Format: int64
+                 * @description 待处理曲目总数。
+                 */
+                total: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_FingerprintStatusResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 声学指纹覆盖统计与后台任务状态响应。 */
+            data?: {
+                /** @description 曲库声学指纹覆盖率统计摘要。 */
+                coverage: components["schemas"]["FingerprintCoverageSummary"];
+                job?: components["schemas"]["FingerprintJobSnapshot"] | null;
+                /** @description 当前是否有后台指纹计算任务正在运行。 */
+                running: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_FsBrowseResponse: {
             /**
              * Format: int32
@@ -5187,6 +5538,61 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_ResolveDuplicateResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 安全归并并清理重复曲目结果。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 因共同保留多首版本而自动写入的「非重复」配对数。
+                 */
+                dismissed_kept_pairs: number;
+                /**
+                 * Format: int64
+                 * @description 保留主曲目 ID。
+                 */
+                keep_song_id: number;
+                /** @description 是否已向保留曲目合并了收藏状态。 */
+                merged_favorites: boolean;
+                /**
+                 * Format: int64
+                 * @description 合并后的保留曲目半星评分（0..=10）。
+                 */
+                merged_rating: number;
+                /**
+                 * Format: int64
+                 * @description 迁移的听歌事件流水条数。
+                 */
+                moved_play_events: number;
+                /**
+                 * Format: int64
+                 * @description 重定向迁移的静态歌单条目数。
+                 */
+                moved_playlist_items: number;
+                /** @description 隔离回收站中的目标路径列表（支持人工找回恢复）。 */
+                trash_paths: string[];
+                /**
+                 * Format: int64
+                 * @description 成功移入隔离回收站的副本数量。
+                 */
+                trashed_count: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_SaveSongAssetsResult: {
             /**
              * Format: int32
@@ -6640,11 +7046,275 @@ export interface components {
              */
             total_listened_seconds: number;
         };
+        /** @description 标记重复分组为「忽略 / 非重复」请求体。 */
+        DismissDuplicateRequest: {
+            /** @description 可选忽略原因备注（如「Live 版与录音室版」）。 */
+            reason?: string | null;
+            /** @description 需互相标记为非重复的曲目 ID 列表（至少 2 个）。 */
+            song_ids: number[];
+        };
+        /** @description 忽略 / 撤销忽略操作结果。 */
+        DismissDuplicateResponse: {
+            /**
+             * Format: int64
+             * @description 受影响的曲目配对数。
+             */
+            affected_pairs: number;
+        };
+        /** @description 一组相互匹配的重复曲目。 */
+        DuplicateGroup: {
+            /** @description 该组是否已被用户标记为「忽略 / 非重复」。 */
+            dismissed: boolean;
+            /** @description 稳定分组标识（由组内升序 `song_id` 拼接）。 */
+            group_id: string;
+            /** @description 主要命中来源类型。 */
+            match_kind: components["schemas"]["DuplicateMatchKind"];
+            /**
+             * Format: int64
+             * @description 系统推荐保留的歌曲 ID。
+             */
+            recommended_keep_song_id: number;
+            /**
+             * Format: double
+             * @description 组内最高/代表相似度（`0.0..=1.0`，`exact_hash`/`acoustid` 为 `1.0`）。
+             */
+            similarity: number;
+            /** @description 组内所有重复曲目（按推荐保留与综合评分降序排列）。 */
+            tracks: components["schemas"]["DuplicateTrackItem"][];
+        };
+        /**
+         * @description 重复曲目命中来源类型。
+         * @enum {string}
+         */
+        DuplicateMatchKind: "exact_hash" | "acoustid" | "acoustic";
+        /** @description 重复曲目分组中的单首曲目明细（附带音质规格与推荐保留信息）。 */
+        DuplicateTrackItem: {
+            /** @description 提取到的 AcoustID（若有）。 */
+            acoustid_id?: string | null;
+            /** @description 专辑名。 */
+            album?: string | null;
+            /** @description 艺人名。 */
+            artist?: string | null;
+            /**
+             * Format: int64
+             * @description 位深（bit）。
+             */
+            bit_depth?: number | null;
+            /**
+             * Format: int64
+             * @description 码率（kbps）。
+             */
+            bitrate?: number | null;
+            /**
+             * Format: int64
+             * @description 声道数。
+             */
+            channels?: number | null;
+            /**
+             * Format: double
+             * @description 时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /**
+             * Format: int64
+             * @description 文件体积（字节）。
+             */
+            file_size: number;
+            /** @description 声学指纹来源（`tag` / `computed` / `None`）。 */
+            fingerprint_source?: string | null;
+            /** @description 音频格式（如 `flac`、`mp3`、`m4a`）。 */
+            format?: string | null;
+            /** @description 是否带有内嵌封面。 */
+            has_embedded_artwork: boolean;
+            /** @description 是否带有歌词。 */
+            has_lyrics: boolean;
+            /** @description 是否已收藏。 */
+            is_favorite: boolean;
+            /** @description 推荐保留理由摘要（如 `FLAC 无损 · 940 kbps · 44.1kHz/16bit`）。 */
+            keep_reason: string;
+            /** @description 磁盘绝对路径。 */
+            path: string;
+            /**
+             * Format: int64
+             * @description 有效播放次数。
+             */
+            play_count: number;
+            /**
+             * Format: int64
+             * @description 综合音质与完整度评分（越高越推荐保留）。
+             */
+            quality_score: number;
+            /**
+             * Format: int64
+             * @description 半星评分（0..=10）。
+             */
+            rating: number;
+            /** @description 该曲目所在曲库是否处于只读保护状态。 */
+            read_only: boolean;
+            /** @description 是否被系统标记为本组「推荐保留」版本。 */
+            recommended_keep: boolean;
+            /** @description 相对曲库根目录路径。 */
+            relative_path?: string | null;
+            /**
+             * Format: int64
+             * @description 所属曲库根目录 ID。
+             */
+            root_id?: number | null;
+            /** @description 所属曲库根目录名称。 */
+            root_name?: string | null;
+            /**
+             * Format: int64
+             * @description 采样率（Hz）。
+             */
+            sample_rate?: number | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 标题。 */
+            title: string;
+        };
+        /** @description 跨格式查重报告响应。 */
+        DuplicatesReport: {
+            /** @description `acoustic` 跨格式声学指纹分组数。 */
+            acoustic_groups: number;
+            /** @description `acoustid` 分组数。 */
+            acoustid_groups: number;
+            /** @description 当前已持久化的忽略配对总数。 */
+            dismissed_pairs_count: number;
+            /** @description `exact_hash` 分组数。 */
+            exact_hash_groups: number;
+            /** @description 所有重复曲目分组。 */
+            groups: components["schemas"]["DuplicateGroup"][];
+            /**
+             * Format: double
+             * @description 本次查重使用的最低相似度阈值。
+             */
+            min_similarity: number;
+            /** @description 涉及重复曲目总数。 */
+            total_duplicate_tracks: number;
+            /** @description 重复分组总数。 */
+            total_groups: number;
+        };
         /**
          * @description 导出歌单时的路径写入策略。
          * @enum {string}
          */
         ExportPathMode: "relative" | "absolute";
+        /** @description 取消后台指纹计算任务响应。 */
+        FingerprintCancelResponse: {
+            /** @description 是否成功向正在运行的任务发送了取消信号。 */
+            cancelled: boolean;
+        };
+        /** @description 后台指纹计算任务启动选项。 */
+        FingerprintComputeOptions: {
+            /** @description 是否强制重算已有指纹的曲目（默认 `false`，仅补算缺失与过期曲目）。 */
+            force?: boolean;
+            /** @description 最多处理的曲目数量（可选，便于分批或测试）。 */
+            limit?: number | null;
+            /**
+             * Format: int64
+             * @description 仅计算指定曲库根目录下的曲目（可选）。
+             */
+            root_id?: number | null;
+        };
+        /** @description 曲库声学指纹覆盖率统计摘要。 */
+        FingerprintCoverageSummary: {
+            /**
+             * Format: int64
+             * @description 已提取到 `ACOUSTID_ID` 标签的曲目数。
+             */
+            acoustid_tagged_songs: number;
+            /**
+             * Format: int64
+             * @description 来自纯 Rust 本地解码计算的数量。
+             */
+            computed_source_songs: number;
+            /**
+             * Format: int64
+             * @description 已拥有可用于本地查重的有效声学指纹曲目数（`fingerprint_raw IS NOT NULL`）。
+             */
+            fingerprinted_songs: number;
+            /**
+             * Format: int64
+             * @description 尚未建立声学指纹的曲目数。
+             */
+            missing_songs: number;
+            /**
+             * Format: int64
+             * @description 原文件 `file_mtime` 已变化、建议增量重算的过期指纹数。
+             */
+            stale_songs: number;
+            /**
+             * Format: int64
+             * @description 来自音频已有 `ACOUSTID_FINGERPRINT` 标签免费提取的数量。
+             */
+            tag_source_songs: number;
+            /**
+             * Format: int64
+             * @description 曲库总曲目数。
+             */
+            total_songs: number;
+        };
+        /** @description 后台声学指纹计算任务进度快照。 */
+        FingerprintJobSnapshot: {
+            /**
+             * Format: int64
+             * @description 成功计算并入库的曲目数。
+             */
+            computed: number;
+            /** @description 当前正在处理的曲目标题。 */
+            current_title?: string | null;
+            /**
+             * Format: int64
+             * @description 已耗时（毫秒）。
+             */
+            elapsed_ms: number;
+            /**
+             * Format: int64
+             * @description 计算失败曲目数。
+             */
+            failed: number;
+            /** @description 结束时间（RFC3339；运行中为 `None`）。 */
+            finished_at?: string | null;
+            /** @description 本次任务 ID。 */
+            job_id: string;
+            /** @description 最近一次失败原因（仅用于排查）。 */
+            last_error?: string | null;
+            /**
+             * Format: int64
+             * @description 已处理曲目数。
+             */
+            processed: number;
+            /**
+             * Format: int64
+             * @description 跳过（无需计算或文件已消失）曲目数。
+             */
+            skipped: number;
+            /** @description 开始时间（RFC3339）。 */
+            started_at: string;
+            /** @description 当前状态。 */
+            status: components["schemas"]["FingerprintJobStatus"];
+            /**
+             * Format: int64
+             * @description 待处理曲目总数。
+             */
+            total: number;
+        };
+        /**
+         * @description 后台指纹计算任务状态枚举。
+         * @enum {string}
+         */
+        FingerprintJobStatus: "idle" | "running" | "completed" | "cancelled" | "failed";
+        /** @description 声学指纹覆盖统计与后台任务状态响应。 */
+        FingerprintStatusResponse: {
+            /** @description 曲库声学指纹覆盖率统计摘要。 */
+            coverage: components["schemas"]["FingerprintCoverageSummary"];
+            job?: components["schemas"]["FingerprintJobSnapshot"] | null;
+            /** @description 当前是否有后台指纹计算任务正在运行。 */
+            running: boolean;
+        };
         /** @description 绑定到文件夹动态歌单的规则定义（持久化于 `playlists.source_key` JSON）。 */
         FolderPlaylistSpec: {
             /** @description 是否递归包含子目录（默认 `true`，可在单歌单上切换为仅当前层）。 */
@@ -8485,6 +9155,59 @@ export interface components {
             /** @description 浏览器或客户端 User-Agent。 */
             user_agent?: string | null;
         };
+        /** @description 安全归并并清理重复曲目请求体（仅在非只读模式下可用）。 */
+        ResolveDuplicateRequest: {
+            /** @description 当共同保留了 2 首及以上版本时，是否自动将其两两记为「忽略 / 非重复」（默认 `true`）。 */
+            dismiss_kept_pairs?: boolean;
+            /**
+             * Format: int64
+             * @description 决定保留的主曲目 ID（合并收藏、评分、歌单引用与听歌记录时的接收曲目）。
+             */
+            keep_song_id: number;
+            /** @description 可选：本组中决定共同保留的全部曲目 ID 列表（可保留多首版本，如原专辑 + 精选集）。 */
+            kept_song_ids?: number[];
+            /** @description 是否将副本的收藏、最高评分、静态歌单引用与听歌记录自动合并迁移到保留曲目（默认 `true`）。 */
+            merge_metadata?: boolean;
+            /** @description 需要移入隔离回收站的重复副本 ID 列表。 */
+            remove_song_ids: number[];
+        };
+        /** @description 安全归并并清理重复曲目结果。 */
+        ResolveDuplicateResult: {
+            /**
+             * Format: int64
+             * @description 因共同保留多首版本而自动写入的「非重复」配对数。
+             */
+            dismissed_kept_pairs: number;
+            /**
+             * Format: int64
+             * @description 保留主曲目 ID。
+             */
+            keep_song_id: number;
+            /** @description 是否已向保留曲目合并了收藏状态。 */
+            merged_favorites: boolean;
+            /**
+             * Format: int64
+             * @description 合并后的保留曲目半星评分（0..=10）。
+             */
+            merged_rating: number;
+            /**
+             * Format: int64
+             * @description 迁移的听歌事件流水条数。
+             */
+            moved_play_events: number;
+            /**
+             * Format: int64
+             * @description 重定向迁移的静态歌单条目数。
+             */
+            moved_playlist_items: number;
+            /** @description 隔离回收站中的目标路径列表（支持人工找回恢复）。 */
+            trash_paths: string[];
+            /**
+             * Format: int64
+             * @description 成功移入隔离回收站的副本数量。
+             */
+            trashed_count: number;
+        };
         /**
          * @description 运行时任务种类。
          * @enum {string}
@@ -9054,6 +9777,11 @@ export interface components {
          * @enum {string}
          */
         TuiViewKind: "playlist";
+        /** @description 撤销「忽略 / 非重复」标记请求体。 */
+        UndismissDuplicateRequest: {
+            /** @description 需撤销忽略的曲目 ID 列表（至少 2 个）。 */
+            song_ids: number[];
+        };
         /** @description 设备注册/改名请求体（路径提供 `device_id`）。 */
         UpdateDeviceRequest: {
             /** @description 客户端类型（`web` / `tauri` / `tui` / `daemon`）。 */
@@ -9586,6 +10314,150 @@ export interface operations {
             };
         };
     };
+    list_library_duplicates: {
+        parameters: {
+            query?: {
+                /** @description 声学指纹最低相似度阈值（`0.70..=0.99`，默认 `0.90`）。 */
+                min_similarity?: number | null;
+                /** @description 是否包含用户已标记「忽略 / 非重复」的分组（默认 `false`）。 */
+                include_dismissed?: boolean | null;
+                /** @description 可选按命中类型过滤：`exact_hash` / `acoustid` / `acoustic`。 */
+                match_kind?: components["schemas"]["DuplicateMatchKind"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 跨格式查重分组报告 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DuplicatesReport"];
+                };
+            };
+            /** @description 查重失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    dismiss_duplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissDuplicateRequest"];
+            };
+        };
+        responses: {
+            /** @description 标记忽略成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DismissDuplicateResponse"];
+                };
+            };
+            /** @description 请求无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    resolve_duplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveDuplicateRequest"];
+            };
+        };
+        responses: {
+            /** @description 安全归并清理完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ResolveDuplicateResult"];
+                };
+            };
+            /** @description 请求无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 曲库处于只读保护模式 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    undismiss_duplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndismissDuplicateRequest"];
+            };
+        };
+        responses: {
+            /** @description 撤销忽略成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DismissDuplicateResponse"];
+                };
+            };
+            /** @description 请求无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
     library_get_edit_policy: {
         parameters: {
             query?: never;
@@ -9626,6 +10498,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_LibraryEditPolicy"];
+                };
+            };
+        };
+    };
+    cancel_fingerprint_compute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取消请求结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FingerprintCancelResponse"];
+                };
+            };
+        };
+    };
+    start_fingerprint_compute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FingerprintComputeOptions"] | null;
+            };
+        };
+        responses: {
+            /** @description 已启动或正在运行的后台指纹计算任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FingerprintJobSnapshot"];
+                };
+            };
+            /** @description 启动失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    fingerprint_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 声学指纹覆盖率与任务状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_FingerprintStatusResponse"];
+                };
+            };
+            /** @description 查询失败 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
                 };
             };
         };

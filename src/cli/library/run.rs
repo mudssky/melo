@@ -1,13 +1,17 @@
 use crate::api::library::{
-    LibraryScanRequest, LibraryScanResponse, LibrarySongDetail, LibrarySongPage,
-    LibraryStatsResponse,
+    FingerprintCancelResponse, FingerprintStatusResponse, LibraryScanRequest, LibraryScanResponse,
+    LibrarySongDetail, LibrarySongPage, LibraryStatsResponse,
 };
 use crate::cli::args::{
-    LibraryCommand, LibraryOverlaysCommand, LibrarySidecarsCommand, SidecarAfterPackArg,
+    LibraryCommand, LibraryFingerprintCommand, LibraryOverlaysCommand, LibrarySidecarsCommand,
+    SidecarAfterPackArg,
 };
 use crate::cli::client::ApiClient;
 use crate::cli::output::emit_success;
 use crate::core::error::{MeloError, MeloResult};
+use crate::domain::library::fingerprint::{
+    DuplicatesReport, FingerprintComputeOptions, FingerprintJobSnapshot,
+};
 use crate::domain::library::sidecar::{
     PackSidecarsInput, PackSidecarsResult, SidecarAfterPackAction, SidecarPackPreview,
 };
@@ -127,6 +131,47 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
                 emit_success(&response)?;
             }
         },
+        LibraryCommand::Fingerprint { command } => match command {
+            LibraryFingerprintCommand::Status => {
+                let response: FingerprintStatusResponse =
+                    client.get_json("/api/library/fingerprints/status").await?;
+                emit_success(&response)?;
+            }
+            LibraryFingerprintCommand::Run {
+                force,
+                root_id,
+                limit,
+            } => {
+                let input = FingerprintComputeOptions {
+                    force,
+                    root_id,
+                    limit,
+                };
+                let response: FingerprintJobSnapshot = client
+                    .post_json_data(
+                        "/api/library/fingerprints/compute",
+                        serde_json::json!(input),
+                    )
+                    .await?;
+                emit_success(&response)?;
+            }
+            LibraryFingerprintCommand::Cancel => {
+                let response: FingerprintCancelResponse = client
+                    .post_json_data("/api/library/fingerprints/cancel", serde_json::json!({}))
+                    .await?;
+                emit_success(&response)?;
+            }
+        },
+        LibraryCommand::Duplicates {
+            min_similarity,
+            include_dismissed,
+        } => {
+            let path = format!(
+                "/api/library/duplicates?min_similarity={min_similarity}&include_dismissed={include_dismissed}"
+            );
+            let response: DuplicatesReport = client.get_json(&path).await?;
+            emit_success(&response)?;
+        }
     }
 
     Ok(())

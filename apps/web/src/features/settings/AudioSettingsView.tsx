@@ -8,7 +8,7 @@ import {
   LogOut,
   Speaker,
 } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import {
   createApiClient,
   fetchSystemStreamCapabilities,
@@ -19,6 +19,7 @@ import {
   setApiToken,
   unwrapApiData,
 } from '../../api/client'
+import { DuplicatesSummaryCard } from '../library/DuplicatesSummaryCard'
 import { LibraryRootsPanel } from '../library/LibraryRootsPanel'
 import { SidecarPackPanel } from '../library/SidecarPackPanel'
 import { usePlayerStore } from '../player/playerStore'
@@ -27,6 +28,12 @@ import { DesktopRemotePanel } from './DesktopRemotePanel'
 import { DesktopSettingsPanel } from './DesktopSettingsPanel'
 import { SongEditPolicyPanel } from './SongEditPolicyPanel'
 import { StorageCachePanel } from './StorageCachePanel'
+
+const LazyLibraryMaintenanceModal = lazy(() =>
+  import('../library/LibraryMaintenanceModal').then((m) => ({
+    default: m.LibraryMaintenanceModal,
+  })),
+)
 
 interface AudioSettingsViewProps {
   onNotify: (msg: string) => void
@@ -53,6 +60,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
 
   const [baseUrl, setBaseUrlInput] = useState(() => getApiBaseUrl())
   const [token, setTokenInput] = useState(() => getApiToken())
+  const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(false)
 
   const { data: streamCaps } = useQuery({
     queryKey: ['system-stream-capabilities'],
@@ -138,6 +146,20 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
         <DesktopSettingsPanel onNotify={onNotify} />
         <DesktopRemotePanel onNotify={onNotify} />
         <LibraryRootsPanel onNotify={onNotify} />
+        <DuplicatesSummaryCard
+          onNotify={onNotify}
+          onOpenWorkspace={() => setDuplicatesModalOpen(true)}
+        />
+        {duplicatesModalOpen && (
+          <Suspense fallback={null}>
+            <LazyLibraryMaintenanceModal
+              open
+              initialTab="duplicates"
+              onClose={() => setDuplicatesModalOpen(false)}
+              onNotify={onNotify}
+            />
+          </Suspense>
+        )}
         <SongEditPolicyPanel onNotify={onNotify} />
         <SidecarPackPanel onNotify={onNotify} />
         <StorageCachePanel onNotify={onNotify} />

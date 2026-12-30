@@ -508,6 +508,217 @@
         }
       }
     },
+    "/api/library/duplicates": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "执行曲库跨格式查重（综合 `audio_hash`、`ACOUSTID_ID` 与 Chromaprint 声学指纹相似度）。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `query`：阈值、忽略项显示与匹配类型过滤参数\n\n# 返回值\n- `Result<Json<ApiResponse<DuplicatesReport>>, ApiError>`：重复曲目分组报告",
+        "operationId": "list_library_duplicates",
+        "parameters": [
+          {
+            "name": "min_similarity",
+            "in": "query",
+            "description": "声学指纹最低相似度阈值（`0.70..=0.99`，默认 `0.90`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          {
+            "name": "include_dismissed",
+            "in": "query",
+            "description": "是否包含用户已标记「忽略 / 非重复」的分组（默认 `false`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "match_kind",
+            "in": "query",
+            "description": "可选按命中类型过滤：`exact_hash` / `acoustid` / `acoustic`。",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/DuplicateMatchKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "跨格式查重分组报告",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DuplicatesReport"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "查重失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/duplicates/dismiss": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "将指定重复分组标记为「忽略 / 非重复」（如 Live 版与录音室版）。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `req`：需互相忽略的曲目 ID 列表与可选备注\n\n# 返回值\n- `Result<Json<ApiResponse<DismissDuplicateResponse>>, ApiError>`：写入的配对数",
+        "operationId": "dismiss_duplicates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissDuplicateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "标记忽略成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DismissDuplicateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/duplicates/resolve": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "非只读模式下安全归并并清理重复副本（移入隔离回收站 + 可选合并收藏/评分/歌单/听歌记录）。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `req`：保留曲目与待清理副本清单\n\n# 返回值\n- `Result<Json<ApiResponse<ResolveDuplicateResult>>, ApiError>`：安全清理与合并结果",
+        "operationId": "resolve_duplicates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveDuplicateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "安全归并清理完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ResolveDuplicateResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "曲库处于只读保护模式",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/duplicates/undismiss": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "撤销指定曲目组的「忽略 / 非重复」标记。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `req`：需撤销忽略的曲目 ID 列表\n\n# 返回值\n- `Result<Json<ApiResponse<DismissDuplicateResponse>>, ApiError>`：移除的配对数",
+        "operationId": "undismiss_duplicates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndismissDuplicateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "撤销忽略成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DismissDuplicateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/library/edit-policy": {
       "get": {
         "tags": [
@@ -568,6 +779,108 @@
             "bearerAuth": []
           }
         ]
+      }
+    },
+    "/api/library/fingerprints/cancel": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "请求取消当前正在进行的后台声学指纹计算任务。",
+        "description": "# 参数\n- `state`：应用共享状态\n\n# 返回值\n- `Result<Json<ApiResponse<FingerprintCancelResponse>>, ApiError>`：取消结果",
+        "operationId": "cancel_fingerprint_compute",
+        "responses": {
+          "200": {
+            "description": "取消请求结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FingerprintCancelResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/fingerprints/compute": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "启动后台低优先级声学指纹按需计算任务（严格只读打开原文件，结果仅写 SQLite）。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `payload`：可选过滤与重算选项\n\n# 返回值\n- `Result<Json<ApiResponse<FingerprintJobSnapshot>>, ApiError>`：任务快照",
+        "operationId": "start_fingerprint_compute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FingerprintComputeOptions"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已启动或正在运行的后台指纹计算任务",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FingerprintJobSnapshot"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "启动失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/fingerprints/status": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询曲库声学指纹覆盖率与当前后台计算任务状态。",
+        "description": "# 参数\n- `state`：应用共享状态\n\n# 返回值\n- `Result<Json<ApiResponse<FingerprintStatusResponse>>, ApiError>`：覆盖率与任务快照",
+        "operationId": "fingerprint_status",
+        "responses": {
+          "200": {
+            "description": "声学指纹覆盖率与任务状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_FingerprintStatusResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "查询失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/library/folders": {
@@ -5969,6 +6282,302 @@
           }
         }
       },
+      "ApiResponse_DismissDuplicateResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "忽略 / 撤销忽略操作结果。",
+            "required": [
+              "affected_pairs"
+            ],
+            "properties": {
+              "affected_pairs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "受影响的曲目配对数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_DuplicatesReport": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "跨格式查重报告响应。",
+            "required": [
+              "total_groups",
+              "total_duplicate_tracks",
+              "exact_hash_groups",
+              "acoustid_groups",
+              "acoustic_groups",
+              "dismissed_pairs_count",
+              "min_similarity",
+              "groups"
+            ],
+            "properties": {
+              "acoustic_groups": {
+                "type": "integer",
+                "description": "`acoustic` 跨格式声学指纹分组数。",
+                "minimum": 0
+              },
+              "acoustid_groups": {
+                "type": "integer",
+                "description": "`acoustid` 分组数。",
+                "minimum": 0
+              },
+              "dismissed_pairs_count": {
+                "type": "integer",
+                "description": "当前已持久化的忽略配对总数。",
+                "minimum": 0
+              },
+              "exact_hash_groups": {
+                "type": "integer",
+                "description": "`exact_hash` 分组数。",
+                "minimum": 0
+              },
+              "groups": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DuplicateGroup"
+                },
+                "description": "所有重复曲目分组。"
+              },
+              "min_similarity": {
+                "type": "number",
+                "format": "double",
+                "description": "本次查重使用的最低相似度阈值。"
+              },
+              "total_duplicate_tracks": {
+                "type": "integer",
+                "description": "涉及重复曲目总数。",
+                "minimum": 0
+              },
+              "total_groups": {
+                "type": "integer",
+                "description": "重复分组总数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_FingerprintCancelResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "取消后台指纹计算任务响应。",
+            "required": [
+              "cancelled"
+            ],
+            "properties": {
+              "cancelled": {
+                "type": "boolean",
+                "description": "是否成功向正在运行的任务发送了取消信号。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_FingerprintJobSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "后台声学指纹计算任务进度快照。",
+            "required": [
+              "job_id",
+              "status",
+              "started_at",
+              "elapsed_ms",
+              "total",
+              "processed",
+              "computed",
+              "skipped",
+              "failed"
+            ],
+            "properties": {
+              "computed": {
+                "type": "integer",
+                "format": "int64",
+                "description": "成功计算并入库的曲目数。",
+                "minimum": 0
+              },
+              "current_title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "当前正在处理的曲目标题。"
+              },
+              "elapsed_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已耗时（毫秒）。",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "format": "int64",
+                "description": "计算失败曲目数。",
+                "minimum": 0
+              },
+              "finished_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "结束时间（RFC3339；运行中为 `None`）。"
+              },
+              "job_id": {
+                "type": "string",
+                "description": "本次任务 ID。"
+              },
+              "last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "最近一次失败原因（仅用于排查）。"
+              },
+              "processed": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已处理曲目数。",
+                "minimum": 0
+              },
+              "skipped": {
+                "type": "integer",
+                "format": "int64",
+                "description": "跳过（无需计算或文件已消失）曲目数。",
+                "minimum": 0
+              },
+              "started_at": {
+                "type": "string",
+                "description": "开始时间（RFC3339）。"
+              },
+              "status": {
+                "$ref": "#/components/schemas/FingerprintJobStatus",
+                "description": "当前状态。"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "description": "待处理曲目总数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_FingerprintStatusResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "声学指纹覆盖统计与后台任务状态响应。",
+            "required": [
+              "coverage",
+              "running"
+            ],
+            "properties": {
+              "coverage": {
+                "$ref": "#/components/schemas/FingerprintCoverageSummary",
+                "description": "曲库声学指纹覆盖率统计摘要。"
+              },
+              "job": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FingerprintJobSnapshot",
+                    "description": "当前或最近一次后台指纹计算任务快照。"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "running": {
+                "type": "boolean",
+                "description": "当前是否有后台指纹计算任务正在运行。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_FsBrowseResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -8670,6 +9279,86 @@
               "status": {
                 "$ref": "#/components/schemas/PrewarmStatus",
                 "description": "预热调度状态。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ResolveDuplicateResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "安全归并并清理重复曲目结果。",
+            "required": [
+              "keep_song_id",
+              "trashed_count",
+              "trash_paths",
+              "merged_favorites",
+              "merged_rating",
+              "moved_playlist_items",
+              "moved_play_events",
+              "dismissed_kept_pairs"
+            ],
+            "properties": {
+              "dismissed_kept_pairs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "因共同保留多首版本而自动写入的「非重复」配对数。",
+                "minimum": 0
+              },
+              "keep_song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "保留主曲目 ID。"
+              },
+              "merged_favorites": {
+                "type": "boolean",
+                "description": "是否已向保留曲目合并了收藏状态。"
+              },
+              "merged_rating": {
+                "type": "integer",
+                "format": "int64",
+                "description": "合并后的保留曲目半星评分（0..=10）。"
+              },
+              "moved_play_events": {
+                "type": "integer",
+                "format": "int64",
+                "description": "迁移的听歌事件流水条数。",
+                "minimum": 0
+              },
+              "moved_playlist_items": {
+                "type": "integer",
+                "format": "int64",
+                "description": "重定向迁移的静态歌单条目数。",
+                "minimum": 0
+              },
+              "trash_paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "隔离回收站中的目标路径列表（支持人工找回恢复）。"
+              },
+              "trashed_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "成功移入隔离回收站的副本数量。",
+                "minimum": 0
               }
             }
           },
@@ -11566,6 +12255,330 @@
           }
         }
       },
+      "DismissDuplicateRequest": {
+        "type": "object",
+        "description": "标记重复分组为「忽略 / 非重复」请求体。",
+        "required": [
+          "song_ids"
+        ],
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选忽略原因备注（如「Live 版与录音室版」）。"
+          },
+          "song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "需互相标记为非重复的曲目 ID 列表（至少 2 个）。"
+          }
+        }
+      },
+      "DismissDuplicateResponse": {
+        "type": "object",
+        "description": "忽略 / 撤销忽略操作结果。",
+        "required": [
+          "affected_pairs"
+        ],
+        "properties": {
+          "affected_pairs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "受影响的曲目配对数。",
+            "minimum": 0
+          }
+        }
+      },
+      "DuplicateGroup": {
+        "type": "object",
+        "description": "一组相互匹配的重复曲目。",
+        "required": [
+          "group_id",
+          "match_kind",
+          "similarity",
+          "dismissed",
+          "recommended_keep_song_id",
+          "tracks"
+        ],
+        "properties": {
+          "dismissed": {
+            "type": "boolean",
+            "description": "该组是否已被用户标记为「忽略 / 非重复」。"
+          },
+          "group_id": {
+            "type": "string",
+            "description": "稳定分组标识（由组内升序 `song_id` 拼接）。"
+          },
+          "match_kind": {
+            "$ref": "#/components/schemas/DuplicateMatchKind",
+            "description": "主要命中来源类型。"
+          },
+          "recommended_keep_song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "系统推荐保留的歌曲 ID。"
+          },
+          "similarity": {
+            "type": "number",
+            "format": "double",
+            "description": "组内最高/代表相似度（`0.0..=1.0`，`exact_hash`/`acoustid` 为 `1.0`）。"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateTrackItem"
+            },
+            "description": "组内所有重复曲目（按推荐保留与综合评分降序排列）。"
+          }
+        }
+      },
+      "DuplicateMatchKind": {
+        "type": "string",
+        "description": "重复曲目命中来源类型。",
+        "enum": [
+          "exact_hash",
+          "acoustid",
+          "acoustic"
+        ]
+      },
+      "DuplicateTrackItem": {
+        "type": "object",
+        "description": "重复曲目分组中的单首曲目明细（附带音质规格与推荐保留信息）。",
+        "required": [
+          "song_id",
+          "title",
+          "path",
+          "read_only",
+          "file_size",
+          "has_embedded_artwork",
+          "has_lyrics",
+          "is_favorite",
+          "rating",
+          "play_count",
+          "quality_score",
+          "recommended_keep",
+          "keep_reason"
+        ],
+        "properties": {
+          "acoustid_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "提取到的 AcoustID（若有）。"
+          },
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑名。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺人名。"
+          },
+          "bit_depth": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "位深（bit）。"
+          },
+          "bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "码率（kbps）。"
+          },
+          "channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "声道数。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长（秒）。"
+          },
+          "file_size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "文件体积（字节）。"
+          },
+          "fingerprint_source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "声学指纹来源（`tag` / `computed` / `None`）。"
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "音频格式（如 `flac`、`mp3`、`m4a`）。"
+          },
+          "has_embedded_artwork": {
+            "type": "boolean",
+            "description": "是否带有内嵌封面。"
+          },
+          "has_lyrics": {
+            "type": "boolean",
+            "description": "是否带有歌词。"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "是否已收藏。"
+          },
+          "keep_reason": {
+            "type": "string",
+            "description": "推荐保留理由摘要（如 `FLAC 无损 · 940 kbps · 44.1kHz/16bit`）。"
+          },
+          "path": {
+            "type": "string",
+            "description": "磁盘绝对路径。"
+          },
+          "play_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "有效播放次数。"
+          },
+          "quality_score": {
+            "type": "integer",
+            "format": "int64",
+            "description": "综合音质与完整度评分（越高越推荐保留）。"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int64",
+            "description": "半星评分（0..=10）。"
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "该曲目所在曲库是否处于只读保护状态。"
+          },
+          "recommended_keep": {
+            "type": "boolean",
+            "description": "是否被系统标记为本组「推荐保留」版本。"
+          },
+          "relative_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "相对曲库根目录路径。"
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "所属曲库根目录 ID。"
+          },
+          "root_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "所属曲库根目录名称。"
+          },
+          "sample_rate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "采样率（Hz）。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          }
+        }
+      },
+      "DuplicatesReport": {
+        "type": "object",
+        "description": "跨格式查重报告响应。",
+        "required": [
+          "total_groups",
+          "total_duplicate_tracks",
+          "exact_hash_groups",
+          "acoustid_groups",
+          "acoustic_groups",
+          "dismissed_pairs_count",
+          "min_similarity",
+          "groups"
+        ],
+        "properties": {
+          "acoustic_groups": {
+            "type": "integer",
+            "description": "`acoustic` 跨格式声学指纹分组数。",
+            "minimum": 0
+          },
+          "acoustid_groups": {
+            "type": "integer",
+            "description": "`acoustid` 分组数。",
+            "minimum": 0
+          },
+          "dismissed_pairs_count": {
+            "type": "integer",
+            "description": "当前已持久化的忽略配对总数。",
+            "minimum": 0
+          },
+          "exact_hash_groups": {
+            "type": "integer",
+            "description": "`exact_hash` 分组数。",
+            "minimum": 0
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateGroup"
+            },
+            "description": "所有重复曲目分组。"
+          },
+          "min_similarity": {
+            "type": "number",
+            "format": "double",
+            "description": "本次查重使用的最低相似度阈值。"
+          },
+          "total_duplicate_tracks": {
+            "type": "integer",
+            "description": "涉及重复曲目总数。",
+            "minimum": 0
+          },
+          "total_groups": {
+            "type": "integer",
+            "description": "重复分组总数。",
+            "minimum": 0
+          }
+        }
+      },
       "ExportPathMode": {
         "type": "string",
         "description": "导出歌单时的路径写入策略。",
@@ -11573,6 +12586,228 @@
           "relative",
           "absolute"
         ]
+      },
+      "FingerprintCancelResponse": {
+        "type": "object",
+        "description": "取消后台指纹计算任务响应。",
+        "required": [
+          "cancelled"
+        ],
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "description": "是否成功向正在运行的任务发送了取消信号。"
+          }
+        }
+      },
+      "FingerprintComputeOptions": {
+        "type": "object",
+        "description": "后台指纹计算任务启动选项。",
+        "properties": {
+          "force": {
+            "type": "boolean",
+            "description": "是否强制重算已有指纹的曲目（默认 `false`，仅补算缺失与过期曲目）。"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "最多处理的曲目数量（可选，便于分批或测试）。",
+            "minimum": 0
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "仅计算指定曲库根目录下的曲目（可选）。"
+          }
+        }
+      },
+      "FingerprintCoverageSummary": {
+        "type": "object",
+        "description": "曲库声学指纹覆盖率统计摘要。",
+        "required": [
+          "total_songs",
+          "fingerprinted_songs",
+          "tag_source_songs",
+          "computed_source_songs",
+          "missing_songs",
+          "stale_songs",
+          "acoustid_tagged_songs"
+        ],
+        "properties": {
+          "acoustid_tagged_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已提取到 `ACOUSTID_ID` 标签的曲目数。",
+            "minimum": 0
+          },
+          "computed_source_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "来自纯 Rust 本地解码计算的数量。",
+            "minimum": 0
+          },
+          "fingerprinted_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已拥有可用于本地查重的有效声学指纹曲目数（`fingerprint_raw IS NOT NULL`）。",
+            "minimum": 0
+          },
+          "missing_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "尚未建立声学指纹的曲目数。",
+            "minimum": 0
+          },
+          "stale_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "原文件 `file_mtime` 已变化、建议增量重算的过期指纹数。",
+            "minimum": 0
+          },
+          "tag_source_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "来自音频已有 `ACOUSTID_FINGERPRINT` 标签免费提取的数量。",
+            "minimum": 0
+          },
+          "total_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "曲库总曲目数。",
+            "minimum": 0
+          }
+        }
+      },
+      "FingerprintJobSnapshot": {
+        "type": "object",
+        "description": "后台声学指纹计算任务进度快照。",
+        "required": [
+          "job_id",
+          "status",
+          "started_at",
+          "elapsed_ms",
+          "total",
+          "processed",
+          "computed",
+          "skipped",
+          "failed"
+        ],
+        "properties": {
+          "computed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "成功计算并入库的曲目数。",
+            "minimum": 0
+          },
+          "current_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前正在处理的曲目标题。"
+          },
+          "elapsed_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已耗时（毫秒）。",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "计算失败曲目数。",
+            "minimum": 0
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "结束时间（RFC3339；运行中为 `None`）。"
+          },
+          "job_id": {
+            "type": "string",
+            "description": "本次任务 ID。"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近一次失败原因（仅用于排查）。"
+          },
+          "processed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已处理曲目数。",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "description": "跳过（无需计算或文件已消失）曲目数。",
+            "minimum": 0
+          },
+          "started_at": {
+            "type": "string",
+            "description": "开始时间（RFC3339）。"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FingerprintJobStatus",
+            "description": "当前状态。"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "待处理曲目总数。",
+            "minimum": 0
+          }
+        }
+      },
+      "FingerprintJobStatus": {
+        "type": "string",
+        "description": "后台指纹计算任务状态枚举。",
+        "enum": [
+          "idle",
+          "running",
+          "completed",
+          "cancelled",
+          "failed"
+        ]
+      },
+      "FingerprintStatusResponse": {
+        "type": "object",
+        "description": "声学指纹覆盖统计与后台任务状态响应。",
+        "required": [
+          "coverage",
+          "running"
+        ],
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/FingerprintCoverageSummary",
+            "description": "曲库声学指纹覆盖率统计摘要。"
+          },
+          "job": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FingerprintJobSnapshot",
+                "description": "当前或最近一次后台指纹计算任务快照。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running": {
+            "type": "boolean",
+            "description": "当前是否有后台指纹计算任务正在运行。"
+          }
+        }
       },
       "FolderPlaylistSpec": {
         "type": "object",
@@ -16070,6 +17305,106 @@
           }
         }
       },
+      "ResolveDuplicateRequest": {
+        "type": "object",
+        "description": "安全归并并清理重复曲目请求体（仅在非只读模式下可用）。",
+        "required": [
+          "keep_song_id",
+          "remove_song_ids"
+        ],
+        "properties": {
+          "dismiss_kept_pairs": {
+            "type": "boolean",
+            "description": "当共同保留了 2 首及以上版本时，是否自动将其两两记为「忽略 / 非重复」（默认 `true`）。"
+          },
+          "keep_song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "决定保留的主曲目 ID（合并收藏、评分、歌单引用与听歌记录时的接收曲目）。"
+          },
+          "kept_song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "可选：本组中决定共同保留的全部曲目 ID 列表（可保留多首版本，如原专辑 + 精选集）。"
+          },
+          "merge_metadata": {
+            "type": "boolean",
+            "description": "是否将副本的收藏、最高评分、静态歌单引用与听歌记录自动合并迁移到保留曲目（默认 `true`）。"
+          },
+          "remove_song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "需要移入隔离回收站的重复副本 ID 列表。"
+          }
+        }
+      },
+      "ResolveDuplicateResult": {
+        "type": "object",
+        "description": "安全归并并清理重复曲目结果。",
+        "required": [
+          "keep_song_id",
+          "trashed_count",
+          "trash_paths",
+          "merged_favorites",
+          "merged_rating",
+          "moved_playlist_items",
+          "moved_play_events",
+          "dismissed_kept_pairs"
+        ],
+        "properties": {
+          "dismissed_kept_pairs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "因共同保留多首版本而自动写入的「非重复」配对数。",
+            "minimum": 0
+          },
+          "keep_song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "保留主曲目 ID。"
+          },
+          "merged_favorites": {
+            "type": "boolean",
+            "description": "是否已向保留曲目合并了收藏状态。"
+          },
+          "merged_rating": {
+            "type": "integer",
+            "format": "int64",
+            "description": "合并后的保留曲目半星评分（0..=10）。"
+          },
+          "moved_play_events": {
+            "type": "integer",
+            "format": "int64",
+            "description": "迁移的听歌事件流水条数。",
+            "minimum": 0
+          },
+          "moved_playlist_items": {
+            "type": "integer",
+            "format": "int64",
+            "description": "重定向迁移的静态歌单条目数。",
+            "minimum": 0
+          },
+          "trash_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "隔离回收站中的目标路径列表（支持人工找回恢复）。"
+          },
+          "trashed_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "成功移入隔离回收站的副本数量。",
+            "minimum": 0
+          }
+        }
+      },
       "RuntimeTaskKind": {
         "type": "string",
         "description": "运行时任务种类。",
@@ -17422,6 +18757,23 @@
         "enum": [
           "playlist"
         ]
+      },
+      "UndismissDuplicateRequest": {
+        "type": "object",
+        "description": "撤销「忽略 / 非重复」标记请求体。",
+        "required": [
+          "song_ids"
+        ],
+        "properties": {
+          "song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "需撤销忽略的曲目 ID 列表（至少 2 个）。"
+          }
+        }
       },
       "UpdateDeviceRequest": {
         "type": "object",

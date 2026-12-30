@@ -1,6 +1,7 @@
 pub mod assets;
 pub mod audio_hash;
 pub mod cover_cache;
+pub mod fingerprint;
 pub mod lofty_reader;
 pub mod lyrics;
 pub mod metadata;

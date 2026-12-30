@@ -385,6 +385,46 @@ pub enum LibraryCommand {
         #[command(subcommand)]
         command: LibraryOverlaysCommand,
     },
+    /// 查看声学指纹覆盖率与启动/取消后台 Chromaprint 指纹计算。
+    #[command(about = "Inspect and compute Chromaprint acoustic fingerprints")]
+    Fingerprint {
+        #[command(subcommand)]
+        command: LibraryFingerprintCommand,
+    },
+    /// 执行曲库跨格式查重（综合音频体哈希、AcoustID 与 Chromaprint 声学指纹）。
+    #[command(about = "Detect exact and cross-format duplicate tracks in the library")]
+    Duplicates {
+        /// 声学指纹最低相似度阈值（0.70..=0.99，默认 0.90）。
+        #[arg(long, default_value_t = 0.90)]
+        min_similarity: f64,
+        /// 是否包含用户已标记忽略的分组。
+        #[arg(long, default_value_t = false)]
+        include_dismissed: bool,
+    },
+}
+
+/// `melo library fingerprint` 子命令定义。
+#[derive(Debug, Subcommand)]
+pub enum LibraryFingerprintCommand {
+    /// 查看声学指纹覆盖率统计与当前后台计算进度。
+    #[command(about = "Show acoustic fingerprint coverage and background job status")]
+    Status,
+    /// 启动后台按需 Chromaprint 声学指纹计算任务（只读打开原文件，结果仅写 SQLite）。
+    #[command(about = "Start background Chromaprint fingerprint computation")]
+    Run {
+        /// 强制重算已有指纹曲目（默认仅补算缺失和过期文件）。
+        #[arg(long, default_value_t = false)]
+        force: bool,
+        /// 仅计算指定曲库根目录 ID 下的曲目。
+        #[arg(long)]
+        root_id: Option<i64>,
+        /// 最多处理的曲目数量。
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// 取消当前正在运行的后台声学指纹计算任务。
+    #[command(about = "Cancel an active background fingerprint job")]
+    Cancel,
 }
 
 /// Melo 第一层命令定义。

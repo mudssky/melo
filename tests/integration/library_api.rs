@@ -646,3 +646,536 @@ async fn library_artists_aggregation_detail_and_song_album_field() {
         .unwrap();
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }
+
+fn write_test_wav_for_fingerprint(
+    path: &std::path::Path,
+    sample_rate: u32,
+    duration_secs: f64,
+    leading_silence_secs: f64,
+) {
+    let channels: u16 = 2;
+    let silence_frames = (sample_rate as f64 * leading_silence_secs) as usize;
+    let music_frames = (sample_rate as f64 * duration_secs) as usize;
+    let total_frames = silence_frames + music_frames;
+    let data_bytes = (total_frames * usize::from(channels) * 2) as u32;
+
+    let mut buf = Vec::with_capacity(44 + data_bytes as usize);
+    buf.extend_from_slice(b"RIFF");
+    buf.extend_from_slice(&(36u32 + data_bytes).to_le_bytes());
+    buf.extend_from_slice(b"WAVE");
+    buf.extend_from_slice(b"fmt ");
+    buf.extend_from_slice(&16u32.to_le_bytes());
+    buf.extend_from_slice(&1u16.to_le_bytes());
+    buf.extend_from_slice(&channels.to_le_bytes());
+    buf.extend_from_slice(&sample_rate.to_le_bytes());
+    buf.extend_from_slice(&(sample_rate * u32::from(channels) * 2).to_le_bytes());
+    buf.extend_from_slice(&(channels * 2).to_le_bytes());
+    buf.extend_from_slice(&16u16.to_le_bytes());
+    buf.extend_from_slice(b"data");
+    buf.extend_from_slice(&data_bytes.to_le_bytes());
+
+    for _ in 0..(silence_frames * usize::from(channels)) {
+        buf.extend_from_slice(&0i16.to_le_bytes());
+    }
+    let chords = [
+        [261.63, 329.63, 392.0],
+        [293.66, 349.23, 440.0],
+        [329.63, 392.0, 493.88],
+        [220.0, 261.63, 329.63],
+    ];
+    for frame in 0..music_frames {
+        let t = frame as f64 / f64::from(sample_rate);
+        let c = chords[((t / 1.5) as usize) % chords.len()];
+        let env = 0.7 + 0.3 * (std::f64::consts::TAU * 2.0 * t).sin();
+        let raw = ((std::f64::consts::TAU * c[0] * t).sin() * 0.45
+            + (std::f64::consts::TAU * c[1] * t).sin() * 0.35
+            + (std::f64::consts::TAU * c[2] * t).sin() * 0.20)
+            * env;
+        let s = (raw.clamp(-1.0, 1.0) * 28000.0) as i16;
+        buf.extend_from_slice(&s.to_le_bytes());
+        buf.extend_from_slice(&s.to_le_bytes());
+    }
+    std::fs::write(path, buf).unwrap();
+}
+
+#[tokio::test]
+async fn acoustic_fingerprint_compute_duplicates_dismiss_and_safe_resolve() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let music_dir = harness.root.path().join("fp_music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+
+    let wav_hi = music_dir.join("song_hires.wav");
+    let wav_lo = music_dir.join("song_copy_48k.wav");
+    write_test_wav_for_fingerprint(&wav_hi, 44_100, 12.0, 0.0);
+    write_test_wav_for_fingerprint(&wav_lo, 48_000, 12.0, 0.3);
+
+    // 写入两首内容字节不同但同旋律的测试音频
+    let repo = melo::domain::library::repository::LibraryRepository::new(harness.settings.clone());
+    let mut meta_hi = melo::domain::library::metadata::SongMetadata {
+        title: "Morning Chord".to_string(),
+        artist: Some("Melo Lab".to_string()),
+        album: Some("Waveforms".to_string()),
+        album_artist: None,
+        year: Some(2026),
+        track_no: Some(1),
+        disc_no: Some(1),
+        duration_seconds: Some(12.0),
+        genre: None,
+        lyrics: Some("la la".to_string()),
+        lyrics_source_kind: melo::domain::library::metadata::LyricsSourceKind::Embedded,
+        lyrics_format: Some("plain".to_string()),
+        embedded_artwork: None,
+        format: Some("flac".to_string()),
+        bitrate: Some(980),
+        sample_rate: Some(44_100),
+        bit_depth: Some(24),
+        channels: Some(2),
+        acoustid_id: None,
+        acoustid_fingerprint: None,
+    };
+    let keep_id = repo
+        .upsert_song(&wav_hi, &meta_hi, None, None)
+        .await
+        .unwrap();
+
+    meta_hi.title = "Morning Chord (MP3 Rip)".to_string();
+    meta_hi.format = Some("mp3".to_string());
+    meta_hi.bitrate = Some(192);
+    meta_hi.bit_depth = None;
+    meta_hi.lyrics = None;
+    meta_hi.lyrics_source_kind = melo::domain::library::metadata::LyricsSourceKind::None;
+    let dup_id = repo
+        .upsert_song(&wav_lo, &meta_hi, None, None)
+        .await
+        .unwrap();
+
+    // 1. 初始状态（显式开启只读保护）：2 首歌曲均缺声学指纹
+    let mut ro_settings = harness.settings.clone();
+    ro_settings.library.read_only = true;
+    let app_ro = melo::daemon::app::test_router_with_settings(ro_settings).await;
+    let status_resp = app_ro
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/fingerprints/status")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(status_resp.status(), StatusCode::OK);
+    let status_data = data_from_body(&to_bytes(status_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(status_data["coverage"]["total_songs"], 2);
+    assert_eq!(status_data["coverage"]["missing_songs"], 2);
+
+    // 2. 启动后台计算并轮询等待完成
+    let compute_resp = app_ro
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/fingerprints/compute")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"force":false}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(compute_resp.status(), StatusCode::OK);
+
+    let mut finished = false;
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let poll = app_ro
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/library/fingerprints/status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let d = data_from_body(&to_bytes(poll.into_body(), usize::MAX).await.unwrap());
+        if !d["running"].as_bool().unwrap_or(true)
+            && d["coverage"]["fingerprinted_songs"].as_u64() == Some(2)
+        {
+            finished = true;
+            break;
+        }
+    }
+    assert!(finished, "后台指纹计算应在 4 秒内完成全部 2 首测试曲目");
+
+    // 3. 跨格式查重应命中 1 组 acoustic 重复，且推荐保留高规格无损曲目
+    let dup_resp = app_ro
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/duplicates?min_similarity=0.80")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dup_resp.status(), StatusCode::OK);
+    let dup_data = data_from_body(&to_bytes(dup_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(dup_data["total_groups"], 1);
+    assert_eq!(dup_data["acoustic_groups"], 1);
+    assert_eq!(dup_data["groups"][0]["match_kind"], "acoustic");
+    assert_eq!(dup_data["groups"][0]["recommended_keep_song_id"], keep_id);
+
+    // 4. 标记忽略 -> 默认查重隐藏 -> include_dismissed=true 可查回 -> 撤销忽略恢复
+    let dismiss_resp = app_ro
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/duplicates/dismiss")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "song_ids": [keep_id, dup_id], "reason": "Live" })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dismiss_resp.status(), StatusCode::OK);
+
+    let after_dismiss = app_ro
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/duplicates?min_similarity=0.80")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let hidden_data = data_from_body(
+        &to_bytes(after_dismiss.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(hidden_data["total_groups"], 0);
+
+    let undismiss_resp = app_ro
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/duplicates/undismiss")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "song_ids": [keep_id, dup_id] }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(undismiss_resp.status(), StatusCode::OK);
+
+    // 5. 默认只读模式下拒绝移出文件，且原文件保持完好
+    let blocked = app_ro
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/duplicates/resolve")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "keep_song_id": keep_id,
+                        "remove_song_ids": [dup_id],
+                        "merge_metadata": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), StatusCode::FORBIDDEN);
+    assert!(wav_lo.exists(), "只读模式下绝不能移动或删除原音频文件");
+
+    // 6. 非只读模式下：为副本补充收藏、评分、歌单条目与听歌流水，执行安全归并移入隔离回收站
+    let pool = melo::core::db::connection::connect(&harness.settings)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE songs SET is_favorite = 1, rating = 9 WHERE id = ?")
+        .bind(dup_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let playlist_repo =
+        melo::domain::playlist::repository::PlaylistRepository::new(harness.settings.clone());
+    playlist_repo
+        .create_static("DupMergeList", None)
+        .await
+        .unwrap();
+    playlist_repo
+        .add_songs("DupMergeList", &[dup_id])
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO play_events (song_id, song_title, started_at, ended_at, listened_seconds, effective_play)
+         VALUES (?, 'Morning Chord (MP3 Rip)', '2026-12-30T10:00:00Z', '2026-12-30T10:00:12Z', 12.0, 1)",
+    )
+    .bind(dup_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let mut rw_settings = harness.settings.clone();
+    rw_settings.library.read_only = false;
+    let app_rw = melo::daemon::app::test_router_with_settings(rw_settings.clone()).await;
+
+    let resolved = app_rw
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/duplicates/resolve")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "keep_song_id": keep_id,
+                        "remove_song_ids": [dup_id],
+                        "merge_metadata": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resolved.status(), StatusCode::OK);
+    let res_data = data_from_body(&to_bytes(resolved.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(res_data["trashed_count"], 1);
+    assert_eq!(res_data["merged_favorites"], true);
+    assert_eq!(res_data["merged_rating"], 9);
+    assert_eq!(res_data["moved_playlist_items"], 1);
+    assert_eq!(res_data["moved_play_events"], 1);
+
+    // 验证副本已安全移入隔离回收站且原路径已移出
+    assert!(!wav_lo.exists());
+    let trash_path = std::path::PathBuf::from(res_data["trash_paths"][0].as_str().unwrap());
+    assert!(trash_path.exists(), "副本文件应安全存放在隔离回收站");
+
+    // 验证保留曲目已继承收藏、评分、歌单条目与听歌流水
+    let verify_pool = melo::core::db::connection::connect(&rw_settings)
+        .await
+        .unwrap();
+    let (fav, rating): (i64, i64) =
+        sqlx::query_as("SELECT is_favorite, rating FROM songs WHERE id = ?")
+            .bind(keep_id)
+            .fetch_one(&verify_pool)
+            .await
+            .unwrap();
+    assert_eq!(fav, 1);
+    assert_eq!(rating, 9);
+
+    let moved_entries: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM playlist_entries WHERE song_id = ?")
+            .bind(keep_id)
+            .fetch_one(&verify_pool)
+            .await
+            .unwrap();
+    assert_eq!(moved_entries, 1);
+
+    let moved_events: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM play_events WHERE song_id = ?")
+            .bind(keep_id)
+            .fetch_one(&verify_pool)
+            .await
+            .unwrap();
+    assert_eq!(moved_events, 1);
+    verify_pool.close().await;
+}
+
+#[tokio::test]
+async fn fingerprint_compute_prefers_embedded_acoustid_tag_without_decoding() {
+    use lofty::config::WriteOptions;
+    use lofty::prelude::*;
+    use lofty::probe::Probe;
+    use lofty::tag::Tag;
+
+    let harness = melo::test_support::TestHarness::new().await;
+    let music_dir = harness.root.path().join("tagged_fp_music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+
+    // 复制短音频样本（< 2 秒，直接解码会被 Chromaprint 跳过），写入标准 ACOUSTID_* 标签
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("full_test.mp3");
+    let tagged_mp3 = music_dir.join("with_acoustid_tag.mp3");
+    std::fs::copy(&fixture, &tagged_mp3).unwrap();
+
+    let raw_fp: Vec<u32> = (0u32..40)
+        .map(|i| i.wrapping_mul(2_654_435_761) ^ 0x5A5A_1234)
+        .collect();
+    let encoded_fp = melo::domain::library::fingerprint::compress_chromaprint_base64(&raw_fp);
+
+    {
+        let mut tagged = Probe::open(&tagged_mp3).unwrap().read().unwrap();
+        let tag_type = tagged.primary_tag_type();
+        let tag = match tagged.primary_tag_mut() {
+            Some(t) => t,
+            None => {
+                tagged.insert_tag(Tag::new(tag_type));
+                tagged.primary_tag_mut().unwrap()
+            }
+        };
+        tag.insert_text(ItemKey::AcoustId, "aid-embedded-001".to_string());
+        tag.insert_text(ItemKey::AcoustIdFingerprint, encoded_fp.clone());
+        tagged
+            .save_to_path(&tagged_mp3, WriteOptions::default())
+            .unwrap();
+    }
+
+    // 模拟升级前已入库的存量曲目（尚未写入 song_fingerprints）
+    let repo = melo::domain::library::repository::LibraryRepository::new(harness.settings.clone());
+    let meta = melo::domain::library::metadata::SongMetadata {
+        title: "Pre-Tagged Song".to_string(),
+        artist: Some("Tag Artist".to_string()),
+        album: Some("Tag Album".to_string()),
+        album_artist: None,
+        year: Some(2026),
+        track_no: Some(1),
+        disc_no: Some(1),
+        duration_seconds: Some(1.5),
+        genre: None,
+        lyrics: None,
+        lyrics_source_kind: melo::domain::library::metadata::LyricsSourceKind::None,
+        lyrics_format: None,
+        embedded_artwork: None,
+        format: Some("mp3".to_string()),
+        bitrate: Some(128),
+        sample_rate: Some(44_100),
+        bit_depth: None,
+        channels: Some(2),
+        acoustid_id: None,
+        acoustid_fingerprint: None,
+    };
+    repo.upsert_song(&tagged_mp3, &meta, None, None)
+        .await
+        .unwrap();
+
+    // 触发补算（force=false）：应极速命中内嵌标签并计入 tag_source_songs，而非解码跳过
+    let snap = melo::domain::library::fingerprint::run_fingerprint_compute_sync(
+        &harness.settings,
+        &melo::domain::library::fingerprint::FingerprintComputeOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(snap.computed, 1);
+    assert_eq!(snap.skipped, 0);
+
+    let coverage = melo::domain::library::fingerprint::get_fingerprint_coverage(&harness.settings)
+        .await
+        .unwrap();
+    assert_eq!(coverage.fingerprinted_songs, 1);
+    assert_eq!(coverage.tag_source_songs, 1);
+    assert_eq!(coverage.computed_source_songs, 0);
+    assert_eq!(coverage.acoustid_tagged_songs, 1);
+}
+
+#[tokio::test]
+async fn duplicate_resolve_supports_multi_keep_and_auto_dismisses_kept_pairs() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let music_dir = harness.root.path().join("multi_keep_music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+
+    // 3 首完全相同的音频（模拟：原专辑 + 精选集 + 杂项多余副本）
+    let p_album_a = music_dir.join("album_a.wav");
+    let p_best_of = music_dir.join("best_of.wav");
+    let p_extra = music_dir.join("extra_copy.wav");
+    write_test_wav_for_fingerprint(&p_album_a, 44_100, 6.0, 0.0);
+    std::fs::copy(&p_album_a, &p_best_of).unwrap();
+    std::fs::copy(&p_album_a, &p_extra).unwrap();
+
+    let repo = melo::domain::library::repository::LibraryRepository::new(harness.settings.clone());
+    let mut meta = melo::domain::library::metadata::SongMetadata {
+        title: "Same Song".to_string(),
+        artist: Some("Artist A".to_string()),
+        album: Some("Original Album".to_string()),
+        album_artist: None,
+        year: Some(2024),
+        track_no: Some(1),
+        disc_no: Some(1),
+        duration_seconds: Some(6.0),
+        genre: None,
+        lyrics: None,
+        lyrics_source_kind: melo::domain::library::metadata::LyricsSourceKind::None,
+        lyrics_format: None,
+        embedded_artwork: None,
+        format: Some("flac".to_string()),
+        bitrate: Some(900),
+        sample_rate: Some(44_100),
+        bit_depth: Some(16),
+        channels: Some(2),
+        acoustid_id: None,
+        acoustid_fingerprint: None,
+    };
+    let id_album_a = repo
+        .upsert_song(&p_album_a, &meta, None, None)
+        .await
+        .unwrap();
+    meta.album = Some("Best Of".to_string());
+    let id_best_of = repo
+        .upsert_song(&p_best_of, &meta, None, None)
+        .await
+        .unwrap();
+    meta.album = None;
+    let id_extra = repo.upsert_song(&p_extra, &meta, None, None).await.unwrap();
+
+    let mut rw_settings = harness.settings.clone();
+    rw_settings.library.read_only = false;
+    let app = melo::daemon::app::test_router_with_settings(rw_settings).await;
+
+    // 保留原专辑与精选集 2 首，只移出 extra 1 首，并自动将共同保留的 2 首记为非重复
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/duplicates/resolve")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "keep_song_id": id_album_a,
+                        "kept_song_ids": [id_album_a, id_best_of],
+                        "remove_song_ids": [id_extra],
+                        "merge_metadata": true,
+                        "dismiss_kept_pairs": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let data = data_from_body(&to_bytes(resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(data["trashed_count"], 1);
+    assert_eq!(data["dismissed_kept_pairs"], 1);
+    assert!(p_album_a.exists());
+    assert!(p_best_of.exists());
+    assert!(!p_extra.exists());
+
+    // 再次查重时，共同保留的 2 首不再重复弹出
+    let dup_after = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/duplicates")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dup_after.status(), StatusCode::OK);
+    let report = data_from_body(&to_bytes(dup_after.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(report["total_groups"], 0);
+    assert_eq!(report["dismissed_pairs_count"], 1);
+}

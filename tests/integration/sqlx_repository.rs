@@ -42,6 +42,8 @@ async fn library_repository_updates_existing_song_and_playlist_entries() {
         sample_rate: Some(48_000),
         bit_depth: Some(24),
         channels: Some(2),
+        acoustid_id: None,
+        acoustid_fingerprint: None,
     };
     let first_song_id = library_repository
         .upsert_song(

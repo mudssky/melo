@@ -666,6 +666,16 @@ impl LibraryRepository {
             .bind(&now)
             .fetch_one(&mut *tx).await.map_err(db_error)?;
         Self::replace_artwork_ref(&mut tx, song_id, cover_path, stored).await?;
+        crate::domain::library::fingerprint::upsert_tag_fingerprint_in_tx(
+            &mut tx,
+            song_id,
+            effective_metadata.acoustid_id.as_deref(),
+            effective_metadata.acoustid_fingerprint.as_deref(),
+            fingerprint.size,
+            fingerprint.mtime,
+            &now,
+        )
+        .await?;
         tx.commit().await.map_err(db_error)?;
         Ok(song_id)
     }

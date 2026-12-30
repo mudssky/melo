@@ -155,6 +155,8 @@ impl crate::domain::library::metadata::MetadataReader for FixtureMetadataReader 
             sample_rate: None,
             bit_depth: None,
             channels: None,
+            acoustid_id: None,
+            acoustid_fingerprint: None,
         })
     }
 }
@@ -177,6 +179,8 @@ pub struct AppState {
     pub library: LibraryService,
     /// 后台增量曲库扫描调度器。
     pub scan_manager: crate::domain::library::scanner::LibraryScanManager,
+    /// 后台按需声学指纹计算调度器。
+    pub fingerprint_manager: crate::domain::library::fingerprint::FingerprintManager,
     /// 流媒体按需转码与 LRU 磁盘缓存调度器。
     pub transcoder: crate::domain::library::transcode::StreamTranscoder,
     /// 歌单服务。
@@ -334,6 +338,7 @@ impl AppState {
             settings,
             library: library.clone(),
             scan_manager: library.scanner().clone(),
+            fingerprint_manager: crate::domain::library::fingerprint::FingerprintManager::new(),
             transcoder,
             playlists,
             stats,
@@ -518,6 +523,9 @@ impl AppState {
         self.request_shutdown();
         self.open.shutdown().await;
         self.scan_manager
+            .cancel_and_wait(std::time::Duration::from_secs(5))
+            .await;
+        self.fingerprint_manager
             .cancel_and_wait(std::time::Duration::from_secs(5))
             .await;
         self.player.shutdown().await;

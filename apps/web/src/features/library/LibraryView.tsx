@@ -1,9 +1,11 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import {
   Disc3,
+  Fingerprint,
   FolderPlus,
   Heart,
   ListMusic,
+  RefreshCw,
   Search,
   UserRound,
 } from 'lucide-react'
@@ -20,7 +22,7 @@ import { createApiClient, unwrapApiData } from '../../api/client'
 import type { components } from '../../api/schema.d.ts'
 import { usePlayerStore } from '../player/playerStore'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
-import { LibraryRootsPanel } from './LibraryRootsPanel'
+import type { LibraryMaintenanceTab } from './LibraryMaintenanceModal'
 import type { TagEditTarget } from './TagEditorDrawer'
 import {
   TrackGroupBar,
@@ -42,6 +44,11 @@ const LazyAlbumsView = lazy(() =>
 )
 const LazyArtistsView = lazy(() =>
   import('./ArtistsView').then((m) => ({ default: m.ArtistsView })),
+)
+const LazyLibraryMaintenanceModal = lazy(() =>
+  import('./LibraryMaintenanceModal').then((m) => ({
+    default: m.LibraryMaintenanceModal,
+  })),
 )
 
 type LibraryBrowseDimension = 'songs' | 'artists' | 'albums'
@@ -86,8 +93,34 @@ export function LibraryView({
   const [lyricsOnly, setLyricsOnly] = useState(false)
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [minRating, setMinRating] = useState(0)
-  const [scanOpen, setScanOpen] = useState(false)
+  const [maintenanceTab, setMaintenanceTab] =
+    useState<LibraryMaintenanceTab | null>(null)
   const [dimension, setDimension] = useState<LibraryBrowseDimension>('songs')
+
+  // 轻量订阅后台扫描与指纹计算状态：仅运行中按秒刷新，关闭弹窗后在顶栏按钮展示实时进度微徽章
+  const { data: scanStatus } = useQuery({
+    queryKey: ['library-scan-status'],
+    enabled: preset === 'all',
+    staleTime: 15_000,
+    queryFn: async () => {
+      const api = createApiClient()
+      const resp = await api.GET('/api/library/scan/status')
+      return unwrapApiData(resp)
+    },
+    refetchInterval: (query) => (query.state.data?.running ? 1500 : false),
+  })
+
+  const { data: fpStatus } = useQuery({
+    queryKey: ['library-fingerprint-status'],
+    enabled: preset === 'all',
+    staleTime: 30_000,
+    queryFn: async () => {
+      const api = createApiClient()
+      const resp = await api.GET('/api/library/fingerprints/status')
+      return unwrapApiData(resp)
+    },
+    refetchInterval: (query) => (query.state.data?.running ? 1500 : false),
+  })
   const [selectedAlbumId, setSelectedAlbumId] = useState<number | null>(null)
   const [groupMode, setGroupMode] = useState<TrackGroupMode>(() =>
     preset === 'favorites' ? loadTrackGroupMode('favorites') : 'flat',
@@ -515,18 +548,65 @@ export function LibraryView({
           )}
 
           {preset === 'all' && (
-            <button
-              type="button"
-              onClick={() => setScanOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition hover:bg-[var(--bg-hover)]"
-              style={{
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <FolderPlus className="h-3.5 w-3.5" />
-              <span>曲库目录与扫描</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setMaintenanceTab('roots')}
+                className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition hover:bg-[var(--bg-hover)]"
+                style={{
+                  background: scanStatus?.running
+                    ? 'var(--accent-soft)'
+                    : 'transparent',
+                  borderColor: scanStatus?.running
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)',
+                  color: scanStatus?.running
+                    ? 'var(--accent-primary)'
+                    : 'var(--text-secondary)',
+                }}
+              >
+                {scanStatus?.running ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FolderPlus className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {scanStatus?.running
+                    ? scanStatus.job && scanStatus.job.discovered_count > 0
+                      ? `扫描中 ${Math.min(100, Math.round((scanStatus.job.processed_count / scanStatus.job.discovered_count) * 100))}%`
+                      : '后台扫描中…'
+                    : '曲库目录与扫描'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMaintenanceTab('duplicates')}
+                className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition hover:bg-[var(--bg-hover)]"
+                style={{
+                  background: fpStatus?.running
+                    ? 'var(--accent-soft)'
+                    : 'transparent',
+                  borderColor: fpStatus?.running
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)',
+                  color: fpStatus?.running
+                    ? 'var(--accent-primary)'
+                    : 'var(--text-secondary)',
+                }}
+              >
+                {fpStatus?.running ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Fingerprint className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {fpStatus?.running && fpStatus.job && fpStatus.job.total > 0
+                    ? `指纹 ${Math.min(100, Math.round((fpStatus.job.processed / fpStatus.job.total) * 100))}%`
+                    : '查重'}
+                </span>
+              </button>
+            </>
           )}
         </div>
 
@@ -557,13 +637,16 @@ export function LibraryView({
         )}
       </div>
 
-      {/* Library Roots & Background Incremental Scan Panel */}
-      {scanOpen && (
-        <LibraryRootsPanel
-          compact
-          onNotify={onNotify}
-          onClose={() => setScanOpen(false)}
-        />
+      {/* 居中宽模态弹窗承载「目录与扫描」与「声学指纹与查重」，彻底避免曲目列表位移 */}
+      {maintenanceTab != null && (
+        <Suspense fallback={null}>
+          <LazyLibraryMaintenanceModal
+            open
+            initialTab={maintenanceTab}
+            onClose={() => setMaintenanceTab(null)}
+            onNotify={onNotify}
+          />
+        </Suspense>
       )}
 
       {/* 主体：全部歌曲支持 歌曲 / 艺人 / 专辑 三维切换；我喜欢的音乐支持虚拟折叠分组 */}

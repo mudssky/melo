@@ -398,7 +398,11 @@ async fn run_clap(
                 }
                 | LibraryCommand::Overlays {
                     command: crate::cli::args::LibraryOverlaysCommand::List,
-                } => match observe_read_only_daemon().await? {
+                }
+                | LibraryCommand::Fingerprint {
+                    command: crate::cli::args::LibraryFingerprintCommand::Status,
+                }
+                | LibraryCommand::Duplicates { .. } => match observe_read_only_daemon().await? {
                     ObservedDaemon::Running { client, .. } => client,
                     ObservedDaemon::Unavailable { reason, hint } => {
                         return Err(print_unavailable_and_error(&reason, &hint));
@@ -410,6 +414,11 @@ async fn run_clap(
                 }
                 | LibraryCommand::Overlays {
                     command: crate::cli::args::LibraryOverlaysCommand::Writeback { .. },
+                }
+                | LibraryCommand::Fingerprint {
+                    command:
+                        crate::cli::args::LibraryFingerprintCommand::Run { .. }
+                        | crate::cli::args::LibraryFingerprintCommand::Cancel,
                 } => daemon_client_with_autostart(logging).await?,
             };
             crate::cli::library::run_library_command(command, &client).await?;

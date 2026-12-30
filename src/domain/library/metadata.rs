@@ -81,6 +81,10 @@ pub struct SongMetadata {
     pub bit_depth: Option<u32>,
     /// 声道数。
     pub channels: Option<u32>,
+    /// 音频已有标签中的 `ACOUSTID_ID`（免费只读提取，不触发解码）。
+    pub acoustid_id: Option<String>,
+    /// 音频已有标签中的 `ACOUSTID_FINGERPRINT`（免费只读提取，不触发解码）。
+    pub acoustid_fingerprint: Option<String>,
 }
 
 /// 元数据读取器接口，便于切换为真实实现或测试替身。

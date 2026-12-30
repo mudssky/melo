@@ -26,6 +26,8 @@ fn sample_metadata(embedded_lyrics: Option<&str>) -> SongMetadata {
         sample_rate: None,
         bit_depth: None,
         channels: None,
+        acoustid_id: None,
+        acoustid_fingerprint: None,
     }
 }
 
