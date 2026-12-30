@@ -48,7 +48,7 @@ Melo 是一个面向个人曲库的 **Hi-Fi 本地音乐库、自托管音乐服
 
 ### 桌面端应用（macOS / Windows / Linux）
 
-- **GitHub Releases**：前往 [Releases](https://github.com/mudssky/melo/releases/latest) 下载对应平台安装包（macOS arm64 `.dmg`、Windows `.exe`、Linux `.AppImage` / `.deb`）。
+- **GitHub Releases**：前往 [Releases](https://github.com/mudssky/melo/releases/latest) 下载对应平台安装包（macOS arm64 `.dmg`、Windows `*-setup.exe` 安装向导与 `*-portable.zip` 免安装绿色版、Linux `.AppImage` / `.deb`）。
 - **Homebrew Cask（macOS Apple Silicon）**：
 
 ```bash

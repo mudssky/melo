@@ -276,4 +276,16 @@ describe('release version-sync & package manifest scripts', () => {
     expect(kept.APPLE_CERTIFICATE).toBe('base64-p12')
     expect(kept.APPLE_TEAM_ID).toBe('TEAM123')
   })
+
+  it('packages Windows desktop dual-track artifacts (setup.exe + portable.zip) in release workflow', () => {
+    const releaseYml = fs.readFileSync(
+      path.join(repoRoot, '.github', 'workflows', 'release.yml'),
+      'utf8',
+    )
+    expect(releaseYml).toContain('--bundles nsis')
+    expect(releaseYml).toMatch(/Melo_\$\{version\}_x64-portable\.zip/)
+    expect(releaseYml).toContain(
+      'src-tauri/target/**/release/bundle/portable/*.zip',
+    )
+  })
 })
