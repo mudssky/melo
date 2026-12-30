@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { HardDrive, Lock, Save, X } from 'lucide-react'
+import { HardDrive, Lock, Save, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
   bumpSongArtworkRevision,
@@ -11,6 +11,7 @@ import { getErrorMessage, readImageFileAsDataUrl } from '../../lib/format'
 import { TagArtworkAndLyricsSection } from './TagArtworkAndLyricsSection'
 import { TagBasicAndExtendedForm } from './TagBasicAndExtendedForm'
 import { TagCustomFieldsSection } from './TagCustomFieldsSection'
+import { type TrackScrapeFormFill, TrackScrapeModal } from './TrackScrapeModal'
 import {
   type AssetSaveTarget,
   type CustomFieldDraft,
@@ -105,6 +106,7 @@ export function TagEditorDrawer({
   const [coverDataUrl, setCoverDataUrl] = useState<string | null>(null)
   const [coverFileName, setCoverFileName] = useState<string | null>(null)
   const [coverLoadFailed, setCoverLoadFailed] = useState(false)
+  const [scrapeModalOpen, setScrapeModalOpen] = useState(false)
 
   const { data: policy } = useQuery({
     queryKey: ['library-edit-policy'],
@@ -572,196 +574,297 @@ export function TagEditorDrawer({
     setNewFieldValue('')
   }
 
+  const handleApplyScrapeFill = (fill: TrackScrapeFormFill) => {
+    if (fill.title !== undefined) setTitle(fill.title)
+    if (fill.artist !== undefined) setArtist(fill.artist)
+    if (fill.album !== undefined) setAlbum(fill.album)
+    if (fill.genre !== undefined) setGenre(fill.genre)
+    let touchedExtended = false
+    if (fill.year !== undefined) {
+      setYearText(fill.year)
+      touchedExtended = true
+    }
+    if (fill.bpm !== undefined) {
+      setBpmText(fill.bpm)
+      touchedExtended = true
+    }
+    if (fill.language !== undefined) {
+      setLanguage(fill.language)
+      touchedExtended = true
+    }
+    if (fill.grouping !== undefined) {
+      setGrouping(fill.grouping)
+      touchedExtended = true
+    }
+    if (fill.composer !== undefined) {
+      setComposer(fill.composer)
+      touchedExtended = true
+    }
+    if (fill.lyricist !== undefined) {
+      setLyricist(fill.lyricist)
+      touchedExtended = true
+    }
+    if (fill.arranger !== undefined) {
+      setArranger(fill.arranger)
+      touchedExtended = true
+    }
+    if (fill.comment !== undefined) {
+      setComment(fill.comment)
+      touchedExtended = true
+    }
+    if (touchedExtended) setShowExtendedFields(true)
+    if (fill.coverDataUrl) {
+      setCoverDataUrl(fill.coverDataUrl)
+      setCoverFileName('scraped-cover')
+      setCoverLoadFailed(false)
+    }
+    if (fill.lyricsText !== undefined) {
+      setLyrics(fill.lyricsText)
+      if (fill.lyricsFormat) setLyricsFormat(fill.lyricsFormat)
+    }
+  }
+
   return (
-    <DrawerShell
-      open={target != null}
-      onClose={onClose}
-      ariaLabel="编辑歌曲信息"
-      widthClassName="w-[468px] max-w-[94vw]"
-    >
-      <div
-        className="flex items-center justify-between border-b px-4 py-3"
-        style={{ borderColor: 'var(--border-subtle)' }}
+    <>
+      <DrawerShell
+        open={target != null}
+        onClose={onClose}
+        ariaLabel="编辑歌曲信息"
+        widthClassName="w-[468px] max-w-[94vw]"
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 font-semibold">
-            <span>编辑歌曲信息</span>
-            {readOnly && (
-              <span
-                className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium"
+        <div
+          className="flex items-center justify-between border-b px-4 py-3"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 font-semibold">
+              <span>编辑歌曲信息</span>
+              {readOnly && (
+                <span
+                  className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                  style={{
+                    background: 'rgba(245, 158, 11, 0.14)',
+                    color: '#d97706',
+                  }}
+                >
+                  <Lock className="h-2.5 w-2.5" />
+                  只读曲库
+                </span>
+              )}
+            </div>
+            <div
+              className="text-[11px]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {readOnly
+                ? '只读曲库保护中 · 改动自动安全落盘本地覆盖层，原文件零触碰'
+                : '默认高性能不碰原文件 · 支持独立保存策略与按需单次覆盖'}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {songId != null && (
+              <button
+                type="button"
+                onClick={() => setScrapeModalOpen(true)}
+                className="inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition hover:opacity-90"
                 style={{
-                  background: 'rgba(245, 158, 11, 0.14)',
-                  color: '#d97706',
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent-primary)',
                 }}
               >
-                <Lock className="h-2.5 w-2.5" />
-                只读曲库
-              </span>
+                <Sparkles className="h-3 w-3" />
+                在线刮削
+              </button>
             )}
-          </div>
-          <div
-            className="text-[11px]"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            {readOnly
-              ? '只读曲库保护中 · 改动自动安全落盘本地覆盖层，原文件零触碰'
-              : '默认高性能不碰原文件 · 支持独立保存策略与按需单次覆盖'}
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded p-1 hover:bg-[var(--bg-hover)]"
-          aria-label="关闭歌曲信息编辑抽屉"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          saveMutation.mutate()
-        }}
-        className="flex flex-1 flex-col gap-4 overflow-y-auto p-4"
-      >
-        <TagBasicAndExtendedForm
-          hasMetadataOverlay={detail?.has_metadata_overlay}
-          title={title}
-          onTitleChange={setTitle}
-          artist={artist}
-          onArtistChange={setArtist}
-          album={album}
-          onAlbumChange={setAlbum}
-          genre={genre}
-          onGenreChange={setGenre}
-          showExtendedFields={showExtendedFields}
-          onToggleExtendedFields={() => setShowExtendedFields((v) => !v)}
-          yearText={yearText}
-          onYearTextChange={setYearText}
-          bpmText={bpmText}
-          onBpmTextChange={setBpmText}
-          language={language}
-          onLanguageChange={setLanguage}
-          grouping={grouping}
-          onGroupingChange={setGrouping}
-          composer={composer}
-          onComposerChange={setComposer}
-          lyricist={lyricist}
-          onLyricistChange={setLyricist}
-          arranger={arranger}
-          onArrangerChange={setArranger}
-          comment={comment}
-          onCommentChange={setComment}
-          metadataStrategy={metadataStrategy}
-          onSelectMetadataStrategy={(strategy) => {
-            setUserOverrodePolicy(true)
-            setMetadataStrategy(strategy)
-          }}
-          metadataDestHint={metadataDestHint}
-        >
-          <TagCustomFieldsSection
-            songTags={songTags}
-            tagDraft={tagDraft}
-            onTagDraftChange={setTagDraft}
-            tagDict={tagDict}
-            onAddSongTag={addSongTag}
-            onRemoveSongTag={removeSongTag}
-            customFields={customFields}
-            onUpdateCustomField={updateCustomField}
-            onRemoveCustomField={removeCustomField}
-            newFieldKey={newFieldKey}
-            onNewFieldKeyChange={setNewFieldKey}
-            newFieldValue={newFieldValue}
-            onNewFieldValueChange={setNewFieldValue}
-            onAddCustomField={addCustomField}
-          />
-        </TagBasicAndExtendedForm>
-
-        <TagArtworkAndLyricsSection
-          songId={songId}
-          title={title}
-          coverSourceKind={coverSourceKind}
-          lyricsSourceKind={lyricsSourceKind}
-          lyricsMetaFormat={lyricsMeta?.lyrics_format}
-          coverDest={coverDest}
-          lyricsDest={lyricsDest}
-          coverDataUrl={coverDataUrl}
-          coverFileName={coverFileName}
-          coverLoadFailed={coverLoadFailed}
-          onCoverLoadFailed={() => setCoverLoadFailed(true)}
-          onCoverPick={handleCoverPick}
-          onClearCover={() => {
-            setCoverDataUrl(null)
-            setCoverFileName(null)
-          }}
-          coverTarget={coverTarget}
-          onSelectCoverTarget={(nextTarget) => {
-            setUserOverrodePolicy(true)
-            setCoverTarget(nextTarget)
-          }}
-          coverScope={coverScope}
-          onCoverScopeChange={setCoverScope}
-          lyricsTarget={lyricsTarget}
-          onSelectLyricsTarget={(nextTarget) => {
-            setUserOverrodePolicy(true)
-            setLyricsTarget(nextTarget)
-          }}
-          lyricsFormat={lyricsFormat}
-          onLyricsFormatChange={setLyricsFormat}
-          lyrics={lyrics}
-          onLyricsChange={setLyrics}
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <button
-            type="button"
-            disabled={readOnly || embedAllMutation.isPending}
-            title={
-              readOnly
-                ? '只读曲库保护中，请先在曲库目录管理解锁写回'
-                : '将当前已保存的标准扩展字段、自定义标签与自定义 KV 原子嵌入音频文件本体'
-            }
-            onClick={() => embedAllMutation.mutate()}
-            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-45"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <HardDrive className="h-3.5 w-3.5" />
-            <span>
-              {embedAllMutation.isPending ? '嵌入中…' : '全字段嵌入音频'}
-            </span>
-          </button>
-
-          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border px-3 py-1.5 text-xs"
+              className="rounded p-1 hover:bg-[var(--bg-hover)]"
+              aria-label="关闭歌曲信息编辑抽屉"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            saveMutation.mutate()
+          }}
+          className="flex flex-1 flex-col gap-4 overflow-y-auto p-4"
+        >
+          <TagBasicAndExtendedForm
+            hasMetadataOverlay={detail?.has_metadata_overlay}
+            title={title}
+            onTitleChange={setTitle}
+            artist={artist}
+            onArtistChange={setArtist}
+            album={album}
+            onAlbumChange={setAlbum}
+            genre={genre}
+            onGenreChange={setGenre}
+            showExtendedFields={showExtendedFields}
+            onToggleExtendedFields={() => setShowExtendedFields((v) => !v)}
+            yearText={yearText}
+            onYearTextChange={setYearText}
+            bpmText={bpmText}
+            onBpmTextChange={setBpmText}
+            language={language}
+            onLanguageChange={setLanguage}
+            grouping={grouping}
+            onGroupingChange={setGrouping}
+            composer={composer}
+            onComposerChange={setComposer}
+            lyricist={lyricist}
+            onLyricistChange={setLyricist}
+            arranger={arranger}
+            onArrangerChange={setArranger}
+            comment={comment}
+            onCommentChange={setComment}
+            metadataStrategy={metadataStrategy}
+            onSelectMetadataStrategy={(strategy) => {
+              setUserOverrodePolicy(true)
+              setMetadataStrategy(strategy)
+            }}
+            metadataDestHint={metadataDestHint}
+          >
+            <TagCustomFieldsSection
+              songTags={songTags}
+              tagDraft={tagDraft}
+              onTagDraftChange={setTagDraft}
+              tagDict={tagDict}
+              onAddSongTag={addSongTag}
+              onRemoveSongTag={removeSongTag}
+              customFields={customFields}
+              onUpdateCustomField={updateCustomField}
+              onRemoveCustomField={removeCustomField}
+              newFieldKey={newFieldKey}
+              onNewFieldKeyChange={setNewFieldKey}
+              newFieldValue={newFieldValue}
+              onNewFieldValueChange={setNewFieldValue}
+              onAddCustomField={addCustomField}
+            />
+          </TagBasicAndExtendedForm>
+
+          <TagArtworkAndLyricsSection
+            songId={songId}
+            title={title}
+            coverSourceKind={coverSourceKind}
+            lyricsSourceKind={lyricsSourceKind}
+            lyricsMetaFormat={lyricsMeta?.lyrics_format}
+            coverDest={coverDest}
+            lyricsDest={lyricsDest}
+            coverDataUrl={coverDataUrl}
+            coverFileName={coverFileName}
+            coverLoadFailed={coverLoadFailed}
+            onCoverLoadFailed={() => setCoverLoadFailed(true)}
+            onCoverPick={handleCoverPick}
+            onClearCover={() => {
+              setCoverDataUrl(null)
+              setCoverFileName(null)
+            }}
+            coverTarget={coverTarget}
+            onSelectCoverTarget={(nextTarget) => {
+              setUserOverrodePolicy(true)
+              setCoverTarget(nextTarget)
+            }}
+            coverScope={coverScope}
+            onCoverScopeChange={setCoverScope}
+            lyricsTarget={lyricsTarget}
+            onSelectLyricsTarget={(nextTarget) => {
+              setUserOverrodePolicy(true)
+              setLyricsTarget(nextTarget)
+            }}
+            lyricsFormat={lyricsFormat}
+            onLyricsFormatChange={setLyricsFormat}
+            lyrics={lyrics}
+            onLyricsChange={setLyrics}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              disabled={readOnly || embedAllMutation.isPending}
+              title={
+                readOnly
+                  ? '只读曲库保护中，请先在曲库目录管理解锁写回'
+                  : '将当前已保存的标准扩展字段、自定义标签与自定义 KV 原子嵌入音频文件本体'
+              }
+              onClick={() => embedAllMutation.mutate()}
+              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-45"
               style={{
                 borderColor: 'var(--border-subtle)',
                 color: 'var(--text-secondary)',
               }}
             >
-              取消
+              <HardDrive className="h-3.5 w-3.5" />
+              <span>
+                {embedAllMutation.isPending ? '嵌入中…' : '全字段嵌入音频'}
+              </span>
             </button>
-            <button
-              type="submit"
-              disabled={saveMutation.isPending}
-              className="melo-pressable inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-55"
-              style={{
-                background: 'var(--accent-primary)',
-                color: '#fff',
-              }}
-            >
-              <Save className="h-3.5 w-3.5" />
-              <span>{saveMutation.isPending ? '保存中…' : '保存修改'}</span>
-            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-md border px-3 py-1.5 text-xs"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={saveMutation.isPending}
+                className="melo-pressable inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-55"
+                style={{
+                  background: 'var(--accent-primary)',
+                  color: '#fff',
+                }}
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{saveMutation.isPending ? '保存中…' : '保存修改'}</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </form>
-    </DrawerShell>
+        </form>
+      </DrawerShell>
+
+      <TrackScrapeModal
+        open={scrapeModalOpen && songId != null}
+        current={
+          songId != null
+            ? {
+                songId,
+                title,
+                artist,
+                album,
+                genre,
+                year: yearText,
+                bpm: bpmText,
+                language,
+                grouping,
+                composer,
+                lyricist,
+                arranger,
+                comment,
+                lyrics,
+                durationSeconds: detail?.duration_seconds ?? null,
+                hasCover:
+                  artworkMeta != null && artworkMeta.source_kind !== 'none',
+              }
+            : null
+        }
+        onClose={() => setScrapeModalOpen(false)}
+        onFillForm={handleApplyScrapeFill}
+        onSavedDirectly={() => {
+          setScrapeModalOpen(false)
+        }}
+        onNotify={onNotify}
+      />
+    </>
   )
 }

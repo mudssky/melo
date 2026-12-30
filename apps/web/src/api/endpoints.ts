@@ -10,6 +10,7 @@ import type {
   CustomFontRecord,
   ExportPathMode,
   PlaylistFileFormat,
+  PluginSummary,
   RecognizeAudioResponse,
 } from './types'
 
@@ -332,4 +333,40 @@ export async function saveUserPreference(
     body: { payload },
   })
   unwrapApiData(resp)
+}
+
+/**
+ * 上传本地 `.zip` 插件压缩包至宿主机并触发预校验与热重载。
+ *
+ * # 参数
+ * - `file`：浏览器选择的 `.zip` 文件对象
+ *
+ * # 返回值
+ * - `Promise<PluginSummary>`：安装并重载成功后的插件摘要
+ */
+export async function installPluginZip(file: File): Promise<PluginSummary> {
+  const base = getApiBaseUrl()
+  const token = getApiToken()
+  const bytes = await file.arrayBuffer()
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/zip',
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+  const resp = await fetch(`${base}/api/plugins/install`, {
+    method: 'POST',
+    credentials: token ? 'omit' : 'include',
+    headers,
+    body: bytes,
+  })
+  const payload = (await resp.json().catch(() => null)) as {
+    code?: number
+    msg?: string
+    data?: PluginSummary
+  } | null
+  if (!resp.ok || !payload || payload.code !== 0 || !payload.data) {
+    throw new Error(payload?.msg || `安装插件失败 (HTTP ${resp.status})`)
+  }
+  return payload.data
 }

@@ -139,7 +139,81 @@ function buildEstimatedWords(
   })
 }
 
-/** 使用 `@applemusic-like-lyrics/lyric` 自动识别并解析 TTML / YRC / QRC / Enhanced LRC / 普通 LRC。 */
+/** 解析 KRC / 汽水音乐逐字格式（`[lineStartMs,lineDurMs]<wordOffsetMs,wordDurMs,0>词`），并兼容混排的 `[mm:ss.xx]` 译文行。 */
+function parseKrcLike(raw: string): LyricLine[] {
+  const lines: LyricLine[] = []
+  const krcLinePattern = /^\[(\d+),(\d+)\](.+)$/
+  const krcWordPattern = /<(\d+),(\d+)(?:,\d+)?>([^<]*)/g
+  const lrcLinePattern = /^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/
+
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) continue
+
+    const krcMatch = trimmed.match(krcLinePattern)
+    if (krcMatch?.[1] && krcMatch[2] && krcMatch[3]?.includes('<')) {
+      const lineStart = Number(krcMatch[1])
+      const lineDur = Number(krcMatch[2])
+      const body = krcMatch[3]
+      const words: LyricLine['words'] = []
+      krcWordPattern.lastIndex = 0
+      let wordMatch = krcWordPattern.exec(body)
+      while (wordMatch !== null) {
+        const offset = Number(wordMatch[1])
+        const dur = Number(wordMatch[2])
+        const word = wordMatch[3] ?? ''
+        if (word.length > 0) {
+          const startTime = lineStart + offset
+          words.push({
+            word,
+            startTime,
+            endTime: startTime + Math.max(40, dur),
+            romanWord: '',
+          })
+        }
+        wordMatch = krcWordPattern.exec(body)
+      }
+      if (words.length > 0) {
+        const lastEnd = words[words.length - 1]?.endTime ?? lineStart + lineDur
+        lines.push({
+          words,
+          translatedLyric: '',
+          romanLyric: '',
+          startTime: lineStart,
+          endTime: Math.max(lineStart + lineDur, lastEnd),
+          isBG: false,
+          isDuet: false,
+        })
+      }
+      continue
+    }
+
+    // 兼容同文本中附带的 [mm:ss.xx] 译文行，交由后续同时间戳合并器自动配对
+    const lrcMatch = trimmed.match(lrcLinePattern)
+    if (lrcMatch?.[1] && lrcMatch[2]) {
+      const mins = Number(lrcMatch[1])
+      const secs = Number(lrcMatch[2])
+      const text = (lrcMatch[3] ?? '').trim()
+      if (text) {
+        const startTime = Math.round((mins * 60 + secs) * 1000)
+        lines.push({
+          words: [
+            { word: text, startTime, endTime: startTime + 1000, romanWord: '' },
+          ],
+          translatedLyric: '',
+          romanLyric: '',
+          startTime,
+          endTime: startTime + 1000,
+          isBG: false,
+          isDuet: false,
+        })
+      }
+    }
+  }
+  return lines
+}
+
+/** 使用 `@applemusic-like-lyrics/lyric` 自动识别并解析 TTML / YRC / QRC / KRC / Enhanced LRC / 普通 LRC。 */
 function parseWithAmll(raw: string): LyricLine[] {
   const trimmed = raw.trim()
   if (!trimmed) return []
@@ -147,6 +221,10 @@ function parseWithAmll(raw: string): LyricLine[] {
     if (trimmed.includes('<tt') || trimmed.includes('<p begin=')) {
       const ttml = parseTTML(trimmed)
       if (ttml.lines.length > 0) return ttml.lines
+    }
+    if (/^\[\d+,\d+\]<\d+,\d+/m.test(trimmed)) {
+      const krc = parseKrcLike(trimmed)
+      if (krc.length > 0) return krc
     }
     if (/^\[\d+,\d+\]\(\d+,\d+/m.test(trimmed)) {
       const yrc = parseYrc(trimmed)

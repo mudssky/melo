@@ -10,8 +10,25 @@ export type AudioEngineStatus = components['schemas']['AudioEngineStatus']
 export type AudioOutputDeviceInfo =
   components['schemas']['AudioOutputDeviceInfo']
 export type AudioLevelSnapshot = components['schemas']['AudioLevelSnapshot']
+export type PluginCapability = components['schemas']['PluginCapability']
+export type PluginConfigField = components['schemas']['PluginConfigField']
 export type PluginSummary = components['schemas']['PluginSummary']
 export type PluginTrack = components['schemas']['PluginTrack']
+export type PluginLyricsCandidate =
+  components['schemas']['PluginLyricsCandidate']
+export type ScrapePluginError = components['schemas']['ScrapePluginError']
+export type ScrapeMetadataItem = components['schemas']['ScrapeMetadataItem']
+export type ScrapeSearchResponse = components['schemas']['ScrapeSearchResponse']
+export type ScrapeResolveResponse =
+  components['schemas']['ScrapeResolveResponse']
+export type ScrapeApplyMode = components['schemas']['ScrapeApplyMode']
+export type ScrapeApplyFields = components['schemas']['ScrapeApplyFields']
+export type ScrapeApplyRequest = components['schemas']['ScrapeApplyRequest']
+export type ScrapeApplyResponse = components['schemas']['ScrapeApplyResponse']
+export type ScrapeBatchSongSummary =
+  components['schemas']['ScrapeBatchSongSummary']
+export type ScrapeBatchPreviewItem =
+  components['schemas']['ScrapeBatchPreviewItem']
 export type UpdateSongTagsRequest =
   components['schemas']['UpdateSongTagsRequest']
 export type LyricsResponse = components['schemas']['LibraryLyricsResponse']

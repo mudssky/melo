@@ -64,4 +64,22 @@ describe('lyrics 时间轴解析与逐字进度计算', () => {
     expect(computeWordProgress(word, 11)).toBeCloseTo(0.5, 4)
     expect(computeWordProgress(word, 12.2)).toBe(1)
   })
+
+  it('解析 KRC / 汽水逐字歌词并自动合并同时间戳译文行', () => {
+    const krc = [
+      '[12340,2600]<0,400,0>故<400,450,0>事<850,500,0>的<1350,600,0>小<1950,650,0>黄花',
+      '[00:12.34]Little yellow flower of the story',
+      '[16000,1800]<0,600,0>从<600,600,0>出<1200,600,0>生',
+    ].join('\n')
+    const lines = parseRichLyrics(krc)
+    expect(lines).toHaveLength(2)
+    expect(lines[0]?.isWordSynced).toBe(true)
+    expect(lines[0]?.text).toBe('故事的小黄花')
+    expect(lines[0]?.translatedText).toBe('Little yellow flower of the story')
+    expect(lines[0]?.words).toHaveLength(5)
+    expect(lines[0]?.words[0]?.startTime).toBeCloseTo(12.34, 2)
+    expect(lines[0]?.words[1]?.startTime).toBeCloseTo(12.74, 2)
+    expect(lines[1]?.text).toBe('从出生')
+    expect(lines[1]?.isWordSynced).toBe(true)
+  })
 })
