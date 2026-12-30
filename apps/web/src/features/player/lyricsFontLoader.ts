@@ -9,21 +9,169 @@ export interface SystemFontPreset {
 }
 
 export const SYSTEM_FONT_QUICK_PRESETS: readonly SystemFontPreset[] = [
-  {
-    family: 'LXGW WenKai',
-    label: '霞鹜文楷',
-    hint: '需本机已安装或下方一键拉取',
-  },
-  { family: 'PingFang SC', label: '苹方', hint: 'macOS / iOS 现代无衬线' },
-  { family: 'Songti SC', label: '华文宋体', hint: '古风与古典衬线感' },
-  { family: 'Kaiti SC', label: '华文楷体', hint: '温润书卷楷体' },
-  {
-    family: 'Noto Serif CJK SC',
-    label: '思源宋体',
-    hint: 'Linux / 跨平台人文衬线',
-  },
+  { family: 'LXGW WenKai', label: '霞鹜文楷', hint: '温润手写文楷' },
+  { family: 'KaiTi', label: '楷体', hint: 'Windows 经典书卷楷体' },
+  { family: 'Kaiti SC', label: '华文楷体', hint: 'macOS 温润书卷楷体' },
+  { family: 'STKaiti', label: '华文楷体', hint: '经典书卷楷体' },
+  { family: 'AR PL UKai CN', label: '文鼎楷体', hint: 'Linux 开源楷体' },
+  { family: 'STXingkai', label: '华文行楷', hint: '潇洒手写行楷' },
+  { family: 'SimSun', label: '宋体', hint: 'Windows 经典衬线宋体' },
+  { family: 'Songti SC', label: '华文宋体', hint: 'macOS 古典衬线宋体' },
+  { family: 'Noto Serif CJK SC', label: '思源宋体', hint: '人文衬线宋体' },
+  { family: 'Source Han Serif SC', label: '思源宋体', hint: '人文衬线宋体' },
+  { family: 'FangSong', label: '仿宋', hint: '清雅瘦长仿宋体' },
+  { family: 'STFangsong', label: '华文仿宋', hint: '清雅瘦长仿宋体' },
+  { family: 'Yuanti SC', label: '圆体', hint: '柔和圆润无衬线' },
+  { family: 'YouYuan', label: '幼圆', hint: '轻快圆润字体' },
+  { family: 'PingFang SC', label: '苹方', hint: 'macOS 现代无衬线' },
   { family: 'Microsoft YaHei', label: '微软雅黑', hint: 'Windows 清晰无衬线' },
+  { family: 'Noto Sans CJK SC', label: '思源黑体', hint: '跨平台现代无衬线' },
 ] as const
+
+const GENERIC_BASELINES = ['sans-serif', 'serif', 'monospace'] as const
+const fontAvailabilityCache = new Map<string, boolean>()
+
+function escapeCssFontFamily(family: string): string {
+  return family.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+}
+
+function captureGlyphAlpha(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  familySpec: string,
+): Uint8Array {
+  ctx.clearRect(0, 0, width, height)
+  ctx.fillStyle = '#000'
+  ctx.textBaseline = 'alphabetic'
+  ctx.font = `32px ${familySpec}`
+  ctx.fillText('永', 2, 34)
+  ctx.font = `20px ${familySpec}`
+  ctx.fillText('g', 34, 34)
+  const data = ctx.getImageData(0, 0, width, height).data
+  const alpha = new Uint8Array(width * height)
+  for (let i = 0; i < alpha.length; i += 1) {
+    alpha[i] = data[i * 4 + 3] ?? 0
+  }
+  return alpha
+}
+
+function hasAnyInk(alpha: Uint8Array): boolean {
+  for (let i = 0; i < alpha.length; i += 1) {
+    if ((alpha[i] ?? 0) > 16) return true
+  }
+  return false
+}
+
+function differsFromBaseline(a: Uint8Array, b: Uint8Array): boolean {
+  let diffCount = 0
+  const len = Math.min(a.length, b.length)
+  for (let i = 0; i < len; i += 1) {
+    if (Math.abs((a[i] ?? 0) - (b[i] ?? 0)) > 16) {
+      diffCount += 1
+      if (diffCount >= 8) return true
+    }
+  }
+  return false
+}
+
+function dedupePresetsByLabel(
+  presets: readonly SystemFontPreset[],
+): SystemFontPreset[] {
+  const seen = new Set<string>()
+  const out: SystemFontPreset[] = []
+  for (const item of presets) {
+    if (seen.has(item.label)) continue
+    seen.add(item.label)
+    out.push(item)
+  }
+  return out
+}
+
+/**
+ * 探测当前设备实际已安装的系统字体预设，过滤掉本机不存在（会被浏览器静默回退到默认黑体）的条目：
+ * - 若已获取来自 Tauri `fontdb` 或 Chromium `queryLocalFonts` 的系统清单，直接精确匹配过滤；
+ * - 否则在离屏 Canvas 上绘制特征字形（`永` + `g`），与 `sans-serif` / `serif` / `monospace`
+ *   三组通用基线逐像素比对，精准识别等宽中文字体（宋体/楷体/仿宋/黑体）是否真实生效；
+ * - 无真实 Canvas 渲染能力的无头测试环境自动降级，避免阻塞单元测试。
+ *
+ * # 参数
+ * - `presets`：待过滤的跨平台系统字体候选列表
+ * - `knownInstalledFonts`：可选已枚举到的权威本机字体名列表
+ *
+ * # 返回值
+ * - `SystemFontPreset[]`：当前设备真实可用且按展示名去重后的预设列表
+ */
+export function detectInstalledSystemFontPresets(
+  presets: readonly SystemFontPreset[] = SYSTEM_FONT_QUICK_PRESETS,
+  knownInstalledFonts?: readonly string[] | null,
+): SystemFontPreset[] {
+  if (knownInstalledFonts && knownInstalledFonts.length > 0) {
+    const installedSet = new Set(
+      knownInstalledFonts.map((name) => name.trim().toLowerCase()),
+    )
+    return dedupePresetsByLabel(
+      presets.filter((item) => installedSet.has(item.family.toLowerCase())),
+    )
+  }
+
+  if (typeof document === 'undefined') {
+    return dedupePresetsByLabel(presets)
+  }
+
+  const width = 48
+  const height = 44
+  let canvas: HTMLCanvasElement
+  let ctx: CanvasRenderingContext2D | null = null
+  try {
+    canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    ctx = canvas.getContext('2d', { willReadFrequently: true })
+  } catch {
+    ctx = null
+  }
+  if (!ctx) {
+    return dedupePresetsByLabel(presets)
+  }
+
+  const baselineSignatures = GENERIC_BASELINES.map((base) =>
+    captureGlyphAlpha(ctx, width, height, base),
+  )
+  // jsdom 等无光栅化环境画布全为空白，此时无法区分字体，优雅回退不误伤全部预设
+  if (!baselineSignatures.some(hasAnyInk)) {
+    return dedupePresetsByLabel(presets)
+  }
+
+  const available: SystemFontPreset[] = []
+  for (const preset of presets) {
+    let ok = fontAvailabilityCache.get(preset.family)
+    if (ok === undefined) {
+      const escaped = escapeCssFontFamily(preset.family)
+      ok = GENERIC_BASELINES.some((base, idx) => {
+        const sig = captureGlyphAlpha(
+          ctx,
+          width,
+          height,
+          `"${escaped}", ${base}`,
+        )
+        const baseSig = baselineSignatures[idx]
+        return baseSig ? differsFromBaseline(sig, baseSig) : false
+      })
+      fontAvailabilityCache.set(preset.family, ok)
+    }
+    if (ok) {
+      available.push(preset)
+    }
+  }
+
+  return dedupePresetsByLabel(available)
+}
+
+/** 清除系统字体可用性探测缓存（供测试或外部刷新使用）。 */
+export function clearSystemFontAvailabilityCache(): void {
+  fontAvailabilityCache.clear()
+}
 
 /** 内存中已拉取的自定义字体二进制缓存（按 `fontId` 复用，切皮肤或弹 PiP 小窗零重复请求）。 */
 const fontBinaryCache = new Map<number, ArrayBuffer>()

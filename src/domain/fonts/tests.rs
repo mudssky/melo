@@ -1,11 +1,13 @@
+use std::io::{Cursor, Write};
+
 use camino::Utf8PathBuf;
 use tempfile::TempDir;
 
 use crate::core::config::settings::Settings;
 use crate::core::db::bootstrap::DatabaseBootstrap;
 use crate::domain::fonts::{
-    FontRepository, MAX_CUSTOM_FONT_BYTES, detect_and_validate_font, normalize_font_display_name,
-    validate_preference_namespace,
+    FontRepository, MAX_CUSTOM_FONT_BYTES, detect_and_validate_font, extract_font_payload,
+    normalize_font_display_name, validate_preference_namespace,
 };
 use crate::domain::storage::BlobStore;
 
@@ -137,4 +139,36 @@ async fn user_preferences_upsert_and_read_roundtrip() {
         .expect("get saved")
         .expect("exists");
     assert_eq!(loaded.payload, payload);
+}
+
+#[test]
+fn extracts_preferred_woff2_font_from_zip_release_archive() {
+    let mut cursor = Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut cursor);
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        writer.start_file("README.txt", opts).unwrap();
+        writer.write_all(b"license info").unwrap();
+        writer.start_file("SmileySans-Oblique.ttf", opts).unwrap();
+        writer.write_all(b"\x00\x01\x00\x00ttf-fallback").unwrap();
+        writer
+            .start_file("SmileySans-Oblique.ttf.woff2", opts)
+            .unwrap();
+        writer.write_all(b"wOF2preferred-woff2-body").unwrap();
+        writer.finish().unwrap();
+    }
+
+    let zip_bytes = cursor.into_inner();
+    let extracted =
+        extract_font_payload(&zip_bytes, Some("SmileySans-Oblique.ttf.woff2")).expect("extract");
+    assert_eq!(extracted, b"wOF2preferred-woff2-body");
+    assert_eq!(
+        detect_and_validate_font(&extracted).expect("valid").format,
+        "woff2"
+    );
+
+    // 未指定文件名时自动优先 .woff2
+    let auto_pick = extract_font_payload(&zip_bytes, None).expect("auto pick");
+    assert_eq!(auto_pick, b"wOF2preferred-woff2-body");
 }

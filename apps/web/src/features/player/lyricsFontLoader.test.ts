@@ -3,9 +3,12 @@ import * as apiClient from '../../api/client'
 import * as desktopBridge from '../../desktop/bridge'
 import {
   buildLyricsFontStack,
+  clearSystemFontAvailabilityCache,
+  detectInstalledSystemFontPresets,
   ensureCustomLyricsFontLoaded,
   enumerateSystemFonts,
   invalidateCustomFontCache,
+  SYSTEM_FONT_QUICK_PRESETS,
 } from './lyricsFontLoader'
 
 describe('lyricsFontLoader', () => {
@@ -135,5 +138,67 @@ describe('lyricsFontLoader', () => {
       undefined
     const fallbackRes = await enumerateSystemFonts()
     expect(fallbackRes).toBeNull()
+  })
+
+  it('仅展示本机实际已安装的系统字体预设，并按展示名去重', () => {
+    clearSystemFontAvailabilityCache()
+
+    // 1. 传入权威本机字体清单（模拟 Windows 机器仅装了楷体/宋体/微软雅黑）
+    const winPresets = detectInstalledSystemFontPresets(
+      SYSTEM_FONT_QUICK_PRESETS,
+      ['Microsoft YaHei', 'KaiTi', 'SimSun', 'Arial'],
+    )
+    expect(winPresets.map((p) => p.family)).toEqual([
+      'KaiTi',
+      'SimSun',
+      'Microsoft YaHei',
+    ])
+
+    // 2. 同名「思源宋体」同时命中两个底层 family 时自动去重只展示一次
+    const linuxPresets = detectInstalledSystemFontPresets(
+      SYSTEM_FONT_QUICK_PRESETS,
+      ['Noto Serif CJK SC', 'Source Han Serif SC'],
+    )
+    expect(linuxPresets).toHaveLength(1)
+    expect(linuxPresets[0]?.label).toBe('思源宋体')
+
+    // 3. 离屏 Canvas 字形像素探测：未安装的 PingFang SC 与基线像素一致会被过滤，KaiTi 像素不同则保留
+    let currentFont = ''
+    const mockCtx = {
+      fillStyle: '#000',
+      textBaseline: 'alphabetic',
+      get font() {
+        return currentFont
+      },
+      set font(val: string) {
+        currentFont = val
+      },
+      clearRect: vi.fn(),
+      fillText: vi.fn(),
+      getImageData: (_x: number, _y: number, w: number, h: number) => {
+        const data = new Uint8ClampedArray(w * h * 4)
+        // 为不同字形填入不同 alpha 指纹：KaiTi 独有，其余未安装字体回退到基线
+        const seed = currentFont.includes('"KaiTi"')
+          ? 200
+          : currentFont.includes('serif') && !currentFont.includes('sans-serif')
+            ? 120
+            : currentFont.includes('monospace')
+              ? 80
+              : 50
+        for (let i = 0; i < 40; i += 1) {
+          data[i * 4 + 3] = seed
+        }
+        return { data }
+      },
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      mockCtx as unknown as CanvasRenderingContext2D,
+    )
+
+    const canvasDetected = detectInstalledSystemFontPresets([
+      { family: 'PingFang SC', label: '苹方', hint: '' },
+      { family: 'KaiTi', label: '楷体', hint: '' },
+    ])
+    expect(canvasDetected.map((p) => p.family)).toEqual(['KaiTi'])
   })
 })

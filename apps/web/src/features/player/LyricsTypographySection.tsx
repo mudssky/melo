@@ -21,6 +21,7 @@ import {
 import { RangeSlider } from '../../components/MotionPrimitives'
 import {
   buildLyricsFontStack,
+  detectInstalledSystemFontPresets,
   ensureCustomLyricsFontLoaded,
   enumerateSystemFonts,
   invalidateCustomFontCache,
@@ -151,6 +152,12 @@ export function LyricsTypographySection({
   useEffect(() => {
     void refreshServerFonts()
   }, [refreshServerFonts])
+
+  const availableSystemPresets = useMemo(
+    () =>
+      detectInstalledSystemFontPresets(SYSTEM_FONT_QUICK_PRESETS, systemFonts),
+    [systemFonts],
+  )
 
   const filteredSystemFonts = useMemo(() => {
     if (!systemFonts) return []
@@ -501,13 +508,14 @@ export function LyricsTypographySection({
                 {font.family == null && <Check className="h-3 w-3" />}
                 <span>跟随界面默认</span>
               </button>
-              {SYSTEM_FONT_QUICK_PRESETS.map((preset) => {
+              {availableSystemPresets.map((preset) => {
                 const selected =
                   font.customFontId == null && font.family === preset.family
                 return (
                   <button
                     key={preset.family}
                     type="button"
+                    title={preset.hint}
                     onClick={() =>
                       onChangeFont({
                         family: preset.family,
@@ -535,6 +543,27 @@ export function LyricsTypographySection({
                 )
               })}
             </div>
+
+            {availableSystemPresets.length === 0 && (
+              <div
+                className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-[10.5px]"
+                style={{
+                  background: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                <span>未检测到额外已装中文风格字体，可去精选开源一键下载</span>
+                <button
+                  type="button"
+                  onClick={() => setSourceTab('catalog')}
+                  className="shrink-0 font-medium hover:underline"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
+                  去看看
+                </button>
+              </div>
+            )}
 
             {/* 手动输入任意字体名（跨浏览器兜底） */}
             <div className="flex items-center gap-1.5">

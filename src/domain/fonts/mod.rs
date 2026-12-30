@@ -1,3 +1,5 @@
+use std::io::{Cursor, Read};
+
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -95,6 +97,8 @@ struct BuiltinCatalogSpec {
     license: &'static str,
     approx_size: &'static str,
     download_url: &'static str,
+    /// 若官方发布包为 `.zip`，指定优先提取的包内字体文件名（留空则按 `.woff2 > .ttf > .otf` 自动挑选）。
+    zip_entry: Option<&'static str>,
 }
 
 const BUILTIN_FONT_CATALOG: &[BuiltinCatalogSpec] = &[
@@ -105,6 +109,7 @@ const BUILTIN_FONT_CATALOG: &[BuiltinCatalogSpec] = &[
         license: "OFL-1.1",
         approx_size: "~12 MB",
         download_url: "https://github.com/lxgw/LxgwWenKai/releases/download/v1.520/LXGWWenKai-Regular.ttf",
+        zip_entry: None,
     },
     BuiltinCatalogSpec {
         key: "noto-serif-sc",
@@ -113,14 +118,16 @@ const BUILTIN_FONT_CATALOG: &[BuiltinCatalogSpec] = &[
         license: "OFL-1.1",
         approx_size: "~23 MB",
         download_url: "https://github.com/notofonts/noto-cjk/raw/main/Serif/OTF/SimplifiedChinese/NotoSerifCJKsc-Regular.otf",
+        zip_entry: None,
     },
     BuiltinCatalogSpec {
         key: "smiley-sans",
         name: "得意黑",
         description: "利落斜切现代美术黑体，适配 ACG、电子与流行",
         license: "OFL-1.1",
-        approx_size: "~4.5 MB",
-        download_url: "https://github.com/atelier-anchor/smiley-sans/releases/download/v2.0.1/SmileySans-Oblique.ttf.woff2",
+        approx_size: "~6.8 MB",
+        download_url: "https://github.com/atelier-anchor/smiley-sans/releases/download/v2.0.1/smiley-sans-v2.0.1.zip",
+        zip_entry: Some("SmileySans-Oblique.ttf.woff2"),
     },
 ];
 
@@ -199,6 +206,87 @@ pub fn normalize_font_display_name(
         })
         .unwrap_or(fallback);
     raw.chars().take(80).collect()
+}
+
+/// 从原始下载载荷提取实际字体字节：若输入为 ZIP 归档（`PK\x03\x04`），按偏好文件名或
+/// `.woff2 > .ttf > .otf` 优先级安全解压单个字体（严格限制解压体积防 zip bomb）；否则原样返回。
+///
+/// # 参数
+/// - `raw_bytes`：下载得到的原始字节
+/// - `preferred_entry`：可选优先提取的包内文件名
+///
+/// # 返回值
+/// - `MeloResult<Vec<u8>>`：提取后的原始字体文件字节
+pub fn extract_font_payload(
+    raw_bytes: &[u8],
+    preferred_entry: Option<&str>,
+) -> MeloResult<Vec<u8>> {
+    if raw_bytes.len() < 4 || &raw_bytes[..4] != b"PK\x03\x04" {
+        return Ok(raw_bytes.to_vec());
+    }
+
+    let mut archive = zip::ZipArchive::new(Cursor::new(raw_bytes))
+        .map_err(|err| MeloError::Message(format!("font_zip_invalid: {err}")))?;
+
+    let mut chosen_index: Option<(u8, usize)> = None;
+    for idx in 0..archive.len() {
+        let entry = archive
+            .by_index(idx)
+            .map_err(|err| MeloError::Message(format!("font_zip_entry_error: {err}")))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry
+            .name()
+            .map_err(|err| MeloError::Message(format!("font_zip_entry_error: {err}")))?;
+        let file_name = name.rsplit('/').next().unwrap_or(name.as_ref());
+        if preferred_entry.is_some_and(|want| file_name.eq_ignore_ascii_case(want)) {
+            chosen_index = Some((0, idx));
+            break;
+        }
+        let lower = file_name.to_ascii_lowercase();
+        let rank = if lower.ends_with(".woff2") {
+            Some(1)
+        } else if lower.ends_with(".ttf") {
+            Some(2)
+        } else if lower.ends_with(".otf") {
+            Some(3)
+        } else {
+            None
+        };
+        if let Some(r) = rank
+            && chosen_index.is_none_or(|(best_rank, _)| r < best_rank)
+        {
+            chosen_index = Some((r, idx));
+        }
+    }
+
+    let Some((_, target_idx)) = chosen_index else {
+        return Err(MeloError::Message("font_zip_no_font_found".to_string()));
+    };
+
+    let entry = archive
+        .by_index(target_idx)
+        .map_err(|err| MeloError::Message(format!("font_zip_entry_error: {err}")))?;
+    if entry.size() as usize > MAX_CUSTOM_FONT_BYTES {
+        return Err(MeloError::Message(format!(
+            "font_file_too_large: max {} MiB",
+            MAX_CUSTOM_FONT_BYTES / (1024 * 1024)
+        )));
+    }
+
+    let mut extracted = Vec::new();
+    entry
+        .take((MAX_CUSTOM_FONT_BYTES as u64) + 1)
+        .read_to_end(&mut extracted)
+        .map_err(|err| MeloError::Message(format!("font_zip_read_error: {err}")))?;
+    if extracted.len() > MAX_CUSTOM_FONT_BYTES {
+        return Err(MeloError::Message(format!(
+            "font_file_too_large: max {} MiB",
+            MAX_CUSTOM_FONT_BYTES / (1024 * 1024)
+        )));
+    }
+    Ok(extracted)
 }
 
 /// 校验用户偏好命名空间格式（仅允许小写字母、数字、下划线与短横线，长度 1..=64）。
@@ -393,7 +481,8 @@ impl FontRepository {
             bytes.extend_from_slice(&chunk);
         }
 
-        self.store_font_bytes(spec.name, "catalog", Some(spec.key), &bytes)
+        let font_bytes = extract_font_payload(&bytes, spec.zip_entry)?;
+        self.store_font_bytes(spec.name, "catalog", Some(spec.key), &font_bytes)
             .await
     }
 
