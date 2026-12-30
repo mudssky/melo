@@ -6,6 +6,8 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use tokio_util::sync::CancellationToken;
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::Predicate;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
@@ -703,6 +705,7 @@ pub fn router(state: AppState) -> Router {
 
     let mut router = api_and_ws
         .fallback(crate::daemon::web_ui::serve_web_ui)
+        .layer(build_compression_layer())
         .layer(build_cors_layer(&state.settings.daemon))
         // 不记录带媒体票据的 query，也不采集 Authorization/Cookie。
         .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
@@ -745,6 +748,85 @@ async fn normalize_rejection(response: Response) -> Response {
         .into_response();
     }
     response
+}
+
+/// 仅对文本、脚本、样式、JSON 与 SVG 启用的安全 HTTP 压缩谓词。
+///
+/// 明确排除：
+/// - `206 Partial Content` / `304 Not Modified` 等局部或空体响应；
+/// - 含 `Cache-Control: no-transform` 的响应（如音频流）；
+/// - `text/event-stream`（SSE / MCP 流）及音视频/图片等已压缩二进制资源；
+/// - 小于 256 字节的极小响应体（避免压缩头反而增大体积）。
+#[derive(Debug, Clone, Copy, Default)]
+struct CompressibleTextPredicate;
+
+impl Predicate for CompressibleTextPredicate {
+    fn should_compress<B>(&self, response: &axum::http::Response<B>) -> bool {
+        let status = response.status();
+        if status == StatusCode::PARTIAL_CONTENT
+            || status == StatusCode::NOT_MODIFIED
+            || status == StatusCode::NO_CONTENT
+        {
+            return false;
+        }
+        let headers = response.headers();
+        if headers
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.to_ascii_lowercase().contains("no-transform"))
+        {
+            return false;
+        }
+        if let Some(len) = headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok())
+            && len < 256
+        {
+            return false;
+        }
+        let Some(content_type) = headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+        else {
+            return false;
+        };
+        let mime = content_type
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if mime == "text/event-stream" {
+            return false;
+        }
+        mime.starts_with("text/")
+            || matches!(
+                mime.as_str(),
+                "application/json"
+                    | "application/javascript"
+                    | "application/xml"
+                    | "application/manifest+json"
+                    | "application/wasm"
+                    | "image/svg+xml"
+            )
+            || mime.ends_with("+json")
+            || mime.ends_with("+xml")
+    }
+}
+
+/// 构建 HTTP 响应压缩中间件（启用 Gzip + Brotli，并仅压缩可收益文本与 JSON 负载）。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `CompressionLayer<CompressibleTextPredicate>`：挂接在路由上的压缩层
+fn build_compression_layer() -> CompressionLayer<CompressibleTextPredicate> {
+    CompressionLayer::new()
+        .gzip(true)
+        .br(true)
+        .compress_when(CompressibleTextPredicate)
 }
 
 /// 构建 CORS 层（allowlist / 开发谓词 / 拒绝跨域）。

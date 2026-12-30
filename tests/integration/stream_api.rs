@@ -680,6 +680,7 @@ async fn stream_enables_browser_cache_only_when_version_matches_source_mtime() {
     // 3. 携带过期的版本指纹 v 时退回 max-age=0，避免旧 URL 污染浏览器磁盘缓存
     let stale_version = mtime.saturating_sub(1);
     let stale_resp = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(format!(
@@ -694,5 +695,33 @@ async fn stream_enables_browser_cache_only_when_version_matches_source_mtime() {
     assert_eq!(
         stale_resp.headers().get(header::CACHE_CONTROL).unwrap(),
         "private, max-age=0, no-transform"
+    );
+
+    // 4. 音频流携带 no-transform，即使客户端声明 Accept-Encoding: br, gzip 也绝不被二次压缩
+    let audio_no_compress = app
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/songs/{song_id}/stream?v={mtime}"))
+                .header(header::ACCEPT_ENCODING, "br, gzip")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(audio_no_compress.status(), StatusCode::OK);
+    assert!(
+        audio_no_compress
+            .headers()
+            .get(header::CONTENT_ENCODING)
+            .is_none()
+    );
+    assert_eq!(
+        audio_no_compress
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        payload.len().to_string()
     );
 }

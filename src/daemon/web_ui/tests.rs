@@ -1,4 +1,4 @@
-use axum::body::Body;
+use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
 use camino::Utf8PathBuf;
 use tempfile::tempdir;
@@ -245,4 +245,83 @@ async fn logout_revokes_server_session_even_if_cookie_is_replayed() {
         .await
         .unwrap();
     assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn compression_middleware_compresses_text_assets_and_skips_binary_images() {
+    let dir = tempdir().unwrap();
+    let web_dir = dir.path().join("dist");
+    std::fs::create_dir_all(web_dir.join("assets")).unwrap();
+    let js_payload = "export const meloPlayer = () => 'hello world';\n".repeat(120);
+    let png_payload = vec![0x89u8, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]
+        .into_iter()
+        .chain(std::iter::repeat_n(0x42u8, 2048))
+        .collect::<Vec<_>>();
+    std::fs::write(web_dir.join("assets/bundle.js"), &js_payload).unwrap();
+    std::fs::write(web_dir.join("assets/cover.png"), &png_payload).unwrap();
+
+    let mut settings = Settings::for_test(dir.path().join("melo.db"));
+    settings.daemon.web_dist_dir = Some(Utf8PathBuf::from_path_buf(web_dir).unwrap());
+    let app = test_router_with_settings(settings).await;
+
+    // 1. JS 静态资源在 Accept-Encoding: gzip 时返回压缩响应且体积显著减小
+    let gzip_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/bundle.js")
+                .header(header::ACCEPT_ENCODING, "gzip")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(gzip_resp.status(), StatusCode::OK);
+    assert_eq!(
+        gzip_resp.headers().get(header::CONTENT_ENCODING).unwrap(),
+        "gzip"
+    );
+    let gzip_bytes = to_bytes(gzip_resp.into_body(), usize::MAX).await.unwrap();
+    assert!(
+        gzip_bytes.len() < js_payload.len() / 5,
+        "gzip should compress repetitive JS significantly: raw={}, gzip={}",
+        js_payload.len(),
+        gzip_bytes.len()
+    );
+
+    // 2. 支持 Brotli 协商
+    let br_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/bundle.js")
+                .header(header::ACCEPT_ENCODING, "br, gzip")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(br_resp.status(), StatusCode::OK);
+    assert_eq!(
+        br_resp.headers().get(header::CONTENT_ENCODING).unwrap(),
+        "br"
+    );
+    let br_bytes = to_bytes(br_resp.into_body(), usize::MAX).await.unwrap();
+    assert!(br_bytes.len() < js_payload.len() / 5);
+
+    // 3. 图片等已压缩二进制资源跳过压缩
+    let png_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/assets/cover.png")
+                .header(header::ACCEPT_ENCODING, "br, gzip")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(png_resp.status(), StatusCode::OK);
+    assert!(png_resp.headers().get(header::CONTENT_ENCODING).is_none());
+    let png_bytes = to_bytes(png_resp.into_body(), usize::MAX).await.unwrap();
+    assert_eq!(png_bytes.len(), png_payload.len());
 }
