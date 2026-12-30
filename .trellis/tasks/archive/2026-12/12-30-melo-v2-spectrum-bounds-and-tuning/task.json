@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-spectrum-bounds-and-tuning",
+  "name": "melo-v2-spectrum-bounds-and-tuning",
+  "title": "修复沉浸页频谱高度撑爆遮挡并新增频谱幅度/高度/透明度调参",
+  "description": "根治 Retina 屏下 AudioSpectrumCanvas 高度正反馈撑爆并向上遮挡歌词/唱机的问题，同时在播放页外观设置中新增频谱高度、幅度灵敏度与透明度调参，默认保持克制不干扰界面",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
