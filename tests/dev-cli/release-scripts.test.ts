@@ -26,7 +26,10 @@ describe('release version-sync & package manifest scripts', () => {
     const res = checkVersions(repoRoot)
     expect(res.ok).toBe(true)
     expect(res.entries).toHaveLength(5)
-    expect(res.version).toBe('2.0.0')
+    expect(res.version).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
+    expect(res.entries.every((entry) => entry.version === res.version)).toBe(
+      true,
+    )
   })
 
   it('syncs and validates version bump in an isolated temp workspace', () => {
