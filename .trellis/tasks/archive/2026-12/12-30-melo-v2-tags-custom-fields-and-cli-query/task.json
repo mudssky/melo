@@ -1,0 +1,35 @@
+{
+  "id": "melo-v2-tags-custom-fields-and-cli-query",
+  "name": "melo-v2-tags-custom-fields-and-cli-query",
+  "title": "标准扩展音乐标签、可搜索复用自定义标签、灵活字段与 CLI 查询",
+  "description": "按 ID3v2.4/Vorbis/MP4 规范补齐高价值标准扩展列（year/bpm/language/grouping/comment/composer/lyricist/arranger/compilation/musicbrainz_track_id/isrc），建立可搜索复用的独立 tags 词典表与 song_custom_fields 灵活字段表，扩展 SmartQuery 支持标签/自定义字段组合智能歌单，并新增 melo library ls 与 melo tags CLI 查询管理能力。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
