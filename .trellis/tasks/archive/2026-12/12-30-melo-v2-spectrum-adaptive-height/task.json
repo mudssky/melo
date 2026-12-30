@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-spectrum-adaptive-height",
+  "name": "melo-v2-spectrum-adaptive-height",
+  "title": "沉浸页频谱新增视口高度自适应档",
+  "description": "为沉浸播放页音频频谱新增基于窗口高度的自适应档（默认启用），在小屏/矮窗保持安全克制、在大屏高窗自动舒展，同时保留手动固定像素微调与单皮肤独立覆写能力",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
