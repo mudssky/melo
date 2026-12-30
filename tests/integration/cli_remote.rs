@@ -899,7 +899,7 @@ background_jobs = 4
     let base_url = base_url.expect("daemon should become healthy before open");
     let has_audio_output = melo::domain::player::audio_engine::output::list_output_devices()
         .iter()
-        .any(|device| !device.supported_sample_rates.is_empty());
+        .any(|device| device.is_default && !device.supported_sample_rates.is_empty());
     let open_result = match reqwest::Client::new()
         .post(format!("{base_url}/api/open"))
         .json(&serde_json::json!({
