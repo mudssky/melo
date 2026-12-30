@@ -82,3 +82,6 @@
   - 单皮肤「复古磁带」覆写字重「轻盈」出现「专属 · 1」角标；删除自定义字体后自动清理失效引用并回退默认字体；
   - 实测发现并顺手修复了多组件并发触发同一 `Document` 下 `FontFace` 重复注册竞态（增加 `inflightRegisterByDoc` 去重锁并补充并发单测）。
 - **桌面端编译说明**：无头 Linux 宿主机缺少 GTK/pango 系统依赖，无法在当前环境完成 `src-tauri` 原生链接；`src-tauri/Cargo.toml`、`commands.rs`、`events.rs`、`lib.rs` 与 `apps/web/src/desktop/bindings.ts` 已按 `tauri-specta` 契约严格同步，待桌面打包机/macOS/Windows 构建时一并验证。
+- **体验补修与复验（`70406fa`）**：
+  - 修复系统字体预设展示本机未安装字体导致静默回退的问题：新增离屏 Canvas 字形像素指纹探测（对比 `sans-serif`/`serif`/`monospace` 基线）并扩充跨平台风格候选池，未安装字体自动过滤；
+  - 修复「得意黑（`smiley-sans`）」精选目录拉取 404 问题：改为官方 Release ZIP 并在后端安全提取首选 `SmileySans-Oblique.ttf.woff2`（`1.15 MB`，带解压上限防炸弹），真机实测拉取入库与全量 `pnpm qa` 均通过，并已重新部署到本地 `melo.service`。
