@@ -112,6 +112,8 @@ pub struct AlbumSummaryRecord {
     pub cover_song_id: Option<i64>,
     /// 专辑内最新加入曲目的时间（RFC3339）。
     pub latest_added_at: Option<String>,
+    /// 专辑内前 3 首曲目标题预览（按碟号/曲目号排序，供错落瀑布流视图零 N+1 展示）。
+    pub preview_tracks: Vec<String>,
 }
 
 /// 单张专辑详情（元信息 + 按碟号/曲目号排序的曲目列表）。
@@ -826,16 +828,47 @@ impl LibraryRepository {
         .await
         .map_err(|err| MeloError::Message(err.to_string()))?;
 
+        let preview_rows = sqlx::query(
+            "SELECT album_id, title FROM (
+                 SELECT album_id, title,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY album_id
+                            ORDER BY COALESCE(disc_no, 1) ASC, COALESCE(track_no, 99999) ASC, id ASC
+                        ) AS rn
+                 FROM songs
+                 WHERE album_id IS NOT NULL
+             )
+             WHERE rn <= 3
+             ORDER BY album_id ASC, rn ASC",
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let mut previews_by_album: std::collections::HashMap<i64, Vec<String>> =
+            std::collections::HashMap::new();
+        for prow in preview_rows {
+            let album_id: i64 = prow
+                .try_get("album_id")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let title: String = prow
+                .try_get("title")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            previews_by_album.entry(album_id).or_default().push(title);
+        }
+
         rows.into_iter()
             .map(|row| {
+                let id: i64 = row.try_get("id")?;
                 Ok(AlbumSummaryRecord {
-                    id: row.try_get("id")?,
+                    id,
                     title: row.try_get("title")?,
                     year: row.try_get("year")?,
                     artist: row.try_get("artist")?,
                     song_count: row.try_get::<i64, _>("song_count")? as u64,
                     cover_song_id: row.try_get("cover_song_id")?,
                     latest_added_at: row.try_get("latest_added_at")?,
+                    preview_tracks: previews_by_album.remove(&id).unwrap_or_default(),
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -876,17 +909,7 @@ impl LibraryRepository {
         let Some(row) = header else {
             return Ok(None);
         };
-        let album = AlbumSummaryRecord {
-            id: row.try_get("id").map_err(db_error)?,
-            title: row.try_get("title").map_err(db_error)?,
-            year: row.try_get("year").map_err(db_error)?,
-            artist: row.try_get("artist").map_err(db_error)?,
-            song_count: row.try_get::<i64, _>("song_count").map_err(db_error)? as u64,
-            cover_song_id: row.try_get("cover_song_id").map_err(db_error)?,
-            latest_added_at: row.try_get("latest_added_at").map_err(db_error)?,
-        };
-
-        let songs = sqlx::query_as(
+        let songs: Vec<SongRecord> = sqlx::query_as(
             "SELECT songs.id, songs.title, NULL AS lyrics, songs.lyrics_source_kind,
                     songs.duration_seconds, artists.name AS artist,
                     songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
@@ -900,6 +923,18 @@ impl LibraryRepository {
         .fetch_all(&pool)
         .await
         .map_err(db_error)?;
+
+        let preview_tracks = songs.iter().take(3).map(|s| s.title.clone()).collect();
+        let album = AlbumSummaryRecord {
+            id: row.try_get("id").map_err(db_error)?,
+            title: row.try_get("title").map_err(db_error)?,
+            year: row.try_get("year").map_err(db_error)?,
+            artist: row.try_get("artist").map_err(db_error)?,
+            song_count: row.try_get::<i64, _>("song_count").map_err(db_error)? as u64,
+            cover_song_id: row.try_get("cover_song_id").map_err(db_error)?,
+            latest_added_at: row.try_get("latest_added_at").map_err(db_error)?,
+            preview_tracks,
+        };
 
         Ok(Some(AlbumDetailRecord { album, songs }))
     }

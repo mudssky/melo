@@ -272,6 +272,9 @@ pub struct LibraryAlbumItem {
     /// 专辑内最新加入时间（RFC3339）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_added_at: Option<String>,
+    /// 专辑内前 3 首代表曲目标题（供错落瀑布流视图零额外请求展示）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preview_tracks: Vec<String>,
 }
 
 /// 单张专辑详情响应。
@@ -696,6 +699,7 @@ pub async fn list_albums(
             song_count: model.song_count,
             cover_song_id: model.cover_song_id,
             latest_added_at: model.latest_added_at,
+            preview_tracks: model.preview_tracks,
         })
         .collect();
     Ok(Json(ApiResponse::ok(items)))

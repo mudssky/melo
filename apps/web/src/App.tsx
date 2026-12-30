@@ -21,7 +21,13 @@ import {
   Subtitles,
   Unlock,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
 import { createApiClient, isTauriDesktop, unwrapApiData } from './api/client'
 import { BrandMark } from './components/BrandMark'
 import { CommandPalette, type NavSection } from './components/CommandPalette'
@@ -216,24 +222,28 @@ export function App() {
   }, [])
 
   const navigateSection = useCallback((next: NavSection) => {
-    setSection(next)
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(ACTIVE_SECTION_KEY, next)
     }
-    if (next === 'playlists') {
-      setActivePlaylist(null)
-    }
-    if (next === 'albums') {
-      setActiveAlbumId(null)
-    }
+    startTransition(() => {
+      setSection(next)
+      if (next === 'playlists') {
+        setActivePlaylist(null)
+      }
+      if (next === 'albums') {
+        setActiveAlbumId(null)
+      }
+    })
   }, [])
 
   const openPlaylistDirect = useCallback((target: PlaylistTarget) => {
-    setSection('playlists')
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(ACTIVE_SECTION_KEY, 'playlists')
     }
-    setActivePlaylist(target)
+    startTransition(() => {
+      setSection('playlists')
+      setActivePlaylist(target)
+    })
   }, [])
 
   useEffect(() => {

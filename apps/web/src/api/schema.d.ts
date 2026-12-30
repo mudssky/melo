@@ -5683,6 +5683,8 @@ export interface components {
                 id: number;
                 /** @description 专辑内最新加入时间（RFC3339）。 */
                 latest_added_at?: string | null;
+                /** @description 专辑内前 3 首代表曲目标题（供错落瀑布流视图零额外请求展示）。 */
+                preview_tracks?: string[];
                 /**
                  * Format: int64
                  * @description 曲目数。
@@ -6659,6 +6661,8 @@ export interface components {
             id: number;
             /** @description 专辑内最新加入时间（RFC3339）。 */
             latest_added_at?: string | null;
+            /** @description 专辑内前 3 首代表曲目标题（供错落瀑布流视图零额外请求展示）。 */
+            preview_tracks?: string[];
             /**
              * Format: int64
              * @description 曲目数。

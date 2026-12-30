@@ -495,6 +495,10 @@ async fn library_albums_return_cover_song_id_and_album_detail_tracks() {
     assert_eq!(arr[0]["artist"], "Aimer");
     assert_eq!(arr[0]["song_count"], 2);
     assert!(arr[0]["cover_song_id"].as_i64().is_some());
+    assert_eq!(
+        arr[0]["preview_tracks"],
+        serde_json::json!(["Track 1", "Track 2"])
+    );
     let album_id = arr[0]["id"].as_i64().unwrap();
 
     let detail = app

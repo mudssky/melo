@@ -9558,6 +9558,13 @@
                   ],
                   "description": "专辑内最新加入时间（RFC3339）。"
                 },
+                "preview_tracks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "专辑内前 3 首代表曲目标题（供错落瀑布流视图零额外请求展示）。"
+                },
                 "song_count": {
                   "type": "integer",
                   "format": "int64",
@@ -11702,6 +11709,13 @@
               "null"
             ],
             "description": "专辑内最新加入时间（RFC3339）。"
+          },
+          "preview_tracks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "专辑内前 3 首代表曲目标题（供错落瀑布流视图零额外请求展示）。"
           },
           "song_count": {
             "type": "integer",
