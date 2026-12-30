@@ -1,62 +1,36 @@
 ---
 name: melo-control
-description: 通过 CLI、v2 HTTP/WS API 与官方 rmcp MCP 工具安全控制 Melo v2 个人音乐 daemon（播放与队列、本地曲库与内嵌标签、音频设备与独占模式、rquickjs 插件搜歌与一键入库）。
+description: 通过 MCP、CLI 与 HTTP API 安全控制运行中的 Melo 音乐服务与曲库。Use when 用户要求用 Melo 播放切歌、搜索扫描曲库、管理歌单队列、读写标签歌词、切换音频输出设备、调用搜歌插件或排查运行中的 Melo daemon。
 ---
 
-# Melo v2 控制面指南
+# Melo 控制指南
 
-用于指导 Coding Agent 正确调用 Melo v2 daemon 的 **MCP（推荐）**、**CLI** 与 **HTTP/WS API**。
+用于指导 Agent 安全操控本机或远端运行中的 Melo daemon。本 skill 只负责运行态控制、查询与维护；不修改 Melo 源码，不在加载时自动安装依赖、注册 MCP 配置、启动 daemon 或改写用户配置。
 
-## 鉴权与安全边界
+## 入口选择
 
-- **本机默认免登**：daemon 监听 `127.0.0.1` / loopback 时可直接访问。
-- **远端单 Bearer Token**：连接非本机 daemon 或启用 `[auth]` 时，通过环境变量 `MELO_API_TOKEN`（HTTP 头 `Authorization: Bearer <token>`，WS 支持 query `?token=<token>`）鉴权。
-- **静默切曲原则（防误发声）**：
-  - 仅切换队列当前索引而不触发 daemon 出声，必须使用 `skip_next` / `skip_prev` 或 `select_index`（描述中标注 `starts_server_audio=false`）。
-  - 歌单加载默认 `autoplay=false` 静默入队；仅在用户明确要求立即播放时传 `play` / `play_index` / `autoplay=true`。
-- **音频文件即真源**：修改标签/封面/LRC 歌词会原子写回音频文件本体，受 `library.read_only` 全局保护；测试或批量修改前先确认目标曲目。
+| 候选入口 | 选择信号 | 不选用条件 | 最小验证 |
+| --- | --- | --- | --- |
+| MCP（HTTP `/mcp` 或 stdio `melo-mcp`） | 宿主已连接 Melo MCP 工具，用于日常播放、搜库、歌单、标签与插件控制 | 未接入 MCP、需要事件流/任务等待，或需调用 MCP 未覆盖的高级端点 | 调用 `melo_status` 返回健康与播放快照 |
+| `melo` CLI（`--format json`） | 未接 MCP、脚本编排，或需 `tools` / `bootstrap` / `tasks wait` / `watch` / `db` / `update` | 当前环境未安装 `melo` 二进制 | `melo status --format json` 返回有效 JSON |
+| 原始 HTTP/WS API | 仅用于访问 MCP 与 CLI 未封装的端点（喜欢/评分、歌单导入导出、sidecar 打包、听歌统计） | 已有等价 MCP 工具或 CLI 子命令 | `GET /api/system/health` 返回 `200` |
 
-## 官方 `rmcp` 10 个高内聚工具（首选入口）
+降级边界：MCP transport 失败时先明确报告失败原因，仅在目标地址与凭据完全等价时再按上述优先级切换 CLI 或 HTTP，禁止静默切往不同实例或不同凭据。
 
-支持两种接入形态（共享同一套 `MeloMcpServer` 10 工具定义、领域校验与 `library.read_only` 只读保护）：
+## 安全与防误操作红线
 
-1. **Streamable HTTP `/mcp`（远程 / MCPHub 推荐）**：
-   - `melo daemon` 默认启用 `[mcp] http_enabled = true`（可通过配置文件或环境变量 `MELO_MCP__HTTP_ENABLED=false` 关闭），直接挂载于 `<MELO_BASE_URL>/mcp`（例如 `http://melo.internal/mcp`）。
-   - 复用 daemon 既有的 `Authorization: Bearer <MELO_API_TOKEN>` 鉴权中间件（本机 `127.0.0.1` 免登态可直接访问）。
-   - **Claude Code / 通用 Streamable HTTP 客户端配置示例**：
-     ```json
-     {
-       "mcpServers": {
-         "melo": {
-           "type": "http",
-           "url": "http://melo.internal/mcp",
-           "headers": {
-             "Authorization": "Bearer ${MELO_API_TOKEN}"
-           }
-         }
-       }
-     }
-     ```
-   - **MCPHub 接入示例（Streamable HTTP 上游）**：将上游 URL 指向 `http://melo.internal/mcp`（或 daemon 监听地址 `/mcp`），在请求头注入 `Authorization: Bearer <MELO_API_TOKEN>`，即可按需归入音乐/自托管工具分组统一托管。
-2. **独立 stdio `melo-mcp`（本机免常驻端口按需启动）**：
-   - 启动入口：`melo-mcp`（stdio JSON-RPC，日志走 `stderr`；通过 `MELO_BASE_URL` 或本机 daemon 注册表发现服务）。
+1. **静默切曲防误发声**：只调整队列索引而不触发服务端本机出声时，使用 `skip_next` / `skip_prev` / `select_index`（`starts_server_audio=false`）。加载歌单默认 `autoplay=false` 静默入队；仅在用户明确要求立即播放时传 `play` / `play_index` / `autoplay=true`。
+2. **音频文件即真源与只读保护**：修改标签、封面或歌词会原子写回音频文件本体，并受 `library.read_only` 保护；外置 sidecar 封面/歌词优先于内嵌资源。写回前先核对目标 `song_id` 与字段，未经明确授权不得批量修改曲库原文件。
+3. **远端鉴权不泄密**：本机 loopback 默认免登；访问远端或启用 `[auth]` 的 daemon 时，通过环境变量 `MELO_API_TOKEN` 走 `Authorization: Bearer` 鉴权。禁止通过 URL `?token=` 传递静态 token；流媒体与 WebSocket 需先用 Bearer 调 `GET /api/auth/status` 换取短期 `x-melo-media-ticket`。不打印、不落盘真实凭据。
+4. **单实例与端口复用**：桌面端或外部受管 daemon 已占用默认端口时直接复用，不要在同一 SQLite 数据目录再拉起第二个 `melo daemon`。
 
-| 工具名 | 意图 | 关键动作 / 备注 |
-| --- | --- | --- |
-| `melo_status` | 查看运行态全景 | daemon 健康、播放快照、可选音频引擎规格与任务 |
-| `melo_library_search` | 本地曲库检索与扫描 | `search` / `list` / `stats` / `scan` |
-| `melo_playback_control` | 播放控制 | `play`/`pause`/`toggle`/`stop`/`next`/`prev`/`skip_next`/`skip_prev`/`seek`/`volume`/`mute`/`unmute`/`mode` |
-| `melo_queue_manage` | 队列维护 | `show`/`add`/`insert`/`play_index`/`select_index`/`remove`/`move`/`clear` |
-| `melo_playlist_manage` | 歌单维护 | `list`/`show`/`create`/`rename`/`delete`/`add_songs`/`remove_songs`/`load`/`sync` |
-| `melo_track_inspect` | 曲目详情与歌词 | 查询详情、内嵌封面快照与带时间轴 LRC，支持 `refresh=true` |
-| `melo_track_update_tags` | 内嵌标签原子写回 | 更新标题/艺人/专辑/流派/曲目号/LRC 歌词并刷新索引（受 `read_only` 保护） |
-| `melo_audio_output` | 声卡与独占模式 | `status`（设备与采样率）/ `configure`（切换输出设备与独占/Bit-Perfect） |
-| `melo_plugin_discover` | `rquickjs` 插件发现与调用 | `list` / `search_tracks` / `search_lyrics` / `scrape_metadata` / `import_playlist` |
-| `melo_plugin_import_track` | 在线缓存与一键入库 | `cache_stream`（边播边缓存）/ `import_to_library`（原音质下载 + `lofty` 原子内嵌 + 入库） |
+## 执行流程
 
-## 常用 v2 HTTP / WS 路由速查
+1. **确认目标与可用入口**：优先探查已有 Melo MCP 工具；无 MCP 时检查 `MELO_BASE_URL`、`MELO_API_TOKEN` 与 `melo` CLI 可用性。
+2. **只读探底再变更**：先用 `melo_status`、`melo bootstrap --format json` 或 `melo tools --format json` 核对当前状态、只读开关与可用动作，不猜测命令名或 ID。
+3. **按最小副作用执行**：
+   - 涉及 MCP 接入或 10 个工具具体动作时，读取 [MCP 接入与工具速查](references/mcp.md)。
+   - 涉及 CLI 自动化、数据库/自更新、v2 HTTP 路由或 `x-melo-media-ticket` 时，读取 [CLI 与 HTTP API 参考](references/cli-and-api.md)。
+4. **核验终态**：长耗时操作（如曲库扫描）用 `melo tasks wait` 或轮询扫描状态确认完成，而不是盲等 `sleep`；变更后回读状态或快照确认生效。
 
-- **音频引擎**：`GET /api/audio/devices`、`GET /api/audio/status`、`POST /api/audio/config`、`GET /api/audio/meter`、`WS /api/ws/audio/meter`
-- **内嵌标签写回**：`PATCH /api/library/songs/{id}/tags`
-- **插件平台**：`GET /api/plugins`、`POST /api/plugins/{search,lyrics,metadata,playlist/import,stream/cache,import}`
-- **完整 OpenAPI 契约**：见仓库 `docs/openapi/melo.openapi.json`（改路由后执行 `pnpm docs:api`）。
+完成条件：实际使用的入口与目标地址明确，播放/曲库/写回均符合上述红线，且结果已通过状态回读或命令输出核验。
