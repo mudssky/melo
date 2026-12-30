@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -112,6 +112,15 @@ pub struct LibraryFolderItem {
     pub direct_song_count: usize,
     /// 若该目录已固定为文件夹动态歌单，返回其歌单名。
     pub pinned_playlist_name: Option<String>,
+    /// 该子目录（含嵌套子目录）累计总时长（秒）。
+    #[serde(default)]
+    pub total_duration_seconds: f64,
+    /// 目录下曲目最近入库时间（RFC3339，供「最近更新」排序使用）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    /// 代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cover_song_ids: Vec<i64>,
 }
 
 /// 文件夹浏览曲目摘要（附带 `relative_path`）。
@@ -168,19 +177,41 @@ fn db_error(err: sqlx::Error) -> MeloError {
     MeloError::Message(err.to_string())
 }
 
-/// 查询某个根目录下的全部歌曲及其规范化 `relative_path`。
+/// 根目录下单首歌曲的轻量聚合行（附带绝对路径与封面去重键，避免 N+1 查询）。
+struct RootSongEntry {
+    summary: FolderSongSummary,
+    abs_path: String,
+    cover_dedup_key: Option<String>,
+}
+
+/// 文件夹歌单批量统计聚合结果。
+#[derive(Debug, Clone, Default)]
+pub struct FolderAggregateStats {
+    /// 匹配曲目总数。
+    pub count: usize,
+    /// 累计总时长（秒）。
+    pub total_duration_seconds: f64,
+    /// 匹配曲目中最新的 `added_at`。
+    pub latest_added_at: Option<String>,
+    /// 代表封面曲目 ID（最多 4 个，按封面哈希/专辑去重）。
+    pub cover_song_ids: Vec<i64>,
+}
+
+/// 查询某个根目录下的全部歌曲及其规范化 `relative_path` 与封面去重键。
 async fn fetch_root_songs(
     pool: &SqlitePool,
     root_id: i64,
     root_path: &str,
-) -> MeloResult<Vec<(FolderSongSummary, String)>> {
+) -> MeloResult<Vec<RootSongEntry>> {
     let root_obj = Path::new(root_path);
     let rows = sqlx::query(
         "SELECT s.id, s.path, s.relative_path, s.title, a.name AS artist,
                 s.duration_seconds, s.lyrics_source_kind, s.is_favorite, s.rating,
-                s.added_at, s.file_mtime
+                s.added_at, s.file_mtime, s.album_id,
+                ar.id AS artwork_id, ar.hash AS artwork_hash
          FROM songs s
          LEFT JOIN artists a ON a.id = s.artist_id
+         LEFT JOIN artwork_refs ar ON ar.owner_kind = 'song' AND ar.owner_id = s.id
          WHERE s.root_id = ?
          ORDER BY COALESCE(s.relative_path, s.path) ASC, s.id ASC",
     )
@@ -202,8 +233,20 @@ async fn fetch_root_songs(
                 }
             }
         };
+        let song_id: i64 = row.try_get("id").map_err(db_error)?;
+        let artwork_id: Option<i64> = row.try_get("artwork_id").map_err(db_error)?;
+        let artwork_hash: Option<String> = row.try_get("artwork_hash").map_err(db_error)?;
+        let album_id: Option<i64> = row.try_get("album_id").map_err(db_error)?;
+        let cover_dedup_key = artwork_id.map(|_| {
+            artwork_hash
+                .filter(|h| !h.trim().is_empty())
+                .unwrap_or_else(|| match album_id {
+                    Some(aid) => format!("album:{aid}"),
+                    None => format!("song:{song_id}"),
+                })
+        });
         let summary = FolderSongSummary {
-            id: row.try_get("id").map_err(db_error)?,
+            id: song_id,
             title: row.try_get("title").map_err(db_error)?,
             artist: row.try_get("artist").map_err(db_error)?,
             duration_seconds: row.try_get("duration_seconds").map_err(db_error)?,
@@ -212,9 +255,13 @@ async fn fetch_root_songs(
             rating: u8::try_from(row.try_get::<i64, _>("rating").map_err(db_error)?).unwrap_or(0),
             added_at: row.try_get("added_at").map_err(db_error)?,
             file_mtime: row.try_get("file_mtime").map_err(db_error)?,
-            relative_path: rel.clone(),
+            relative_path: rel,
         };
-        out.push((summary, abs_path));
+        out.push(RootSongEntry {
+            summary,
+            abs_path,
+            cover_dedup_key,
+        });
     }
     Ok(out)
 }
@@ -297,11 +344,21 @@ pub async fn browse_library_folders(
         .map(|r| r.name.clone())
         .unwrap_or_else(|| root.path.clone());
 
+    struct ChildFolderAcc {
+        song_count: usize,
+        direct_song_count: usize,
+        total_duration_seconds: f64,
+        latest_added_at: Option<String>,
+        cover_song_ids: Vec<i64>,
+        seen_cover_keys: HashSet<String>,
+    }
+
     let root_songs = fetch_root_songs(pool, root.id, &root.path).await?;
-    let mut folder_counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut folder_acc: BTreeMap<String, ChildFolderAcc> = BTreeMap::new();
     let mut matched_songs = Vec::new();
 
-    for (song, _) in root_songs {
+    for entry in root_songs {
+        let song = entry.summary;
         let remainder = if current_dir.is_empty() {
             song.relative_path.as_str()
         } else {
@@ -315,10 +372,39 @@ pub async fn browse_library_folders(
         };
 
         if let Some((child_dir, rest_after_child)) = remainder.split_once('/') {
-            let entry = folder_counts.entry(child_dir.to_string()).or_insert((0, 0));
-            entry.0 += 1;
+            let acc = folder_acc
+                .entry(child_dir.to_string())
+                .or_insert_with(|| ChildFolderAcc {
+                    song_count: 0,
+                    direct_song_count: 0,
+                    total_duration_seconds: 0.0,
+                    latest_added_at: None,
+                    cover_song_ids: Vec::new(),
+                    seen_cover_keys: HashSet::new(),
+                });
+            acc.song_count += 1;
             if !rest_after_child.contains('/') {
-                entry.1 += 1;
+                acc.direct_song_count += 1;
+            }
+            if let Some(dur) = song.duration_seconds
+                && dur.is_finite()
+                && dur > 0.0
+            {
+                acc.total_duration_seconds += dur;
+            }
+            if !song.added_at.is_empty()
+                && acc
+                    .latest_added_at
+                    .as_deref()
+                    .is_none_or(|prev| song.added_at.as_str() > prev)
+            {
+                acc.latest_added_at = Some(song.added_at.clone());
+            }
+            if acc.cover_song_ids.len() < 4
+                && let Some(ref cover_key) = entry.cover_dedup_key
+                && acc.seen_cover_keys.insert(cover_key.clone())
+            {
+                acc.cover_song_ids.push(song.id);
             }
             if recursive {
                 matched_songs.push(song);
@@ -329,9 +415,9 @@ pub async fn browse_library_folders(
         }
     }
 
-    let subfolders = folder_counts
+    let subfolders = folder_acc
         .into_iter()
-        .map(|(name, (song_count, direct_song_count))| {
+        .map(|(name, acc)| {
             let relative_dir = if current_dir.is_empty() {
                 name.clone()
             } else {
@@ -341,9 +427,12 @@ pub async fn browse_library_folders(
             LibraryFolderItem {
                 name,
                 relative_dir,
-                song_count,
-                direct_song_count,
+                song_count: acc.song_count,
+                direct_song_count: acc.direct_song_count,
                 pinned_playlist_name,
+                total_duration_seconds: acc.total_duration_seconds,
+                updated_at: acc.latest_added_at,
+                cover_song_ids: acc.cover_song_ids,
             }
         })
         .collect();
@@ -376,19 +465,22 @@ pub async fn list_songs_for_folder(
     let root_songs = fetch_root_songs(pool, root.id, &root.path).await?;
     Ok(root_songs
         .into_iter()
-        .filter(|(s, _)| matches_folder_dir(&s.relative_path, &dir, spec.recursive))
-        .map(|(s, _)| SongRecord {
-            id: s.id,
-            title: s.title,
-            artist: s.artist,
-            duration_seconds: s.duration_seconds,
-            lyrics: None,
-            lyrics_source_kind: s.lyrics_source_kind,
-            is_favorite: s.is_favorite,
-            rating: s.rating,
-            added_at: s.added_at,
-            file_mtime: s.file_mtime,
-            relative_path: Some(s.relative_path),
+        .filter(|e| matches_folder_dir(&e.summary.relative_path, &dir, spec.recursive))
+        .map(|e| {
+            let s = e.summary;
+            SongRecord {
+                id: s.id,
+                title: s.title,
+                artist: s.artist,
+                duration_seconds: s.duration_seconds,
+                lyrics: None,
+                lyrics_source_kind: s.lyrics_source_kind,
+                is_favorite: s.is_favorite,
+                rating: s.rating,
+                added_at: s.added_at,
+                file_mtime: s.file_mtime,
+                relative_path: Some(s.relative_path),
+            }
         })
         .collect())
 }
@@ -406,12 +498,12 @@ pub async fn queue_items_for_folder(
     let root_songs = fetch_root_songs(pool, root.id, &root.path).await?;
     Ok(root_songs
         .into_iter()
-        .filter(|(s, _)| matches_folder_dir(&s.relative_path, &dir, spec.recursive))
-        .map(|(s, abs_path)| QueueItem {
-            song_id: s.id,
-            path: abs_path,
-            title: s.title,
-            duration_seconds: s.duration_seconds,
+        .filter(|e| matches_folder_dir(&e.summary.relative_path, &dir, spec.recursive))
+        .map(|e| QueueItem {
+            song_id: e.summary.id,
+            path: e.abs_path,
+            title: e.summary.title,
+            duration_seconds: e.summary.duration_seconds,
         })
         .collect())
 }
@@ -423,6 +515,75 @@ pub async fn count_songs_for_folder(
     spec: &FolderPlaylistSpec,
 ) -> MeloResult<usize> {
     Ok(list_songs_for_folder(pool, library_repo, spec).await?.len())
+}
+
+/// 批量聚合多个文件夹歌单的曲目数、总时长、最新入库时间与最多 4 个去重封面曲目 ID（按 `root_id` 合并查询）。
+///
+/// # 参数
+/// - `pool`：SQLite 连接池
+/// - `library_repo`：曲库仓储
+/// - `items`：`(playlist_name, FolderPlaylistSpec)` 列表
+///
+/// # 返回值
+/// - `MeloResult<HashMap<String, FolderAggregateStats>>`：`playlist_name -> 文件夹实时聚合统计`
+pub async fn summarize_folders_batch(
+    pool: &SqlitePool,
+    library_repo: &LibraryRepository,
+    items: &[(String, FolderPlaylistSpec)],
+) -> MeloResult<HashMap<String, FolderAggregateStats>> {
+    let mut stats_map = HashMap::with_capacity(items.len());
+    if items.is_empty() {
+        return Ok(stats_map);
+    }
+    let mut by_root: HashMap<i64, Vec<(&str, String, bool)>> = HashMap::new();
+    for (name, spec) in items {
+        let dir = normalize_relative_dir(&spec.relative_dir).unwrap_or_default();
+        by_root
+            .entry(spec.root_id)
+            .or_default()
+            .push((name.as_str(), dir, spec.recursive));
+    }
+    for (root_id, group) in by_root {
+        let Some(root) = library_repo.get_library_root(root_id).await? else {
+            for (name, _, _) in group {
+                stats_map.insert(name.to_string(), FolderAggregateStats::default());
+            }
+            continue;
+        };
+        let songs = fetch_root_songs(pool, root.id, &root.path).await?;
+        for (name, dir, recursive) in group {
+            let mut acc = FolderAggregateStats::default();
+            let mut seen_covers: HashSet<&str> = HashSet::new();
+            for entry in &songs {
+                if !matches_folder_dir(&entry.summary.relative_path, &dir, recursive) {
+                    continue;
+                }
+                acc.count += 1;
+                if let Some(dur) = entry.summary.duration_seconds
+                    && dur.is_finite()
+                    && dur > 0.0
+                {
+                    acc.total_duration_seconds += dur;
+                }
+                if !entry.summary.added_at.is_empty()
+                    && acc
+                        .latest_added_at
+                        .as_deref()
+                        .is_none_or(|prev| entry.summary.added_at.as_str() > prev)
+                {
+                    acc.latest_added_at = Some(entry.summary.added_at.clone());
+                }
+                if acc.cover_song_ids.len() < 4
+                    && let Some(ref key) = entry.cover_dedup_key
+                    && seen_covers.insert(key.as_str())
+                {
+                    acc.cover_song_ids.push(entry.summary.id);
+                }
+            }
+            stats_map.insert(name.to_string(), acc);
+        }
+    }
+    Ok(stats_map)
 }
 
 /// 批量统计多个文件夹歌单的实时歌曲数（按 `root_id` 合并查询，避免 N 次重复扫库）。
@@ -439,33 +600,9 @@ pub async fn count_songs_for_folders_batch(
     library_repo: &LibraryRepository,
     items: &[(String, FolderPlaylistSpec)],
 ) -> MeloResult<HashMap<String, usize>> {
-    let mut counts = HashMap::with_capacity(items.len());
-    if items.is_empty() {
-        return Ok(counts);
-    }
-    let mut by_root: HashMap<i64, Vec<(&str, String, bool)>> = HashMap::new();
-    for (name, spec) in items {
-        let dir = normalize_relative_dir(&spec.relative_dir).unwrap_or_default();
-        by_root
-            .entry(spec.root_id)
-            .or_default()
-            .push((name.as_str(), dir, spec.recursive));
-    }
-    for (root_id, group) in by_root {
-        let Some(root) = library_repo.get_library_root(root_id).await? else {
-            for (name, _, _) in group {
-                counts.insert(name.to_string(), 0);
-            }
-            continue;
-        };
-        let songs = fetch_root_songs(pool, root.id, &root.path).await?;
-        for (name, dir, recursive) in group {
-            let count = songs
-                .iter()
-                .filter(|(s, _)| matches_folder_dir(&s.relative_path, &dir, recursive))
-                .count();
-            counts.insert(name.to_string(), count);
-        }
-    }
-    Ok(counts)
+    let summary = summarize_folders_batch(pool, library_repo, items).await?;
+    Ok(summary
+        .into_iter()
+        .map(|(name, stats)| (name, stats.count))
+        .collect())
 }

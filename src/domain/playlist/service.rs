@@ -11,9 +11,8 @@ use crate::domain::events::{EventBus, PlaylistEvent, PlaylistMutationAction};
 use crate::domain::library::repository::{ArtworkRefRecord, LibraryRepository, SongRecord};
 use crate::domain::playlist::codec::{ExportPathMode, PlaylistFileFormat, export_playlist_content};
 use crate::domain::playlist::folder::{
-    FolderPlaylistSpec, LibraryFolderBrowseResponse, browse_library_folders,
-    count_songs_for_folders_batch, list_songs_for_folder, normalize_relative_dir,
-    queue_items_for_folder,
+    FolderPlaylistSpec, LibraryFolderBrowseResponse, browse_library_folders, list_songs_for_folder,
+    normalize_relative_dir, queue_items_for_folder, summarize_folders_batch,
 };
 use crate::domain::playlist::import::{
     ImportMatchOptions, PlaylistImportPreviewResult, TrackMatchIndex,
@@ -30,6 +29,12 @@ pub struct PlaylistSummary {
     pub kind: String,
     /// 歌曲数。
     pub count: usize,
+    /// 累计总时长（秒）。
+    pub total_duration_seconds: f64,
+    /// 最近更新时间（RFC3339）。
+    pub updated_at: Option<String>,
+    /// 代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重）。
+    pub cover_song_ids: Vec<i64>,
     /// 可选描述。
     pub description: Option<String>,
     /// 当 `kind == "folder"` 时附带绑定的目录与递归规则。
@@ -386,11 +391,11 @@ impl PlaylistService {
                 folder_items.push((item.name.clone(), spec));
             }
         }
-        let folder_counts = if folder_items.is_empty() {
+        let folder_stats = if folder_items.is_empty() {
             HashMap::new()
         } else {
             let pool = connect(&self.settings).await?;
-            count_songs_for_folders_batch(&pool, &self.library_repository, &folder_items).await?
+            summarize_folders_batch(&pool, &self.library_repository, &folder_items).await?
         };
         let folder_spec_map: HashMap<String, FolderPlaylistSpec> =
             folder_items.into_iter().collect();
@@ -400,15 +405,39 @@ impl PlaylistService {
             .filter(|playlist| playlist.kind != "smart")
             .map(|playlist| {
                 let folder_spec = folder_spec_map.get(&playlist.name).cloned();
-                let count = if playlist.kind == "folder" {
-                    folder_counts.get(&playlist.name).copied().unwrap_or(0)
-                } else {
-                    playlist.count
-                };
+                let (count, total_duration_seconds, updated_at, cover_song_ids) =
+                    if playlist.kind == "folder" {
+                        let stats = folder_stats.get(&playlist.name);
+                        let latest = match (
+                            playlist.updated_at.as_deref(),
+                            stats.and_then(|s| s.latest_added_at.as_deref()),
+                        ) {
+                            (Some(a), Some(b)) => Some(a.max(b).to_string()),
+                            (Some(a), None) => Some(a.to_string()),
+                            (None, Some(b)) => Some(b.to_string()),
+                            (None, None) => None,
+                        };
+                        (
+                            stats.map_or(0, |s| s.count),
+                            stats.map_or(0.0, |s| s.total_duration_seconds),
+                            latest,
+                            stats.map_or_else(Vec::new, |s| s.cover_song_ids.clone()),
+                        )
+                    } else {
+                        (
+                            playlist.count,
+                            playlist.total_duration_seconds,
+                            playlist.updated_at,
+                            playlist.cover_song_ids,
+                        )
+                    };
                 PlaylistSummary {
                     name: playlist.name,
                     kind: playlist.kind,
                     count,
+                    total_duration_seconds,
+                    updated_at,
+                    cover_song_ids,
                     description: playlist.description,
                     folder_spec,
                     cover_blob_sha256: playlist.cover_blob_sha256,
@@ -419,11 +448,16 @@ impl PlaylistService {
         let settings = self.current_settings()?;
         for (name, definition) in settings.playlists.smart {
             let query = SmartQuery::parse(&definition.query)?;
+            let (count, total_duration_seconds, updated_at, cover_song_ids) =
+                self.library_repository.summarize_by_query(&query).await?;
             playlists.push(PlaylistSummary {
                 name,
                 kind: "smart".to_string(),
-                count: self.library_repository.count_by_query(&query).await?,
-                description: None,
+                count,
+                total_duration_seconds,
+                updated_at,
+                cover_song_ids,
+                description: definition.description,
                 folder_spec: None,
                 cover_blob_sha256: None,
             });
@@ -456,6 +490,9 @@ impl PlaylistService {
                         name: playlist.name,
                         kind: playlist.kind,
                         count: playlist.count,
+                        total_duration_seconds: playlist.total_duration_seconds,
+                        updated_at: playlist.updated_at,
+                        cover_song_ids: playlist.cover_song_ids,
                         description: playlist.description,
                         folder_spec,
                         cover_blob_sha256: playlist.cover_blob_sha256,

@@ -29,6 +29,12 @@ pub struct StoredPlaylistSummary {
     pub kind: String,
     /// 歌单内歌曲数量。
     pub count: usize,
+    /// 歌单累计总时长（秒）。
+    pub total_duration_seconds: f64,
+    /// 最近更新时间（RFC3339）。
+    pub updated_at: Option<String>,
+    /// 代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重）。
+    pub cover_song_ids: Vec<i64>,
     /// 可选描述。
     pub description: Option<String>,
     /// 来源键（`folder` 歌单存 `FolderPlaylistSpec` JSON）。
@@ -366,12 +372,15 @@ impl PlaylistRepository {
     pub async fn list_visible(&self) -> MeloResult<Vec<StoredPlaylistSummary>> {
         let pool = connect(&self.settings).await?;
         let rows = sqlx::query(
-            "SELECT playlists.name AS name, playlists.kind AS kind,
+            "SELECT playlists.id AS id, playlists.name AS name, playlists.kind AS kind,
                     playlists.description AS description, playlists.source_key AS source_key,
                     playlists.cover_blob_sha256 AS cover_blob_sha256,
-                    COUNT(playlist_entries.id) AS count
+                    playlists.updated_at AS updated_at,
+                    COUNT(playlist_entries.id) AS count,
+                    COALESCE(SUM(songs.duration_seconds), 0.0) AS total_duration_seconds
              FROM playlists
              LEFT JOIN playlist_entries ON playlist_entries.playlist_id = playlists.id
+             LEFT JOIN songs ON songs.id = playlist_entries.song_id
              WHERE playlists.visible = 1
              GROUP BY playlists.id
              ORDER BY playlists.name ASC",
@@ -380,12 +389,57 @@ impl PlaylistRepository {
         .await
         .map_err(|err| MeloError::Message(err.to_string()))?;
 
+        // 一次批量查询全部可见非文件夹歌单的带封面曲目，按封面内容哈希/专辑去重挑出最多 4 张代表封面。
+        let cover_rows = sqlx::query(
+            "SELECT p.id AS playlist_id, s.id AS song_id,
+                    COALESCE(
+                        NULLIF(ar.hash, ''),
+                        CASE WHEN s.album_id IS NOT NULL THEN 'album:' || s.album_id ELSE 'song:' || s.id END
+                    ) AS cover_key
+             FROM playlists p
+             JOIN playlist_entries e ON e.playlist_id = p.id
+             JOIN songs s ON s.id = e.song_id
+             JOIN artwork_refs ar ON ar.owner_kind = 'song' AND ar.owner_id = s.id
+             WHERE p.visible = 1 AND p.kind != 'folder'
+             ORDER BY p.id ASC, e.position ASC, e.id ASC",
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let mut covers_by_playlist: HashMap<i64, Vec<i64>> = HashMap::new();
+        let mut seen_keys_by_playlist: HashMap<i64, HashSet<String>> = HashMap::new();
+        for crow in cover_rows {
+            let pid: i64 = crow
+                .try_get("playlist_id")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let list = covers_by_playlist.entry(pid).or_default();
+            if list.len() >= 4 {
+                continue;
+            }
+            let song_id: i64 = crow
+                .try_get("song_id")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let key: String = crow
+                .try_get("cover_key")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            if seen_keys_by_playlist.entry(pid).or_default().insert(key) {
+                list.push(song_id);
+            }
+        }
+
         rows.into_iter()
             .map(|row| {
+                let id: i64 = row.try_get("id")?;
                 Ok(StoredPlaylistSummary {
                     name: row.try_get("name")?,
                     kind: row.try_get("kind")?,
                     count: row.try_get::<i64, _>("count")? as usize,
+                    total_duration_seconds: row
+                        .try_get::<f64, _>("total_duration_seconds")
+                        .unwrap_or(0.0),
+                    updated_at: row.try_get("updated_at")?,
+                    cover_song_ids: covers_by_playlist.remove(&id).unwrap_or_default(),
                     description: row.try_get("description")?,
                     source_key: row.try_get("source_key")?,
                     cover_blob_sha256: row.try_get("cover_blob_sha256")?,

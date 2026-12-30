@@ -96,6 +96,15 @@ pub struct PlaylistSummaryResponse {
     pub kind: String,
     /// 歌曲数。
     pub count: usize,
+    /// 累计总时长（秒）。
+    #[serde(default)]
+    pub total_duration_seconds: f64,
+    /// 最近更新时间（RFC3339）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    /// 代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重，供自动 2×2 拼贴）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cover_song_ids: Vec<i64>,
     /// 可选描述。
     pub description: Option<String>,
     /// 当 `kind == "folder"` 时附带目录规则。
@@ -315,6 +324,9 @@ pub async fn list(
             name: playlist.name,
             kind: playlist.kind,
             count: playlist.count,
+            total_duration_seconds: playlist.total_duration_seconds,
+            updated_at: playlist.updated_at,
+            cover_song_ids: playlist.cover_song_ids,
             description: playlist.description,
             folder_spec: playlist.folder_spec,
             cover_blob_sha256: playlist.cover_blob_sha256,

@@ -619,3 +619,205 @@ async fn playlist_import_export_five_formats_and_server_dir_batch() {
         );
     }
 }
+
+fn solid_png_bytes(rgb: [u8; 3]) -> Vec<u8> {
+    let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
+    let mut buf = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .expect("encode png");
+    buf.into_inner()
+}
+
+#[tokio::test]
+async fn playlist_and_folder_summaries_return_deduped_covers_duration_and_updated_at() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let music_root = harness.root.path().join("MusicRoot");
+    let dir_a = music_root.join("Anime");
+    std::fs::create_dir_all(&dir_a).unwrap();
+
+    let fixture_mp3 =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/full_test.mp3");
+    // 5 首曲目：前两首共享完全相同的封面内容（去重后只占 1 格），其余 3 首各不相同 -> 恰好凑齐 4 张去重封面
+    let covers = [
+        ("01-dup-a", [220, 40, 40]),
+        ("02-dup-b", [220, 40, 40]),
+        ("03-green", [40, 200, 80]),
+        ("04-blue", [40, 120, 240]),
+        ("05-gold", [240, 190, 30]),
+    ];
+    for (stem, rgb) in covers {
+        std::fs::copy(&fixture_mp3, dir_a.join(format!("{stem}.mp3"))).unwrap();
+        std::fs::write(dir_a.join(format!("{stem}.png")), solid_png_bytes(rgb)).unwrap();
+    }
+
+    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+
+    let root_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/roots")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "path": music_root.to_string_lossy() }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(root_resp.status(), StatusCode::OK);
+    let root_id = data_from_body(&to_bytes(root_resp.into_body(), usize::MAX).await.unwrap())["id"]
+        .as_i64()
+        .unwrap();
+
+    let scan_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "path": music_root.to_string_lossy() }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(scan_resp.status(), StatusCode::OK);
+
+    // 1. 验证未固定文件夹摘要返回去重后的 4 个 cover_song_ids、非零总时长与 updated_at
+    let folders_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/library/folders?root_id={root_id}&recursive=false"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(folders_resp.status(), StatusCode::OK);
+    let folders_data = data_from_body(
+        &to_bytes(folders_resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    );
+    let anime_folder = &folders_data["subfolders"][0];
+    assert_eq!(anime_folder["name"], "Anime");
+    assert_eq!(anime_folder["song_count"], 5);
+    assert_eq!(anime_folder["cover_song_ids"].as_array().unwrap().len(), 4);
+    assert!(anime_folder["total_duration_seconds"].as_f64().unwrap() > 0.0);
+    assert!(
+        anime_folder["updated_at"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
+
+    // 2. 创建静态歌单并加入全部 5 首歌，验证去重封面数仍为 4、且带总时长和 updated_at
+    let songs_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/songs?limit=20&offset=0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let song_ids: Vec<i64> =
+        data_from_body(&to_bytes(songs_resp.into_body(), usize::MAX).await.unwrap())["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_i64().unwrap())
+            .collect();
+    assert_eq!(song_ids.len(), 5);
+
+    let _ = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/playlists")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"name":"四宫格精选"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let _ = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/playlists/%E5%9B%9B%E5%AE%AB%E6%A0%BC%E7%B2%BE%E9%80%89/add")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "song_ids": song_ids }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // 固定 Anime 目录为文件夹歌单
+    let _ = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/playlists/folder")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "root_id": root_id,
+                        "relative_dir": "Anime",
+                        "recursive": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let list_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/playlists")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_resp.status(), StatusCode::OK);
+    let list_items = data_from_body(&to_bytes(list_resp.into_body(), usize::MAX).await.unwrap());
+    let arr = list_items.as_array().unwrap();
+
+    let static_pl = arr.iter().find(|p| p["name"] == "四宫格精选").unwrap();
+    assert_eq!(static_pl["count"], 5);
+    assert_eq!(static_pl["cover_song_ids"].as_array().unwrap().len(), 4);
+    assert!(static_pl["total_duration_seconds"].as_f64().unwrap() > 0.0);
+    assert!(
+        static_pl["updated_at"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
+
+    let folder_pl = arr.iter().find(|p| p["name"] == "Anime").unwrap();
+    assert_eq!(folder_pl["kind"], "folder");
+    assert_eq!(folder_pl["count"], 5);
+    assert_eq!(folder_pl["cover_song_ids"].as_array().unwrap().len(), 4);
+    assert!(folder_pl["total_duration_seconds"].as_f64().unwrap() > 0.0);
+    assert!(
+        folder_pl["updated_at"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    );
+}

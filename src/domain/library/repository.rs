@@ -1246,6 +1246,82 @@ impl LibraryRepository {
         Self::query_count(&mut *pool.acquire().await.map_err(db_error)?, query).await
     }
 
+    /// 按 smart query 一次汇总歌曲数、累计总时长、最新入库时间与最多 4 个去重封面曲目 ID。
+    ///
+    /// # 参数
+    /// - `query`：智能歌单查询条件
+    ///
+    /// # 返回值
+    /// - `MeloResult<(usize, f64, Option<String>, Vec<i64>)>`：`(曲目数, 总时长秒, 最新 added_at, 代表封面 song_ids)`
+    pub async fn summarize_by_query(
+        &self,
+        query: &SmartQuery,
+    ) -> MeloResult<(usize, f64, Option<String>, Vec<i64>)> {
+        let pool = connect(&self.settings).await?;
+        let (source, params) = Self::query_source(query);
+        // source 形如 " FROM songs LEFT JOIN ... WHERE ..."，将 artwork_refs JOIN 插入 WHERE 之前。
+        let (from_part, where_part) = source
+            .split_once(" WHERE ")
+            .unwrap_or((source.as_str(), "1 = 1"));
+        let sql = format!(
+            "SELECT songs.id AS song_id, songs.duration_seconds, songs.added_at, songs.album_id,
+                    ar.id AS artwork_id, ar.hash AS artwork_hash
+             {from_part}
+             LEFT JOIN artwork_refs ar ON ar.owner_kind = 'song' AND ar.owner_id = songs.id
+             WHERE {where_part}
+             ORDER BY songs.id ASC"
+        );
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(sql));
+        for param in params {
+            q = q.bind(param);
+        }
+        let rows = q.fetch_all(&pool).await.map_err(db_error)?;
+
+        let mut total_duration = 0.0f64;
+        let mut latest_added: Option<String> = None;
+        let mut cover_ids: Vec<i64> = Vec::new();
+        let mut seen_covers: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        for row in &rows {
+            if let Some(dur) = row
+                .try_get::<Option<f64>, _>("duration_seconds")
+                .map_err(db_error)?
+                && dur.is_finite()
+                && dur > 0.0
+            {
+                total_duration += dur;
+            }
+            let added_at: String = row.try_get("added_at").map_err(db_error)?;
+            if !added_at.is_empty()
+                && latest_added
+                    .as_deref()
+                    .is_none_or(|prev| added_at.as_str() > prev)
+            {
+                latest_added = Some(added_at);
+            }
+            if cover_ids.len() < 4 {
+                let artwork_id: Option<i64> = row.try_get("artwork_id").map_err(db_error)?;
+                if artwork_id.is_some() {
+                    let song_id: i64 = row.try_get("song_id").map_err(db_error)?;
+                    let artwork_hash: Option<String> =
+                        row.try_get("artwork_hash").map_err(db_error)?;
+                    let album_id: Option<i64> = row.try_get("album_id").map_err(db_error)?;
+                    let key = artwork_hash
+                        .filter(|h| !h.trim().is_empty())
+                        .unwrap_or_else(|| match album_id {
+                            Some(aid) => format!("album:{aid}"),
+                            None => format!("song:{song_id}"),
+                        });
+                    if seen_covers.insert(key) {
+                        cover_ids.push(song_id);
+                    }
+                }
+            }
+        }
+
+        Ok((rows.len(), total_duration, latest_added, cover_ids))
+    }
+
     fn query_source(query: &SmartQuery) -> (String, Vec<String>) {
         let (filter, params) = build_song_search_sql(query);
         (

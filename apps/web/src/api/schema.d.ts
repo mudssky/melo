@@ -5876,6 +5876,8 @@ export interface components {
                 count: number;
                 /** @description 自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。 */
                 cover_blob_sha256?: string | null;
+                /** @description 代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重，供自动 2×2 拼贴）。 */
+                cover_song_ids?: number[];
                 /** @description 可选描述。 */
                 description?: string | null;
                 folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
@@ -5883,6 +5885,13 @@ export interface components {
                 kind: string;
                 /** @description 歌单名。 */
                 name: string;
+                /**
+                 * Format: double
+                 * @description 累计总时长（秒）。
+                 */
+                total_duration_seconds?: number;
+                /** @description 最近更新时间（RFC3339）。 */
+                updated_at?: string | null;
             }[];
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -6838,6 +6847,8 @@ export interface components {
         };
         /** @description 当前文件夹下的直接子目录卡片摘要。 */
         LibraryFolderItem: {
+            /** @description 代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重）。 */
+            cover_song_ids?: number[];
             /** @description 直接位于该子目录下的歌曲数（不含更深层级）。 */
             direct_song_count: number;
             /** @description 子目录名（如 `VocaloidCN`）。 */
@@ -6848,6 +6859,13 @@ export interface components {
             relative_dir: string;
             /** @description 该子目录（含嵌套子目录）下的全部歌曲数。 */
             song_count: number;
+            /**
+             * Format: double
+             * @description 该子目录（含嵌套子目录）累计总时长（秒）。
+             */
+            total_duration_seconds?: number;
+            /** @description 目录下曲目最近入库时间（RFC3339，供「最近更新」排序使用）。 */
+            updated_at?: string | null;
         };
         /** @description 文件夹浏览器里的根目录切换摘要。 */
         LibraryFolderRootSummary: {
@@ -7904,6 +7922,8 @@ export interface components {
             count: number;
             /** @description 自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。 */
             cover_blob_sha256?: string | null;
+            /** @description 代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重，供自动 2×2 拼贴）。 */
+            cover_song_ids?: number[];
             /** @description 可选描述。 */
             description?: string | null;
             folder_spec?: components["schemas"]["FolderPlaylistSpec"] | null;
@@ -7911,6 +7931,13 @@ export interface components {
             kind: string;
             /** @description 歌单名。 */
             name: string;
+            /**
+             * Format: double
+             * @description 累计总时长（秒）。
+             */
+            total_duration_seconds?: number;
+            /** @description 最近更新时间（RFC3339）。 */
+            updated_at?: string | null;
         };
         /** @description sync 查询参数。 */
         PlaylistSyncQuery: {

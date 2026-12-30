@@ -9918,6 +9918,14 @@
                   ],
                   "description": "自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。"
                 },
+                "cover_song_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "description": "代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重，供自动 2×2 拼贴）。"
+                },
                 "description": {
                   "type": [
                     "string",
@@ -9943,6 +9951,18 @@
                 "name": {
                   "type": "string",
                   "description": "歌单名。"
+                },
+                "total_duration_seconds": {
+                  "type": "number",
+                  "format": "double",
+                  "description": "累计总时长（秒）。"
+                },
+                "updated_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "最近更新时间（RFC3339）。"
                 }
               }
             }
@@ -12092,6 +12112,14 @@
           "direct_song_count"
         ],
         "properties": {
+          "cover_song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重）。"
+          },
           "direct_song_count": {
             "type": "integer",
             "description": "直接位于该子目录下的歌曲数（不含更深层级）。",
@@ -12116,6 +12144,18 @@
             "type": "integer",
             "description": "该子目录（含嵌套子目录）下的全部歌曲数。",
             "minimum": 0
+          },
+          "total_duration_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "该子目录（含嵌套子目录）累计总时长（秒）。"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "目录下曲目最近入库时间（RFC3339，供「最近更新」排序使用）。"
           }
         }
       },
@@ -14664,6 +14704,14 @@
             ],
             "description": "自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。"
           },
+          "cover_song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "代表封面曲目 ID 列表（最多 4 个，按封面哈希/专辑去重，供自动 2×2 拼贴）。"
+          },
           "description": {
             "type": [
               "string",
@@ -14689,6 +14737,18 @@
           "name": {
             "type": "string",
             "description": "歌单名。"
+          },
+          "total_duration_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "累计总时长（秒）。"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近更新时间（RFC3339）。"
           }
         }
       },
