@@ -10,7 +10,9 @@ use crate::core::db::traits::LibraryStore;
 use crate::core::error::{MeloError, MeloResult};
 use crate::core::model::player::QueueItem;
 use crate::domain::library::assets::{find_cover, find_sidecar_lyrics_path};
-use crate::domain::library::lyrics::{parse_lyrics_timeline, timed_lines_to_json};
+use crate::domain::library::lyrics::{
+    parse_lyrics_timeline, plain_lyrics_from_raw, timed_lines_to_json,
+};
 use crate::domain::library::metadata::SongMetadata;
 use crate::domain::library::query::{
     SortOrder, TrackSortBy, build_song_order_sql, build_song_search_sql,
@@ -612,6 +614,7 @@ impl LibraryRepository {
         let path_text = path.to_string_lossy().into_owned();
         let now = crate::core::db::now_text();
         let lyrics_updated_at = metadata.lyrics.as_ref().map(|_| now.clone());
+        let lyrics_plain = metadata.lyrics.as_deref().map(plain_lyrics_from_raw);
         let timed_lines_json = metadata.lyrics.as_ref().and_then(|raw| {
             let lines = parse_lyrics_timeline(raw);
             if lines.is_empty() {
@@ -638,13 +641,13 @@ impl LibraryRepository {
                     track_no, disc_no, duration_seconds, genre,
                     year, bpm, language, grouping, comment, composer, lyricist, arranger,
                     compilation, musicbrainz_track_id, isrc,
-                    lyrics, lyrics_source_kind, lyrics_source_path,
+                    lyrics, lyrics_plain, lyrics_source_kind, lyrics_source_path,
                     lyrics_format, lyrics_updated_at, timed_lines_json,
                     format, bitrate, sample_rate, bit_depth, channels,
                     file_size, file_mtime, scan_fingerprint,
                     root_id, relative_path, audio_hash,
                     added_at, scanned_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(path) DO UPDATE SET
                     title=excluded.title, artist_id=excluded.artist_id, album_id=excluded.album_id,
                     track_no=excluded.track_no, disc_no=excluded.disc_no,
@@ -661,6 +664,7 @@ impl LibraryRepository {
                     musicbrainz_track_id=COALESCE(excluded.musicbrainz_track_id, songs.musicbrainz_track_id),
                     isrc=COALESCE(excluded.isrc, songs.isrc),
                     lyrics=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics ELSE excluded.lyrics END,
+                    lyrics_plain=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_plain ELSE excluded.lyrics_plain END,
                     lyrics_source_kind=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_source_kind ELSE excluded.lyrics_source_kind END,
                     lyrics_source_path=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_source_path ELSE excluded.lyrics_source_path END,
                     lyrics_format=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_format ELSE excluded.lyrics_format END,
@@ -695,6 +699,7 @@ impl LibraryRepository {
             .bind(&effective_metadata.musicbrainz_track_id)
             .bind(&effective_metadata.isrc)
             .bind(&effective_metadata.lyrics)
+            .bind(&lyrics_plain)
             .bind(effective_metadata.lyrics_source_kind.as_str())
             .bind(lyrics_source_path)
             .bind(&effective_metadata.lyrics_format)
@@ -1459,7 +1464,7 @@ impl LibraryRepository {
         })
     }
 
-    /// 更新歌曲歌词与时间轴缓存。
+    /// 更新歌曲歌词与时间轴缓存（同步维护清洗后的纯文本列 `lyrics_plain` 以驱动 FTS5）。
     pub async fn update_song_lyrics(
         &self,
         song_id: i64,
@@ -1472,14 +1477,16 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         let now = crate::core::db::now_text();
         let lyrics_updated_at = lyrics.as_ref().map(|_| now.clone());
+        let lyrics_plain = lyrics.as_deref().map(plain_lyrics_from_raw);
         let result = sqlx::query(
             "UPDATE songs
-             SET lyrics = ?, lyrics_source_kind = ?, lyrics_source_path = ?,
+             SET lyrics = ?, lyrics_plain = ?, lyrics_source_kind = ?, lyrics_source_path = ?,
                  lyrics_format = ?, lyrics_updated_at = ?, timed_lines_json = ?,
                  updated_at = ?
              WHERE id = ?",
         )
         .bind(lyrics)
+        .bind(lyrics_plain)
         .bind(lyrics_source_kind)
         .bind(lyrics_source_path)
         .bind(lyrics_format)
@@ -1495,6 +1502,42 @@ impl LibraryRepository {
             return Err(MeloError::SongNotFound(song_id));
         }
         Ok(())
+    }
+
+    /// 批量读取指定歌曲集合的原始歌词与时间轴缓存（用于搜索结果构造歌词命中句段与时间戳）。
+    ///
+    /// # 参数
+    /// - `song_ids`：目标歌曲 ID 切片
+    ///
+    /// # 返回值
+    /// - `MeloResult<HashMap<i64, (Option<String>, Option<String>)>>`：`song_id -> (lyrics, timed_lines_json)`
+    pub async fn load_lyrics_sources_for_songs(
+        &self,
+        song_ids: &[i64],
+    ) -> MeloResult<HashMap<i64, (Option<String>, Option<String>)>> {
+        if song_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let pool = connect(&self.settings).await?;
+        let mut out = HashMap::with_capacity(song_ids.len());
+        for chunk in song_ids.chunks(200) {
+            let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
+                "SELECT id, lyrics, timed_lines_json FROM songs WHERE lyrics IS NOT NULL AND id IN (",
+            );
+            let mut separated = qb.separated(", ");
+            for &id in chunk {
+                separated.push_bind(id);
+            }
+            separated.push_unseparated(")");
+            let rows = qb.build().fetch_all(&pool).await.map_err(db_error)?;
+            for row in rows {
+                let id: i64 = row.try_get("id").map_err(db_error)?;
+                let lyrics: Option<String> = row.try_get("lyrics").map_err(db_error)?;
+                let timed: Option<String> = row.try_get("timed_lines_json").map_err(db_error)?;
+                out.insert(id, (lyrics, timed));
+            }
+        }
+        Ok(out)
     }
 
     /// 按 smart query 统计歌曲数量。

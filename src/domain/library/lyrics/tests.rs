@@ -10,7 +10,8 @@ use crate::domain::library::lyrics::provider::{
     LyricsProvider, enabled_providers, fetch_from_enabled_providers,
 };
 use crate::domain::library::lyrics::{
-    parse_lyrics_timeline, plain_lyrics_from_raw, timed_lines_from_json, timed_lines_to_json,
+    find_lyrics_match_snippet, parse_lyrics_timeline, plain_lyrics_from_raw, timed_lines_from_json,
+    timed_lines_to_json,
 };
 use crate::domain::library::metadata::LyricsSourceKind;
 
@@ -164,6 +165,35 @@ fn ensure_request_matches_base_blocks_host_escape() {
     assert!(ensure_request_matches_base(&base, &evil).is_err());
     let ok = reqwest::Url::parse("https://lrclib.net/api/get?x=1").unwrap();
     assert!(ensure_request_matches_base(&base, &ok).is_ok());
+}
+
+#[test]
+fn plain_lyrics_strips_ttml_markup_and_lrc_headers() {
+    let ttml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<tt><body><div><p begin="00:12.00">故事的小黄花</p><p begin="00:18.50">从出生那年就飘着</p></div></body></tt>"#;
+    let plain = plain_lyrics_from_raw(ttml);
+    assert_eq!(plain, "故事的小黄花\n从出生那年就飘着");
+    assert!(!plain.contains("<p"));
+}
+
+#[test]
+fn find_lyrics_match_snippet_returns_timestamp_only_for_timed_lyrics() {
+    let lrc = "[ti:晴天]\n[00:12.50]故事的小黄花\n[00:18.00]从出生那年就飘着";
+    let matched = find_lyrics_match_snippet(Some(lrc), None, &["小黄花".to_string()])
+        .expect("timed lyric should match");
+    assert_eq!(matched.line_text, "故事的小黄花");
+    assert_eq!(matched.matched_term, "小黄花");
+    assert!((matched.timestamp_seconds.unwrap() - 12.5).abs() < 0.01);
+
+    // 不应误命中 LRC 元信息头 [ti:晴天]
+    assert!(find_lyrics_match_snippet(Some(lrc), None, &["ti:".to_string()]).is_none());
+
+    // 无时间戳纯文本应返回句段但 timestamp_seconds 为 None
+    let plain_only = "第一行普通歌词\n第二行包含星星的歌词";
+    let matched_plain = find_lyrics_match_snippet(Some(plain_only), None, &["星星".to_string()])
+        .expect("plain lyric should match");
+    assert_eq!(matched_plain.line_text, "第二行包含星星的歌词");
+    assert!(matched_plain.timestamp_seconds.is_none());
 }
 
 #[test]

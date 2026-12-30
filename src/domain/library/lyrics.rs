@@ -1,7 +1,22 @@
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
 use crate::core::model::track_content::LyricLine;
 
 pub mod lrclib;
 pub mod provider;
+
+/// 歌词搜索命中片段摘要（供前端搜索结果高亮与点击时间戳直跳播放）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct LyricsMatchSnippet {
+    /// 命中的单句歌词纯文本。
+    pub line_text: String,
+    /// 该句歌词对应的时间轴位置（秒）；纯文本无时间轴歌词时为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timestamp_seconds: Option<f64>,
+    /// 实际命中的查询关键词（供前端局部高亮）。
+    pub matched_term: String,
+}
 
 /// LRC 元数据标签名（不参与时间轴）。
 const LRC_METADATA_TAGS: &[&str] = &[
@@ -84,15 +99,17 @@ pub fn parse_lyrics_timeline(raw: &str) -> Vec<LyricLine> {
     timed
 }
 
-/// 从原始歌词中提取纯文本（去掉 LRC 时间戳与元数据标签）。
+/// 从原始歌词中提取纯文本（去掉 LRC 时间戳、元信息标签与 TTML/XML 标签，供展示与 FTS5 纯文本检索）。
 ///
 /// # 参数
-/// - `raw`：原始歌词文本
+/// - `raw`：原始歌词文本（支持 LRC、TTML 与纯文本）
 ///
 /// # 返回值
-/// - `String`：适合展示的纯文本歌词
+/// - `String`：适合展示与全文检索的纯文本歌词
 pub fn plain_lyrics_from_raw(raw: &str) -> String {
-    raw.lines()
+    let preprocessed = strip_markup_if_ttml(raw);
+    preprocessed
+        .lines()
         .filter_map(|raw_line| {
             let line = raw_line.trim();
             if line.is_empty() || is_metadata_only_line(line) {
@@ -108,6 +125,108 @@ pub fn plain_lyrics_from_raw(raw: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// 若歌词为 TTML/XML 文本则剥离标签，将其还原为按行分隔的纯文本；非 XML 文本原样返回。
+fn strip_markup_if_ttml(raw: &str) -> std::borrow::Cow<'_, str> {
+    let trimmed = raw.trim_start_matches('\u{feff}').trim_start();
+    if !(trimmed.starts_with("<?xml") || trimmed.starts_with("<tt")) {
+        return std::borrow::Cow::Borrowed(raw);
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    let mut tag_buf = String::new();
+    for ch in raw.chars() {
+        if in_tag {
+            if ch == '>' {
+                in_tag = false;
+                let tag_lower = tag_buf.trim().to_ascii_lowercase();
+                if tag_lower.starts_with("/p")
+                    || tag_lower.starts_with("br")
+                    || tag_lower.starts_with("/div")
+                {
+                    out.push('\n');
+                }
+                tag_buf.clear();
+            } else {
+                tag_buf.push(ch);
+            }
+        } else if ch == '<' {
+            in_tag = true;
+            tag_buf.clear();
+        } else {
+            out.push(ch);
+        }
+    }
+    std::borrow::Cow::Owned(
+        out.replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'"),
+    )
+}
+
+/// 在歌词原文或时间轴缓存中查找首个命中指定查询词的句段与对应时间戳（大小写不敏感）。
+///
+/// 约束：
+/// - 优先使用带真实时间轴的歌词行（`has_lrc_timestamps` 为真时返回 `timestamp_seconds: Some(sec)`）；
+/// - 无时间戳纯文本歌词同样返回命中句段，但 `timestamp_seconds` 为 `None`，防止前端误把行号当秒数跳转。
+///
+/// # 参数
+/// - `raw_lyrics`：原始歌词文本（可选）
+/// - `timed_lines_json`：已缓存的时间轴 JSON（可选）
+/// - `terms`：按优先级排列的候选检索词切片（如先放 `lyrics:` 显式词，再放自由文本词）
+///
+/// # 返回值
+/// - `Option<LyricsMatchSnippet>`：命中时返回首个匹配句段与时间戳
+pub fn find_lyrics_match_snippet(
+    raw_lyrics: Option<&str>,
+    timed_lines_json: Option<&str>,
+    terms: &[String],
+) -> Option<LyricsMatchSnippet> {
+    let valid_terms: Vec<(String, String)> = terms
+        .iter()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .map(|t| (t.to_string(), t.to_lowercase()))
+        .collect();
+    if valid_terms.is_empty() {
+        return None;
+    }
+
+    let has_real_timestamps = raw_lyrics.is_some_and(has_lrc_timestamps);
+    if has_real_timestamps {
+        let lines = resolve_timed_lines(raw_lyrics, timed_lines_json);
+        for (orig_term, lower_term) in &valid_terms {
+            for line in &lines {
+                let text = line.text.trim();
+                if !text.is_empty() && text.to_lowercase().contains(lower_term.as_str()) {
+                    return Some(LyricsMatchSnippet {
+                        line_text: text.to_string(),
+                        timestamp_seconds: Some(line.timestamp_seconds.max(0.0)),
+                        matched_term: orig_term.clone(),
+                    });
+                }
+            }
+        }
+    }
+
+    // 回退到纯文本行匹配（无真实时间轴时 timestamp_seconds 为 None）
+    let plain = raw_lyrics.map(plain_lyrics_from_raw)?;
+    for (orig_term, lower_term) in &valid_terms {
+        for line in plain.lines() {
+            let text = line.trim();
+            if !text.is_empty() && text.to_lowercase().contains(lower_term.as_str()) {
+                return Some(LyricsMatchSnippet {
+                    line_text: text.to_string(),
+                    timestamp_seconds: None,
+                    matched_term: orig_term.clone(),
+                });
+            }
+        }
+    }
+    None
 }
 
 /// 将时间轴序列化为 JSON 字符串。

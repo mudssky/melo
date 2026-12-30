@@ -53,10 +53,33 @@ impl SymphoniaTrackDecoder {
     pub fn open(path: &Path) -> MeloResult<Self> {
         let file = File::open(path)
             .map_err(|err| MeloError::Message(format!("open_audio_failed: {err}")))?;
-        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+        let ext = path.extension().and_then(|e| e.to_str());
+        Self::open_media_source(Box::new(file), path.to_path_buf(), ext)
+    }
+
+    /// 从内存音频字节流初始化纯 Rust 解码器（供音频片段上传识曲等场景免落盘解码）。
+    ///
+    /// # 参数
+    /// - `bytes`：音频文件原始字节
+    /// - `ext_hint`：可选扩展名提示（如 `"wav"`、`"mp3"`、`"flac"`、`"m4a"`）
+    ///
+    /// # 返回值
+    /// - `MeloResult<Self>`：就绪的解码器实例
+    pub fn open_bytes(bytes: Vec<u8>, ext_hint: Option<&str>) -> MeloResult<Self> {
+        let cursor = std::io::Cursor::new(bytes);
+        Self::open_media_source(Box::new(cursor), PathBuf::from("<memory>"), ext_hint)
+    }
+
+    /// 内部共享构造入口：基于任意 `MediaSource` 完成探测与解码器构建。
+    fn open_media_source(
+        source: Box<dyn symphonia::core::io::MediaSource>,
+        path: PathBuf,
+        ext_hint: Option<&str>,
+    ) -> MeloResult<Self> {
+        let mss = MediaSourceStream::new(source, Default::default());
 
         let mut hint = Hint::new();
-        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        if let Some(ext) = ext_hint.map(str::trim).filter(|e| !e.is_empty()) {
             hint.with_extension(ext);
         }
 
@@ -98,10 +121,9 @@ impl SymphoniaTrackDecoder {
                 None
             }
         });
-        let codec = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_ascii_lowercase())
+        let codec = ext_hint
+            .map(|e| e.trim().to_ascii_lowercase())
+            .filter(|e| !e.is_empty())
             .unwrap_or_else(|| "audio".to_string());
 
         let decoder = symphonia::default::get_codecs()
@@ -109,7 +131,7 @@ impl SymphoniaTrackDecoder {
             .map_err(|err| MeloError::Message(format!("make_decoder_failed: {err}")))?;
 
         Ok(Self {
-            path: path.to_path_buf(),
+            path,
             format,
             decoder,
             track_id,

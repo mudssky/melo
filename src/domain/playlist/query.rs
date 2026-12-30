@@ -45,6 +45,8 @@ pub struct SmartQuery {
     pub exclude_tags: Vec<String>,
     /// 自定义 KV 字段过滤列表（`field.<key>:<value>`）。
     pub custom_fields: Vec<(String, String)>,
+    /// 显式歌词正文检索词列表（`lyrics:` / `lrc:`，支持多词叠加匹配）。
+    pub lyrics: Vec<String>,
     /// 自由文本词项。
     pub free_text: Vec<String>,
 }
@@ -86,6 +88,7 @@ impl SmartQuery {
     /// - `composer:` / `lyricist:` / `arranger:` / `comment:`
     /// - `tag:Vtuber` / `-tag:伴奏`（层级前缀匹配）
     /// - `field.<key>:<value>`（自定义 KV 灵活字段筛选）
+    /// - `lyrics:<关键词>` / `lrc:<关键词>`（仅检索歌词纯文本，支持多次叠加）
     ///
     /// # 参数
     /// - `input`：原始查询字符串
@@ -230,6 +233,14 @@ impl SmartQuery {
             } else if let Some(value) = token.strip_prefix("comment:") {
                 if !value.trim().is_empty() {
                     query.comment = Some(value.trim().to_string());
+                }
+            } else if let Some(value) = token
+                .strip_prefix("lyrics:")
+                .or_else(|| token.strip_prefix("lrc:"))
+            {
+                let trimmed = value.trim();
+                if !trimmed.is_empty() {
+                    query.lyrics.push(trimmed.to_string());
                 }
             } else if let Some(value) = token
                 .strip_prefix("-tag:")

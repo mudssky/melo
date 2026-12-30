@@ -1542,6 +1542,287 @@
         }
       }
     },
+    "/api/library/recognize/audio": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "上传一段原始音频字节（WAV / MP3 / FLAC / M4A / OGG / AAC），在本地曲库内执行纯离线 Landmark 声学识曲。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `query`：可选文件名提示与返回条数上限\n- `body`：原始音频二进制字节流（最大 25 MiB）\n\n# 返回值\n- `Result<Json<ApiResponse<RecognizeAudioResponse>>, ApiError>`：曲库命中候选与精确时间偏移",
+        "operationId": "recognize_audio_upload",
+        "parameters": [
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "可选原始文件名（用于辅助推断音频容器扩展名，如 `clip.wav` / `snippet.mp3`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "top_k",
+            "in": "query",
+            "description": "最多返回的曲库命中候选数（默认 5，范围 1..=20）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "原始音频片段字节流（WAV/MP3/FLAC/M4A/OGG/AAC）",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "本地曲库离线识曲结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecognizeAudioResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "音频无效或超出体积上限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/recognize/devices": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "枚举本机 daemon 可用于实时听歌识曲的麦克风与系统音频环回（Loopback）设备。",
+        "description": "# 参数\n- 无\n\n# 返回值\n- `Result<Json<ApiResponse<CaptureDevicesResponse>>, ApiError>`：设备列表与分平台说明",
+        "operationId": "list_recognize_devices",
+        "responses": {
+          "200": {
+            "description": "本机可用音频采集与环回设备列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CaptureDevicesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/recognize/index": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "启动后台低优先级 Landmark 星座图索引构建任务（只读打开原文件，仅写本地 SQLite）。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `payload`：可选过滤与强制重算参数\n\n# 返回值\n- `Result<Json<ApiResponse<LandmarkJobSnapshot>>, ApiError>`：任务快照",
+        "operationId": "start_landmark_index",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LandmarkIndexOptions"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已启动或正在运行的后台 Landmark 索引构建任务",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LandmarkJobSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/recognize/index/cancel": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "请求取消正在进行的后台 Landmark 索引构建任务。",
+        "description": "# 参数\n- `state`：应用共享状态\n\n# 返回值\n- `Result<Json<ApiResponse<RecognizeCancelResponse>>, ApiError>`：取消结果",
+        "operationId": "cancel_landmark_index",
+        "responses": {
+          "200": {
+            "description": "取消结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecognizeCancelResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/recognize/live/start": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "启动本机 daemon 实时听歌识曲会话（支持系统音频 Loopback / 麦克风与 4s/8s/12s 渐进早停）。",
+        "description": "# 参数\n- `state`：应用共享状态\n- `payload`：可选设备选择与最大监听时长配置\n\n# 返回值\n- `Result<Json<ApiResponse<LiveRecognizeSnapshot>>, ApiError>`：监听会话初始快照",
+        "operationId": "start_live_recognize",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LiveRecognizeStartOptions"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已启动本机实时听歌识曲会话",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LiveRecognizeSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无可用采集设备或参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/recognize/live/status": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询当前本机实时听歌识曲会话进度、输入电平与命中候选结果。",
+        "description": "# 参数\n- `state`：应用共享状态\n\n# 返回值\n- `Result<Json<ApiResponse<LiveRecognizeSnapshot>>, ApiError>`：会话实时快照",
+        "operationId": "live_recognize_status",
+        "responses": {
+          "200": {
+            "description": "本机实时听歌识曲会话快照",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LiveRecognizeSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/recognize/live/stop": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "停止当前正在运行的本机实时听歌识曲会话并立即释放声卡。",
+        "description": "# 参数\n- `state`：应用共享状态\n\n# 返回值\n- `Result<Json<ApiResponse<LiveRecognizeStopResponse>>, ApiError>`：停止结果",
+        "operationId": "stop_live_recognize",
+        "responses": {
+          "200": {
+            "description": "停止本机实时听歌识曲会话结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LiveRecognizeStopResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/recognize/status": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询本地离线听歌识曲 Landmark 索引覆盖率与后台构建进度。",
+        "description": "# 参数\n- `state`：应用共享状态\n\n# 返回值\n- `Result<Json<ApiResponse<RecognizeStatusResponse>>, ApiError>`：覆盖率与任务快照",
+        "operationId": "recognize_status",
+        "responses": {
+          "200": {
+            "description": "离线听歌识曲索引覆盖率与任务状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_RecognizeStatusResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "查询失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/library/roots": {
       "get": {
         "tags": [
@@ -7226,6 +7507,56 @@
           }
         }
       },
+      "ApiResponse_CaptureDevicesResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "本机采集设备清单与分平台能力说明响应。",
+            "required": [
+              "platform",
+              "loopback_supported",
+              "loopback_hint",
+              "devices"
+            ],
+            "properties": {
+              "devices": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CaptureDeviceInfo"
+                },
+                "description": "可用音频采集设备列表（Loopback 设备排前）。"
+              },
+              "loopback_hint": {
+                "type": "string",
+                "description": "分平台系统声音采集引导说明（如 macOS 提示安装 BlackHole，或 Linux 提示选择 `.monitor` 源）。"
+              },
+              "loopback_supported": {
+                "type": "boolean",
+                "description": "当前平台是否存在可直接使用的系统音频环回设备。"
+              },
+              "platform": {
+                "type": "string",
+                "description": "当前后端操作系统平台（`windows` / `linux` / `macos` / `other`）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_ClientBootstrapSnapshot": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -8439,6 +8770,111 @@
           }
         }
       },
+      "ApiResponse_LandmarkJobSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "后台 Landmark 星座图索引构建任务进度快照。",
+            "required": [
+              "job_id",
+              "status",
+              "started_at",
+              "elapsed_ms",
+              "total",
+              "processed",
+              "indexed",
+              "skipped",
+              "failed"
+            ],
+            "properties": {
+              "current_title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "当前正在处理的曲目标题。"
+              },
+              "elapsed_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已耗时（毫秒）。",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "format": "int64",
+                "description": "计算失败曲目数。",
+                "minimum": 0
+              },
+              "finished_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "结束时间（RFC3339；运行中为 `None`）。"
+              },
+              "indexed": {
+                "type": "integer",
+                "format": "int64",
+                "description": "成功建立并入库的曲目数。",
+                "minimum": 0
+              },
+              "job_id": {
+                "type": "string",
+                "description": "本次任务 ID。"
+              },
+              "last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "最近一次失败原因（用于排查）。"
+              },
+              "processed": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已处理曲目数。",
+                "minimum": 0
+              },
+              "skipped": {
+                "type": "integer",
+                "format": "int64",
+                "description": "跳过曲目数。",
+                "minimum": 0
+              },
+              "started_at": {
+                "type": "string",
+                "description": "开始时间（RFC3339）。"
+              },
+              "status": {
+                "$ref": "#/components/schemas/LandmarkJobStatus",
+                "description": "当前状态。"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "description": "待处理曲目总数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_LibraryAlbumDetailResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -9627,6 +10063,128 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "窗口内听过的独立曲目数。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LiveRecognizeSnapshot": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "本机实时听歌识曲会话进度与结果快照。",
+            "required": [
+              "session_id",
+              "status",
+              "is_loopback",
+              "elapsed_seconds",
+              "max_seconds",
+              "input_level",
+              "probe_count",
+              "matches"
+            ],
+            "properties": {
+              "device_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "正在使用的采集设备名称。"
+              },
+              "elapsed_seconds": {
+                "type": "number",
+                "format": "double",
+                "description": "已监听时长（秒）。"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "错误信息（仅 `status == error` 时存在）。"
+              },
+              "input_level": {
+                "type": "number",
+                "format": "float",
+                "description": "实时输入音量电平（RMS 归一化 `0.0..=1.0`，供前端渲染声波动画）。"
+              },
+              "is_loopback": {
+                "type": "boolean",
+                "description": "是否正在通过系统音频环回采集。"
+              },
+              "matches": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RecognizeMatchItem"
+                },
+                "description": "命中候选列表（按置信度降序）。"
+              },
+              "max_seconds": {
+                "type": "integer",
+                "format": "int32",
+                "description": "最大监听时长上限（秒）。",
+                "minimum": 0
+              },
+              "probe_count": {
+                "type": "integer",
+                "format": "int32",
+                "description": "已执行的渐进试探匹配次数（对应 4s / 8s / 12s / 结束点）。",
+                "minimum": 0
+              },
+              "session_id": {
+                "type": "string",
+                "description": "会话唯一 ID。"
+              },
+              "status": {
+                "$ref": "#/components/schemas/LiveRecognizeStatus",
+                "description": "当前状态。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_LiveRecognizeStopResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "停止本机实时听歌识曲会话响应。",
+            "required": [
+              "stopped"
+            ],
+            "properties": {
+              "stopped": {
+                "type": "boolean",
+                "description": "是否存在并停止了活跃监听会话。"
               }
             }
           },
@@ -11371,6 +11929,146 @@
               "status": {
                 "$ref": "#/components/schemas/PrewarmStatus",
                 "description": "预热调度状态。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_RecognizeAudioResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "离线曲库声学识曲响应。",
+            "required": [
+              "query_duration_seconds",
+              "query_landmarks",
+              "indexed_songs",
+              "elapsed_ms",
+              "matches"
+            ],
+            "properties": {
+              "elapsed_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "本次识曲总耗时（毫秒）。",
+                "minimum": 0
+              },
+              "indexed_songs": {
+                "type": "integer",
+                "description": "当前参与检索的已建索引曲目总数。",
+                "minimum": 0
+              },
+              "matches": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RecognizeMatchItem"
+                },
+                "description": "按置信度降序排列的命中候选列表。"
+              },
+              "query_duration_seconds": {
+                "type": "number",
+                "format": "double",
+                "description": "参与识曲的查询片段时长（秒）。"
+              },
+              "query_landmarks": {
+                "type": "integer",
+                "description": "提取出的查询星座图特征数量。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_RecognizeCancelResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "取消后台 Landmark 索引构建响应。",
+            "required": [
+              "cancelled"
+            ],
+            "properties": {
+              "cancelled": {
+                "type": "boolean",
+                "description": "是否成功发送取消信号。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_RecognizeStatusResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "离线听歌识曲索引覆盖率与后台构建状态响应。",
+            "required": [
+              "coverage",
+              "running"
+            ],
+            "properties": {
+              "coverage": {
+                "$ref": "#/components/schemas/LandmarkCoverageSummary",
+                "description": "曲库 Landmark 星座图索引覆盖率统计摘要（仅存本地 SQLite，不改音频原文件）。"
+              },
+              "job": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LandmarkJobSnapshot",
+                    "description": "当前或最近一次后台构建任务进度快照。"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "running": {
+                "type": "boolean",
+                "description": "当前是否有后台 Landmark 索引构建任务正在运行。"
               }
             }
           },
@@ -14384,6 +15082,79 @@
           }
         }
       },
+      "CaptureDeviceInfo": {
+        "type": "object",
+        "description": "本机可用于听歌识曲的音频采集设备信息。",
+        "required": [
+          "id",
+          "name",
+          "is_loopback",
+          "is_default",
+          "sample_rate",
+          "channels"
+        ],
+        "properties": {
+          "channels": {
+            "type": "integer",
+            "format": "int32",
+            "description": "声道数。",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "稳定设备标识（`loopback:<name>` 或 `input:<name>`）。"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "是否为系统默认输入/环回设备。"
+          },
+          "is_loopback": {
+            "type": "boolean",
+            "description": "是否为系统音频环回（Loopback / `.monitor`）采集源。"
+          },
+          "name": {
+            "type": "string",
+            "description": "设备展示名称。"
+          },
+          "sample_rate": {
+            "type": "integer",
+            "format": "int32",
+            "description": "推荐采样率（Hz）。",
+            "minimum": 0
+          }
+        }
+      },
+      "CaptureDevicesResponse": {
+        "type": "object",
+        "description": "本机采集设备清单与分平台能力说明响应。",
+        "required": [
+          "platform",
+          "loopback_supported",
+          "loopback_hint",
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaptureDeviceInfo"
+            },
+            "description": "可用音频采集设备列表（Loopback 设备排前）。"
+          },
+          "loopback_hint": {
+            "type": "string",
+            "description": "分平台系统声音采集引导说明（如 macOS 提示安装 BlackHole，或 Linux 提示选择 `.monitor` 源）。"
+          },
+          "loopback_supported": {
+            "type": "boolean",
+            "description": "当前平台是否存在可直接使用的系统音频环回设备。"
+          },
+          "platform": {
+            "type": "string",
+            "description": "当前后端操作系统平台（`windows` / `linux` / `macos` / `other`）。"
+          }
+        }
+      },
       "CatalogFontItem": {
         "type": "object",
         "description": "精选免费商用开源字体目录条目（安装包不内嵌大体积字体，按需一键拉取并存入本地 `BlobStore`）。",
@@ -16298,6 +17069,179 @@
           }
         }
       },
+      "LandmarkCoverageSummary": {
+        "type": "object",
+        "description": "单曲 Landmark 索引覆盖率统计摘要（纯本地 SQLite 检索缓存，绝不写回原音频）。",
+        "required": [
+          "total_songs",
+          "indexed_songs",
+          "missing_songs",
+          "stale_songs",
+          "total_landmarks",
+          "index_bytes"
+        ],
+        "properties": {
+          "index_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "SQLite 中 `landmark_blob` 累计占用字节数。",
+            "minimum": 0
+          },
+          "indexed_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已建立有效 Landmark 星座图索引的曲目数。",
+            "minimum": 0
+          },
+          "missing_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "尚未建立星座图索引的曲目数。",
+            "minimum": 0
+          },
+          "stale_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "原文件 `file_mtime` 或算法版本已变化、建议增量重建的曲目数。",
+            "minimum": 0
+          },
+          "total_landmarks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "曲库累计星座图特征点总数。",
+            "minimum": 0
+          },
+          "total_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "曲库总曲目数。",
+            "minimum": 0
+          }
+        }
+      },
+      "LandmarkIndexOptions": {
+        "type": "object",
+        "description": "后台 Landmark 星座图索引构建启动选项。",
+        "properties": {
+          "force": {
+            "type": "boolean",
+            "description": "是否强制重算已有索引的曲目（默认 `false`，仅补算缺失与过期曲目）。"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "最多处理的曲目数量（可选）。",
+            "minimum": 0
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "仅计算指定曲库根目录下的曲目（可选）。"
+          }
+        }
+      },
+      "LandmarkJobSnapshot": {
+        "type": "object",
+        "description": "后台 Landmark 星座图索引构建任务进度快照。",
+        "required": [
+          "job_id",
+          "status",
+          "started_at",
+          "elapsed_ms",
+          "total",
+          "processed",
+          "indexed",
+          "skipped",
+          "failed"
+        ],
+        "properties": {
+          "current_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当前正在处理的曲目标题。"
+          },
+          "elapsed_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已耗时（毫秒）。",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "计算失败曲目数。",
+            "minimum": 0
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "结束时间（RFC3339；运行中为 `None`）。"
+          },
+          "indexed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "成功建立并入库的曲目数。",
+            "minimum": 0
+          },
+          "job_id": {
+            "type": "string",
+            "description": "本次任务 ID。"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近一次失败原因（用于排查）。"
+          },
+          "processed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已处理曲目数。",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "description": "跳过曲目数。",
+            "minimum": 0
+          },
+          "started_at": {
+            "type": "string",
+            "description": "开始时间（RFC3339）。"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LandmarkJobStatus",
+            "description": "当前状态。"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "待处理曲目总数。",
+            "minimum": 0
+          }
+        }
+      },
+      "LandmarkJobStatus": {
+        "type": "string",
+        "description": "后台 Landmark 星座图索引构建任务状态。",
+        "enum": [
+          "idle",
+          "running",
+          "completed",
+          "cancelled",
+          "failed"
+        ]
+      },
       "LibraryAlbumDetailResponse": {
         "type": "object",
         "description": "单张专辑详情响应。",
@@ -17562,6 +18506,17 @@
             "type": "boolean",
             "description": "是否加入「我喜欢的音乐」。"
           },
+          "lyrics_match": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LyricsMatchSnippet",
+                "description": "搜索命中歌词正文时的首句高亮片段与时间轴位置（仅搜索接口按需返回）。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lyrics_source_kind": {
             "type": "string",
             "description": "歌词来源类型。"
@@ -17723,6 +18678,136 @@
           }
         }
       },
+      "LiveRecognizeSnapshot": {
+        "type": "object",
+        "description": "本机实时听歌识曲会话进度与结果快照。",
+        "required": [
+          "session_id",
+          "status",
+          "is_loopback",
+          "elapsed_seconds",
+          "max_seconds",
+          "input_level",
+          "probe_count",
+          "matches"
+        ],
+        "properties": {
+          "device_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "正在使用的采集设备名称。"
+          },
+          "elapsed_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "已监听时长（秒）。"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "错误信息（仅 `status == error` 时存在）。"
+          },
+          "input_level": {
+            "type": "number",
+            "format": "float",
+            "description": "实时输入音量电平（RMS 归一化 `0.0..=1.0`，供前端渲染声波动画）。"
+          },
+          "is_loopback": {
+            "type": "boolean",
+            "description": "是否正在通过系统音频环回采集。"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecognizeMatchItem"
+            },
+            "description": "命中候选列表（按置信度降序）。"
+          },
+          "max_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "最大监听时长上限（秒）。",
+            "minimum": 0
+          },
+          "probe_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "已执行的渐进试探匹配次数（对应 4s / 8s / 12s / 结束点）。",
+            "minimum": 0
+          },
+          "session_id": {
+            "type": "string",
+            "description": "会话唯一 ID。"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LiveRecognizeStatus",
+            "description": "当前状态。"
+          }
+        }
+      },
+      "LiveRecognizeStartOptions": {
+        "type": "object",
+        "description": "启动本机实时听歌识曲请求参数。",
+        "properties": {
+          "device_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "指定采集设备 ID（省略时按 `prefer_loopback` 自动挑选最佳设备）。"
+          },
+          "max_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "最大监听时长（秒，范围 4..=25，默认 15）。",
+            "minimum": 0
+          },
+          "prefer_loopback": {
+            "type": "boolean",
+            "description": "未指定 `device_id` 时是否优先尝试系统音频环回设备（默认 `true`）。"
+          },
+          "top_k": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "最多返回的曲库候选数量（默认 5）。",
+            "minimum": 0
+          }
+        }
+      },
+      "LiveRecognizeStatus": {
+        "type": "string",
+        "description": "本机实时听歌识曲会话状态。",
+        "enum": [
+          "idle",
+          "listening",
+          "matched",
+          "no_match",
+          "cancelled",
+          "error"
+        ]
+      },
+      "LiveRecognizeStopResponse": {
+        "type": "object",
+        "description": "停止本机实时听歌识曲会话响应。",
+        "required": [
+          "stopped"
+        ],
+        "properties": {
+          "stopped": {
+            "type": "boolean",
+            "description": "是否存在并停止了活跃监听会话。"
+          }
+        }
+      },
       "LyricLine": {
         "type": "object",
         "description": "解析后的单行歌词时间轴。",
@@ -17739,6 +18824,32 @@
             "type": "number",
             "format": "double",
             "description": "该行歌词对应的秒数。"
+          }
+        }
+      },
+      "LyricsMatchSnippet": {
+        "type": "object",
+        "description": "歌词搜索命中片段摘要（供前端搜索结果高亮与点击时间戳直跳播放）。",
+        "required": [
+          "line_text",
+          "matched_term"
+        ],
+        "properties": {
+          "line_text": {
+            "type": "string",
+            "description": "命中的单句歌词纯文本。"
+          },
+          "matched_term": {
+            "type": "string",
+            "description": "实际命中的查询关键词（供前端局部高亮）。"
+          },
+          "timestamp_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "该句歌词对应的时间轴位置（秒）；纯文本无时间轴歌词时为 `None`。"
           }
         }
       },
@@ -21109,6 +22220,170 @@
             "type": "number",
             "format": "double",
             "description": "累计收听秒数。"
+          }
+        }
+      },
+      "RecognizeAudioResponse": {
+        "type": "object",
+        "description": "离线曲库声学识曲响应。",
+        "required": [
+          "query_duration_seconds",
+          "query_landmarks",
+          "indexed_songs",
+          "elapsed_ms",
+          "matches"
+        ],
+        "properties": {
+          "elapsed_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本次识曲总耗时（毫秒）。",
+            "minimum": 0
+          },
+          "indexed_songs": {
+            "type": "integer",
+            "description": "当前参与检索的已建索引曲目总数。",
+            "minimum": 0
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecognizeMatchItem"
+            },
+            "description": "按置信度降序排列的命中候选列表。"
+          },
+          "query_duration_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "参与识曲的查询片段时长（秒）。"
+          },
+          "query_landmarks": {
+            "type": "integer",
+            "description": "提取出的查询星座图特征数量。",
+            "minimum": 0
+          }
+        }
+      },
+      "RecognizeCancelResponse": {
+        "type": "object",
+        "description": "取消后台 Landmark 索引构建响应。",
+        "required": [
+          "cancelled"
+        ],
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "description": "是否成功发送取消信号。"
+          }
+        }
+      },
+      "RecognizeMatchItem": {
+        "type": "object",
+        "description": "离线曲库声学识曲单条命中候选结果。",
+        "required": [
+          "song_id",
+          "title",
+          "offset_seconds",
+          "confidence",
+          "aligned_votes",
+          "query_landmarks",
+          "lyrics_source_kind"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑名。"
+          },
+          "aligned_votes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "时间对齐峰上的命中星座图配对票数。",
+            "minimum": 0
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺人名。"
+          },
+          "confidence": {
+            "type": "number",
+            "format": "double",
+            "description": "综合匹配置信度（`0.0..=1.0`）。"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "歌曲总时长（秒）。"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "是否收藏。"
+          },
+          "lyrics_source_kind": {
+            "type": "string",
+            "description": "歌词来源类型。"
+          },
+          "offset_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "查询片段开头对应原曲中的精确播放时间偏移（秒）。"
+          },
+          "query_landmarks": {
+            "type": "integer",
+            "description": "参与匹配的查询星座图特征总数。",
+            "minimum": 0
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "半星评分（`0..=10`）。",
+            "minimum": 0
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "命中歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          }
+        }
+      },
+      "RecognizeStatusResponse": {
+        "type": "object",
+        "description": "离线听歌识曲索引覆盖率与后台构建状态响应。",
+        "required": [
+          "coverage",
+          "running"
+        ],
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/LandmarkCoverageSummary",
+            "description": "曲库 Landmark 星座图索引覆盖率统计摘要（仅存本地 SQLite，不改音频原文件）。"
+          },
+          "job": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LandmarkJobSnapshot",
+                "description": "当前或最近一次后台构建任务进度快照。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "running": {
+            "type": "boolean",
+            "description": "当前是否有后台 Landmark 索引构建任务正在运行。"
           }
         }
       },

@@ -454,6 +454,42 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::library::cancel_fingerprint_compute),
         )
         .route(
+            "/api/library/recognize/status",
+            axum::routing::get(crate::api::library::recognize_status),
+        )
+        .route(
+            "/api/library/recognize/index",
+            axum::routing::post(crate::api::library::start_landmark_index),
+        )
+        .route(
+            "/api/library/recognize/index/cancel",
+            axum::routing::post(crate::api::library::cancel_landmark_index),
+        )
+        .route(
+            "/api/library/recognize/audio",
+            axum::routing::post(crate::api::library::recognize_audio_upload).layer(
+                axum::extract::DefaultBodyLimit::max(
+                    crate::api::library::MAX_RECOGNIZE_AUDIO_BYTES,
+                ),
+            ),
+        )
+        .route(
+            "/api/library/recognize/devices",
+            axum::routing::get(crate::api::library::list_recognize_devices),
+        )
+        .route(
+            "/api/library/recognize/live/start",
+            axum::routing::post(crate::api::library::start_live_recognize),
+        )
+        .route(
+            "/api/library/recognize/live/status",
+            axum::routing::get(crate::api::library::live_recognize_status),
+        )
+        .route(
+            "/api/library/recognize/live/stop",
+            axum::routing::post(crate::api::library::stop_live_recognize),
+        )
+        .route(
             "/api/library/duplicates",
             axum::routing::get(crate::api::library::list_library_duplicates),
         )

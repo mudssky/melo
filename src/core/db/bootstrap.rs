@@ -44,6 +44,9 @@ impl<'a> DatabaseBootstrap<'a> {
             .run(&pool)
             .await
             .map_err(|err| map_prepare_error("migrate", err))?;
+        backfill_missing_lyrics_plain(&pool)
+            .await
+            .map_err(|err| map_prepare_error("backfill_lyrics_plain", err))?;
         Ok(())
     }
 
@@ -57,6 +60,34 @@ impl<'a> DatabaseBootstrap<'a> {
     pub async fn prepare_runtime_database(&self) -> MeloResult<()> {
         self.init().await
     }
+}
+
+/// 一次性幂等回填存量带歌词歌曲的 `lyrics_plain` 纯文本列（由触发器同步刷新 `songs_fts`）。
+async fn backfill_missing_lyrics_plain(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
+    use sqlx::Row;
+
+    let rows = sqlx::query(
+        "SELECT id, lyrics FROM songs WHERE lyrics IS NOT NULL AND lyrics_plain IS NULL",
+    )
+    .fetch_all(pool)
+    .await?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+
+    let mut tx = pool.begin().await?;
+    for row in rows {
+        let id: i64 = row.try_get("id")?;
+        let raw: String = row.try_get("lyrics")?;
+        let plain = crate::domain::library::lyrics::plain_lyrics_from_raw(&raw);
+        sqlx::query("UPDATE songs SET lyrics_plain = ? WHERE id = ?")
+            .bind(plain)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// 统一包装数据库准备阶段错误。

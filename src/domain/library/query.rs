@@ -280,6 +280,21 @@ pub fn build_song_search_sql(query: &SmartQuery) -> (String, Vec<String>) {
         params.push(format!("%{field_val}%"));
     }
 
+    // 显式歌词正文检索（lyrics: / lrc:）：长词走 FTS5 trigram 加速，短词直接匹配清洗后的纯文本列
+    for lyric_term in &query.lyrics {
+        let trimmed = lyric_term.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let clause = if trimmed.chars().count() >= 3 {
+            "songs.id IN (SELECT rowid FROM songs_fts WHERE lyrics LIKE ?)"
+        } else {
+            "COALESCE(NULLIF(songs.lyrics_plain, ''), songs.lyrics, '') LIKE ?"
+        };
+        clauses.push(clause.to_string());
+        params.push(format!("%{trimmed}%"));
+    }
+
     for term in &query.free_text {
         // FTS5 trigram 为至少三个字符的子串提供 LIKE 候选；短词仍直接扫描，
         // 避免两个虚表全扫描。艺人和专辑从各自的维表检索，不复制进歌曲。
@@ -289,7 +304,7 @@ pub fn build_song_search_sql(query: &SmartQuery) -> (String, Vec<String>) {
               OR songs.artist_id IN (SELECT id FROM artists WHERE name LIKE ?)
               OR songs.album_id IN (SELECT id FROM albums WHERE title LIKE ?))"
         } else {
-            "(songs.title LIKE ? OR artists.name LIKE ? OR albums.title LIKE ? OR COALESCE(songs.lyrics, '') LIKE ?)"
+            "(songs.title LIKE ? OR artists.name LIKE ? OR albums.title LIKE ? OR COALESCE(NULLIF(songs.lyrics_plain, ''), songs.lyrics, '') LIKE ?)"
         };
         clauses.push(clause.to_string());
         for _ in 0..4 {

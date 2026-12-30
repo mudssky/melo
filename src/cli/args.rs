@@ -416,6 +416,12 @@ pub enum LibraryCommand {
         #[command(subcommand)]
         command: LibraryFingerprintCommand,
     },
+    /// 本地曲库离线听歌识曲与 Landmark 星座图索引管理（零外网依赖）。
+    #[command(about = "Offline audio recognition and Landmark constellation index management")]
+    Recognize {
+        #[command(subcommand)]
+        command: LibraryRecognizeCommand,
+    },
     /// 执行曲库跨格式查重（综合音频体哈希、AcoustID 与 Chromaprint 声学指纹）。
     #[command(about = "Detect exact and cross-format duplicate tracks in the library")]
     Duplicates {
@@ -632,6 +638,42 @@ pub enum TagsCommand {
         /// 要移除的标签名（可重复传入）。
         #[arg(long = "tag", required = true)]
         tags: Vec<String>,
+    },
+}
+
+/// `melo library recognize` 子命令定义。
+#[derive(Debug, Subcommand)]
+pub enum LibraryRecognizeCommand {
+    /// 查看 Landmark 星座图识曲索引覆盖率与后台构建状态。
+    #[command(about = "Show Landmark constellation index coverage and job status")]
+    Status,
+    /// 启动后台 Landmark 星座图索引构建任务（只读打开原文件，仅写本地 SQLite）。
+    #[command(about = "Build Landmark constellation index for offline recognition")]
+    Index {
+        /// 强制重算已有索引的曲目。
+        #[arg(long, default_value_t = false)]
+        force: bool,
+        /// 仅构建指定曲库根目录 ID 下的曲目。
+        #[arg(long)]
+        root_id: Option<i64>,
+        /// 最多处理的曲目数量。
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// 取消正在进行的后台 Landmark 索引构建任务。
+    #[command(about = "Cancel running Landmark index build job")]
+    Cancel,
+    /// 列出本机可用于实时听歌识曲的麦克风与系统音频环回设备。
+    #[command(about = "List local capture and loopback devices for live recognition")]
+    Devices,
+    /// 上传本地音频片段文件并在曲库内执行纯离线识曲。
+    #[command(about = "Recognize a local audio clip against the library offline")]
+    File {
+        /// 音频片段文件路径（支持 WAV/MP3/FLAC/M4A/OGG/AAC）。
+        path: String,
+        /// 最多返回候选曲目数（默认 5）。
+        #[arg(long, default_value_t = 5)]
+        top_k: usize,
     },
 }
 

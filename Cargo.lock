@@ -2056,6 +2056,7 @@ dependencies = [
  "mime_guess",
  "opendal",
  "predicates",
+ "realfft",
  "reqwest",
  "ringbuf",
  "rmcp",

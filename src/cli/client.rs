@@ -227,6 +227,58 @@ impl ApiClient {
         Ok((status, bytes.to_vec()))
     }
 
+    /// 发送原始二进制字节体并解包 JSON API 响应（支持进程内与远端模式，供音频片段上传识曲使用）。
+    ///
+    /// # 参数
+    /// - `path`：以 `/` 开头的相对路径（可含 query）
+    /// - `content_type`：请求头 `Content-Type`（如 `application/octet-stream`）
+    /// - `bytes`：原始二进制请求体
+    ///
+    /// # 返回值
+    /// - `MeloResult<T>`：解包后的业务数据
+    pub async fn post_bytes_data<T>(
+        &self,
+        path: &str,
+        content_type: &str,
+        bytes: Vec<u8>,
+    ) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        if let Some(router) = &self.in_process_router {
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri(path)
+                .header(header::CONTENT_TYPE, content_type)
+                .body(Body::from(bytes))
+                .map_err(|err| {
+                    MeloError::Message(format!("error building in-process binary request: {err}"))
+                })?;
+            let response = router.clone().oneshot(request).await.map_err(|err| {
+                MeloError::Message(format!(
+                    "error dispatching in-process binary request: {err}"
+                ))
+            })?;
+            let status = response.status().as_u16();
+            let resp_bytes =
+                axum::body::to_bytes(response.into_body(), IN_PROCESS_MAX_RESPONSE_BYTES)
+                    .await
+                    .map_err(|err| {
+                        MeloError::Message(format!(
+                            "error reading in-process response body (HTTP {status}): {err}"
+                        ))
+                    })?;
+            return Self::decode_api_bytes(status, &resp_bytes);
+        }
+        let url = format!("{}{}", self.base_url, path);
+        let req = self
+            .client
+            .post(url)
+            .header(header::CONTENT_TYPE, content_type)
+            .body(bytes);
+        self.send_and_decode(req).await
+    }
+
     /// 从原始响应字节解包统一 `ApiResponse` envelope。
     fn decode_api_bytes<T>(status: u16, bytes: &[u8]) -> MeloResult<T>
     where

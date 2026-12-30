@@ -1,11 +1,13 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import {
+  AudioWaveform,
   Disc3,
   Fingerprint,
   FolderPlus,
   FolderSync,
   Heart,
   ListMusic,
+  MessageSquareQuote,
   RefreshCw,
   Search,
   Sparkles,
@@ -26,6 +28,7 @@ import { MotionTabIndicator } from '../../components/MotionPrimitives'
 import { usePlayerStore } from '../player/playerStore'
 import type { SongFootprintTarget } from '../stats/SongFootprintDrawer'
 import type { LibraryMaintenanceTab } from './LibraryMaintenanceModal'
+import { buildEffectiveSearchQuery } from './recognizeUtils'
 import type { TagEditTarget } from './TagEditorDrawer'
 import {
   TrackGroupBar,
@@ -41,6 +44,12 @@ import {
   type TrackGroupMode,
 } from './trackGrouping'
 import { useViewSortPreference } from './useViewSortPreference'
+
+const LazyAudioRecognizeModal = lazy(() =>
+  import('./AudioRecognizeModal').then((m) => ({
+    default: m.AudioRecognizeModal,
+  })),
+)
 
 const LazyAlbumsView = lazy(() =>
   import('./AlbumsView').then((m) => ({ default: m.AlbumsView })),
@@ -98,6 +107,8 @@ export function LibraryView({
   onNotify,
 }: LibraryViewProps) {
   const [searchText, setSearchText] = useState('')
+  const [lyricsSearchMode, setLyricsSearchMode] = useState(false)
+  const [recognizeOpen, setRecognizeOpen] = useState(false)
   const [smartBuilderOpen, setSmartBuilderOpen] = useState(false)
   const [lyricsOnly, setLyricsOnly] = useState(false)
   const [favoritesOnly, setFavoritesOnly] = useState(false)
@@ -172,6 +183,10 @@ export function LibraryView({
   const playFromList = usePlayerStore((s) => s.playFromList)
 
   const trimmedQuery = searchText.trim()
+  const effectiveSearchQuery = useMemo(
+    () => buildEffectiveSearchQuery(trimmedQuery, lyricsSearchMode),
+    [trimmedQuery, lyricsSearchMode],
+  )
   const effectiveFavoriteFilter = preset === 'favorites' || favoritesOnly
   const effectiveMinRating = minRating > 0 ? minRating : undefined
 
@@ -186,7 +201,7 @@ export function LibraryView({
   } = useInfiniteQuery({
     queryKey: [
       'library-songs',
-      trimmedQuery,
+      effectiveSearchQuery,
       effectiveFavoriteFilter,
       effectiveMinRating ?? 0,
       sortBy,
@@ -202,12 +217,12 @@ export function LibraryView({
       signal,
     }): Promise<components['schemas']['LibrarySongPage']> => {
       const api = createApiClient()
-      if (trimmedQuery) {
+      if (effectiveSearchQuery) {
         const resp = await api.GET('/api/library/search', {
           signal,
           params: {
             query: {
-              query: trimmedQuery,
+              query: effectiveSearchQuery,
               limit: 500,
               offset: pageParam,
               sort_by: sortBy,
@@ -324,7 +339,10 @@ export function LibraryView({
   )
 
   // 只有明确从「全部/搜索」播放时才补齐尚未滚动到的页面，避免截短播放队列。
-  const handlePlayRow = async (index: number) => {
+  const handlePlayRow = async (
+    index: number,
+    initialOffsetSeconds?: number,
+  ) => {
     const seq = ++playSeq.current
     const target = visibleSongs[index]?.id
     let pages = songPages
@@ -360,7 +378,7 @@ export function LibraryView({
         : effectiveMinRating
           ? `精选 ≥ ${(effectiveMinRating / 2).toFixed(1)}★`
           : '全部歌曲'
-    playFromList(playable, start, label)
+    playFromList(playable, start, label, undefined, initialOffsetSeconds)
   }
 
   const emptyText = effectiveFavoriteFilter
@@ -654,7 +672,32 @@ export function LibraryView({
         </div>
 
         {(preset === 'favorites' || dimension === 'songs') && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                playSeq.current++
+                setLyricsSearchMode((prev) => !prev)
+              }}
+              aria-pressed={lyricsSearchMode}
+              title="开启后将普通关键词限定为只搜歌词正文（可与 artist:/tag: 组合）"
+              className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs transition hover:border-[var(--border-strong)]"
+              style={{
+                background: lyricsSearchMode
+                  ? 'var(--accent-soft)'
+                  : 'var(--bg-surface)',
+                borderColor: lyricsSearchMode
+                  ? 'var(--accent-primary)'
+                  : 'var(--border-subtle)',
+                color: lyricsSearchMode
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-secondary)',
+                fontWeight: lyricsSearchMode ? 500 : 400,
+              }}
+            >
+              <MessageSquareQuote className="h-3.5 w-3.5" />
+              <span>搜歌词</span>
+            </button>
             <div className="relative flex items-center">
               <Search
                 className="pointer-events-none absolute left-2.5 h-3.5 w-3.5"
@@ -667,18 +710,54 @@ export function LibraryView({
                   playSeq.current++
                   setSearchText(e.target.value)
                 }}
-                placeholder="搜索曲目、艺人或 rating>=4.5…"
+                placeholder={
+                  lyricsSearchMode
+                    ? '输入歌词片段（可叠加 artist:/tag:）…'
+                    : '搜索曲目、艺人、lyrics:歌词…'
+                }
                 className="h-8 w-52 rounded-md border pr-3 pl-8 text-xs outline-none focus:border-[var(--accent-primary)] lg:w-60"
                 style={{
                   background: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
+                  borderColor: lyricsSearchMode
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)',
                   color: 'var(--text-primary)',
                 }}
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setRecognizeOpen(true)}
+              title="离线听歌识曲（麦克风 / 系统声音 / 上传音频片段）"
+              aria-label="离线听歌识曲"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition hover:border-[var(--accent-primary)]"
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <AudioWaveform
+                className="h-3.5 w-3.5"
+                style={{ color: 'var(--accent-primary)' }}
+              />
+              <span className="hidden sm:inline">识曲</span>
+            </button>
           </div>
         )}
       </div>
+
+      {/* 本地曲库离线听歌识曲居中弹窗 */}
+      {recognizeOpen && (
+        <Suspense fallback={null}>
+          <LazyAudioRecognizeModal
+            open
+            onClose={() => setRecognizeOpen(false)}
+            onNotify={onNotify}
+            onOpenIndexPanel={() => setMaintenanceTab('duplicates')}
+          />
+        </Suspense>
+      )}
 
       {/* 居中宽模态弹窗承载「目录与扫描」与「声学指纹与查重」，彻底避免曲目列表位移 */}
       {maintenanceTab != null && (
@@ -755,6 +834,7 @@ export function LibraryView({
             toggleColumnSort(col)
           }}
           onPlayRow={(idx) => void handlePlayRow(idx)}
+          onPlayRowAtOffset={(idx, offset) => void handlePlayRow(idx, offset)}
           groupMode={activeGroupMode}
           collapsedGroups={collapsedGroups}
           onToggleGroupCollapse={handleToggleGroupCollapse}

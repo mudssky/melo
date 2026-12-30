@@ -1,6 +1,7 @@
 mod artwork;
 mod fingerprint;
 mod organize;
+mod recognize;
 mod roots;
 mod sidecar;
 mod tags;
@@ -8,6 +9,7 @@ mod tags;
 pub use artwork::*;
 pub use fingerprint::*;
 pub use organize::*;
+pub use recognize::*;
 pub use roots::*;
 pub use sidecar::*;
 pub use tags::*;
@@ -25,6 +27,7 @@ use crate::api::error::ApiError;
 use crate::api::response::ApiResponse;
 use crate::core::config::settings::MetadataSaveStrategy;
 use crate::daemon::app::AppState;
+use crate::domain::library::lyrics::{LyricsMatchSnippet, find_lyrics_match_snippet};
 use crate::domain::library::query::{SortOrder, TrackSortBy};
 use crate::domain::library::repository::{
     LibraryEditPolicy, LibraryRepository, UpdateLibraryEditPolicyInput, ViewPreferenceRecord,
@@ -161,6 +164,9 @@ pub struct LibrarySongSummary {
     /// 相对曲库根路径（若已归属曲库根）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relative_path: Option<String>,
+    /// 搜索命中歌词正文时的首句高亮片段与时间轴位置（仅搜索接口按需返回）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lyrics_match: Option<LyricsMatchSnippet>,
 }
 
 /// 更新视图排序偏好请求。
@@ -577,20 +583,50 @@ async fn song_page(
         .repository()
         .list_songs_page_sorted(query, limit, offset, sort_by, sort_order)
         .await?;
+
+    // 仅当查询含显式 `lyrics:` 或自由文本词项时，按当前页批量提取命中歌词句段与时间戳。
+    let match_terms: Vec<String> = query
+        .map(|q| {
+            let mut terms = q.lyrics.clone();
+            terms.extend(q.free_text.iter().cloned());
+            terms
+        })
+        .unwrap_or_default();
+    let lyrics_sources = if !match_terms.is_empty() && !rows.is_empty() {
+        let candidate_ids: Vec<i64> = rows
+            .iter()
+            .filter(|song| song.lyrics_source_kind != "none")
+            .map(|song| song.id)
+            .collect();
+        state
+            .library
+            .repository()
+            .load_lyrics_sources_for_songs(&candidate_ids)
+            .await?
+    } else {
+        std::collections::HashMap::new()
+    };
+
     let items = rows
         .into_iter()
-        .map(|song| LibrarySongSummary {
-            id: song.id,
-            title: song.title,
-            artist: song.artist,
-            album: song.album,
-            duration_seconds: song.duration_seconds,
-            lyrics_source_kind: song.lyrics_source_kind,
-            is_favorite: song.is_favorite,
-            rating: song.rating,
-            added_at: song.added_at,
-            file_mtime: song.file_mtime,
-            relative_path: song.relative_path,
+        .map(|song| {
+            let lyrics_match = lyrics_sources.get(&song.id).and_then(|(raw, timed)| {
+                find_lyrics_match_snippet(raw.as_deref(), timed.as_deref(), &match_terms)
+            });
+            LibrarySongSummary {
+                id: song.id,
+                title: song.title,
+                artist: song.artist,
+                album: song.album,
+                duration_seconds: song.duration_seconds,
+                lyrics_source_kind: song.lyrics_source_kind,
+                is_favorite: song.is_favorite,
+                rating: song.rating,
+                added_at: song.added_at,
+                file_mtime: song.file_mtime,
+                relative_path: song.relative_path,
+                lyrics_match,
+            }
         })
         .collect();
     Ok(Json(ApiResponse::ok(LibrarySongPage {
@@ -934,6 +970,7 @@ pub async fn show_artist(
             added_at: song.added_at,
             file_mtime: song.file_mtime,
             relative_path: song.relative_path,
+            lyrics_match: None,
         })
         .collect();
     Ok(Json(ApiResponse::ok(LibraryArtistDetailResponse {
@@ -1029,6 +1066,7 @@ pub async fn show_album(
             added_at: song.added_at,
             file_mtime: song.file_mtime,
             relative_path: song.relative_path,
+            lyrics_match: None,
         })
         .collect();
     Ok(Json(ApiResponse::ok(LibraryAlbumDetailResponse {

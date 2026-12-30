@@ -18,6 +18,7 @@ import {
 import { useEffect, useId, useMemo, useRef } from 'react'
 import {
   buildSongArtworkUrl,
+  type LyricsMatchSnippet,
   type SortOrder,
   type TrackSortBy,
 } from '../../api/client'
@@ -34,6 +35,7 @@ import {
   useSongPreferenceMutation,
 } from './PreferenceControls'
 import { formatTotalDuration } from './playlistWallLayout'
+import { splitHighlightedSnippet } from './recognizeUtils'
 import type { TagEditTarget } from './TagEditorDrawer'
 import { buildGroupedTrackRows, type TrackGroupMode } from './trackGrouping'
 import { formatTrackDate, TRACK_SORT_OPTIONS } from './useViewSortPreference'
@@ -51,6 +53,8 @@ export interface TrackTableRow {
   added_at?: string | null
   file_mtime?: number | null
   relative_path?: string | null
+  /** 搜索命中歌词正文时的首句高亮片段与时间戳。 */
+  lyrics_match?: LyricsMatchSnippet | null
 }
 
 /**
@@ -334,6 +338,8 @@ interface TrackTableProps {
   onToggleColumnSort: (column: TrackSortBy) => void
   /** 点击某行或序号起播回调（平铺模式下使用原始索引）。 */
   onPlayRow: (index: number) => void
+  /** 可选：点击命中歌词句段时按指定时间偏移（秒）起播回调。 */
+  onPlayRowAtOffset?: (index: number, offsetSeconds: number) => void
   /** 可选：分组维度（默认 `'flat'` 平铺）。 */
   groupMode?: TrackGroupMode
   /** 可选：已折叠的分组键集合。 */
@@ -389,6 +395,7 @@ export function TrackTable({
   sortOrder,
   onToggleColumnSort,
   onPlayRow,
+  onPlayRowAtOffset,
   groupMode = 'flat',
   collapsedGroups = EMPTY_COLLAPSED_SET,
   onToggleGroupCollapse,
@@ -426,23 +433,28 @@ export function TrackTable({
 
   const trackRowHeight = variant === 'compact' ? 46 : 44
   const groupHeaderHeight = 46
+  const hasLyricsMatches = useMemo(
+    () => songs.some((song) => Boolean(song.lyrics_match)),
+    [songs],
+  )
 
   const rowVirtualizer = useVirtualizer({
     count: grouped.virtualItems.length,
     getScrollElement: () => scrollContainerRef.current,
-    estimateSize: (index) =>
-      grouped.virtualItems[index]?.type === 'header'
-        ? groupHeaderHeight
-        : trackRowHeight,
+    estimateSize: (index) => {
+      const item = grouped.virtualItems[index]
+      if (item?.type === 'header') return groupHeaderHeight
+      return item?.song.lyrics_match ? trackRowHeight + 20 : trackRowHeight
+    },
     getItemKey: (index) => grouped.virtualItems[index]?.key ?? index,
     overscan: 10,
   })
 
   useEffect(() => {
-    if (groupMode && trackRowHeight > 0) {
+    if ((groupMode || hasLyricsMatches) && trackRowHeight > 0) {
       rowVirtualizer.measure()
     }
-  }, [groupMode, trackRowHeight, rowVirtualizer])
+  }, [groupMode, trackRowHeight, hasLyricsMatches, rowVirtualizer])
 
   const virtualRows = rowVirtualizer.getVirtualItems()
   const lastRow = virtualRows.at(-1)?.index ?? -1
@@ -732,13 +744,12 @@ export function TrackTable({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={triggerPlay}
-                  className="flex min-w-0 items-center gap-2.5 pr-2 text-left"
-                >
+                <div className="flex min-w-0 items-center gap-2.5 pr-2 text-left">
                   {variant === 'full' && (
-                    <div
+                    <button
+                      type="button"
+                      onClick={triggerPlay}
+                      aria-label={`播放 ${song.title}`}
                       className="flex h-7.5 w-7.5 shrink-0 items-center justify-center overflow-hidden rounded-[5px] text-[10px] font-semibold text-white"
                       style={{ background: coverFallbackGradient(song.title) }}
                     >
@@ -752,51 +763,117 @@ export function TrackTable({
                         }}
                         className="h-full w-full object-cover"
                       />
-                    </div>
+                    </button>
                   )}
                   <div className="min-w-0 flex-1">
-                    <div
-                      className="truncate text-[13px] font-medium"
-                      style={{
-                        color: active
-                          ? 'var(--accent-primary)'
-                          : 'var(--text-primary)',
-                      }}
+                    <button
+                      type="button"
+                      onClick={triggerPlay}
+                      className="block w-full min-w-0 text-left"
                     >
-                      {song.title}
-                    </div>
-                    <div
-                      className="flex items-center gap-1.5 truncate text-[11px]"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      <span className="truncate">
-                        {song.artist || '未知艺人'}
-                      </span>
-                      {groupMode !== 'album' && song.album && (
-                        <>
-                          <span className="opacity-40">·</span>
-                          <span
-                            className="truncate text-[10.5px]"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {song.album}
+                      <div
+                        className="truncate text-[13px] font-medium"
+                        style={{
+                          color: active
+                            ? 'var(--accent-primary)'
+                            : 'var(--text-primary)',
+                        }}
+                      >
+                        {song.title}
+                      </div>
+                      <div
+                        className="flex items-center gap-1.5 truncate text-[11px]"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        <span className="truncate">
+                          {song.artist || '未知艺人'}
+                        </span>
+                        {groupMode !== 'album' && song.album && (
+                          <>
+                            <span className="opacity-40">·</span>
+                            <span
+                              className="truncate text-[10.5px]"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {song.album}
+                            </span>
+                          </>
+                        )}
+                        {showRelativePath && song.relative_path && (
+                          <>
+                            <span className="opacity-40">·</span>
+                            <span
+                              className="truncate text-[10.5px]"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {song.relative_path}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </button>
+                    {song.lyrics_match && (
+                      <div className="mt-0.5 flex items-center gap-1.5 truncate text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onPlayRowAtOffset) {
+                              onPlayRowAtOffset(
+                                originalIndex,
+                                song.lyrics_match?.timestamp_seconds ?? 0,
+                              )
+                            } else {
+                              triggerPlay()
+                            }
+                          }}
+                          title={
+                            song.lyrics_match.timestamp_seconds != null
+                              ? `点击从 ${formatDuration(song.lyrics_match.timestamp_seconds)} 播放此句歌词`
+                              : '点击播放此曲'
+                          }
+                          className="inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-0.5 transition hover:opacity-90"
+                          style={{
+                            background: 'var(--accent-soft)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {song.lyrics_match.timestamp_seconds != null && (
+                            <span
+                              className="shrink-0 font-mono text-[10px] font-semibold"
+                              style={{ color: 'var(--accent-primary)' }}
+                            >
+                              {formatDuration(
+                                song.lyrics_match.timestamp_seconds,
+                              )}
+                            </span>
+                          )}
+                          <span className="truncate">
+                            ♪{' '}
+                            {splitHighlightedSnippet(
+                              song.lyrics_match.line_text,
+                              song.lyrics_match.matched_term,
+                            ).map((seg) =>
+                              seg.highlight ? (
+                                <mark
+                                  key={seg.offset}
+                                  className="rounded-xs px-0.5 font-semibold"
+                                  style={{
+                                    background: 'var(--accent-primary)',
+                                    color: '#ffffff',
+                                  }}
+                                >
+                                  {seg.text}
+                                </mark>
+                              ) : (
+                                <span key={seg.offset}>{seg.text}</span>
+                              ),
+                            )}
                           </span>
-                        </>
-                      )}
-                      {showRelativePath && song.relative_path && (
-                        <>
-                          <span className="opacity-40">·</span>
-                          <span
-                            className="truncate text-[10.5px]"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {song.relative_path}
-                          </span>
-                        </>
-                      )}
-                    </div>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </button>
+                </div>
 
                 <div className="flex items-center gap-1">
                   <FavoriteButton

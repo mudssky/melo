@@ -39,6 +39,7 @@ import {
   formatAudioSpecBadge,
   getDuplicateMatchMeta,
 } from './duplicatesUtils'
+import { LandmarkIndexCard } from './LandmarkIndexCard'
 
 interface DuplicatesWorkspacePanelProps {
   onNotify: (msg: string) => void
@@ -603,6 +604,9 @@ export function DuplicatesWorkspacePanel({
           </div>
         )}
       </div>
+
+      {/* 1B. 离线听歌识曲 Landmark 星座图索引卡片 */}
+      <LandmarkIndexCard onNotify={onNotify} />
 
       {/* 2. 查重筛选与导出工具栏 */}
       <div

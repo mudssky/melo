@@ -63,3 +63,18 @@ fn smart_query_parses_extended_tags_bpm_custom_fields_and_builds_sql() {
     assert!(params.contains(&"vtuber/%".to_string()));
     assert!(params.contains(&"vtubername".to_string()));
 }
+
+#[test]
+fn smart_query_parses_explicit_lyrics_and_lrc_filters() {
+    let q = SmartQuery::parse("artist:周杰伦 lyrics:故事的小黄花 lrc:飘着").unwrap();
+    assert_eq!(q.artist.as_deref(), Some("周杰伦"));
+    assert_eq!(q.lyrics, vec!["故事的小黄花", "飘着"]);
+
+    let (where_sql, params) = build_song_search_sql(&q);
+    assert!(where_sql.contains("SELECT rowid FROM songs_fts WHERE lyrics LIKE ?"));
+    assert!(
+        where_sql.contains("COALESCE(NULLIF(songs.lyrics_plain, ''), songs.lyrics, '') LIKE ?")
+    );
+    assert!(params.contains(&"%故事的小黄花%".to_string()));
+    assert!(params.contains(&"%飘着%".to_string()));
+}

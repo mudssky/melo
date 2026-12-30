@@ -3,18 +3,23 @@ use std::collections::BTreeMap;
 use crate::api::library::{
     CustomFieldKeysResponse, DeleteTagResponse, FingerprintCancelResponse,
     FingerprintStatusResponse, LibraryScanRequest, LibraryScanResponse, LibrarySongDetail,
-    LibrarySongPage, LibraryStatsResponse, SetSongCustomFieldsRequest, SongCustomFieldsResponse,
-    TagListResponse,
+    LibrarySongPage, LibraryStatsResponse, RecognizeCancelResponse, RecognizeStatusResponse,
+    SetSongCustomFieldsRequest, SongCustomFieldsResponse, TagListResponse,
 };
 use crate::cli::args::{
     LibraryCommand, LibraryFieldsCommand, LibraryFingerprintCommand, LibraryOverlaysCommand,
-    LibrarySidecarsCommand, OrganizeConflictArg, SidecarAfterPackArg, TagsCommand,
+    LibraryRecognizeCommand, LibrarySidecarsCommand, OrganizeConflictArg, SidecarAfterPackArg,
+    TagsCommand,
 };
 use crate::cli::client::ApiClient;
 use crate::cli::output::emit_success;
 use crate::core::error::{MeloError, MeloResult};
+use crate::domain::library::audio_capture::CaptureDevicesResponse;
 use crate::domain::library::fingerprint::{
     DuplicatesReport, FingerprintComputeOptions, FingerprintJobSnapshot,
+};
+use crate::domain::library::landmark::{
+    LandmarkIndexOptions, LandmarkJobSnapshot, RecognizeAudioResponse,
 };
 use crate::domain::library::organize::{
     OrganizeApplyRequest, OrganizeApplyResponse, OrganizeConflictPolicy, OrganizePresetsResponse,
@@ -171,6 +176,64 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
             LibraryFingerprintCommand::Cancel => {
                 let response: FingerprintCancelResponse = client
                     .post_json_data("/api/library/fingerprints/cancel", serde_json::json!({}))
+                    .await?;
+                emit_success(&response)?;
+            }
+        },
+        LibraryCommand::Recognize { command } => match command {
+            LibraryRecognizeCommand::Status => {
+                let response: RecognizeStatusResponse =
+                    client.get_json("/api/library/recognize/status").await?;
+                emit_success(&response)?;
+            }
+            LibraryRecognizeCommand::Index {
+                force,
+                root_id,
+                limit,
+            } => {
+                let input = LandmarkIndexOptions {
+                    force,
+                    root_id,
+                    limit,
+                };
+                let response: LandmarkJobSnapshot = client
+                    .post_json_data("/api/library/recognize/index", serde_json::json!(input))
+                    .await?;
+                emit_success(&response)?;
+            }
+            LibraryRecognizeCommand::Cancel => {
+                let response: RecognizeCancelResponse = client
+                    .post_json_data("/api/library/recognize/index/cancel", serde_json::json!({}))
+                    .await?;
+                emit_success(&response)?;
+            }
+            LibraryRecognizeCommand::Devices => {
+                let response: CaptureDevicesResponse =
+                    client.get_json("/api/library/recognize/devices").await?;
+                emit_success(&response)?;
+            }
+            LibraryRecognizeCommand::File { path, top_k } => {
+                let file_path = std::path::PathBuf::from(&path);
+                let bytes = tokio::fs::read(&file_path).await.map_err(|err| {
+                    MeloError::Message(format!("读取音频片段失败 ({path}): {err}"))
+                })?;
+                let file_name = file_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("clip.wav");
+                let mut url = reqwest::Url::parse("http://localhost/api/library/recognize/audio")
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                {
+                    let mut pairs = url.query_pairs_mut();
+                    pairs.append_pair("filename", file_name);
+                    pairs.append_pair("top_k", &top_k.clamp(1, 20).to_string());
+                }
+                let endpoint = match url.query() {
+                    Some(q) if !q.is_empty() => format!("/api/library/recognize/audio?{q}"),
+                    _ => "/api/library/recognize/audio".to_string(),
+                };
+                let response: RecognizeAudioResponse = client
+                    .post_bytes_data(&endpoint, "application/octet-stream", bytes)
                     .await?;
                 emit_success(&response)?;
             }

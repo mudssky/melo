@@ -83,6 +83,7 @@ interface PlayerStoreState {
     startIndex: number,
     label: string,
     context?: PlayContextMeta,
+    initialPositionSeconds?: number,
   ) => void
   insertPlayNext: (track: PlayableTrack) => void
   selectIndex: (index: number) => void
@@ -422,18 +423,35 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       }
     },
 
-    playFromList: (tracks, startIndex, label, context) => {
+    playFromList: (
+      tracks,
+      startIndex,
+      label,
+      context,
+      initialPositionSeconds,
+    ) => {
       if (tracks.length === 0) return
       const clamped = Math.max(0, Math.min(startIndex, tracks.length - 1))
       const target = tracks[clamped]
+      const startOffset =
+        initialPositionSeconds !== undefined &&
+        Number.isFinite(initialPositionSeconds) &&
+        initialPositionSeconds > 0
+          ? initialPositionSeconds
+          : 0
+      const nextSeekSeq =
+        startOffset > 0 ? (get().seekRequest?.seq ?? 0) + 1 : null
       set({
         tracks: [...tracks],
         currentIndex: clamped,
         playlistLabel: label,
         playlistContext: context ?? inferPlayContext(label),
         isPlaying: true,
-        positionSeconds: 0,
+        positionSeconds: startOffset,
         durationSeconds: target?.durationSeconds ?? 0,
+        ...(nextSeekSeq !== null
+          ? { seekRequest: { seq: nextSeekSeq, seconds: startOffset } }
+          : {}),
       })
       persistNow()
     },

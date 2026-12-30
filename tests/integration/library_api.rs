@@ -1279,6 +1279,265 @@ async fn system_runtime_config_api_updates_merges_and_resets() {
     assert_eq!(reset["has_runtime_overrides"], false);
 }
 
+fn write_melodic_wav_for_landmark(
+    path: &std::path::Path,
+    seed: u64,
+    sample_rate: u32,
+    duration_secs: f64,
+) -> Vec<f32> {
+    use std::f32::consts::PI;
+
+    let total = (duration_secs * f64::from(sample_rate)) as usize;
+    let step_samples = (0.35 * f64::from(sample_rate)) as usize;
+    let notes = [
+        220.0f32, 246.94, 261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88, 523.25, 587.33,
+        659.25, 783.99, 880.00, 1046.50, 1318.51,
+    ];
+    let mut state = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+    let num_steps = total.div_ceil(step_samples);
+    let mut chords = Vec::with_capacity(num_steps);
+    for _ in 0..num_steps {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let i1 = ((state >> 33) as usize) % notes.len();
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let i2 = ((state >> 33) as usize) % notes.len();
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let i3 = ((state >> 33) as usize) % notes.len();
+        chords.push((notes[i1], notes[i2] * 1.5, notes[i3] * 2.0));
+    }
+
+    let mut samples = Vec::with_capacity(total);
+    for i in 0..total {
+        let step_idx = i / step_samples;
+        let local_pos = (i % step_samples) as f32 / (step_samples as f32);
+        let env = (local_pos * 18.0).min(1.0) * (-local_pos * 2.8).exp();
+        let t = (i as f32) / (sample_rate as f32);
+        let (f1, f2, f3) = chords[step_idx];
+        let val = env
+            * (0.45 * (2.0 * PI * f1 * t).sin()
+                + 0.32 * (2.0 * PI * f2 * t).sin()
+                + 0.23 * (2.0 * PI * f3 * t).sin());
+        samples.push(val.clamp(-1.0, 1.0));
+    }
+
+    let wav_bytes = encode_mono_f32_to_wav_bytes(&samples, sample_rate);
+    std::fs::write(path, wav_bytes).unwrap();
+    samples
+}
+
+fn encode_mono_f32_to_wav_bytes(samples: &[f32], sample_rate: u32) -> Vec<u8> {
+    let data_bytes = (samples.len() * 2) as u32;
+    let mut buf = Vec::with_capacity(44 + data_bytes as usize);
+    buf.extend_from_slice(b"RIFF");
+    buf.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    buf.extend_from_slice(b"WAVE");
+    buf.extend_from_slice(b"fmt ");
+    buf.extend_from_slice(&16u32.to_le_bytes());
+    buf.extend_from_slice(&1u16.to_le_bytes());
+    buf.extend_from_slice(&1u16.to_le_bytes());
+    buf.extend_from_slice(&sample_rate.to_le_bytes());
+    buf.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+    buf.extend_from_slice(&2u16.to_le_bytes());
+    buf.extend_from_slice(&16u16.to_le_bytes());
+    buf.extend_from_slice(b"data");
+    buf.extend_from_slice(&data_bytes.to_le_bytes());
+    for &s in samples {
+        let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+    buf
+}
+
+#[tokio::test]
+async fn lyrics_explicit_search_returns_highlighted_snippet_and_timestamp() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let music_dir = harness.root.path().join("lyrics_search_music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+
+    let song_path = music_dir.join("sunny_day.mp3");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("full_test.mp3");
+    std::fs::copy(&fixture, &song_path).unwrap();
+
+    let repo = melo::domain::library::repository::LibraryRepository::new(harness.settings.clone());
+    let lrc = "[ti:HeaderOnlyTag]\n[00:15.20]故事的小黄花\n[00:22.00]从出生那年就飘着";
+    let meta = melo::domain::library::metadata::SongMetadata {
+        title: "Sunny Day".to_string(),
+        artist: Some("Jay".to_string()),
+        album: Some("Ye Hui Mei".to_string()),
+        lyrics: Some(lrc.to_string()),
+        lyrics_source_kind: melo::domain::library::metadata::LyricsSourceKind::Embedded,
+        lyrics_format: Some("lrc".to_string()),
+        ..Default::default()
+    };
+    repo.upsert_song(&song_path, &meta, None, None)
+        .await
+        .unwrap();
+
+    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+
+    // 1. 显式 lyrics: 搜索命中清洗后的歌词并附带精确时间戳
+    let encoded = "lyrics%3A%E6%95%85%E4%BA%8B%E7%9A%84%E5%B0%8F%E9%BB%84%E8%8A%B1";
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/library/search?query={encoded}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let data = data_from_body(&to_bytes(resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(data["total"], 1);
+    let item = &data["items"][0];
+    assert_eq!(item["title"], "Sunny Day");
+    assert_eq!(item["lyrics_match"]["line_text"], "故事的小黄花");
+    assert_eq!(item["lyrics_match"]["matched_term"], "故事的小黄花");
+    let ts = item["lyrics_match"]["timestamp_seconds"].as_f64().unwrap();
+    assert!((ts - 15.2).abs() < 0.05);
+
+    // 2. LRC 元信息头 [ti:HeaderOnlyTag] 已被剥离，不应命中歌词索引
+    let header_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/search?query=lyrics%3AHeaderOnlyTag")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(header_resp.status(), StatusCode::OK);
+    let header_data = data_from_body(&to_bytes(header_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(header_data["total"], 0);
+}
+
+#[tokio::test]
+async fn offline_landmark_recognize_audio_matches_mid_song_wav_clip_via_http() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let music_dir = harness.root.path().join("landmark_music");
+    std::fs::create_dir_all(&music_dir).unwrap();
+
+    let sr = 22_050u32;
+    let path_a = music_dir.join("track_alpha.wav");
+    let path_b = music_dir.join("track_beta.wav");
+    let _pcm_a = write_melodic_wav_for_landmark(&path_a, 1001, sr, 24.0);
+    let pcm_b = write_melodic_wav_for_landmark(&path_b, 2002, sr, 24.0);
+    let orig_b_bytes = std::fs::read(&path_b).unwrap();
+
+    let repo = melo::domain::library::repository::LibraryRepository::new(harness.settings.clone());
+    let id_a = repo
+        .upsert_song(
+            &path_a,
+            &melo::domain::library::metadata::SongMetadata {
+                title: "Track Alpha".to_string(),
+                artist: Some("Synth One".to_string()),
+                duration_seconds: Some(24.0),
+                ..Default::default()
+            },
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    let id_b = repo
+        .upsert_song(
+            &path_b,
+            &melo::domain::library::metadata::SongMetadata {
+                title: "Track Beta".to_string(),
+                artist: Some("Synth Two".to_string()),
+                duration_seconds: Some(24.0),
+                ..Default::default()
+            },
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_ne!(id_a, id_b);
+
+    let app = melo::daemon::app::test_router_with_settings(harness.settings.clone()).await;
+
+    // 1. 触发后台构建 Landmark 索引并等待完成
+    let start_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/recognize/index")
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(start_resp.status(), StatusCode::OK);
+
+    let mut ready = false;
+    for _ in 0..80 {
+        let status_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/library/recognize/status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status_resp.status(), StatusCode::OK);
+        let status_data =
+            data_from_body(&to_bytes(status_resp.into_body(), usize::MAX).await.unwrap());
+        if status_data["running"] == false && status_data["coverage"]["indexed_songs"] == 2 {
+            ready = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(ready, "Landmark 后台索引应在限定时间内构建完成");
+
+    // 2. 裁剪 Track Beta 从第 10.0 秒开始的 7 秒中段音频上传识曲
+    let offset_sec = 10.0f64;
+    let start_idx = (offset_sec * f64::from(sr)) as usize;
+    let clip_len = (7.0 * f64::from(sr)) as usize;
+    let clip_wav = encode_mono_f32_to_wav_bytes(&pcm_b[start_idx..start_idx + clip_len], sr);
+
+    let recog_resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/recognize/audio?filename=snippet.wav&top_k=3")
+                .header("content-type", "application/octet-stream")
+                .body(Body::from(clip_wav))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(recog_resp.status(), StatusCode::OK);
+    let recog_data = data_from_body(&to_bytes(recog_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(recog_data["indexed_songs"], 2);
+    let top = &recog_data["matches"][0];
+    assert_eq!(top["song_id"], id_b);
+    assert_eq!(top["title"], "Track Beta");
+    let matched_offset = top["offset_seconds"].as_f64().unwrap();
+    assert!(
+        (matched_offset - offset_sec).abs() < 0.4,
+        "时间偏移应准确匹配 10.0s，实际={matched_offset}s"
+    );
+
+    // 3. 确认原音频文件未被修改（索引严格只存 SQLite）
+    assert_eq!(std::fs::read(&path_b).unwrap(), orig_b_bytes);
+}
+
 #[tokio::test]
 async fn library_organize_preview_apply_read_only_and_preserves_references() {
     let harness = melo::test_support::TestHarness::new().await;

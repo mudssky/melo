@@ -182,6 +182,10 @@ pub struct AppState {
     pub scan_manager: crate::domain::library::scanner::LibraryScanManager,
     /// 后台按需声学指纹计算调度器。
     pub fingerprint_manager: crate::domain::library::fingerprint::FingerprintManager,
+    /// 后台离线听歌识曲 Landmark 星座图索引与查询调度器。
+    pub landmark_manager: crate::domain::library::landmark::LandmarkIndexManager,
+    /// 本机实时听歌识曲（麦克风 / Loopback）会话调度器。
+    pub live_recognize_manager: crate::domain::library::audio_capture::LiveRecognizeManager,
     /// 流媒体按需转码与 LRU 磁盘缓存调度器。
     pub transcoder: crate::domain::library::transcode::StreamTranscoder,
     /// 歌单服务。
@@ -343,6 +347,9 @@ impl AppState {
             library: library.clone(),
             scan_manager: library.scanner().clone(),
             fingerprint_manager: crate::domain::library::fingerprint::FingerprintManager::new(),
+            landmark_manager: crate::domain::library::landmark::LandmarkIndexManager::new(),
+            live_recognize_manager:
+                crate::domain::library::audio_capture::LiveRecognizeManager::new(),
             transcoder,
             playlists,
             stats,
@@ -533,6 +540,8 @@ impl AppState {
         self.fingerprint_manager
             .cancel_and_wait(std::time::Duration::from_secs(5))
             .await;
+        self.landmark_manager.cancel();
+        self.live_recognize_manager.stop();
         self.player.shutdown().await;
         if let Some(task) = self.session_task.lock().await.take()
             && let Err(err) = task.await

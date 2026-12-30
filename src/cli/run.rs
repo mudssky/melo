@@ -402,6 +402,12 @@ async fn run_clap(
                 | LibraryCommand::Fingerprint {
                     command: crate::cli::args::LibraryFingerprintCommand::Status,
                 }
+                | LibraryCommand::Recognize {
+                    command:
+                        crate::cli::args::LibraryRecognizeCommand::Status
+                        | crate::cli::args::LibraryRecognizeCommand::Devices
+                        | crate::cli::args::LibraryRecognizeCommand::File { .. },
+                }
                 | LibraryCommand::Duplicates { .. }
                 | LibraryCommand::Organize { apply: false, .. }
                 | LibraryCommand::Ls { .. }
@@ -427,6 +433,11 @@ async fn run_clap(
                     command:
                         crate::cli::args::LibraryFingerprintCommand::Run { .. }
                         | crate::cli::args::LibraryFingerprintCommand::Cancel,
+                }
+                | LibraryCommand::Recognize {
+                    command:
+                        crate::cli::args::LibraryRecognizeCommand::Index { .. }
+                        | crate::cli::args::LibraryRecognizeCommand::Cancel,
                 }
                 | LibraryCommand::Organize { apply: true, .. }
                 | LibraryCommand::Modify { apply: true, .. }

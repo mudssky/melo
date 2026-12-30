@@ -54,6 +54,16 @@ export type CustomFontListResponse =
 export type UserPreferenceRecord = components['schemas']['UserPreferenceRecord']
 export type UserPreferenceResponse =
   components['schemas']['UserPreferenceResponse']
+export type LyricsMatchSnippet = components['schemas']['LyricsMatchSnippet']
+export type RecognizeAudioResponse =
+  components['schemas']['RecognizeAudioResponse']
+export type RecognizeMatchItem = components['schemas']['RecognizeMatchItem']
+export type RecognizeStatusResponse =
+  components['schemas']['RecognizeStatusResponse']
+export type CaptureDevicesResponse =
+  components['schemas']['CaptureDevicesResponse']
+export type LiveRecognizeSnapshot =
+  components['schemas']['LiveRecognizeSnapshot']
 
 /** 支持导出/导入的 5 种歌单格式元数据。 */
 export const PLAYLIST_EXPORT_FORMATS: {
@@ -457,6 +467,53 @@ export function getApiBaseUrl(): string {
   if (typeof window === 'undefined') return ''
   const raw = window.localStorage.getItem(BASE_URL_KEY) ?? ''
   return raw.trim().replace(/\/+$/, '')
+}
+
+/**
+ * 上传原始音频片段二进制字节至 `/api/library/recognize/audio` 执行纯本地曲库离线识曲。
+ *
+ * # 参数
+ * - `payload`：音频文件 `File`/`Blob` 或 WAV 字节数组
+ * - `filename`：文件名（供后端推断音频容器格式）
+ * - `topK`：最多返回候选曲目数（默认 5）
+ *
+ * # 返回值
+ * - `Promise<RecognizeAudioResponse>`：识曲命中结果与时间偏移
+ */
+export async function uploadRecognizeAudio(
+  payload: Blob | Uint8Array,
+  filename: string,
+  topK = 5,
+): Promise<RecognizeAudioResponse> {
+  const baseUrl = getApiBaseUrl()
+  const token = getApiToken()
+  const params = new URLSearchParams({
+    filename,
+    top_k: String(Math.max(1, Math.min(20, topK))),
+  })
+  const url = `${baseUrl}/api/library/recognize/audio?${params.toString()}`
+  const body =
+    payload instanceof Blob
+      ? payload
+      : new Blob([payload.slice().buffer], { type: 'application/octet-stream' })
+  const resp = await fetch(url, {
+    method: 'POST',
+    credentials: token ? 'omit' : 'include',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body,
+  })
+  const json = (await resp.json().catch(() => null)) as {
+    code?: number
+    msg?: string
+    data?: RecognizeAudioResponse | null
+  } | null
+  if (!resp.ok || !json || json.code !== 0 || !json.data) {
+    throw new Error(json?.msg || `识曲请求失败 (HTTP ${resp.status})`)
+  }
+  return json.data
 }
 
 /**

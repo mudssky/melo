@@ -41,6 +41,7 @@ reqwest = { version = "0.13.5", features = ["json", "stream"] }
 ringbuf = "0.6.1"
 rmcp = { version = "3.17.1", features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
 rquickjs = { version = "0.15.0", features = ["futures", "array-buffer", "parallel"] }
+realfft = "3.5.1"
 rubato = "5.2.0"
 rust-embed = { version = "8.14.0", features = ["interpolate-folder-path"] }
 rusty-chromaprint = "0.3.0"
