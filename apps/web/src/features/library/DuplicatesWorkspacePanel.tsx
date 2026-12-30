@@ -1,30 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  CheckCircle2,
-  Copy,
-  Download,
-  Eye,
-  EyeOff,
-  FileAudio,
-  Fingerprint,
-  Heart,
-  Lock,
-  Pause,
-  Play,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Square,
-  Star,
-  Trash2,
-  Undo2,
-  X,
-} from 'lucide-react'
+import { CheckCircle2, Lock } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createApiClient, unwrapApiData } from '../../api/client'
-import { formatDuration } from '../../lib/format'
 import { usePlayerStore } from '../player/playerStore'
+import { DuplicateGroupCard } from './DuplicateGroupCard'
+import {
+  DuplicatesFilterBar,
+  type MatchFilterValue,
+} from './DuplicatesFilterBar'
 import {
   analyzeDuplicateGroupContext,
   buildDuplicatesCsv,
@@ -32,13 +15,11 @@ import {
   computeCoveragePercent,
   DEFAULT_DUPLICATE_SIMILARITY_PCT,
   type DuplicateGroup,
-  type DuplicateMatchKind,
   type DuplicateTrackItem,
   downloadTextFile,
   filterDuplicateGroups,
-  formatAudioSpecBadge,
-  getDuplicateMatchMeta,
 } from './duplicatesUtils'
+import { FingerprintCoverageCard } from './FingerprintCoverageCard'
 import { LandmarkIndexCard } from './LandmarkIndexCard'
 
 interface DuplicatesWorkspacePanelProps {
@@ -47,8 +28,6 @@ interface DuplicatesWorkspacePanelProps {
   onOpenRootsTab?: () => void
   compact?: boolean
 }
-
-type MatchFilterValue = 'all' | DuplicateMatchKind
 
 function duplicateTrackToPlayable(track: DuplicateTrackItem) {
   return {
@@ -398,6 +377,16 @@ export function DuplicatesWorkspacePanel({
     [],
   )
 
+  const handleChangePrimaryMergeTarget = useCallback(
+    (groupId: string, songId: number) => {
+      setPrimaryMergeTargetByGroup((prev) => ({
+        ...prev,
+        [groupId]: songId,
+      }))
+    },
+    [],
+  )
+
   const anyVisibleReadOnly = useMemo(
     () =>
       filteredGroups.some(
@@ -410,426 +399,47 @@ export function DuplicatesWorkspacePanel({
   return (
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
       {/* 1. 声学指纹覆盖率与后台按需计算卡片 */}
-      <div
-        className="rounded-xl border p-4"
-        style={{
-          background: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
-        }}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <Fingerprint
-                className="h-4 w-4 shrink-0"
-                style={{ color: 'var(--accent-primary)' }}
-              />
-              <h3 className="text-sm font-semibold">声学指纹与跨格式查重</h3>
-              <span
-                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
-                style={{
-                  background: 'rgba(16, 185, 129, 0.12)',
-                  color: '#059669',
-                }}
-              >
-                <ShieldCheck className="h-3 w-3" />
-                只读安全 · 仅写 SQLite
-              </span>
-            </div>
-            <p
-              className="mt-1 text-xs"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              基于纯 Rust Chromaprint 频谱特征识别跨格式同曲（如 FLAC 与 MP3
-              320k）；补算时优先极速同步音频内嵌 ACOUSTID
-              标签，缺失曲目再只读解码计算，绝不改写原文件。
-            </p>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {isRunning ? (
-              <button
-                type="button"
-                disabled={cancelComputeMutation.isPending}
-                onClick={() => cancelComputeMutation.mutate()}
-                className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium"
-                style={{
-                  borderColor: 'rgba(239, 68, 68, 0.45)',
-                  background: 'rgba(239, 68, 68, 0.08)',
-                  color: '#dc2626',
-                }}
-              >
-                <Square className="h-3 w-3 fill-current" />
-                <span>停止计算</span>
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  disabled={
-                    startComputeMutation.isPending ||
-                    (coverage != null && pendingCount === 0)
-                  }
-                  onClick={() => startComputeMutation.mutate(false)}
-                  className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium disabled:opacity-45"
-                  style={{
-                    background: 'var(--accent-primary)',
-                    color: '#fff',
-                  }}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>
-                    {pendingCount > 0
-                      ? `补算缺失指纹（${pendingCount}）`
-                      : '指纹已全部就绪'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    startComputeMutation.isPending ||
-                    (coverage?.total_songs ?? 0) === 0
-                  }
-                  onClick={() => startComputeMutation.mutate(true)}
-                  title="忽略音频内嵌 ACOUSTID 标签，对全库音频重新只读解码计算声学指纹"
-                  className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-45"
-                  style={{
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>强制解码重算</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* 覆盖率进度与分项统计 */}
-        <div className="mt-3 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span style={{ color: 'var(--text-secondary)' }}>
-              {statusLoading
-                ? '正在读取指纹覆盖统计…'
-                : `声学指纹覆盖率：${coverage?.fingerprinted_songs ?? 0} / ${coverage?.total_songs ?? 0} 首（${coveragePct}%）`}
-            </span>
-            <div
-              className="font-mono-num flex flex-wrap items-center gap-3 text-[11px]"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              <span>标签提取 {coverage?.tag_source_songs ?? 0}</span>
-              <span>本地计算 {coverage?.computed_source_songs ?? 0}</span>
-              <span>待补算 {coverage?.missing_songs ?? 0}</span>
-              {(coverage?.stale_songs ?? 0) > 0 && (
-                <span style={{ color: '#d97706' }}>
-                  已变更待刷新 {coverage?.stale_songs}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div
-            className="h-1.5 w-full overflow-hidden rounded-full"
-            style={{ background: 'var(--bg-elevated)' }}
-          >
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${coveragePct}%`,
-                background: 'var(--accent-primary)',
-              }}
-            />
-          </div>
-        </div>
-
-        {/* 后台计算实时进度条 */}
-        {job && (isRunning || job.status !== 'idle') && (
-          <div
-            className="mt-3 rounded-lg border px-3 py-2 text-xs"
-            style={{
-              background: 'var(--bg-canvas)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                {isRunning ? (
-                  <RefreshCw
-                    className="h-3.5 w-3.5 shrink-0 animate-spin"
-                    style={{ color: 'var(--accent-primary)' }}
-                  />
-                ) : (
-                  <CheckCircle2
-                    className="h-3.5 w-3.5 shrink-0"
-                    style={{
-                      color:
-                        job.status === 'failed'
-                          ? '#dc2626'
-                          : 'var(--accent-primary)',
-                    }}
-                  />
-                )}
-                <span className="truncate font-medium">
-                  {isRunning
-                    ? `后台计算中 ${job.processed}/${job.total}（${jobPct}%）${job.current_title ? ` · ${job.current_title}` : ''}`
-                    : job.status === 'cancelled'
-                      ? `上次计算已中止：已完成 ${job.computed} 首，跳过 ${job.skipped} 首`
-                      : job.status === 'failed'
-                        ? `计算异常：${job.last_error ?? '未知错误'}`
-                        : `最近一次计算完成：新增 ${job.computed} 首 · 跳过 ${job.skipped} 首 · 失败 ${job.failed} 首`}
-                </span>
-              </div>
-              <span
-                className="font-mono-num shrink-0 text-[11px]"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                {(job.elapsed_ms / 1000).toFixed(1)}s
-              </span>
-            </div>
-            {isRunning && job.total > 0 && (
-              <div
-                className="mt-2 h-1 w-full overflow-hidden rounded-full"
-                style={{ background: 'var(--bg-elevated)' }}
-              >
-                <div
-                  className="h-full rounded-full transition-all duration-300"
-                  style={{
-                    width: `${jobPct}%`,
-                    background: 'var(--accent-primary)',
-                  }}
-                />
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      <FingerprintCoverageCard
+        coverage={coverage}
+        job={job}
+        isRunning={isRunning}
+        statusLoading={statusLoading}
+        coveragePct={coveragePct}
+        jobPct={jobPct}
+        pendingCount={pendingCount}
+        startPending={startComputeMutation.isPending}
+        cancelPending={cancelComputeMutation.isPending}
+        onStartCompute={(force) => startComputeMutation.mutate(force)}
+        onCancelCompute={() => cancelComputeMutation.mutate()}
+      />
 
       {/* 1B. 离线听歌识曲 Landmark 星座图索引卡片 */}
       <LandmarkIndexCard onNotify={onNotify} />
 
       {/* 2. 查重筛选与导出工具栏 */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
-        style={{
-          background: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
-        }}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <fieldset
-            aria-label="重复类型筛选"
-            className="inline-flex items-center rounded-md border p-0.5"
-            style={{
-              background: 'var(--bg-canvas)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            {(
-              [
-                ['all', `全部 (${duplicatesReport?.total_groups ?? 0})`],
-                [
-                  'acoustic',
-                  `跨格式 (${duplicatesReport?.acoustic_groups ?? 0})`,
-                ],
-                [
-                  'exact_hash',
-                  `完全一致 (${duplicatesReport?.exact_hash_groups ?? 0})`,
-                ],
-                [
-                  'acoustid',
-                  `AcoustID (${duplicatesReport?.acoustid_groups ?? 0})`,
-                ],
-              ] as const
-            ).map(([val, label]) => {
-              const active = matchFilter === val
-              return (
-                <button
-                  key={val}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setMatchFilter(val)}
-                  className="rounded px-2.5 py-1 text-xs transition"
-                  style={{
-                    background: active ? 'var(--accent-soft)' : 'transparent',
-                    color: active
-                      ? 'var(--accent-primary)'
-                      : 'var(--text-secondary)',
-                    fontWeight: active ? 500 : 400,
-                  }}
-                >
-                  {label}
-                </button>
-              )
-            })}
-          </fieldset>
-
-          <label className="inline-flex items-center gap-2 text-xs">
-            <span style={{ color: 'var(--text-secondary)' }}>相似度阈值</span>
-            <input
-              type="range"
-              min={75}
-              max={95}
-              step={1}
-              value={similarityPct}
-              onChange={(e) => setSimilarityPct(Number(e.target.value))}
-              onPointerUp={commitSimilarityPct}
-              onTouchEnd={commitSimilarityPct}
-              onBlur={commitSimilarityPct}
-              onKeyUp={commitSimilarityPct}
-              aria-label="声学指纹相似度阈值"
-              title="拖动完成后松手生效"
-              className="w-24 accent-[var(--accent-primary)]"
-            />
-            <span className="font-mono-num w-9 font-medium">
-              {similarityPct}%
-            </span>
-          </label>
-
-          {contextStats.crossAlbumCount > 0 && (
-            <button
-              type="button"
-              aria-pressed={hideCrossAlbum}
-              onClick={() => setHideCrossAlbum((prev) => !prev)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition hover:bg-[var(--bg-hover)]"
-              style={{
-                background: hideCrossAlbum
-                  ? 'var(--accent-soft)'
-                  : 'transparent',
-                borderColor: hideCrossAlbum
-                  ? 'var(--accent-primary)'
-                  : 'var(--border-subtle)',
-                color: hideCrossAlbum
-                  ? 'var(--accent-primary)'
-                  : 'var(--text-secondary)',
-              }}
-            >
-              <span>隐藏跨专辑 ({contextStats.crossAlbumCount})</span>
-            </button>
-          )}
-
-          {contextStats.diffArtistCount > 0 && (
-            <button
-              type="button"
-              aria-pressed={hideDifferentArtist}
-              onClick={() => setHideDifferentArtist((prev) => !prev)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs transition hover:bg-[var(--bg-hover)]"
-              style={{
-                background: hideDifferentArtist
-                  ? 'var(--accent-soft)'
-                  : 'transparent',
-                borderColor: hideDifferentArtist
-                  ? 'var(--accent-primary)'
-                  : 'var(--border-subtle)',
-                color: hideDifferentArtist
-                  ? 'var(--accent-primary)'
-                  : 'var(--text-secondary)',
-              }}
-            >
-              <span>隐藏不同艺人 ({contextStats.diffArtistCount})</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex items-center">
-            <Search
-              className="pointer-events-none absolute left-2 h-3.5 w-3.5"
-              style={{ color: 'var(--text-muted)' }}
-            />
-            <input
-              type="search"
-              value={searchKeyword}
-              onChange={(e) => setSearchKeyword(e.target.value)}
-              placeholder="筛选歌名、艺人或路径…"
-              aria-label="筛选重复曲目"
-              className="h-7 w-44 rounded-md border pr-6 pl-7 text-xs outline-none focus:border-[var(--accent-primary)]"
-              style={{
-                background: 'var(--bg-canvas)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
-            />
-            {searchKeyword && (
-              <button
-                type="button"
-                aria-label="清空重复筛选"
-                onClick={() => setSearchKeyword('')}
-                className="absolute right-1.5 rounded p-0.5 hover:bg-[var(--bg-hover)]"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIncludeDismissed((prev) => !prev)}
-            className="inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs transition hover:bg-[var(--bg-hover)]"
-            style={{
-              background: includeDismissed
-                ? 'var(--accent-soft)'
-                : 'transparent',
-              borderColor: includeDismissed
-                ? 'var(--accent-primary)'
-                : 'var(--border-subtle)',
-              color: includeDismissed
-                ? 'var(--accent-primary)'
-                : 'var(--text-secondary)',
-            }}
-          >
-            {includeDismissed ? (
-              <Eye className="h-3.5 w-3.5" />
-            ) : (
-              <EyeOff className="h-3.5 w-3.5" />
-            )}
-            <span>已忽略 ({duplicatesReport?.dismissed_pairs_count ?? 0})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void refetchDuplicates()}
-            disabled={duplicatesFetching}
-            className="inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <RefreshCw
-              className={`h-3 w-3 ${duplicatesFetching ? 'animate-spin' : ''}`}
-            />
-            <span>刷新</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleExport('csv')}
-            className="inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <Download className="h-3 w-3" />
-            <span>导出 CSV</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleExport('json')}
-            className="inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
-            style={{
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <Download className="h-3 w-3" />
-            <span>JSON</span>
-          </button>
-        </div>
-      </div>
+      <DuplicatesFilterBar
+        report={duplicatesReport}
+        matchFilter={matchFilter}
+        onChangeMatchFilter={setMatchFilter}
+        similarityPct={similarityPct}
+        onChangeSimilarityPct={setSimilarityPct}
+        onCommitSimilarityPct={commitSimilarityPct}
+        crossAlbumCount={contextStats.crossAlbumCount}
+        diffArtistCount={contextStats.diffArtistCount}
+        hideCrossAlbum={hideCrossAlbum}
+        onToggleHideCrossAlbum={() => setHideCrossAlbum((prev) => !prev)}
+        hideDifferentArtist={hideDifferentArtist}
+        onToggleHideDifferentArtist={() =>
+          setHideDifferentArtist((prev) => !prev)
+        }
+        searchKeyword={searchKeyword}
+        onChangeSearchKeyword={setSearchKeyword}
+        includeDismissed={includeDismissed}
+        onToggleIncludeDismissed={() => setIncludeDismissed((prev) => !prev)}
+        duplicatesFetching={duplicatesFetching}
+        onRefetch={() => void refetchDuplicates()}
+        onExport={handleExport}
+      />
 
       {/* 3. 重复曲目分组卡片列表 */}
       {duplicatesLoading ? (
@@ -901,547 +511,35 @@ export function DuplicatesWorkspacePanel({
             </div>
           )}
 
-          {filteredGroups.map((group) => {
-            const badge = getDuplicateMatchMeta(
-              group.match_kind,
-              group.similarity,
-            )
-            const ctx = analyzeDuplicateGroupContext(group)
-            const keptIdsRaw = selectedKeepsByGroup[group.group_id] ?? [
-              group.recommended_keep_song_id,
-            ]
-            const keptSet = new Set(keptIdsRaw)
-            const keptTracks = group.tracks.filter((t) =>
-              keptSet.has(t.song_id),
-            )
-            const keptIds = keptTracks.map((t) => t.song_id)
-            const removeTargets = group.tracks.filter(
-              (t) => !keptSet.has(t.song_id),
-            )
-            const primaryKeepId =
-              primaryMergeTargetByGroup[group.group_id] &&
-              keptSet.has(primaryMergeTargetByGroup[group.group_id])
-                ? primaryMergeTargetByGroup[group.group_id]
-                : (keptIds[0] ?? group.recommended_keep_song_id)
-            const hasReadOnlyTarget = removeTargets.some((t) => t.read_only)
-            const groupSongIds = group.tracks.map((t) => t.song_id)
-            const isConfirming = confirmGroupId === group.group_id
-            const defaultDismissReason = ctx.isDifferentArtist
-              ? '不同艺人版本（保留）'
-              : ctx.isCrossAlbum
-                ? '不同专辑同曲（共同保留）'
-                : '用户确认为不同版本（非重复）'
-
-            return (
-              <div
-                key={group.group_id}
-                className="overflow-hidden rounded-xl border"
-                style={{
-                  background: 'var(--bg-surface)',
-                  borderColor: group.dismissed
-                    ? 'var(--border-subtle)'
-                    : 'var(--border-strong)',
-                  opacity: group.dismissed ? 0.78 : 1,
-                }}
-              >
-                {/* 分组头 */}
-                <div
-                  className="flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2"
-                  style={{
-                    background: 'var(--bg-canvas)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span
-                      className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium"
-                      style={{
-                        background:
-                          badge.tone === 'exact'
-                            ? 'rgba(234, 179, 8, 0.16)'
-                            : badge.tone === 'acoustid'
-                              ? 'rgba(59, 130, 246, 0.14)'
-                              : 'var(--accent-soft)',
-                        color:
-                          badge.tone === 'exact'
-                            ? '#b45309'
-                            : badge.tone === 'acoustid'
-                              ? '#2563eb'
-                              : 'var(--accent-primary)',
-                      }}
-                    >
-                      {badge.label}
-                    </span>
-                    {ctx.isCrossAlbum && (
-                      <span
-                        title={`涉及多张专辑：${ctx.distinctAlbums.join(' / ')}`}
-                        className="inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium"
-                        style={{
-                          background: 'rgba(99, 102, 241, 0.12)',
-                          color: '#4f46e5',
-                        }}
-                      >
-                        跨专辑
-                      </span>
-                    )}
-                    {ctx.isDifferentArtist && (
-                      <span
-                        title={`涉及不同艺人（可能是翻唱或同伴奏版本）：${ctx.distinctArtists.join(' / ')}`}
-                        className="inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium"
-                        style={{
-                          background: 'rgba(244, 63, 94, 0.12)',
-                          color: '#e11d48',
-                        }}
-                      >
-                        不同艺人
-                      </span>
-                    )}
-                    <span className="truncate text-xs font-semibold">
-                      {group.tracks[0]?.title ?? '重复曲目组'}
-                    </span>
-                    <span
-                      className="font-mono-num text-[11px]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {group.tracks.length} 个版本 · 已选保留 {keptIds.length}{' '}
-                      首
-                    </span>
-                    {group.dismissed && (
-                      <span
-                        className="rounded px-1.5 py-0.5 text-[10px]"
-                        style={{
-                          background: 'var(--bg-elevated)',
-                          color: 'var(--text-muted)',
-                        }}
-                      >
-                        已忽略
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {group.dismissed ? (
-                      <button
-                        type="button"
-                        disabled={undismissMutation.isPending}
-                        onClick={() => undismissMutation.mutate(groupSongIds)}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-[var(--bg-hover)]"
-                        style={{
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        <Undo2 className="h-3 w-3" />
-                        <span>撤销忽略</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={dismissMutation.isPending}
-                        onClick={() =>
-                          dismissMutation.mutate({
-                            songIds: groupSongIds,
-                            reason: defaultDismissReason,
-                          })
-                        }
-                        className="inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-[var(--bg-hover)]"
-                        style={{
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        <EyeOff className="h-3 w-3" />
-                        <span>全部保留（忽略）</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* 组内曲目对比列表（多选复选框：勾选 = 保留，取消勾选 = 待移出） */}
-                <div className="divide-y divide-[var(--border-subtle)]">
-                  {group.tracks.map((track) => {
-                    const isSelectedKeep = keptSet.has(track.song_id)
-                    const isPlayingThis =
-                      currentTrackId === track.song_id && isPlaying
-
-                    return (
-                      <div
-                        key={track.song_id}
-                        className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-xs transition"
-                        style={{
-                          background: isSelectedKeep
-                            ? 'color-mix(in srgb, var(--accent-soft) 40%, transparent)'
-                            : 'transparent',
-                        }}
-                      >
-                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                          <input
-                            type="checkbox"
-                            checked={isSelectedKeep}
-                            onChange={() =>
-                              handleToggleKeepTrack(group, track.song_id)
-                            }
-                            aria-label={`保留 ${track.title}（${track.format ?? ''}）`}
-                            title={
-                              isSelectedKeep
-                                ? '已选保留（取消勾选则移入回收站）'
-                                : '未勾选（勾选可与其他版本共同保留）'
-                            }
-                            className="mt-1 accent-[var(--accent-primary)]"
-                          />
-
-                          <button
-                            type="button"
-                            onClick={() => handlePreviewPlay(group, track)}
-                            title={isPlayingThis ? '暂停试听' : '试听该版本'}
-                            aria-label={
-                              isPlayingThis
-                                ? `暂停试听 ${track.title}`
-                                : `试听 ${track.title}`
-                            }
-                            className="melo-pressable mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition hover:border-[var(--accent-primary)]"
-                            style={{
-                              background: isPlayingThis
-                                ? 'var(--accent-primary)'
-                                : 'var(--bg-canvas)',
-                              borderColor: isPlayingThis
-                                ? 'var(--accent-primary)'
-                                : 'var(--border-subtle)',
-                              color: isPlayingThis
-                                ? '#fff'
-                                : 'var(--text-secondary)',
-                            }}
-                          >
-                            {isPlayingThis ? (
-                              <Pause className="h-3 w-3 fill-current" />
-                            ) : (
-                              <Play className="ml-0.5 h-3 w-3 fill-current" />
-                            )}
-                          </button>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate font-medium">
-                                {track.title}
-                              </span>
-                              {track.recommended_keep && (
-                                <span
-                                  className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                                  style={{
-                                    background: 'rgba(16, 185, 129, 0.14)',
-                                    color: '#059669',
-                                  }}
-                                >
-                                  推荐保留
-                                </span>
-                              )}
-                              {isSelectedKeep && !track.recommended_keep && (
-                                <span
-                                  className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                                  style={{
-                                    background: 'var(--accent-soft)',
-                                    color: 'var(--accent-primary)',
-                                  }}
-                                >
-                                  共同保留
-                                </span>
-                              )}
-                              {!isSelectedKeep && !track.read_only && (
-                                <span
-                                  className="rounded px-1.5 py-0.5 text-[10px]"
-                                  style={{
-                                    background: 'rgba(239, 68, 68, 0.1)',
-                                    color: '#dc2626',
-                                  }}
-                                >
-                                  待移出
-                                </span>
-                              )}
-                              {track.read_only && (
-                                <span
-                                  className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px]"
-                                  style={{
-                                    background: 'var(--bg-elevated)',
-                                    color: 'var(--text-muted)',
-                                  }}
-                                >
-                                  <Lock className="h-2.5 w-2.5" />
-                                  只读
-                                </span>
-                              )}
-                            </div>
-
-                            <div
-                              className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]"
-                              style={{ color: 'var(--text-secondary)' }}
-                            >
-                              <span>{track.artist || '未知艺人'}</span>
-                              {track.album && <span>· {track.album}</span>}
-                              {track.duration_seconds != null && (
-                                <span className="font-mono-num">
-                                  · {formatDuration(track.duration_seconds)}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                              <span
-                                className="font-mono-num inline-flex items-center gap-1 rounded px-1.5 py-0.5"
-                                style={{
-                                  background: 'var(--bg-elevated)',
-                                  color: 'var(--text-primary)',
-                                }}
-                              >
-                                <FileAudio className="h-3 w-3 opacity-70" />
-                                {formatAudioSpecBadge(track)}
-                              </span>
-                              {track.has_embedded_artwork && (
-                                <span
-                                  className="rounded px-1.5 py-0.5 text-[10px]"
-                                  style={{
-                                    background: 'var(--bg-elevated)',
-                                    color: 'var(--text-muted)',
-                                  }}
-                                >
-                                  封面
-                                </span>
-                              )}
-                              {track.has_lyrics && (
-                                <span
-                                  className="rounded px-1.5 py-0.5 text-[10px]"
-                                  style={{
-                                    background: 'var(--bg-elevated)',
-                                    color: 'var(--text-muted)',
-                                  }}
-                                >
-                                  歌词
-                                </span>
-                              )}
-                              {track.is_favorite && (
-                                <span className="inline-flex items-center gap-0.5 text-[#e5486d]">
-                                  <Heart className="h-3 w-3 fill-current" />
-                                  已喜欢
-                                </span>
-                              )}
-                              {track.rating > 0 && (
-                                <span className="inline-flex items-center gap-0.5 text-amber-500">
-                                  <Star className="h-3 w-3 fill-current" />
-                                  {(track.rating / 2).toFixed(1)}
-                                </span>
-                              )}
-                              {track.play_count > 0 && (
-                                <span
-                                  className="font-mono-num"
-                                  style={{ color: 'var(--text-muted)' }}
-                                >
-                                  播 {track.play_count} 次
-                                </span>
-                              )}
-                            </div>
-
-                            <div
-                              className="mt-1 flex items-center gap-1.5 text-[11px]"
-                              style={{ color: 'var(--text-muted)' }}
-                            >
-                              <span className="truncate font-mono">
-                                {track.relative_path || track.path}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => void handleCopyPath(track.path)}
-                                title="复制完整路径"
-                                aria-label={`复制路径 ${track.path}`}
-                                className="shrink-0 rounded p-0.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                              >
-                                <Copy className="h-3 w-3" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-
-                {/* 分组底部安全处置条：支持全选保留（免打扰）、多选保留部分移出、以及 0 选保护 */}
-                {!group.dismissed &&
-                  (removeTargets.length === 0 ||
-                    keptIds.length === 0 ||
-                    !hasReadOnlyTarget) && (
-                    <div
-                      className="flex flex-wrap items-center justify-between gap-2 border-t px-3.5 py-2 text-xs"
-                      style={{
-                        background: 'var(--bg-canvas)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
-                    >
-                      {keptIds.length === 0 ? (
-                        <span className="text-[11px] text-amber-600 dark:text-amber-400">
-                          请至少勾选保留 1 首曲目，再执行清理。
-                        </span>
-                      ) : removeTargets.length === 0 ? (
-                        <>
-                          <span
-                            className="text-[11px]"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            已全部勾选保留（共 {keptIds.length}{' '}
-                            首）：不会移出任何文件，可直接记为非重复免打扰。
-                          </span>
-                          <button
-                            type="button"
-                            disabled={dismissMutation.isPending}
-                            onClick={() =>
-                              dismissMutation.mutate({
-                                songIds: groupSongIds,
-                                reason: defaultDismissReason,
-                              })
-                            }
-                            className="melo-pressable inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium hover:bg-[var(--bg-hover)]"
-                            style={{
-                              borderColor: 'var(--accent-primary)',
-                              background: 'var(--accent-soft)',
-                              color: 'var(--accent-primary)',
-                            }}
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>全部保留（标记为非重复）</span>
-                          </button>
-                        </>
-                      ) : isConfirming ? (
-                        <div className="flex w-full flex-col gap-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-medium text-amber-600 dark:text-amber-400">
-                              确认保留 {keptIds.length} 首，将未勾选的{' '}
-                              {removeTargets.length} 首移入隔离回收站？
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setConfirmGroupId(null)}
-                                className="rounded-md border px-2.5 py-1 text-xs hover:bg-[var(--bg-hover)]"
-                                style={{
-                                  borderColor: 'var(--border-subtle)',
-                                  color: 'var(--text-secondary)',
-                                }}
-                              >
-                                取消
-                              </button>
-                              <button
-                                type="button"
-                                disabled={resolveMutation.isPending}
-                                onClick={() =>
-                                  resolveMutation.mutate({
-                                    keepSongId: primaryKeepId,
-                                    keptSongIds: keptIds,
-                                    removeSongIds: removeTargets.map(
-                                      (t) => t.song_id,
-                                    ),
-                                    mergeMetadata,
-                                    dismissKeptPairs,
-                                  })
-                                }
-                                className="melo-pressable inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium text-white disabled:opacity-50"
-                                style={{ background: '#dc2626' }}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>确认移入回收站</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
-                            <label className="inline-flex items-center gap-1.5">
-                              <input
-                                type="checkbox"
-                                checked={mergeMetadata}
-                                onChange={(e) =>
-                                  setMergeMetadata(e.target.checked)
-                                }
-                                className="accent-[var(--accent-primary)]"
-                              />
-                              <span>
-                                自动合并收藏、评分、歌单引用与听歌记录
-                              </span>
-                            </label>
-
-                            {keptTracks.length >= 2 && mergeMetadata && (
-                              <label className="inline-flex items-center gap-1.5">
-                                <span style={{ color: 'var(--text-muted)' }}>
-                                  合并至
-                                </span>
-                                <select
-                                  value={primaryKeepId}
-                                  onChange={(e) =>
-                                    setPrimaryMergeTargetByGroup((prev) => ({
-                                      ...prev,
-                                      [group.group_id]: Number(e.target.value),
-                                    }))
-                                  }
-                                  className="h-6 rounded border px-1.5 text-[11px] outline-none"
-                                  style={{
-                                    background: 'var(--bg-surface)',
-                                    borderColor: 'var(--border-subtle)',
-                                    color: 'var(--text-primary)',
-                                  }}
-                                >
-                                  {keptTracks.map((t) => (
-                                    <option key={t.song_id} value={t.song_id}>
-                                      #{t.song_id} {t.album || t.title}（
-                                      {t.format?.toUpperCase() || 'AUDIO'}）
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            )}
-
-                            {keptTracks.length >= 2 && (
-                              <label className="inline-flex items-center gap-1.5">
-                                <input
-                                  type="checkbox"
-                                  checked={dismissKeptPairs}
-                                  onChange={(e) =>
-                                    setDismissKeptPairs(e.target.checked)
-                                  }
-                                  className="accent-[var(--accent-primary)]"
-                                />
-                                <span>
-                                  将共同保留的 {keptTracks.length}{' '}
-                                  首自动标记为非重复
-                                </span>
-                              </label>
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <span
-                            className="text-[11px]"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            已选保留 {keptIds.length} 首，其余{' '}
-                            {removeTargets.length}{' '}
-                            首可安全移入隔离回收站（不永久删除，支持自动合并歌单与听歌记录）。
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmGroupId(group.group_id)}
-                            className="melo-pressable inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium hover:bg-red-500/10"
-                            style={{
-                              borderColor: 'rgba(220, 38, 38, 0.35)',
-                              color: '#dc2626',
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>归并并移入回收站</span>
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-              </div>
-            )
-          })}
+          {filteredGroups.map((group) => (
+            <DuplicateGroupCard
+              key={group.group_id}
+              group={group}
+              selectedKeepIds={selectedKeepsByGroup[group.group_id]}
+              primaryMergeTargetId={primaryMergeTargetByGroup[group.group_id]}
+              currentTrackId={currentTrackId}
+              isPlaying={isPlaying}
+              isConfirming={confirmGroupId === group.group_id}
+              mergeMetadata={mergeMetadata}
+              dismissKeptPairs={dismissKeptPairs}
+              dismissPending={dismissMutation.isPending}
+              undismissPending={undismissMutation.isPending}
+              resolvePending={resolveMutation.isPending}
+              onToggleKeepTrack={handleToggleKeepTrack}
+              onPreviewPlay={handlePreviewPlay}
+              onCopyPath={(path) => {
+                void handleCopyPath(path)
+              }}
+              onDismiss={(input) => dismissMutation.mutate(input)}
+              onUndismiss={(songIds) => undismissMutation.mutate(songIds)}
+              onStartConfirm={setConfirmGroupId}
+              onCancelConfirm={() => setConfirmGroupId(null)}
+              onChangeMergeMetadata={setMergeMetadata}
+              onChangePrimaryMergeTarget={handleChangePrimaryMergeTarget}
+              onChangeDismissKeptPairs={setDismissKeptPairs}
+              onResolve={(input) => resolveMutation.mutate(input)}
+            />
+          ))}
         </div>
       )}
     </div>
