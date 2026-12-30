@@ -1,0 +1,40 @@
+{
+  "id": "melo-v2-web-player-perf-audio-crackling-fix",
+  "name": "melo-v2-web-player-perf-audio-crackling-fix",
+  "title": "Web 播放页 60fps 性能治理、macOS 音频噪点修复与防白屏兜底",
+  "description": "根治沉浸播放页 60fps 顶层重渲染与强制回流导致的 macOS CoreAudio 喇叭噪点及播放列表滚动闪白，并补齐前端 ErrorBoundary / chunk 过期自动恢复与查重列表分页轻量化。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": "fix/web-player-perf-audio-crackling",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "12-30-melo-v2-code-simplify-round2"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
