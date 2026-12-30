@@ -14,11 +14,7 @@ import {
   SkipBack,
   SkipForward,
   Speaker,
-  Subtitles,
   Tag,
-  Volume1,
-  Volume2,
-  VolumeX,
 } from 'lucide-react'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -54,6 +50,7 @@ import {
 import { PlayerSkinDrawer } from './PlayerSkinDrawer'
 import { getPlayerSkinPreset, usePlayerSkinStore } from './playerSkinStore'
 import { usePlayerStore } from './playerStore'
+import { VolumePopoverButton } from './VolumePopoverButton'
 
 interface ImmersivePlayerProps {
   audioStatus?: AudioEngineStatus
@@ -284,28 +281,17 @@ export function ImmersivePlayer({
       ? 1.4
       : 0
 
-  // 浅色柔光 vs 深色沉浸自适应语义色阶
+  // 浅色柔光 vs 深色沉浸自适应语义色阶（所有底栏与顶栏控件统一透明融底，按需叠加封面主色）
   const fgPrimary = isLightSurface ? '#18202c' : '#f3f6f9'
   const fgSecondary = isLightSurface
-    ? 'rgba(24, 32, 44, 0.62)'
-    : 'rgba(255, 255, 255, 0.62)'
+    ? 'rgba(24, 32, 44, 0.66)'
+    : 'rgba(255, 255, 255, 0.68)'
   const fgMuted = isLightSurface
-    ? 'rgba(24, 32, 44, 0.42)'
-    : 'rgba(255, 255, 255, 0.42)'
-  const glassBtnStyle = {
-    background: isLightSurface
-      ? 'rgba(255, 255, 255, 0.62)'
-      : 'rgba(255, 255, 255, 0.08)',
-    borderColor: isLightSurface
-      ? 'rgba(24, 32, 44, 0.12)'
-      : 'rgba(255, 255, 255, 0.16)',
-    color: fgPrimary,
-  }
-  const activeGlassBtnStyle = {
-    background: accentSoftColor,
-    borderColor: accentColor,
-    color: accentColor,
-  }
+    ? 'rgba(24, 32, 44, 0.44)'
+    : 'rgba(255, 255, 255, 0.44)'
+  const subtleLineColor = isLightSurface
+    ? 'rgba(24, 32, 44, 0.24)'
+    : 'rgba(255, 255, 255, 0.28)'
   const controlTone: 'theme' | 'dark' = isLightSurface ? 'theme' : 'dark'
 
   const maxDuration = Math.max(
@@ -464,41 +450,18 @@ export function ImmersivePlayer({
         </div>
       )}
 
-      {/* Top Minimal Header */}
+      {/* Top Minimal Header：仅保留极简透明向下收起箭头，其余交互统一归口底部控制区 */}
       <div className="relative z-10 flex items-center justify-between px-7">
         <button
           type="button"
           onClick={() => setImmersiveOpen(false)}
-          className="melo-pressable inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-          style={glassBtnStyle}
+          title="收起播放页 (Esc)"
+          aria-label="收起播放页"
+          className="melo-pressable inline-flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+          style={{ color: fgSecondary }}
         >
-          <ChevronDown className="h-4 w-4" />
-          <span>收起 (Esc)</span>
+          <ChevronDown className="h-5 w-5" />
         </button>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setFloatingLyricsOpen(!floatingLyricsOpen)}
-            title="开启悬浮歌词条或弹出系统级画中画小窗"
-            className="melo-pressable inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs backdrop-blur-sm transition hover:border-[var(--accent-primary)]"
-            style={floatingLyricsOpen ? activeGlassBtnStyle : glassBtnStyle}
-          >
-            <Subtitles className="h-3.5 w-3.5" />
-            <span>悬浮词</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSkinDrawerOpen(true)}
-            title={`当前皮肤：${activeSkinMeta.name}（点击切换播放页皮肤与频谱）`}
-            className="melo-pressable inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs backdrop-blur-sm transition hover:border-[var(--accent-primary)]"
-            style={skinDrawerOpen ? activeGlassBtnStyle : glassBtnStyle}
-          >
-            <Palette className="h-3.5 w-3.5" style={{ color: accentColor }} />
-            <span>换肤</span>
-          </button>
-        </div>
       </div>
 
       {/* Main Stage（随皮肤形态切换双栏/单栏） */}
@@ -915,7 +878,7 @@ export function ImmersivePlayer({
                   }`}
                   style={{ color: fgMuted }}
                 >
-                  当前曲目暂无内嵌歌词，可点击下方「编辑内嵌标签」或前往插件中心搜歌词写回音频本体。
+                  当前曲目暂无歌词，可点击下方「编辑歌曲信息」或前往插件中心搜索补全。
                 </div>
               )}
             </div>
@@ -936,7 +899,7 @@ export function ImmersivePlayer({
 
       {/* Bottom Full Immersive Transport Bar */}
       <div className="relative z-10 grid grid-cols-1 items-center gap-4 px-8 pb-4 md:grid-cols-[1fr_1.6fr_1fr]">
-        <div className="hidden min-w-0 flex-col gap-1.5 md:flex">
+        <div className="hidden min-w-0 flex-col gap-1 md:flex">
           <div
             className="truncate text-[13px] font-medium"
             style={{ color: fgPrimary }}
@@ -958,11 +921,12 @@ export function ImmersivePlayer({
                     album: current.album,
                   })
                 }}
-                className="melo-pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-[11px] backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-                style={glassBtnStyle}
+                title="编辑歌曲信息、封面与歌词"
+                className="melo-pressable -ml-1.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+                style={{ color: fgSecondary }}
               >
                 <Tag className="h-3 w-3 shrink-0" />
-                编辑内嵌标签
+                <span>编辑歌曲信息</span>
               </button>
             )}
             <span className="truncate text-[11px]" style={{ color: fgMuted }}>
@@ -1032,7 +996,32 @@ export function ImmersivePlayer({
             >
               <SkipForward className="h-[19px] w-[19px]" />
             </button>
-            {/* 窄屏沉浸页内联音质与播放列表入口 */}
+            <VolumePopoverButton
+              volume={volume}
+              muted={muted}
+              onChangeVolume={setVolume}
+              onToggleMute={toggleMute}
+              size="md"
+              surface={isLightSurface ? 'light' : 'dark'}
+              accentColor={accentColor}
+              accentSoftColor={accentSoftColor}
+              iconColor={fgSecondary}
+              tintRgb={palette.primary}
+            />
+            {/* 窄屏沉浸页内联换肤、音质与播放列表入口 */}
+            <button
+              type="button"
+              onClick={() => setSkinDrawerOpen(true)}
+              aria-label="切换播放页皮肤"
+              title={`当前皮肤：${activeSkinMeta.name}`}
+              className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)] md:hidden"
+              style={{
+                color: skinDrawerOpen ? accentColor : fgSecondary,
+                background: skinDrawerOpen ? accentSoftColor : undefined,
+              }}
+            >
+              <Palette className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={(e) => {
@@ -1101,7 +1090,22 @@ export function ImmersivePlayer({
           </div>
         </div>
 
-        <div className="hidden shrink-0 items-center justify-end gap-2 md:flex">
+        <div className="hidden shrink-0 items-center justify-end gap-1.5 md:flex">
+          <button
+            type="button"
+            onClick={() => setSkinDrawerOpen(true)}
+            title={`换肤与频谱（当前：${activeSkinMeta.name}）`}
+            aria-label="切换播放页皮肤与频谱"
+            aria-pressed={skinDrawerOpen}
+            className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+            style={{
+              color: skinDrawerOpen ? accentColor : fgSecondary,
+              background: skinDrawerOpen ? accentSoftColor : undefined,
+            }}
+          >
+            <Palette className="h-[18px] w-[18px]" />
+          </button>
+
           <button
             type="button"
             onClick={(e) => {
@@ -1118,51 +1122,40 @@ export function ImmersivePlayer({
                 ? `音质与通道：${activeQualityMeta.compact}（点击弹出选择）`
                 : `当前出声：Daemon ${audioStatus?.exclusive_mode ? '独占直出' : '共享重采样'}（点击切换）`
             }
-            className="melo-pressable inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-medium backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-            style={audioPopoverOpen ? activeGlassBtnStyle : glassBtnStyle}
+            className="melo-pressable mx-0.5 inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 text-[10.5px] font-medium transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+            style={{
+              background: audioPopoverOpen ? accentSoftColor : 'transparent',
+              borderColor: audioPopoverOpen ? accentColor : subtleLineColor,
+              color: audioPopoverOpen ? accentColor : fgSecondary,
+            }}
           >
             {outputTarget === 'browser' ? (
-              <>
-                <Gauge className="h-3.5 w-3.5 shrink-0" />
-                <span>{activeQualityMeta.short}</span>
-              </>
+              <span>{activeQualityMeta.short}</span>
             ) : (
-              <>
-                <Speaker className="h-3.5 w-3.5 shrink-0" />
-                <span>{daemonSpecShort}</span>
-              </>
+              <span>{daemonSpecShort}</span>
             )}
           </button>
 
-          <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
-            <button
-              type="button"
-              onClick={toggleMute}
-              className="melo-pressable rounded-full p-1.5 transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
-              style={{ color: muted ? accentColor : fgSecondary }}
-              aria-label={muted ? '取消静音' : '静音'}
-              title={`音量 ${muted ? 0 : volume}%`}
-            >
-              {muted || volume === 0 ? (
-                <VolumeX className="h-4 w-4" />
-              ) : volume < 50 ? (
-                <Volume1 className="h-4 w-4" />
-              ) : (
-                <Volume2 className="h-4 w-4" />
-              )}
-            </button>
-            <RangeSlider
-              value={muted ? 0 : volume}
-              max={100}
-              onChange={setVolume}
-              wheelStep={5}
-              formatTooltip={(v) => `${Math.round(v)}%`}
-              tone={controlTone}
-              accentColor={accentColor}
-              ariaLabel="沉浸页音量"
-              className="w-20"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => setFloatingLyricsOpen(!floatingLyricsOpen)}
+            title={
+              floatingLyricsOpen
+                ? '关闭独立悬浮歌词'
+                : '开启独立悬浮歌词（支持拖拽与画中画小窗）'
+            }
+            aria-label={floatingLyricsOpen ? '关闭悬浮歌词' : '开启悬浮歌词'}
+            aria-pressed={floatingLyricsOpen}
+            className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+            style={{
+              color: floatingLyricsOpen ? accentColor : fgSecondary,
+              background: floatingLyricsOpen ? accentSoftColor : undefined,
+            }}
+          >
+            <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border-[1.35px] border-current text-[11px] font-medium leading-none">
+              词
+            </span>
+          </button>
 
           <button
             type="button"
@@ -1170,10 +1163,13 @@ export function ImmersivePlayer({
             title={`播放列表（当前 ${tracks.length} 首）`}
             aria-label="打开当前播放列表"
             aria-pressed={playlistDrawerOpen}
-            className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border backdrop-blur-sm transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
-            style={playlistDrawerOpen ? activeGlassBtnStyle : glassBtnStyle}
+            className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+            style={{
+              color: playlistDrawerOpen ? accentColor : fgSecondary,
+              background: playlistDrawerOpen ? accentSoftColor : undefined,
+            }}
           >
-            <ListMusic className="h-4 w-4" />
+            <ListMusic className="h-[18px] w-[18px]" />
           </button>
         </div>
       </div>

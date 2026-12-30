@@ -11,9 +11,6 @@ import {
   SkipBack,
   SkipForward,
   Speaker,
-  Volume1,
-  Volume2,
-  VolumeX,
 } from 'lucide-react'
 import { useState } from 'react'
 import {
@@ -31,6 +28,7 @@ import {
 } from '../library/PreferenceControls'
 import type { AudioPopoverAnchor } from './AudioStatusPopover'
 import { usePlayerStore } from './playerStore'
+import { VolumePopoverButton } from './VolumePopoverButton'
 
 interface PlayerBarProps {
   /** 底部音频/音质浮窗当前是否打开。 */
@@ -78,7 +76,6 @@ export function PlayerBar({
 
   const [imgFailedId, setImgFailedId] = useState<number | null>(null)
   const [seekPreview, setSeekPreview] = useState<number | null>(null)
-  const [volumeDragging, setVolumeDragging] = useState(false)
   const preferenceMutation = useSongPreferenceMutation()
   const { data: streamCaps } = useQuery({
     queryKey: ['system-stream-capabilities'],
@@ -213,7 +210,7 @@ export function PlayerBar({
           <button
             type="button"
             onClick={cycleRepeatMode}
-            className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+            className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-[var(--bg-hover)]"
             style={{
               color:
                 repeatMode === 'list'
@@ -241,7 +238,7 @@ export function PlayerBar({
           <button
             type="button"
             onClick={stepPrev}
-            className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+            className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-[var(--bg-hover)]"
             aria-label="上一首"
           >
             <SkipBack className="h-4 w-4" />
@@ -267,11 +264,20 @@ export function PlayerBar({
           <button
             type="button"
             onClick={() => stepNext(false)}
-            className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+            className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-[var(--bg-hover)]"
             aria-label="下一首"
           >
             <SkipForward className="h-4 w-4" />
           </button>
+
+          <VolumePopoverButton
+            volume={volume}
+            muted={muted}
+            onChangeVolume={setVolume}
+            onToggleMute={toggleMute}
+            size="sm"
+            surface="theme"
+          />
         </div>
 
         <div className="flex w-full max-w-[500px] items-center gap-2">
@@ -355,16 +361,14 @@ export function PlayerBar({
                 : `音质与通道：${activeQualityMeta.compact}（点击弹出选择）`
               : '当前出声：Daemon 纯 Rust 引擎（点击切换通道或独占模式）'
           }
-          className="melo-pressable inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-medium hover:bg-[var(--bg-hover)]"
+          className="melo-pressable inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 text-[10.5px] font-medium transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
           style={{
-            background: audioPopoverOpen
-              ? 'var(--accent-soft)'
-              : 'var(--bg-elevated)',
+            background: audioPopoverOpen ? 'var(--accent-soft)' : 'transparent',
             borderColor: audioPopoverOpen
               ? 'var(--accent-primary)'
               : transcodeFallback
                 ? 'rgba(245, 158, 11, 0.55)'
-                : 'var(--border-subtle)',
+                : 'var(--border-strong)',
             color: audioPopoverOpen
               ? 'var(--accent-primary)'
               : transcodeFallback
@@ -374,14 +378,14 @@ export function PlayerBar({
         >
           {outputTarget === 'browser' ? (
             <>
-              <Gauge className="h-3.5 w-3.5 shrink-0" />
+              <Gauge className="h-3 w-3 shrink-0 sm:hidden" />
               <span className="hidden sm:inline">
                 {activeQualityMeta.short}
               </span>
             </>
           ) : (
             <>
-              <Speaker className="h-3.5 w-3.5 shrink-0" />
+              <Speaker className="h-3 w-3 shrink-0 sm:hidden" />
               <span className="hidden sm:inline">引擎</span>
             </>
           )}
@@ -397,29 +401,25 @@ export function PlayerBar({
           }
           aria-label={floatingLyricsOpen ? '关闭悬浮歌词' : '开启悬浮歌词'}
           aria-pressed={floatingLyricsOpen}
-          className="melo-pressable hidden h-8 w-8 shrink-0 items-center justify-center rounded-md border text-xs font-semibold hover:bg-[var(--bg-hover)] sm:inline-flex"
+          className="melo-pressable hidden h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)] sm:inline-flex"
           style={{
             background: floatingLyricsOpen ? 'var(--accent-soft)' : undefined,
-            borderColor: floatingLyricsOpen
-              ? 'var(--accent-primary)'
-              : 'var(--border-subtle)',
             color: floatingLyricsOpen
               ? 'var(--accent-primary)'
               : 'var(--text-secondary)',
           }}
         >
-          词
+          <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border-[1.35px] border-current text-[11px] font-medium leading-none">
+            词
+          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setPlaylistDrawerOpen(!playlistDrawerOpen)}
-          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)]"
+          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)]"
           style={{
             background: playlistDrawerOpen ? 'var(--accent-soft)' : undefined,
-            borderColor: playlistDrawerOpen
-              ? 'var(--accent-primary)'
-              : 'var(--border-subtle)',
             color: playlistDrawerOpen
               ? 'var(--accent-primary)'
               : 'var(--text-secondary)',
@@ -428,52 +428,8 @@ export function PlayerBar({
           aria-label="打开当前播放列表"
           aria-pressed={playlistDrawerOpen}
         >
-          <ListMusic className="h-4 w-4" />
+          <ListMusic className="h-[18px] w-[18px]" />
         </button>
-
-        <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
-          <button
-            type="button"
-            onClick={toggleMute}
-            className="melo-pressable rounded p-1 hover:bg-[var(--bg-hover)]"
-            style={{
-              color:
-                muted || volume === 0
-                  ? 'var(--text-muted)'
-                  : 'var(--text-secondary)',
-            }}
-            aria-label={muted ? '取消静音' : '静音'}
-            title={`音量 ${muted ? 0 : volume}%（点击静音，滚轮微调）`}
-          >
-            {muted || volume === 0 ? (
-              <VolumeX className="h-4 w-4" />
-            ) : volume < 50 ? (
-              <Volume1 className="h-4 w-4" />
-            ) : (
-              <Volume2 className="h-4 w-4" />
-            )}
-          </button>
-          <RangeSlider
-            value={muted ? 0 : volume}
-            max={100}
-            wheelStep={5}
-            onChange={(next) => setVolume(next)}
-            onDragChange={(dragging) => setVolumeDragging(dragging)}
-            formatTooltip={(v) => `${Math.round(v)}%`}
-            ariaLabel="音量"
-            className="w-20"
-          />
-          <span
-            className="font-mono-num hidden w-8 text-right text-[10.5px] lg:inline-block"
-            style={{
-              color: volumeDragging
-                ? 'var(--accent-primary)'
-                : 'var(--text-muted)',
-            }}
-          >
-            {muted ? 0 : volume}%
-          </span>
-        </div>
       </div>
     </footer>
   )
