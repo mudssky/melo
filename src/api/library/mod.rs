@@ -30,7 +30,8 @@ use crate::daemon::app::AppState;
 use crate::domain::library::lyrics::{LyricsMatchSnippet, find_lyrics_match_snippet};
 use crate::domain::library::query::{SortOrder, TrackSortBy};
 use crate::domain::library::repository::{
-    LibraryEditPolicy, LibraryRepository, UpdateLibraryEditPolicyInput, ViewPreferenceRecord,
+    AlbumSummaryRecord, LibraryEditPolicy, LibraryRepository, SongRecord,
+    UpdateLibraryEditPolicyInput, ViewPreferenceRecord,
 };
 use crate::domain::library::scanner::{ScanMode, ScanOptions};
 use crate::domain::playlist::query::SmartQuery;
@@ -167,6 +168,26 @@ pub struct LibrarySongSummary {
     /// 搜索命中歌词正文时的首句高亮片段与时间轴位置（仅搜索接口按需返回）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lyrics_match: Option<LyricsMatchSnippet>,
+}
+
+impl LibrarySongSummary {
+    /// 从曲库 `SongRecord` 构造列表摘要 DTO（可选附带歌词命中高亮片段）。
+    pub(crate) fn from_record(song: SongRecord, lyrics_match: Option<LyricsMatchSnippet>) -> Self {
+        Self {
+            id: song.id,
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            duration_seconds: song.duration_seconds,
+            lyrics_source_kind: song.lyrics_source_kind,
+            is_favorite: song.is_favorite,
+            rating: song.rating,
+            added_at: song.added_at,
+            file_mtime: song.file_mtime,
+            relative_path: song.relative_path,
+            lyrics_match,
+        }
+    }
 }
 
 /// 更新视图排序偏好请求。
@@ -393,6 +414,21 @@ pub struct LibraryAlbumItem {
     pub preview_tracks: Vec<String>,
 }
 
+impl From<AlbumSummaryRecord> for LibraryAlbumItem {
+    fn from(model: AlbumSummaryRecord) -> Self {
+        Self {
+            id: model.id,
+            title: model.title,
+            year: model.year,
+            artist: model.artist,
+            song_count: model.song_count,
+            cover_song_id: model.cover_song_id,
+            latest_added_at: model.latest_added_at,
+            preview_tracks: model.preview_tracks,
+        }
+    }
+}
+
 /// 单张专辑详情响应。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct LibraryAlbumDetailResponse {
@@ -613,20 +649,7 @@ async fn song_page(
             let lyrics_match = lyrics_sources.get(&song.id).and_then(|(raw, timed)| {
                 find_lyrics_match_snippet(raw.as_deref(), timed.as_deref(), &match_terms)
             });
-            LibrarySongSummary {
-                id: song.id,
-                title: song.title,
-                artist: song.artist,
-                album: song.album,
-                duration_seconds: song.duration_seconds,
-                lyrics_source_kind: song.lyrics_source_kind,
-                is_favorite: song.is_favorite,
-                rating: song.rating,
-                added_at: song.added_at,
-                file_mtime: song.file_mtime,
-                relative_path: song.relative_path,
-                lyrics_match,
-            }
+            LibrarySongSummary::from_record(song, lyrics_match)
         })
         .collect();
     Ok(Json(ApiResponse::ok(LibrarySongPage {
@@ -935,8 +958,9 @@ pub async fn show_artist(
     State(state): State<AppState>,
     Path(artist_id): Path<i64>,
 ) -> Result<Json<ApiResponse<LibraryArtistDetailResponse>>, ApiError> {
-    let repo = LibraryRepository::new(state.settings.clone());
-    let detail = repo
+    let detail = state
+        .library
+        .repository()
         .artist_detail(artist_id)
         .await
         .map_err(ApiError::from)?
@@ -944,34 +968,12 @@ pub async fn show_artist(
     let albums = detail
         .albums
         .into_iter()
-        .map(|model| LibraryAlbumItem {
-            id: model.id,
-            title: model.title,
-            year: model.year,
-            artist: model.artist,
-            song_count: model.song_count,
-            cover_song_id: model.cover_song_id,
-            latest_added_at: model.latest_added_at,
-            preview_tracks: model.preview_tracks,
-        })
+        .map(LibraryAlbumItem::from)
         .collect();
     let songs = detail
         .songs
         .into_iter()
-        .map(|song| LibrarySongSummary {
-            id: song.id,
-            title: song.title,
-            artist: song.artist,
-            album: song.album,
-            duration_seconds: song.duration_seconds,
-            lyrics_source_kind: song.lyrics_source_kind,
-            is_favorite: song.is_favorite,
-            rating: song.rating,
-            added_at: song.added_at,
-            file_mtime: song.file_mtime,
-            relative_path: song.relative_path,
-            lyrics_match: None,
-        })
+        .map(|song| LibrarySongSummary::from_record(song, None))
         .collect();
     Ok(Json(ApiResponse::ok(LibraryArtistDetailResponse {
         id: detail.artist.id,
@@ -1002,22 +1004,14 @@ pub async fn show_artist(
 pub async fn list_albums(
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<LibraryAlbumItem>>>, ApiError> {
-    let repo = LibraryRepository::new(state.settings.clone());
-    let items = repo
+    let items = state
+        .library
+        .repository()
         .list_albums()
         .await
         .map_err(ApiError::from)?
         .into_iter()
-        .map(|model| LibraryAlbumItem {
-            id: model.id,
-            title: model.title,
-            year: model.year,
-            artist: model.artist,
-            song_count: model.song_count,
-            cover_song_id: model.cover_song_id,
-            latest_added_at: model.latest_added_at,
-            preview_tracks: model.preview_tracks,
-        })
+        .map(LibraryAlbumItem::from)
         .collect();
     Ok(Json(ApiResponse::ok(items)))
 }
@@ -1045,8 +1039,9 @@ pub async fn show_album(
     State(state): State<AppState>,
     Path(album_id): Path<i64>,
 ) -> Result<Json<ApiResponse<LibraryAlbumDetailResponse>>, ApiError> {
-    let repo = LibraryRepository::new(state.settings.clone());
-    let detail = repo
+    let detail = state
+        .library
+        .repository()
         .album_detail(album_id)
         .await
         .map_err(ApiError::from)?
@@ -1054,20 +1049,7 @@ pub async fn show_album(
     let songs = detail
         .songs
         .into_iter()
-        .map(|song| LibrarySongSummary {
-            id: song.id,
-            title: song.title,
-            artist: song.artist,
-            album: song.album,
-            duration_seconds: song.duration_seconds,
-            lyrics_source_kind: song.lyrics_source_kind,
-            is_favorite: song.is_favorite,
-            rating: song.rating,
-            added_at: song.added_at,
-            file_mtime: song.file_mtime,
-            relative_path: song.relative_path,
-            lyrics_match: None,
-        })
+        .map(|song| LibrarySongSummary::from_record(song, None))
         .collect();
     Ok(Json(ApiResponse::ok(LibraryAlbumDetailResponse {
         id: detail.album.id,

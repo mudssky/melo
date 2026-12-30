@@ -238,13 +238,5 @@ impl TuiClient {
 /// # 返回值
 /// - `String`：URL 安全编码字符串
 fn percent_encode(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(*byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
+    crate::core::util::percent_encode_component(input)
 }

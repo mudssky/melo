@@ -47,9 +47,7 @@ pub struct PinFolderPlaylistRequest {
     pub description: Option<String>,
 }
 
-fn default_true() -> bool {
-    true
-}
+use crate::core::util::default_true;
 
 /// 固定/更新文件夹歌单响应。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

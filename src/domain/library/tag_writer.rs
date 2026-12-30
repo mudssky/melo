@@ -598,11 +598,11 @@ fn write_melo_extensions_to_temp(
 /// 规范化待内嵌的封面字节与 MIME：若原图为 WebP（部分播放器对 ID3v2/MP4 WebP 支持有限），
 /// 自动经 `image` 转码为无损 PNG（含透明通道）或高画质 JPEG，保证跨播放器 100% 展示。
 fn normalize_cover_for_embedding(mime: Option<&str>, bytes: &[u8]) -> (Vec<u8>, MimeType) {
-    let is_webp = bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
-    let mime_is_webp = mime.is_some_and(|m| m.trim().eq_ignore_ascii_case("image/webp"));
-    if (is_webp || mime_is_webp)
-        && let Ok(img) = image::load_from_memory(bytes)
-    {
+    let is_webp = matches!(
+        crate::core::util::sniff_image_mime_and_ext(bytes, mime),
+        Some(("image/webp", _))
+    );
+    if is_webp && let Ok(img) = image::load_from_memory(bytes) {
         let has_alpha = img.color().has_alpha();
         let mut out = std::io::Cursor::new(Vec::new());
         if has_alpha {
@@ -632,12 +632,11 @@ fn parse_mime_type(mime: Option<&str>, bytes: &[u8]) -> MimeType {
             _ => {}
         }
     }
-    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        MimeType::Png
-    } else if bytes.starts_with(b"GIF8") {
-        MimeType::Gif
-    } else {
-        MimeType::Jpeg
+    match crate::core::util::sniff_image_mime_and_ext(bytes, None).map(|(m, _)| m) {
+        Some("image/png") => MimeType::Png,
+        Some("image/gif") => MimeType::Gif,
+        Some("image/bmp") => MimeType::Bmp,
+        _ => MimeType::Jpeg,
     }
 }
 

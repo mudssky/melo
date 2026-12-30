@@ -82,9 +82,7 @@ pub struct LiveRecognizeStartOptions {
     pub top_k: Option<usize>,
 }
 
-fn default_true() -> bool {
-    true
-}
+use crate::core::util::default_true;
 
 /// 本机实时听歌识曲会话状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

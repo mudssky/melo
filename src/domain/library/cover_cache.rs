@@ -516,14 +516,7 @@ pub fn sha1_hex(bytes: &[u8]) -> String {
 /// # 返回值
 /// - `&'static str`：扩展名（无点）
 fn extension_for_mime(mime: &str) -> &'static str {
-    match mime {
-        "image/jpeg" | "image/jpg" => "jpg",
-        "image/png" => "png",
-        "image/webp" => "webp",
-        "image/gif" => "gif",
-        "image/bmp" => "bmp",
-        _ => "bin",
-    }
+    crate::core::util::image_extension_for_mime(mime)
 }
 
 /// 通过魔数嗅探常见图片 MIME。
@@ -534,22 +527,7 @@ fn extension_for_mime(mime: &str) -> &'static str {
 /// # 返回值
 /// - `Option<&'static str>`：MIME
 fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        return Some("image/jpeg");
-    }
-    if bytes.starts_with(&[0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n']) {
-        return Some("image/png");
-    }
-    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        return Some("image/gif");
-    }
-    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return Some("image/webp");
-    }
-    if bytes.starts_with(b"BM") {
-        return Some("image/bmp");
-    }
-    None
+    crate::core::util::sniff_image_mime_and_ext(bytes, None).map(|(mime, _)| mime)
 }
 
 /// 生成 webp 缩略图字节。

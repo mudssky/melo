@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use opendal::{Operator, services};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use sqlx::Row;
 use utoipa::ToSchema;
 
@@ -186,9 +185,7 @@ pub struct OverlayWritebackInput {
     pub dry_run: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
+use crate::core::util::default_true;
 
 /// 单首歌曲覆盖层回写结果。
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -283,13 +280,7 @@ impl BlobStore {
 
     /// 计算内容的 SHA-256 十六进制摘要。
     pub fn sha256_hex(bytes: &[u8]) -> String {
-        let mut hasher = Sha256::new();
-        hasher.update(bytes);
-        hasher
-            .finalize()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
+        crate::core::util::sha256_hex(bytes)
     }
 
     /// 按规范构造内容寻址存储键：`<sha256前2位>/<sha256>`。

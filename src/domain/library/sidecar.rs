@@ -279,9 +279,7 @@ pub struct PackSidecarsResult {
     pub items: Vec<PackSidecarItemResult>,
 }
 
-fn default_true() -> bool {
-    true
-}
+use crate::core::util::default_true;
 
 /// 解码 Base64 / Data URL 图片并按文件头魔数校验真实格式，返回 `(原始字节, MIME, 规范扩展名)`。
 ///
@@ -327,27 +325,12 @@ fn sniff_image_format(
     bytes: &[u8],
     mime_hint: Option<&str>,
 ) -> Option<(&'static str, &'static str)> {
-    if bytes.len() >= 3 && bytes[..3] == [0xFF, 0xD8, 0xFF] {
-        return Some(("image/jpeg", "jpg"));
-    }
-    if bytes.len() >= 8 && bytes[..8] == [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] {
-        return Some(("image/png", "png"));
-    }
-    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return Some(("image/webp", "webp"));
-    }
-    if bytes.len() >= 6 && (&bytes[..6] == b"GIF87a" || &bytes[..6] == b"GIF89a") {
-        return Some(("image/gif", "gif"));
-    }
-    if let Some(hint) = mime_hint.map(|s| s.trim().to_ascii_lowercase()) {
-        return match hint.as_str() {
-            "image/jpeg" | "image/jpg" => Some(("image/jpeg", "jpg")),
-            "image/png" => Some(("image/png", "png")),
-            "image/webp" => Some(("image/webp", "webp")),
-            _ => None,
-        };
-    }
-    None
+    crate::core::util::sniff_image_mime_and_ext(bytes, mime_hint).filter(|(mime, _)| {
+        matches!(
+            *mime,
+            "image/jpeg" | "image/png" | "image/webp" | "image/gif"
+        )
+    })
 }
 
 /// 解析后的最终资产落盘目标。

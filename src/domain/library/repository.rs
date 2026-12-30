@@ -32,7 +32,7 @@ pub use runtime_config::{
     ConfigValueSource, ServerRuntimeConfig, ServerRuntimePaths, UpdateServerRuntimeConfigInput,
 };
 
-fn db_error(err: sqlx::Error) -> MeloError {
+fn db_error(err: impl std::fmt::Display) -> MeloError {
     MeloError::Message(err.to_string())
 }
 
@@ -454,7 +454,7 @@ impl LibraryRepository {
         if !audio.is_file() {
             return Err(MeloError::Message("audio_not_regular_file".into()));
         }
-        let size = i64::try_from(audio.len()).map_err(|err| MeloError::Message(err.to_string()))?;
+        let size = i64::try_from(audio.len()).map_err(db_error)?;
         let mut digest = Sha256::new();
         for candidate in [
             Some(path.to_path_buf()),
@@ -606,7 +606,7 @@ impl LibraryRepository {
         let verify_path = path.to_owned();
         if tokio::task::spawn_blocking(move || Self::file_stats(&verify_path))
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))??
+            .map_err(db_error)??
             != fingerprint
         {
             return Err(MeloError::Message("song_changed_during_scan".into()));
@@ -878,7 +878,7 @@ impl LibraryRepository {
     /// - `MeloResult<Vec<SongRecord>>`：歌曲列表
     pub async fn list_songs(&self) -> MeloResult<Vec<SongRecord>> {
         let pool = connect(&self.settings).await?;
-        let rows = sqlx::query(
+        sqlx::query_as::<_, SongRecord>(
             "SELECT songs.id, songs.title, songs.lyrics, songs.lyrics_source_kind,
                     songs.duration_seconds, artists.name AS artist, albums.title AS album,
                     songs.is_favorite, songs.rating, songs.added_at, songs.file_mtime,
@@ -890,27 +890,7 @@ impl LibraryRepository {
         )
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
-
-        rows.into_iter()
-            .map(|row| {
-                Ok(SongRecord {
-                    id: row.try_get("id")?,
-                    title: row.try_get("title")?,
-                    artist: row.try_get("artist")?,
-                    album: row.try_get("album")?,
-                    duration_seconds: row.try_get("duration_seconds")?,
-                    lyrics: row.try_get("lyrics")?,
-                    lyrics_source_kind: row.try_get("lyrics_source_kind")?,
-                    is_favorite: row.try_get::<i64, _>("is_favorite")? != 0,
-                    rating: u8::try_from(row.try_get::<i64, _>("rating")?).unwrap_or(0),
-                    added_at: row.try_get("added_at")?,
-                    file_mtime: row.try_get("file_mtime")?,
-                    relative_path: row.try_get("relative_path")?,
-                })
-            })
-            .collect::<Result<Vec<_>, sqlx::Error>>()
-            .map_err(|err| MeloError::Message(err.to_string()))
+        .map_err(db_error)
     }
 
     /// 列出全部有曲目的艺术家摘要（聚合曲目数、专辑数、代表封面曲目 ID 与最近加入时间）。
@@ -940,7 +920,7 @@ impl LibraryRepository {
         )
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_error)?;
 
         rows.into_iter()
             .map(|row| {
@@ -954,7 +934,7 @@ impl LibraryRepository {
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
-            .map_err(|err| MeloError::Message(err.to_string()))
+            .map_err(db_error)
     }
 
     /// 按艺术家 ID 查询单艺人详情（聚合元信息 + 该艺人的专辑列表 + 全部曲目列表）。
@@ -1088,7 +1068,7 @@ impl LibraryRepository {
         )
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_error)?;
 
         let preview_rows = sqlx::query(
             "SELECT album_id, title FROM (
@@ -1105,17 +1085,13 @@ impl LibraryRepository {
         )
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_error)?;
 
         let mut previews_by_album: std::collections::HashMap<i64, Vec<String>> =
             std::collections::HashMap::new();
         for prow in preview_rows {
-            let album_id: i64 = prow
-                .try_get("album_id")
-                .map_err(|err| MeloError::Message(err.to_string()))?;
-            let title: String = prow
-                .try_get("title")
-                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let album_id: i64 = prow.try_get("album_id").map_err(db_error)?;
+            let title: String = prow.try_get("title").map_err(db_error)?;
             previews_by_album.entry(album_id).or_default().push(title);
         }
 
@@ -1134,7 +1110,7 @@ impl LibraryRepository {
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
-            .map_err(|err| MeloError::Message(err.to_string()))
+            .map_err(db_error)
     }
 
     /// 按专辑 ID 查询专辑详情与按碟号/曲目号排序的曲目列表。
@@ -1208,20 +1184,20 @@ impl LibraryRepository {
         let songs = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM songs")
             .fetch_one(&pool)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))? as u64;
+            .map_err(db_error)? as u64;
         let artists = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM artists")
             .fetch_one(&pool)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))? as u64;
+            .map_err(db_error)? as u64;
         let albums = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM albums")
             .fetch_one(&pool)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))? as u64;
+            .map_err(db_error)? as u64;
         let favorites =
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM songs WHERE is_favorite != 0")
                 .fetch_one(&pool)
                 .await
-                .map_err(|err| MeloError::Message(err.to_string()))? as u64;
+                .map_err(db_error)? as u64;
 
         Ok(LibraryStatsRecord {
             songs,
@@ -1340,7 +1316,7 @@ impl LibraryRepository {
         .bind(song_id)
         .fetch_optional(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_error)?;
 
         row.map(|row| {
             Ok(TrackContentRecord {
@@ -1496,7 +1472,7 @@ impl LibraryRepository {
         .bind(song_id)
         .execute(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_error)?;
 
         if result.rows_affected() == 0 {
             return Err(MeloError::SongNotFound(song_id));
@@ -1852,7 +1828,7 @@ impl LibraryRepository {
         }
         // 用双引号转义 FTS5 特殊字符，避免用户输入连字符/冒号触发语法错误。
         let escaped = format!("\"{}\"", term.replace('"', "\"\""));
-        let rows = sqlx::query(
+        sqlx::query_as::<_, SongRecord>(
             "SELECT s.id, s.title, s.lyrics, s.lyrics_source_kind,
                     s.duration_seconds, a.name AS artist, al.title AS album,
                     s.is_favorite, s.rating,
@@ -1869,27 +1845,7 @@ impl LibraryRepository {
         .bind(limit.clamp(1, 500) as i64)
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
-
-        rows.into_iter()
-            .map(|row| {
-                Ok(SongRecord {
-                    id: row.try_get("id")?,
-                    title: row.try_get("title")?,
-                    artist: row.try_get("artist")?,
-                    album: row.try_get("album")?,
-                    duration_seconds: row.try_get("duration_seconds")?,
-                    lyrics: row.try_get("lyrics")?,
-                    lyrics_source_kind: row.try_get("lyrics_source_kind")?,
-                    is_favorite: row.try_get::<i64, _>("is_favorite")? != 0,
-                    rating: u8::try_from(row.try_get::<i64, _>("rating")?).unwrap_or(0),
-                    added_at: row.try_get("added_at")?,
-                    file_mtime: row.try_get("file_mtime")?,
-                    relative_path: row.try_get("relative_path")?,
-                })
-            })
-            .collect::<Result<Vec<_>, sqlx::Error>>()
-            .map_err(|err| MeloError::Message(err.to_string()))
+        .map_err(db_error)
     }
 
     /// 按歌曲 ID 列表分批从数据库删除失效歌曲记录（外键级联清理封面/歌单/播放历史并触发 FTS5 同步）。
@@ -1904,10 +1860,7 @@ impl LibraryRepository {
             return Ok(0);
         }
         let pool = connect(&self.settings).await?;
-        let mut tx = pool
-            .begin()
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let mut tx = pool.begin().await.map_err(db_error)?;
         let mut total_deleted = 0u64;
 
         for chunk in song_ids.chunks(400) {
@@ -1917,10 +1870,7 @@ impl LibraryRepository {
             for id in chunk {
                 query = query.bind(*id);
             }
-            let result = query
-                .execute(&mut *tx)
-                .await
-                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let result = query.execute(&mut *tx).await.map_err(db_error)?;
             total_deleted = total_deleted.saturating_add(result.rows_affected());
         }
 
@@ -1928,7 +1878,7 @@ impl LibraryRepository {
         sqlx::query("DELETE FROM albums WHERE id NOT IN (SELECT DISTINCT album_id FROM songs WHERE album_id IS NOT NULL)")
             .execute(&mut *tx)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(db_error)?;
         sqlx::query(
             "DELETE FROM artists
              WHERE id NOT IN (SELECT DISTINCT artist_id FROM songs WHERE artist_id IS NOT NULL)
@@ -1936,11 +1886,9 @@ impl LibraryRepository {
         )
         .execute(&mut *tx)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_error)?;
 
-        tx.commit()
-            .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        tx.commit().await.map_err(db_error)?;
         Ok(total_deleted)
     }
 }

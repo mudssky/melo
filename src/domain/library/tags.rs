@@ -291,9 +291,7 @@ pub struct ModifySongsRequest {
     pub limit: Option<usize>,
 }
 
-fn default_true() -> bool {
-    true
-}
+use crate::core::util::default_true;
 
 /// 单首曲目在批量修改中的变更预览/结果条目。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

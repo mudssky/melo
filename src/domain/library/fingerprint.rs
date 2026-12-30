@@ -257,9 +257,7 @@ pub struct ResolveDuplicateRequest {
     pub dismiss_kept_pairs: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
+use crate::core::util::default_true;
 
 /// 安全归并并清理重复曲目结果。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -1870,7 +1868,7 @@ async fn load_duplicate_candidate_rows(
     default_read_only: bool,
     load_raw_blobs: bool,
 ) -> MeloResult<Vec<DuplicateCandidateRow>> {
-    let sql = if load_raw_blobs {
+    let rows = sqlx::query(
         "SELECT
             s.id AS song_id,
             s.title,
@@ -1899,7 +1897,7 @@ async fn load_duplicate_candidate_rows(
             COALESCE(pe.play_count, 0) AS play_count,
             sf.acoustid_id,
             sf.source AS fingerprint_source,
-            sf.fingerprint_raw
+            CASE WHEN ? = 1 THEN sf.fingerprint_raw ELSE NULL END AS fingerprint_raw
          FROM songs s
          LEFT JOIN artists ar ON ar.id = s.artist_id
          LEFT JOIN albums al ON al.id = s.album_id
@@ -1911,56 +1909,13 @@ async fn load_duplicate_candidate_rows(
              WHERE effective_play = 1 AND song_id IS NOT NULL
              GROUP BY song_id
          ) pe ON pe.song_id = s.id
-         ORDER BY s.id ASC"
-    } else {
-        "SELECT
-            s.id AS song_id,
-            s.title,
-            ar.name AS artist,
-            al.title AS album,
-            s.path,
-            s.relative_path,
-            s.root_id,
-            lr.name AS root_name,
-            COALESCE(lr.read_only, ?) AS read_only,
-            s.format,
-            s.bitrate,
-            s.sample_rate,
-            s.bit_depth,
-            s.channels,
-            s.duration_seconds,
-            s.file_size,
-            s.audio_hash,
-            CASE WHEN EXISTS (
-                SELECT 1 FROM artwork_refs aw
-                WHERE aw.owner_kind = 'song' AND aw.owner_id = s.id AND aw.source_kind = 'embedded'
-            ) THEN 1 ELSE 0 END AS has_embedded_artwork,
-            CASE WHEN s.lyrics IS NOT NULL AND TRIM(s.lyrics) != '' THEN 1 ELSE 0 END AS has_lyrics,
-            s.is_favorite,
-            s.rating,
-            COALESCE(pe.play_count, 0) AS play_count,
-            sf.acoustid_id,
-            sf.source AS fingerprint_source,
-            NULL AS fingerprint_raw
-         FROM songs s
-         LEFT JOIN artists ar ON ar.id = s.artist_id
-         LEFT JOIN albums al ON al.id = s.album_id
-         LEFT JOIN library_roots lr ON lr.id = s.root_id
-         LEFT JOIN song_fingerprints sf ON sf.song_id = s.id
-         LEFT JOIN (
-             SELECT song_id, COUNT(*) AS play_count
-             FROM play_events
-             WHERE effective_play = 1 AND song_id IS NOT NULL
-             GROUP BY song_id
-         ) pe ON pe.song_id = s.id
-         ORDER BY s.id ASC"
-    };
-
-    let rows = sqlx::query(sql)
-        .bind(if default_read_only { 1i64 } else { 0i64 })
-        .fetch_all(pool)
-        .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+         ORDER BY s.id ASC",
+    )
+    .bind(if default_read_only { 1i64 } else { 0i64 })
+    .bind(if load_raw_blobs { 1i64 } else { 0i64 })
+    .fetch_all(pool)
+    .await
+    .map_err(|err| MeloError::Message(err.to_string()))?;
 
     Ok(rows
         .into_iter()

@@ -99,9 +99,7 @@ pub struct LibraryScanStatusResponse {
     pub job: Option<ScanProgressSnapshot>,
 }
 
-fn default_true() -> bool {
-    true
-}
+use crate::core::util::default_true;
 
 /// 列出全部已注册的曲库根目录。
 ///

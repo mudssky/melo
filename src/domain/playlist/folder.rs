@@ -24,9 +24,7 @@ pub struct FolderPlaylistSpec {
     pub recursive: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
+use crate::core::util::default_true;
 
 /// 规范化相对目录路径（将 `\` 转为 `/`，去除首尾斜杠，拒绝 `..` 路径穿越）。
 ///

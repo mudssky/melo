@@ -209,19 +209,7 @@ fn encode_path(value: &str) -> String {
 /// # 返回值
 /// - `String`：编码结果
 fn urlencoding_simple(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char);
-            }
-            _ => {
-                out.push('%');
-                out.push_str(&format!("{byte:02X}"));
-            }
-        }
-    }
-    out
+    crate::core::util::percent_encode_component(value)
 }
 
 /// CLI 与 MCP 复用统一鉴权及响应解包。

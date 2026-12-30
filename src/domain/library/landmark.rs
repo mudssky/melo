@@ -477,6 +477,33 @@ fn compute_landmarks_from_decoder(
             .min(max_seconds))
             * f64::from(LANDMARK_TARGET_SAMPLE_RATE)) as usize,
     );
+    fn drain_mono_frames<F: FnMut(f32, u64)>(
+        decoder: &mut SymphoniaTrackDecoder,
+        channels: usize,
+        max_src_frames: u64,
+        frames_read: &mut u64,
+        mut on_sample: F,
+    ) -> MeloResult<()> {
+        while *frames_read < max_src_frames {
+            let Some(packet) = decoder.next_pcm_packet()? else {
+                break;
+            };
+            if packet.is_empty() {
+                continue;
+            }
+            let packet_frames = (packet.len() / channels) as u64;
+            let take_frames = packet_frames.min(max_src_frames.saturating_sub(*frames_read));
+            for f in 0..(take_frames as usize) {
+                let base = f * channels;
+                let sample =
+                    packet[base..base + channels].iter().copied().sum::<f32>() / (channels as f32);
+                *frames_read += 1;
+                on_sample(sample, *frames_read);
+            }
+        }
+        Ok(())
+    }
+
     let mut frames_read: u64 = 0;
 
     if ratio >= 1.0 {
@@ -484,58 +511,35 @@ fn compute_landmarks_from_decoder(
         let mut accum_count = 0usize;
         let mut next_boundary = ratio;
 
-        while frames_read < max_src_frames {
-            let Some(packet) = decoder.next_pcm_packet()? else {
-                break;
-            };
-            if packet.is_empty() {
-                continue;
-            }
-            let packet_frames = (packet.len() / channels) as u64;
-            let take_frames = packet_frames.min(max_src_frames.saturating_sub(frames_read));
-            for f in 0..(take_frames as usize) {
-                let base = f * channels;
-                let mut sample = 0.0f32;
-                for ch in 0..channels {
-                    sample += packet[base + ch];
-                }
-                sample /= channels as f32;
+        drain_mono_frames(
+            decoder,
+            channels,
+            max_src_frames,
+            &mut frames_read,
+            |sample, total_frames| {
                 accum_sum += sample;
                 accum_count += 1;
-                frames_read += 1;
-                if (frames_read as f64) >= next_boundary {
+                if (total_frames as f64) >= next_boundary {
                     mono_11k.push(accum_sum / (accum_count as f32));
                     accum_sum = 0.0;
                     accum_count = 0;
                     next_boundary += ratio;
                 }
-            }
-        }
+            },
+        )?;
         if accum_count > 0 {
             mono_11k.push(accum_sum / (accum_count as f32));
         }
     } else {
         // 源采样率低于 11025 Hz 时直接收集后升采样
         let mut raw_mono = Vec::new();
-        while frames_read < max_src_frames {
-            let Some(packet) = decoder.next_pcm_packet()? else {
-                break;
-            };
-            if packet.is_empty() {
-                continue;
-            }
-            let packet_frames = (packet.len() / channels) as u64;
-            let take_frames = packet_frames.min(max_src_frames.saturating_sub(frames_read));
-            for f in 0..(take_frames as usize) {
-                let base = f * channels;
-                let mut sample = 0.0f32;
-                for ch in 0..channels {
-                    sample += packet[base + ch];
-                }
-                raw_mono.push(sample / (channels as f32));
-                frames_read += 1;
-            }
-        }
+        drain_mono_frames(
+            decoder,
+            channels,
+            max_src_frames,
+            &mut frames_read,
+            |sample, _| raw_mono.push(sample),
+        )?;
         mono_11k = resample_mono_to_landmark_rate(&raw_mono, spec.sample_rate);
     }
 
@@ -1363,7 +1367,5 @@ async fn enrich_recognize_matches(
 }
 
 fn current_rfc3339() -> String {
-    time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_else(|_| crate::core::db::now_text())
+    crate::core::util::now_rfc3339()
 }

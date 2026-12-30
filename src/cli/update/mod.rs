@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use crate::cli::output::emit_success;
 use crate::core::error::{MeloError, MeloResult};
@@ -309,13 +308,7 @@ pub fn parse_checksum_for_asset(sums_text: &str, asset_name: &str) -> Option<Str
 /// # 返回值
 /// - `String`：64 位小写十六进制摘要
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(digest.len() * 2);
-    for b in digest {
-        use std::fmt::Write;
-        let _ = write!(&mut out, "{b:02x}");
-    }
-    out
+    crate::core::util::sha256_hex(bytes)
 }
 
 /// 以原子方式替换目标可执行文件（Unix 保留可执行权限并 rename；Windows 兼容运行中 `.exe` 改名替换）。

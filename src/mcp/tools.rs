@@ -243,9 +243,7 @@ pub struct PluginImportTrackToolInput {
 ///
 /// # 返回值
 /// - `bool`：`true`
-const fn default_true() -> bool {
-    true
-}
+use crate::core::util::default_true;
 
 /// 返回默认搜索动作名。
 ///
@@ -1044,13 +1042,5 @@ fn require_name(name: Option<String>) -> MeloResult<String> {
 /// # 返回值
 /// - `String`：安全编码后的 URL 片段
 fn urlencoding_component(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(*byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
+    crate::core::util::percent_encode_component(input)
 }

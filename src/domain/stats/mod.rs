@@ -11,6 +11,24 @@ use crate::core::db::connection::connect;
 use crate::core::error::{MeloError, MeloResult};
 use crate::domain::library::play_history::PlayHistoryRepository;
 
+/// `play_events LEFT JOIN client_devices` 通用 19 列静态 SQL 拼接宏，确保编译期 `&'static str` 零分配且字段一致。
+macro_rules! play_event_select_sql {
+    ($tail:literal) => {
+        concat!(
+            "SELECT e.id, e.song_id, e.song_title, e.song_artist, e.song_album,
+                    e.context_kind, e.context_key, e.context_label,
+                    e.device_id,
+                    COALESCE(NULLIF(TRIM(d.nickname), ''), d.default_name, e.device_name_snapshot, '未知设备') AS device_name,
+                    e.output_target, e.stream_quality,
+                    e.started_at, e.ended_at, e.listened_seconds, e.track_duration_seconds,
+                    e.completed, e.skipped, e.effective_play
+             FROM play_events e
+             LEFT JOIN client_devices d ON d.device_id = e.device_id ",
+            $tail
+        )
+    };
+}
+
 /// 有效播放的最小收听秒数阈值（满足 `>= 30s` 或 `>= 50%` 曲长即计一次有效播放）。
 pub const EFFECTIVE_PLAY_MIN_SECONDS: f64 = 30.0;
 /// 有效播放的最小完播比例阈值。
@@ -566,27 +584,17 @@ impl ListeningStatsService {
         .bind(input.song_id)
         .fetch_optional(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let Some(song_row) = song_row else {
             return Err(MeloError::Message("song_not_found".to_string()));
         };
 
-        let song_title: String = song_row
-            .try_get("title")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let audio_hash: Option<String> = song_row
-            .try_get("audio_hash")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let song_artist: Option<String> = song_row
-            .try_get("artist")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let song_album: Option<String> = song_row
-            .try_get("album")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let db_duration: Option<f64> = song_row
-            .try_get("duration_seconds")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let song_title: String = song_row.try_get("title").map_err(db_err)?;
+        let audio_hash: Option<String> = song_row.try_get("audio_hash").map_err(db_err)?;
+        let song_artist: Option<String> = song_row.try_get("artist").map_err(db_err)?;
+        let song_album: Option<String> = song_row.try_get("album").map_err(db_err)?;
+        let db_duration: Option<f64> = song_row.try_get("duration_seconds").map_err(db_err)?;
 
         let track_duration = input
             .track_duration_seconds
@@ -666,24 +674,24 @@ impl ListeningStatsService {
             .bind(input.song_id)
             .fetch_optional(&pool)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?
+            .map_err(db_err)?
         {
             let prev_started_at: String = existing_row
                 .try_get("started_at")
-                .map_err(|err| MeloError::Message(err.to_string()))?;
+                .map_err(db_err)?;
             let prev_listened: f64 = existing_row
                 .try_get("listened_seconds")
-                .map_err(|err| MeloError::Message(err.to_string()))?;
+                .map_err(db_err)?;
             let prev_duration: Option<f64> = existing_row
                 .try_get("track_duration_seconds")
-                .map_err(|err| MeloError::Message(err.to_string()))?;
+                .map_err(db_err)?;
             let prev_completed = existing_row
                 .try_get::<i64, _>("completed")
-                .map_err(|err| MeloError::Message(err.to_string()))?
+                .map_err(db_err)?
                 != 0;
             let prev_effective = existing_row
                 .try_get::<i64, _>("effective_play")
-                .map_err(|err| MeloError::Message(err.to_string()))?
+                .map_err(db_err)?
                 != 0;
 
             final_started_at = prev_started_at;
@@ -728,7 +736,7 @@ impl ListeningStatsService {
             .bind(input.song_id)
             .execute(&pool)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(db_err)?;
 
             updated_existing_id = Some(existing_id);
         }
@@ -768,7 +776,7 @@ impl ListeningStatsService {
             .bind(&client_event_id)
             .execute(&pool)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(db_err)?;
             result.last_insert_rowid()
         };
 
@@ -808,23 +816,13 @@ impl ListeningStatsService {
         pool: &SqlitePool,
         client_event_id: &str,
     ) -> MeloResult<Option<PlayEventItem>> {
-        let row = sqlx::query(
-            "SELECT e.id, e.song_id, e.song_title, e.song_artist, e.song_album,
-                    e.context_kind, e.context_key, e.context_label,
-                    e.device_id,
-                    COALESCE(NULLIF(TRIM(d.nickname), ''), d.default_name, e.device_name_snapshot) AS device_name,
-                    e.output_target, e.stream_quality,
-                    e.started_at, e.ended_at, e.listened_seconds, e.track_duration_seconds,
-                    e.completed, e.skipped, e.effective_play
-             FROM play_events e
-             LEFT JOIN client_devices d ON d.device_id = e.device_id
-             WHERE e.client_event_id = ?
-             LIMIT 1",
-        )
+        let row = sqlx::query(play_event_select_sql!(
+            "WHERE e.client_event_id = ? LIMIT 1"
+        ))
         .bind(client_event_id)
         .fetch_optional(pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
         row.as_ref().map(row_to_play_event).transpose()
     }
 
@@ -865,7 +863,7 @@ impl ListeningStatsService {
                     .bind(id)
                     .fetch_optional(&pool)
                     .await
-                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                    .map_err(db_err)?;
                 exists
             } else {
                 None
@@ -879,7 +877,7 @@ impl ListeningStatsService {
                             .bind(hash)
                             .fetch_optional(&pool)
                             .await
-                            .map_err(|err| MeloError::Message(err.to_string()))?
+                            .map_err(db_err)?
                     }
                     None => None,
                 },
@@ -957,30 +955,18 @@ impl ListeningStatsService {
         .bind(song_id)
         .fetch_optional(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let Some(song_row) = song_row else {
             return Err(MeloError::Message("song_not_found".to_string()));
         };
 
-        let title: String = song_row
-            .try_get("title")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let audio_hash: Option<String> = song_row
-            .try_get("audio_hash")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let artist: Option<String> = song_row
-            .try_get("artist")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let album: Option<String> = song_row
-            .try_get("album")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let duration_seconds: Option<f64> = song_row
-            .try_get("duration_seconds")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let added_at: Option<String> = song_row
-            .try_get("added_at")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let title: String = song_row.try_get("title").map_err(db_err)?;
+        let audio_hash: Option<String> = song_row.try_get("audio_hash").map_err(db_err)?;
+        let artist: Option<String> = song_row.try_get("artist").map_err(db_err)?;
+        let album: Option<String> = song_row.try_get("album").map_err(db_err)?;
+        let duration_seconds: Option<f64> = song_row.try_get("duration_seconds").map_err(db_err)?;
+        let added_at: Option<String> = song_row.try_get("added_at").map_err(db_err)?;
 
         let now = OffsetDateTime::now_utc();
         let year_start = StatsTimeRange::Year
@@ -1011,29 +997,16 @@ impl ListeningStatsService {
         .bind(&audio_hash)
         .fetch_one(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
-        let total_plays: i64 = agg
-            .try_get("total_plays")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let completed_plays: i64 = agg
-            .try_get("completed_plays")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let this_year_plays: i64 = agg
-            .try_get("this_year_plays")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let this_year_completed_plays: i64 = agg
-            .try_get("this_year_completed_plays")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let last_30d_plays: i64 = agg
-            .try_get("last_30d_plays")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let total_listened_seconds: f64 = agg
-            .try_get("total_listened_seconds")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let skip_count: i64 = agg
-            .try_get("skip_count")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let total_plays: i64 = agg.try_get("total_plays").map_err(db_err)?;
+        let completed_plays: i64 = agg.try_get("completed_plays").map_err(db_err)?;
+        let this_year_plays: i64 = agg.try_get("this_year_plays").map_err(db_err)?;
+        let this_year_completed_plays: i64 =
+            agg.try_get("this_year_completed_plays").map_err(db_err)?;
+        let last_30d_plays: i64 = agg.try_get("last_30d_plays").map_err(db_err)?;
+        let total_listened_seconds: f64 = agg.try_get("total_listened_seconds").map_err(db_err)?;
+        let skip_count: i64 = agg.try_get("skip_count").map_err(db_err)?;
 
         let first_row = sqlx::query(
             "SELECT e.started_at,
@@ -1050,7 +1023,7 @@ impl ListeningStatsService {
         .bind(&audio_hash)
         .fetch_optional(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let last_row = sqlx::query(
             "SELECT e.started_at,
@@ -1069,7 +1042,7 @@ impl ListeningStatsService {
         .bind(&audio_hash)
         .fetch_optional(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let first_played_at: Option<String> = first_row
             .as_ref()
@@ -1097,28 +1070,19 @@ impl ListeningStatsService {
         });
 
         let limit = recent_limit.clamp(1, 200) as i64;
-        let event_rows = sqlx::query(
-            "SELECT e.id, e.song_id, e.song_title, e.song_artist, e.song_album,
-                    e.context_kind, e.context_key, e.context_label,
-                    e.device_id,
-                    COALESCE(NULLIF(d.nickname, ''), d.default_name, e.device_name_snapshot, '未知设备') AS device_name,
-                    e.output_target, e.stream_quality,
-                    e.started_at, e.ended_at, e.listened_seconds, e.track_duration_seconds,
-                    e.completed, e.skipped, e.effective_play
-             FROM play_events e
-             LEFT JOIN client_devices d ON d.device_id = e.device_id
-             WHERE e.song_id = ?
+        let event_rows = sqlx::query(play_event_select_sql!(
+            "WHERE e.song_id = ?
                 OR (? IS NOT NULL AND e.audio_hash = ?)
              ORDER BY e.started_at DESC, e.id DESC
-             LIMIT ?",
-        )
+             LIMIT ?"
+        ))
         .bind(song_id)
         .bind(&audio_hash)
         .bind(&audio_hash)
         .bind(limit)
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let events = event_rows
             .iter()
@@ -1191,7 +1155,7 @@ impl ListeningStatsService {
         .bind(context_key)
         .fetch_one(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         if unique_ids.is_empty() {
             return Ok(ContextStatsResponse {
@@ -1209,8 +1173,7 @@ impl ListeningStatsService {
         }
 
         // 用 JSON 数组 + json_each 避免 SQLite 变量上限，同时保持完全参数化防注入
-        let ids_json = serde_json::to_string(&unique_ids)
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let ids_json = serde_json::to_string(&unique_ids).map_err(db_err)?;
 
         let agg = sqlx::query(
             "WITH target_songs AS (
@@ -1237,23 +1200,13 @@ impl ListeningStatsService {
         .bind(&ids_json)
         .fetch_one(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
-        let heard_tracks: i64 = agg
-            .try_get("heard_tracks")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let total_plays: i64 = agg
-            .try_get("total_plays")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let completed_plays: i64 = agg
-            .try_get("completed_plays")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let total_listened_seconds: f64 = agg
-            .try_get("total_listened_seconds")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
-        let last_played_at: Option<String> = agg
-            .try_get("last_played_at")
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+        let heard_tracks: i64 = agg.try_get("heard_tracks").map_err(db_err)?;
+        let total_plays: i64 = agg.try_get("total_plays").map_err(db_err)?;
+        let completed_plays: i64 = agg.try_get("completed_plays").map_err(db_err)?;
+        let total_listened_seconds: f64 = agg.try_get("total_listened_seconds").map_err(db_err)?;
+        let last_played_at: Option<String> = agg.try_get("last_played_at").map_err(db_err)?;
 
         let top_rows = sqlx::query(
             "WITH target_songs AS (
@@ -1291,7 +1244,7 @@ impl ListeningStatsService {
         .bind(&ids_json)
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let top_tracks = top_rows
             .iter()
@@ -1346,7 +1299,7 @@ impl ListeningStatsService {
         .bind(&since)
         .fetch_one(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let top_song_rows = sqlx::query(
             "SELECT
@@ -1369,7 +1322,7 @@ impl ListeningStatsService {
         .bind(&since)
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let top_artist_rows = sqlx::query(
             "SELECT
@@ -1388,7 +1341,7 @@ impl ListeningStatsService {
         .bind(&since)
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let top_context_rows = sqlx::query(
             "SELECT
@@ -1409,7 +1362,7 @@ impl ListeningStatsService {
         .bind(&since)
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let device_rows = sqlx::query(
             "SELECT
@@ -1429,29 +1382,20 @@ impl ListeningStatsService {
         .bind(&since)
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let limit = recent_limit.clamp(1, 100) as i64;
-        let recent_rows = sqlx::query(
-            "SELECT e.id, e.song_id, e.song_title, e.song_artist, e.song_album,
-                    e.context_kind, e.context_key, e.context_label,
-                    e.device_id,
-                    COALESCE(NULLIF(d.nickname, ''), d.default_name, e.device_name_snapshot, '未知设备') AS device_name,
-                    e.output_target, e.stream_quality,
-                    e.started_at, e.ended_at, e.listened_seconds, e.track_duration_seconds,
-                    e.completed, e.skipped, e.effective_play
-             FROM play_events e
-             LEFT JOIN client_devices d ON d.device_id = e.device_id
-             WHERE (? IS NULL OR e.started_at >= ?)
+        let recent_rows = sqlx::query(play_event_select_sql!(
+            "WHERE (? IS NULL OR e.started_at >= ?)
              ORDER BY e.started_at DESC, e.id DESC
-             LIMIT ?",
-        )
+             LIMIT ?"
+        ))
         .bind(&since)
         .bind(&since)
         .bind(limit)
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         let top_songs = top_song_rows
             .iter()
@@ -1469,7 +1413,7 @@ impl ListeningStatsService {
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(db_err)?;
 
         let top_contexts = top_context_rows
             .iter()
@@ -1484,7 +1428,7 @@ impl ListeningStatsService {
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(db_err)?;
 
         let devices = device_rows
             .iter()
@@ -1499,7 +1443,7 @@ impl ListeningStatsService {
                 })
             })
             .collect::<Result<Vec<_>, sqlx::Error>>()
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(db_err)?;
 
         let recent_events = recent_rows
             .iter()
@@ -1508,30 +1452,14 @@ impl ListeningStatsService {
 
         Ok(ListeningOverviewResponse {
             range,
-            total_plays: agg
-                .try_get("total_plays")
-                .map_err(|err| MeloError::Message(err.to_string()))?,
-            completed_plays: agg
-                .try_get("completed_plays")
-                .map_err(|err| MeloError::Message(err.to_string()))?,
-            skip_count: agg
-                .try_get("skip_count")
-                .map_err(|err| MeloError::Message(err.to_string()))?,
-            total_listened_seconds: agg
-                .try_get("total_listened_seconds")
-                .map_err(|err| MeloError::Message(err.to_string()))?,
-            unique_songs: agg
-                .try_get("unique_songs")
-                .map_err(|err| MeloError::Message(err.to_string()))?,
-            active_days: agg
-                .try_get("active_days")
-                .map_err(|err| MeloError::Message(err.to_string()))?,
-            first_played_at: agg
-                .try_get("first_played_at")
-                .map_err(|err| MeloError::Message(err.to_string()))?,
-            last_played_at: agg
-                .try_get("last_played_at")
-                .map_err(|err| MeloError::Message(err.to_string()))?,
+            total_plays: agg.try_get("total_plays").map_err(db_err)?,
+            completed_plays: agg.try_get("completed_plays").map_err(db_err)?,
+            skip_count: agg.try_get("skip_count").map_err(db_err)?,
+            total_listened_seconds: agg.try_get("total_listened_seconds").map_err(db_err)?,
+            unique_songs: agg.try_get("unique_songs").map_err(db_err)?,
+            active_days: agg.try_get("active_days").map_err(db_err)?,
+            first_played_at: agg.try_get("first_played_at").map_err(db_err)?,
+            last_played_at: agg.try_get("last_played_at").map_err(db_err)?,
             top_songs,
             top_artists,
             top_contexts,
@@ -1562,7 +1490,7 @@ impl ListeningStatsService {
         )
         .fetch_all(&pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         rows.iter()
             .map(row_to_client_device)
@@ -1599,7 +1527,7 @@ impl ListeningStatsService {
             .bind(trimmed)
             .execute(&pool)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(db_err)?;
         Ok(res.rows_affected() > 0)
     }
 
@@ -1649,7 +1577,7 @@ impl ListeningStatsService {
             .bind(seen_at)
             .execute(pool)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(db_err)?;
         } else {
             sqlx::query(
                 "INSERT INTO client_devices (
@@ -1672,7 +1600,7 @@ impl ListeningStatsService {
             .bind(seen_at)
             .execute(pool)
             .await
-            .map_err(|err| MeloError::Message(err.to_string()))?;
+            .map_err(db_err)?;
         }
 
         let row = sqlx::query(
@@ -1689,16 +1617,18 @@ impl ListeningStatsService {
         .bind(&device_id)
         .fetch_one(pool)
         .await
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+        .map_err(db_err)?;
 
         row_to_client_device(&row)
     }
 }
 
+fn db_err(err: impl std::fmt::Display) -> MeloError {
+    MeloError::Message(err.to_string())
+}
+
 fn now_rfc3339() -> String {
-    OffsetDateTime::now_utc()
-        .format(&Rfc3339)
-        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string())
+    crate::core::util::now_rfc3339()
 }
 
 fn sanitize_opt_text(raw: Option<&str>, max_chars: usize) -> Option<String> {
@@ -1712,105 +1642,44 @@ fn sanitize_opt_text(raw: Option<&str>, max_chars: usize) -> Option<String> {
 
 fn row_to_play_event(row: &sqlx::sqlite::SqliteRow) -> MeloResult<PlayEventItem> {
     Ok(PlayEventItem {
-        id: row
-            .try_get("id")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        song_id: row
-            .try_get("song_id")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        song_title: row
-            .try_get("song_title")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        song_artist: row
-            .try_get("song_artist")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        song_album: row
-            .try_get("song_album")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        context_kind: row
-            .try_get("context_kind")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        context_key: row
-            .try_get("context_key")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        context_label: row
-            .try_get("context_label")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        device_id: row
-            .try_get("device_id")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        device_name: row
-            .try_get("device_name")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        output_target: row
-            .try_get("output_target")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        stream_quality: row
-            .try_get("stream_quality")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        started_at: row
-            .try_get("started_at")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        ended_at: row
-            .try_get("ended_at")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        listened_seconds: row
-            .try_get("listened_seconds")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        track_duration_seconds: row
-            .try_get("track_duration_seconds")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        completed: row
-            .try_get::<i64, _>("completed")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            != 0,
-        skipped: row
-            .try_get::<i64, _>("skipped")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            != 0,
-        effective_play: row
-            .try_get::<i64, _>("effective_play")
-            .map_err(|err| MeloError::Message(err.to_string()))?
-            != 0,
+        id: row.try_get("id").map_err(db_err)?,
+        song_id: row.try_get("song_id").map_err(db_err)?,
+        song_title: row.try_get("song_title").map_err(db_err)?,
+        song_artist: row.try_get("song_artist").map_err(db_err)?,
+        song_album: row.try_get("song_album").map_err(db_err)?,
+        context_kind: row.try_get("context_kind").map_err(db_err)?,
+        context_key: row.try_get("context_key").map_err(db_err)?,
+        context_label: row.try_get("context_label").map_err(db_err)?,
+        device_id: row.try_get("device_id").map_err(db_err)?,
+        device_name: row.try_get("device_name").map_err(db_err)?,
+        output_target: row.try_get("output_target").map_err(db_err)?,
+        stream_quality: row.try_get("stream_quality").map_err(db_err)?,
+        started_at: row.try_get("started_at").map_err(db_err)?,
+        ended_at: row.try_get("ended_at").map_err(db_err)?,
+        listened_seconds: row.try_get("listened_seconds").map_err(db_err)?,
+        track_duration_seconds: row.try_get("track_duration_seconds").map_err(db_err)?,
+        completed: row.try_get::<i64, _>("completed").map_err(db_err)? != 0,
+        skipped: row.try_get::<i64, _>("skipped").map_err(db_err)? != 0,
+        effective_play: row.try_get::<i64, _>("effective_play").map_err(db_err)? != 0,
     })
 }
 
 fn row_to_ranked_song(row: &sqlx::sqlite::SqliteRow) -> MeloResult<RankedSongStat> {
     Ok(RankedSongStat {
-        song_id: row
-            .try_get("song_id")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        title: row
-            .try_get("title")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        artist: row
-            .try_get("artist")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        album: row
-            .try_get("album")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        play_count: row
-            .try_get("play_count")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        completed_plays: row
-            .try_get("completed_plays")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        total_listened_seconds: row
-            .try_get("total_listened_seconds")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        last_played_at: row
-            .try_get("last_played_at")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
+        song_id: row.try_get("song_id").map_err(db_err)?,
+        title: row.try_get("title").map_err(db_err)?,
+        artist: row.try_get("artist").map_err(db_err)?,
+        album: row.try_get("album").map_err(db_err)?,
+        play_count: row.try_get("play_count").map_err(db_err)?,
+        completed_plays: row.try_get("completed_plays").map_err(db_err)?,
+        total_listened_seconds: row.try_get("total_listened_seconds").map_err(db_err)?,
+        last_played_at: row.try_get("last_played_at").map_err(db_err)?,
     })
 }
 
 fn row_to_client_device(row: &sqlx::sqlite::SqliteRow) -> MeloResult<ClientDeviceItem> {
-    let nickname: Option<String> = row
-        .try_get("nickname")
-        .map_err(|err| MeloError::Message(err.to_string()))?;
-    let default_name: String = row
-        .try_get("default_name")
-        .map_err(|err| MeloError::Message(err.to_string()))?;
+    let nickname: Option<String> = row.try_get("nickname").map_err(db_err)?;
+    let default_name: String = row.try_get("default_name").map_err(db_err)?;
     let display_name = nickname
         .as_deref()
         .map(str::trim)
@@ -1819,33 +1688,17 @@ fn row_to_client_device(row: &sqlx::sqlite::SqliteRow) -> MeloResult<ClientDevic
         .to_string();
 
     Ok(ClientDeviceItem {
-        device_id: row
-            .try_get("device_id")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
+        device_id: row.try_get("device_id").map_err(db_err)?,
         nickname,
         default_name,
         display_name,
-        client_kind: row
-            .try_get("client_kind")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        platform: row
-            .try_get("platform")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        first_seen_at: row
-            .try_get("first_seen_at")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        last_seen_at: row
-            .try_get("last_seen_at")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        play_count: row
-            .try_get("play_count")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        completed_plays: row
-            .try_get("completed_plays")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
-        total_listened_seconds: row
-            .try_get("total_listened_seconds")
-            .map_err(|err| MeloError::Message(err.to_string()))?,
+        client_kind: row.try_get("client_kind").map_err(db_err)?,
+        platform: row.try_get("platform").map_err(db_err)?,
+        first_seen_at: row.try_get("first_seen_at").map_err(db_err)?,
+        last_seen_at: row.try_get("last_seen_at").map_err(db_err)?,
+        play_count: row.try_get("play_count").map_err(db_err)?,
+        completed_plays: row.try_get("completed_plays").map_err(db_err)?,
+        total_listened_seconds: row.try_get("total_listened_seconds").map_err(db_err)?,
     })
 }
 
