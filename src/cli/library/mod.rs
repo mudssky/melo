@@ -2,4 +2,4 @@
 
 pub mod run;
 
-pub use run::run_library_command;
+pub use run::{run_library_command, run_tags_command};

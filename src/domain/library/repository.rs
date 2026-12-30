@@ -191,6 +191,28 @@ pub struct TrackContentRecord {
     pub track_no: Option<u32>,
     /// 碟片号。
     pub disc_no: Option<u32>,
+    /// 单曲发行年份（缺省回退专辑年份）。
+    pub year: Option<i32>,
+    /// 节拍速度（BPM）。
+    pub bpm: Option<u32>,
+    /// 语言。
+    pub language: Option<String>,
+    /// 主内容分组（`TIT1` / `GROUPING` / `©grp`）。
+    pub grouping: Option<String>,
+    /// 备注说明。
+    pub comment: Option<String>,
+    /// 作曲。
+    pub composer: Option<String>,
+    /// 作词。
+    pub lyricist: Option<String>,
+    /// 编曲。
+    pub arranger: Option<String>,
+    /// 是否合辑。
+    pub compilation: bool,
+    /// MusicBrainz 录音/曲目 UUID。
+    pub musicbrainz_track_id: Option<String>,
+    /// ISRC 国际标准录音代码。
+    pub isrc: Option<String>,
     /// 是否存在尚未写回音频本体的基础元数据本地覆盖层。
     pub has_metadata_overlay: bool,
     /// 时长秒数。
@@ -614,17 +636,30 @@ impl LibraryRepository {
                 "INSERT INTO songs (
                     path, title, artist_id, album_id,
                     track_no, disc_no, duration_seconds, genre,
+                    year, bpm, language, grouping, comment, composer, lyricist, arranger,
+                    compilation, musicbrainz_track_id, isrc,
                     lyrics, lyrics_source_kind, lyrics_source_path,
                     lyrics_format, lyrics_updated_at, timed_lines_json,
                     format, bitrate, sample_rate, bit_depth, channels,
                     file_size, file_mtime, scan_fingerprint,
                     root_id, relative_path, audio_hash,
                     added_at, scanned_at, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(path) DO UPDATE SET
                     title=excluded.title, artist_id=excluded.artist_id, album_id=excluded.album_id,
                     track_no=excluded.track_no, disc_no=excluded.disc_no,
                     duration_seconds=excluded.duration_seconds, genre=excluded.genre,
+                    year=COALESCE(excluded.year, songs.year),
+                    bpm=COALESCE(excluded.bpm, songs.bpm),
+                    language=COALESCE(excluded.language, songs.language),
+                    grouping=COALESCE(excluded.grouping, songs.grouping),
+                    comment=COALESCE(excluded.comment, songs.comment),
+                    composer=COALESCE(excluded.composer, songs.composer),
+                    lyricist=COALESCE(excluded.lyricist, songs.lyricist),
+                    arranger=COALESCE(excluded.arranger, songs.arranger),
+                    compilation=excluded.compilation,
+                    musicbrainz_track_id=COALESCE(excluded.musicbrainz_track_id, songs.musicbrainz_track_id),
+                    isrc=COALESCE(excluded.isrc, songs.isrc),
                     lyrics=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics ELSE excluded.lyrics END,
                     lyrics_source_kind=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_source_kind ELSE excluded.lyrics_source_kind END,
                     lyrics_source_path=CASE WHEN songs.lyrics_source_kind = 'overlay' THEN songs.lyrics_source_path ELSE excluded.lyrics_source_path END,
@@ -648,6 +683,17 @@ impl LibraryRepository {
             .bind(effective_metadata.disc_no.map(i64::from))
             .bind(effective_metadata.duration_seconds)
             .bind(&effective_metadata.genre)
+            .bind(effective_metadata.year.map(i64::from))
+            .bind(effective_metadata.bpm.map(i64::from))
+            .bind(&effective_metadata.language)
+            .bind(&effective_metadata.grouping)
+            .bind(&effective_metadata.comment)
+            .bind(&effective_metadata.composer)
+            .bind(&effective_metadata.lyricist)
+            .bind(&effective_metadata.arranger)
+            .bind(if effective_metadata.compilation { 1i64 } else { 0i64 })
+            .bind(&effective_metadata.musicbrainz_track_id)
+            .bind(&effective_metadata.isrc)
             .bind(&effective_metadata.lyrics)
             .bind(effective_metadata.lyrics_source_kind.as_str())
             .bind(lyrics_source_path)
@@ -680,6 +726,24 @@ impl LibraryRepository {
             &now,
         )
         .await?;
+        if !effective_metadata.embedded_tags.is_empty() {
+            crate::domain::library::tags::sync_embedded_tags_in_tx(
+                &mut tx,
+                song_id,
+                &effective_metadata.embedded_tags,
+                &now,
+            )
+            .await?;
+        }
+        if !effective_metadata.embedded_custom_fields.is_empty() {
+            crate::domain::library::tags::sync_embedded_custom_fields_in_tx(
+                &mut tx,
+                song_id,
+                &effective_metadata.embedded_custom_fields,
+                &now,
+            )
+            .await?;
+        }
         tx.commit().await.map_err(db_error)?;
         Ok(song_id)
     }
@@ -1254,6 +1318,9 @@ impl LibraryRepository {
         let row = sqlx::query(
             "SELECT s.id, s.audio_hash, s.path, s.title, a.name AS artist, al.title AS album,
                     s.genre, s.track_no, s.disc_no,
+                    COALESCE(s.year, al.year) AS effective_year, s.bpm, s.language, s.grouping,
+                    s.comment, s.composer, s.lyricist, s.arranger, s.compilation,
+                    s.musicbrainz_track_id, s.isrc,
                     CASE WHEN mo.song_id IS NOT NULL THEN 1 ELSE 0 END AS has_metadata_overlay,
                     s.duration_seconds, s.lyrics, s.lyrics_source_kind, s.lyrics_source_path,
                     s.lyrics_format, s.timed_lines_json, s.format, s.bitrate, s.sample_rate,
@@ -1285,6 +1352,21 @@ impl LibraryRepository {
                 disc_no: row
                     .try_get::<Option<i64>, _>("disc_no")?
                     .and_then(|v| u32::try_from(v).ok()),
+                year: row
+                    .try_get::<Option<i64>, _>("effective_year")?
+                    .and_then(|v| i32::try_from(v).ok()),
+                bpm: row
+                    .try_get::<Option<i64>, _>("bpm")?
+                    .and_then(|v| u32::try_from(v).ok()),
+                language: row.try_get("language")?,
+                grouping: row.try_get("grouping")?,
+                comment: row.try_get("comment")?,
+                composer: row.try_get("composer")?,
+                lyricist: row.try_get("lyricist")?,
+                arranger: row.try_get("arranger")?,
+                compilation: row.try_get::<i64, _>("compilation")? != 0,
+                musicbrainz_track_id: row.try_get("musicbrainz_track_id")?,
+                isrc: row.try_get("isrc")?,
                 has_metadata_overlay: row.try_get::<i64, _>("has_metadata_overlay")? != 0,
                 duration_seconds: row.try_get("duration_seconds")?,
                 lyrics: row.try_get("lyrics")?,

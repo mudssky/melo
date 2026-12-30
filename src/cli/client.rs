@@ -390,6 +390,22 @@ impl ApiClient {
             .await
     }
 
+    /// PUT JSON 请求并解包为任意业务类型。
+    ///
+    /// # 参数
+    /// - `path`：API 路径
+    /// - `body`：JSON 请求体
+    ///
+    /// # 返回值
+    /// - `MeloResult<T>`：业务数据
+    pub async fn put_json_data<T>(&self, path: &str, body: serde_json::Value) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        self.request_and_decode(Method::PUT, path, Some(&body))
+            .await
+    }
+
     /// DELETE 请求并解包为任意业务类型。
     ///
     /// # 参数

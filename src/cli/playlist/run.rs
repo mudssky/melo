@@ -3,6 +3,7 @@ use serde::de::DeserializeOwned;
 use crate::api::playlist::{
     PlaylistCreateRequest, PlaylistDetailResponse, PlaylistLoadResponse, PlaylistMutationResponse,
     PlaylistPreviewResponse, PlaylistSongsRequest, PlaylistSummaryResponse, PlaylistSyncResponse,
+    SmartPlaylistUpsertRequest, SmartPlaylistUpsertResponse,
 };
 use crate::cli::args::PlaylistCommand;
 use crate::cli::client::ApiClient;
@@ -41,6 +42,20 @@ pub async fn run_playlist_command(
                 "/api/playlists",
                 &PlaylistCreateRequest {
                     name,
+                    description: desc,
+                },
+            )
+            .await?;
+            emit_success(&response)?;
+        }
+        PlaylistCommand::CreateSmart { name, query, desc } => {
+            let client = require_client(client)?;
+            let response: SmartPlaylistUpsertResponse = post_json(
+                client,
+                "/api/playlists/smart",
+                &SmartPlaylistUpsertRequest {
+                    name,
+                    query,
                     description: desc,
                 },
             )

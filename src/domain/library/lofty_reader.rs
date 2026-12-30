@@ -1,7 +1,13 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufReader, Seek, SeekFrom};
 
 use lofty::config::{ParseOptions, ParsingMode};
 use lofty::file::FileType;
+use lofty::flac::FlacFile;
+use lofty::id3::v2::Frame;
+use lofty::mp4::{AtomData, AtomIdent, Mp4File};
+use lofty::mpeg::MpegFile;
+use lofty::ogg::{OpusFile, VorbisFile};
 use lofty::prelude::*;
 use lofty::probe::Probe;
 use lofty::tag::Tag;
@@ -13,6 +19,15 @@ use crate::domain::library::metadata::{
 
 #[cfg(test)]
 mod tests;
+
+/// 音频内嵌 Melo 自定义标签的多值键（Vorbis Comment 首选）。
+pub const MELO_TAG_KEY: &str = "MELO_TAG";
+/// 音频内嵌 Melo 自定义标签的分号拼接键（ID3v2 TXXX / MP4 freeform / Vorbis 兼容）。
+pub const MELO_TAGS_KEY: &str = "MELO_TAGS";
+/// 音频内嵌 Melo 自定义 KV 字段键前缀（实际键为 `MELO_FIELD_<UPPER_KEY>`）。
+pub const MELO_FIELD_PREFIX: &str = "MELO_FIELD_";
+/// MP4 iTunes freeform 命名空间。
+pub const MP4_FREEFORM_MEAN: &str = "com.apple.iTunes";
 
 /// 基于 `Lofty` 的真实元数据读取器。
 pub struct LoftyMetadataReader;
@@ -69,6 +84,7 @@ impl LoftyMetadataReader {
             }
         }
     }
+
     /// 从标签中提取第一张内嵌封面。
     ///
     /// # 参数
@@ -97,6 +113,178 @@ impl LoftyMetadataReader {
         path.extension()
             .and_then(|extension| extension.to_str())
             .map(|extension| extension.to_lowercase())
+    }
+
+    /// 跨标签容器读取首个非空标准字符串字段。
+    fn first_non_empty_string(
+        tagged_file: &lofty::file::TaggedFile,
+        keys: &[ItemKey],
+    ) -> Option<String> {
+        for tag in tagged_file.tags() {
+            for &key in keys {
+                if let Some(v) = tag.get_string(key).map(str::trim).filter(|s| !s.is_empty()) {
+                    return Some(v.to_string());
+                }
+            }
+        }
+        None
+    }
+
+    /// 提取 BPM（兼容 Vorbis `BPM` 浮点/整数、ID3v2 `TBPM` 与 MP4 `tmpo`）。
+    fn extract_bpm(tagged_file: &lofty::file::TaggedFile) -> Option<u32> {
+        let raw = Self::first_non_empty_string(tagged_file, &[ItemKey::Bpm, ItemKey::IntegerBpm])?;
+        let parsed = raw.parse::<f64>().ok()?;
+        if !parsed.is_finite() || parsed <= 0.0 || parsed > 1000.0 {
+            return None;
+        }
+        Some(parsed.round() as u32)
+    }
+
+    /// 提取合辑标记（`1` / `true` / `yes`）。
+    fn extract_compilation(tagged_file: &lofty::file::TaggedFile) -> bool {
+        Self::first_non_empty_string(tagged_file, &[ItemKey::FlagCompilation]).is_some_and(|raw| {
+            matches!(
+                raw.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes"
+            )
+        })
+    }
+
+    /// 解析 `MELO_TAGS` 分号/换行分隔文本并去重插入标签集合。
+    fn collect_melo_tag_list(raw: &str, out: &mut BTreeSet<String>) {
+        for part in raw.split([';', '\n']) {
+            let trimmed = part.trim();
+            if !trimmed.is_empty() {
+                out.insert(trimmed.to_string());
+            }
+        }
+    }
+
+    /// 解析单条音频扩展键值对（识别 `MELO_TAG`、`MELO_TAGS` 与 `MELO_FIELD_<KEY>`）。
+    fn consume_melo_kv(
+        key: &str,
+        value: &str,
+        tags_out: &mut BTreeSet<String>,
+        fields_out: &mut BTreeMap<String, String>,
+    ) {
+        let k = key.trim();
+        let v = value.trim();
+        if k.is_empty() || v.is_empty() {
+            return;
+        }
+        if k.eq_ignore_ascii_case(MELO_TAG_KEY) {
+            tags_out.insert(v.to_string());
+        } else if k.eq_ignore_ascii_case(MELO_TAGS_KEY) {
+            Self::collect_melo_tag_list(v, tags_out);
+        } else if k.len() > MELO_FIELD_PREFIX.len()
+            && k[..MELO_FIELD_PREFIX.len()].eq_ignore_ascii_case(MELO_FIELD_PREFIX)
+        {
+            let field_key = k[MELO_FIELD_PREFIX.len()..].trim().to_ascii_lowercase();
+            if !field_key.is_empty() {
+                fields_out.insert(field_key, v.to_string());
+            }
+        }
+    }
+
+    /// 读取音频文件内嵌的 Melo 扩展标签与自定义字段（支持 FLAC / MP3 / MP4 / Ogg Vorbis / Opus）。
+    ///
+    /// # 参数
+    /// - `path`：本地音频文件路径
+    /// - `file_type`：已探测的音频格式类型
+    ///
+    /// # 返回值
+    /// - `(Vec<String>, BTreeMap<String, String>)`：`(embedded_tags, embedded_custom_fields)`
+    pub(crate) fn read_melo_extensions(
+        path: &std::path::Path,
+        file_type: FileType,
+    ) -> (Vec<String>, BTreeMap<String, String>) {
+        let Ok(file) = crate::domain::library::assets::safe_file(path) else {
+            return (Vec::new(), BTreeMap::new());
+        };
+        let mut reader = BufReader::new(file);
+        let opts = ParseOptions::new()
+            .read_properties(false)
+            .parsing_mode(ParsingMode::Relaxed);
+
+        let mut tags = BTreeSet::new();
+        let mut fields = BTreeMap::new();
+
+        match file_type {
+            FileType::Flac => {
+                if let Ok(flac) = FlacFile::read_from(&mut reader, opts) {
+                    if let Some(vc) = flac.vorbis_comments() {
+                        for (k, v) in vc.items() {
+                            Self::consume_melo_kv(k, v, &mut tags, &mut fields);
+                        }
+                    }
+                    if let Some(id3) = flac.id3v2() {
+                        for frame in id3 {
+                            if let Frame::UserText(ut) = frame {
+                                Self::consume_melo_kv(
+                                    &ut.description,
+                                    &ut.content,
+                                    &mut tags,
+                                    &mut fields,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            FileType::Mpeg => {
+                if let Ok(mp3) = MpegFile::read_from(&mut reader, opts)
+                    && let Some(id3) = mp3.id3v2()
+                {
+                    for frame in id3 {
+                        if let Frame::UserText(ut) = frame {
+                            Self::consume_melo_kv(
+                                &ut.description,
+                                &ut.content,
+                                &mut tags,
+                                &mut fields,
+                            );
+                        }
+                    }
+                }
+            }
+            FileType::Mp4 => {
+                if let Ok(mp4) = Mp4File::read_from(&mut reader, opts)
+                    && let Some(ilst) = mp4.ilst()
+                {
+                    for atom in ilst {
+                        if let AtomIdent::Freeform { name, .. } = atom.ident() {
+                            for data in atom.data() {
+                                if let AtomData::UTF8(text) = data {
+                                    Self::consume_melo_kv(
+                                        name.as_ref(),
+                                        text.as_str(),
+                                        &mut tags,
+                                        &mut fields,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            FileType::Vorbis => {
+                if let Ok(ogg) = VorbisFile::read_from(&mut reader, opts) {
+                    for (k, v) in ogg.vorbis_comments().items() {
+                        Self::consume_melo_kv(k, v, &mut tags, &mut fields);
+                    }
+                }
+            }
+            FileType::Opus => {
+                if let Ok(opus) = OpusFile::read_from(&mut reader, opts) {
+                    for (k, v) in opus.vorbis_comments().items() {
+                        Self::consume_melo_kv(k, v, &mut tags, &mut fields);
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        (tags.into_iter().collect(), fields)
     }
 
     /// 从音频已有标签中免费只读提取 `ACOUSTID_ID` 与 `ACOUSTID_FINGERPRINT`。
@@ -154,7 +342,7 @@ impl LoftyMetadataReader {
 }
 
 impl MetadataReader for LoftyMetadataReader {
-    /// 从音频文件读取真实元数据。
+    /// 从音频文件读取真实元数据（含标准扩展帧与 Melo 扩展标签/自定义字段）。
     ///
     /// # 参数
     /// - `path`：音频文件路径
@@ -163,6 +351,7 @@ impl MetadataReader for LoftyMetadataReader {
     /// - `MeloResult<SongMetadata>`：解析后的歌曲元数据
     fn read(&self, path: &std::path::Path) -> MeloResult<SongMetadata> {
         let tagged_file = Self::open_tagged_file(path)?;
+        let file_type = tagged_file.file_type();
 
         let tag = tagged_file
             .primary_tag()
@@ -189,17 +378,17 @@ impl MetadataReader for LoftyMetadataReader {
             .ok_or_else(|| MeloError::Message("无法为音频文件解析标题".to_string()))?;
 
         let (acoustid_id, acoustid_fingerprint) = Self::extract_acoustid_tags(&tagged_file);
+        let (embedded_tags, embedded_custom_fields) = Self::read_melo_extensions(path, file_type);
 
         Ok(SongMetadata {
             title,
             artist: tag.and_then(|tag| tag.artist().map(|value| value.to_string())),
             album: tag.and_then(|tag| tag.album().map(|value| value.to_string())),
-            album_artist: tag
-                .and_then(|tag| tag.get_string(ItemKey::AlbumArtist))
-                .map(str::to_owned),
+            album_artist: Self::first_non_empty_string(&tagged_file, &[ItemKey::AlbumArtist]),
             year: tag
                 .and_then(|tag| tag.date())
-                .map(|date| i32::from(date.year)),
+                .map(|date| i32::from(date.year))
+                .filter(|&y| y > 0),
             track_no: tag.and_then(|tag| tag.track()),
             disc_no: tag.and_then(|tag| tag.disk()),
             duration_seconds: {
@@ -208,6 +397,22 @@ impl MetadataReader for LoftyMetadataReader {
                 if seconds > 0.0 { Some(seconds) } else { None }
             },
             genre: tag.and_then(|tag| tag.genre().map(|value| value.to_string())),
+            bpm: Self::extract_bpm(&tagged_file),
+            language: Self::first_non_empty_string(&tagged_file, &[ItemKey::Language]),
+            grouping: Self::first_non_empty_string(
+                &tagged_file,
+                &[ItemKey::ContentGroup, ItemKey::AppleId3v2ContentGroup],
+            ),
+            comment: Self::first_non_empty_string(&tagged_file, &[ItemKey::Comment]),
+            composer: Self::first_non_empty_string(&tagged_file, &[ItemKey::Composer]),
+            lyricist: Self::first_non_empty_string(&tagged_file, &[ItemKey::Lyricist]),
+            arranger: Self::first_non_empty_string(&tagged_file, &[ItemKey::Arranger]),
+            compilation: Self::extract_compilation(&tagged_file),
+            musicbrainz_track_id: Self::first_non_empty_string(
+                &tagged_file,
+                &[ItemKey::MusicBrainzRecordingId, ItemKey::MusicBrainzTrackId],
+            ),
+            isrc: Self::first_non_empty_string(&tagged_file, &[ItemKey::Isrc]),
             lyrics: lyrics.clone(),
             lyrics_source_kind: if lyrics.is_some() {
                 LyricsSourceKind::Embedded
@@ -223,6 +428,8 @@ impl MetadataReader for LoftyMetadataReader {
             channels: properties.channels().map(u32::from),
             acoustid_id,
             acoustid_fingerprint,
+            embedded_tags,
+            embedded_custom_fields,
         })
     }
 }

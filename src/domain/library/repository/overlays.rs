@@ -429,6 +429,7 @@ impl LibraryRepository {
                 channels: None,
                 acoustid_id: None,
                 acoustid_fingerprint: None,
+                ..Default::default()
             };
             Self::ensure_album(&mut tx, &meta_for_album, next_artist_id).await?
         } else if clean.artist.is_some()

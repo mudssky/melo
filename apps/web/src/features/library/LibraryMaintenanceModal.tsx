@@ -1,4 +1,4 @@
-import { Fingerprint, FolderPlus, FolderSync, X } from 'lucide-react'
+import { Fingerprint, FolderPlus, FolderSync, Tag, X } from 'lucide-react'
 import { m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import {
@@ -10,8 +10,9 @@ import {
 import { DuplicatesWorkspacePanel } from './DuplicatesWorkspacePanel'
 import { LibraryRootsPanel } from './LibraryRootsPanel'
 import { OrganizePathsPanel } from './OrganizePathsPanel'
+import { TagDictionaryPanel } from './TagDictionaryPanel'
 
-export type LibraryMaintenanceTab = 'roots' | 'duplicates' | 'organize'
+export type LibraryMaintenanceTab = 'roots' | 'duplicates' | 'organize' | 'tags'
 
 interface LibraryMaintenanceModalProps {
   open: boolean
@@ -140,6 +141,28 @@ export function LibraryMaintenanceModal({
             <FolderSync className="relative z-10 h-3.5 w-3.5" />
             <span className="relative z-10">路径整理</span>
           </button>
+          <button
+            type="button"
+            aria-pressed={activeTab === 'tags'}
+            onClick={() => setActiveTab('tags')}
+            className="relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors"
+            style={{
+              color:
+                activeTab === 'tags'
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-secondary)',
+            }}
+          >
+            {activeTab === 'tags' && (
+              <MotionTabIndicator
+                layoutId="maintenance-modal-tab"
+                className="rounded-md"
+                style={{ background: 'var(--accent-soft)' }}
+              />
+            )}
+            <Tag className="relative z-10 h-3.5 w-3.5" />
+            <span className="relative z-10">标签词典</span>
+          </button>
         </fieldset>
 
         <button
@@ -172,11 +195,13 @@ export function LibraryMaintenanceModal({
               onNotify={onNotify}
               onOpenRootsTab={() => setActiveTab('roots')}
             />
-          ) : (
+          ) : activeTab === 'organize' ? (
             <OrganizePathsPanel
               onNotify={onNotify}
               onOpenRootsTab={() => setActiveTab('roots')}
             />
+          ) : (
+            <TagDictionaryPanel onNotify={onNotify} />
           )}
         </m.div>
       </div>

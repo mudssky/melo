@@ -197,6 +197,21 @@ pub enum PlaylistCommand {
         #[arg(long)]
         desc: Option<String>,
     },
+    /// 创建或更新持久化于 SQLite 的动态智能歌单。
+    #[command(
+        name = "create-smart",
+        about = "Create or update a persistent dynamic smart playlist"
+    )]
+    CreateSmart {
+        /// 智能歌单名称。
+        name: String,
+        /// SmartQuery 规则表达式（如 "tag:语言/日语 -tag:形式/伴奏 bpm>=140"）。
+        #[arg(long)]
+        query: String,
+        /// 可选描述。
+        #[arg(long)]
+        desc: Option<String>,
+    },
     /// 删除静态歌单。
     #[command(about = "Delete a static playlist")]
     Delete {
@@ -448,6 +463,176 @@ pub enum LibraryCommand {
         #[arg(long)]
         limit: Option<usize>,
     },
+    /// 类 `beet ls` 增强曲库查询（支持 tag:/-tag:/bpm/lang/grouping/field.<k> 组合、排序与字段投影）。
+    #[command(
+        alias = "query",
+        about = "Query tracks with SmartQuery (tags, BPM, grouping, custom fields) and sorting"
+    )]
+    Ls {
+        /// 可选 SmartQuery 查询表达式（省略返回全部曲目）。
+        query: Option<String>,
+        /// 排序字段：default | added_at | file_mtime | title | artist | rating | duration | path | bpm。
+        #[arg(long)]
+        sort: Option<String>,
+        /// 降序排列。
+        #[arg(long, default_value_t = false)]
+        desc: bool,
+        /// 返回条数上限（默认 60）。
+        #[arg(long)]
+        limit: Option<u32>,
+        /// 跳过条数（默认 0）。
+        #[arg(long)]
+        offset: Option<u32>,
+        /// 可选逗号分隔投影字段（如 id,title,artist,bpm,tags,path）。
+        #[arg(long, value_delimiter = ',')]
+        fields: Vec<String>,
+    },
+    /// 类 `beet modify` 批量修改曲目标准字段、自定义标签与自定义 KV 字段（默认 --dry-run 预览）。
+    #[command(
+        about = "Batch modify track metadata, tags, and custom fields by SmartQuery (dry-run by default)"
+    )]
+    Modify {
+        /// 可选 SmartQuery 筛选表达式。
+        query: Option<String>,
+        /// 可选指定歌曲 ID 列表（可重复传入或逗号分隔）。
+        #[arg(long = "song-id", value_delimiter = ',')]
+        song_id: Vec<i64>,
+        /// 设置标准字段（KEY=VALUE，可重复传入，如 --set grouping=Vtuber/AZKi --set bpm=158）。
+        #[arg(long = "set")]
+        set: Vec<String>,
+        /// 追加自定义标签（可重复传入，如 --add-tag 语言/日语）。
+        #[arg(long = "add-tag")]
+        add_tag: Vec<String>,
+        /// 移除自定义标签（可重复传入）。
+        #[arg(long = "remove-tag")]
+        remove_tag: Vec<String>,
+        /// 设置自定义 KV 字段（KEY=VALUE，可重复传入，如 --set-field vtubername=AZKi）。
+        #[arg(long = "set-field")]
+        set_field: Vec<String>,
+        /// 移除自定义 KV 字段键（可重复传入）。
+        #[arg(long = "unset-field")]
+        unset_field: Vec<String>,
+        /// 同步将全部字段与标签原子嵌入音频文件本体（受只读保护限制）。
+        #[arg(long, default_value_t = false)]
+        embed: bool,
+        /// 预览模式（默认行为，不写入数据库与磁盘）。
+        #[arg(long = "dry-run", default_value_t = false, conflicts_with = "apply")]
+        dry_run: bool,
+        /// 显式确认执行批量修改。
+        #[arg(long, default_value_t = false, conflicts_with = "dry_run")]
+        apply: bool,
+        /// 返回明细条数上限（默认 200）。
+        #[arg(long)]
+        limit: Option<usize>,
+    },
+    /// 查看与维护歌曲自定义 KV 灵活字段。
+    #[command(about = "Inspect and edit custom key-value fields on tracks")]
+    Fields {
+        #[command(subcommand)]
+        command: LibraryFieldsCommand,
+    },
+    /// 将单首曲目在 SQLite 中的全部标准扩展字段、自定义标签与自定义 KV 字段原子嵌入音频文件本体。
+    #[command(
+        about = "Atomically embed all SQLite metadata, tags, and custom fields into audio file"
+    )]
+    Embed {
+        /// 歌曲 ID。
+        id: i64,
+    },
+}
+
+/// `melo library fields` 子命令定义。
+#[derive(Debug, Subcommand)]
+pub enum LibraryFieldsCommand {
+    /// 列出曲库已发现的所有自定义字段键及高频示例值。
+    #[command(about = "List discovered custom field keys and top values")]
+    Keys,
+    /// 查看指定歌曲的全部自定义 KV 字段。
+    #[command(about = "Get custom key-value fields for a song")]
+    Get {
+        /// 歌曲 ID。
+        song_id: i64,
+    },
+    /// 为指定歌曲设置一个或多个自定义 KV 字段（KEY=VALUE）。
+    #[command(about = "Set custom key-value fields on a song")]
+    Set {
+        /// 歌曲 ID。
+        song_id: i64,
+        /// 键值对列表（KEY=VALUE）。
+        pairs: Vec<String>,
+    },
+    /// 删除指定歌曲上的一个或多个自定义 KV 字段键。
+    #[command(about = "Remove custom field keys from a song")]
+    Unset {
+        /// 歌曲 ID。
+        song_id: i64,
+        /// 待删除的字段键列表。
+        keys: Vec<String>,
+    },
+}
+
+/// `melo tags` 标签词典与打标子命令定义。
+#[derive(Debug, Subcommand)]
+pub enum TagsCommand {
+    /// 列出或搜索可复用的标签词典（按引用曲目数倒序）。
+    #[command(about = "List or search reusable tags with song counts")]
+    List {
+        /// 可选关键词模糊搜索。
+        #[arg(long, short = 'q')]
+        q: Option<String>,
+    },
+    /// 创建标签词典条目。
+    #[command(about = "Create a reusable tag")]
+    Create {
+        /// 标签名（支持层级写法如 Vtuber/AZKi）。
+        name: String,
+        /// 可选颜色（如 #b57420）。
+        #[arg(long)]
+        color: Option<String>,
+        /// 可选备注说明。
+        #[arg(long)]
+        desc: Option<String>,
+    },
+    /// 重命名已有标签。
+    #[command(about = "Rename an existing tag")]
+    Rename {
+        /// 原标签名。
+        old: String,
+        /// 新标签名。
+        new: String,
+    },
+    /// 将源标签无损合并进目标标签并删除源标签。
+    #[command(about = "Merge source tag into target tag losslessly")]
+    Merge {
+        /// 被合并并移除的源标签名。
+        source: String,
+        /// 保留的目标标签名。
+        target: String,
+    },
+    /// 删除标签词典条目（不改动歌曲本体）。
+    #[command(about = "Delete a tag from the dictionary")]
+    Delete {
+        /// 标签名。
+        name: String,
+    },
+    /// 批量给歌曲追加标签。
+    #[command(about = "Assign one or more tags to songs")]
+    Add {
+        /// 歌曲 ID 列表。
+        song_ids: Vec<i64>,
+        /// 要追加的标签名（可重复传入）。
+        #[arg(long = "tag", required = true)]
+        tags: Vec<String>,
+    },
+    /// 批量从歌曲移除标签。
+    #[command(about = "Remove one or more tags from songs")]
+    Remove {
+        /// 歌曲 ID 列表。
+        song_ids: Vec<i64>,
+        /// 要移除的标签名（可重复传入）。
+        #[arg(long = "tag", required = true)]
+        tags: Vec<String>,
+    },
 }
 
 /// `melo library fingerprint` 子命令定义。
@@ -536,6 +721,14 @@ pub enum Command {
     Library {
         #[command(subcommand)]
         command: LibraryCommand,
+    },
+    #[command(
+        about = "Manage reusable custom tags (search, create, rename, merge, assign)",
+        after_help = "Examples:\n  melo tags list --q Vtuber\n  melo tags add 1 2 --tag 语言/日语 --tag 情绪/高燃\n  melo tags merge vtb Vtuber"
+    )]
+    Tags {
+        #[command(subcommand)]
+        command: TagsCommand,
     },
     #[command(
         about = "Inspect or manipulate the in-memory playback queue",

@@ -113,6 +113,9 @@ pub struct PlaylistSummaryResponse {
     /// 当 `kind == "folder"` 时附带目录规则。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_spec: Option<FolderPlaylistSpec>,
+    /// 当 `kind == "smart"` 时附带关联的 `SmartQuery` 规则文本。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart_query: Option<String>,
     /// 自定义封面 Blob SHA-256（前端可用 `/api/playlists/{name}/cover?v=<sha>` 加载）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_blob_sha256: Option<String>,
@@ -132,6 +135,9 @@ pub struct PlaylistDetailResponse {
     /// 当 `kind == "folder"` 时附带目录规则。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_spec: Option<FolderPlaylistSpec>,
+    /// 当 `kind == "smart"` 时附带关联的 `SmartQuery` 规则文本。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart_query: Option<String>,
     /// 自定义封面 Blob SHA-256。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_blob_sha256: Option<String>,
@@ -168,6 +174,29 @@ pub struct PlaylistCreateRequest {
     /// 可选描述。
     #[serde(default)]
     pub description: Option<String>,
+}
+
+/// 创建或更新持久化智能歌单请求。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct SmartPlaylistUpsertRequest {
+    /// 智能歌单名称（同名智能歌单原地更新规则）。
+    pub name: String,
+    /// `SmartQuery` 查询表达式（如 `tag:语言/日语 -tag:形式/伴奏 bpm>=140`）。
+    pub query: String,
+    /// 可选描述。
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// 创建或更新智能歌单响应。
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+pub struct SmartPlaylistUpsertResponse {
+    /// 智能歌单名称。
+    pub name: String,
+    /// 生效的 `SmartQuery` 表达式。
+    pub query: String,
+    /// 当前实时命中的曲目数量。
+    pub matched_count: usize,
 }
 
 /// 重命名请求。
@@ -332,6 +361,7 @@ pub async fn list(
             cover_song_ids: playlist.cover_song_ids,
             description: playlist.description,
             folder_spec: playlist.folder_spec,
+            smart_query: playlist.smart_query,
             cover_blob_sha256: playlist.cover_blob_sha256,
         })
         .collect::<Vec<_>>();
@@ -379,6 +409,15 @@ pub async fn show(
         .filter(|s| s.kind == "folder")
         .and_then(|s| s.source_key.as_deref())
         .and_then(|raw| serde_json::from_str::<FolderPlaylistSpec>(raw).ok());
+    let smart_query = if kind == "smart" {
+        state
+            .playlists
+            .resolve_smart_query(&name)
+            .await
+            .map_err(map_playlist_error)?
+    } else {
+        None
+    };
 
     let songs = state
         .playlists
@@ -407,6 +446,7 @@ pub async fn show(
         count: songs.len(),
         description,
         folder_spec,
+        smart_query,
         cover_blob_sha256,
         songs,
     })))
@@ -447,6 +487,49 @@ pub async fn create(
     Ok(Json(ApiResponse::ok(PlaylistMutationResponse {
         name: name.to_string(),
         affected: Some(1),
+    })))
+}
+
+/// 创建或更新持久化于 SQLite 的动态智能歌单（支持标签、BPM、语言与自定义字段组合规则）。
+///
+/// # 参数
+/// - `state`：应用状态
+/// - `request`：歌单名称、SmartQuery 表达式与可选描述
+///
+/// # 返回值
+/// - `Result<Json<ApiResponse<SmartPlaylistUpsertResponse>>, ApiError>`：创建结果与当前命中曲目数
+#[utoipa::path(
+    post,
+    path = "/api/playlists/smart",
+    request_body = SmartPlaylistUpsertRequest,
+    responses(
+        (status = 200, body = crate::api::response::ApiResponse<SmartPlaylistUpsertResponse>),
+        (status = 400, body = crate::api::response::ApiResponse<serde_json::Value>),
+        (status = 409, body = crate::api::response::ApiResponse<serde_json::Value>)
+    )
+)]
+pub async fn upsert_smart(
+    State(state): State<AppState>,
+    Json(request): Json<SmartPlaylistUpsertRequest>,
+) -> Result<Json<ApiResponse<SmartPlaylistUpsertResponse>>, ApiError> {
+    let name = request.name.trim();
+    let query = request.query.trim();
+    if name.is_empty() {
+        return Err(ApiError::invalid_request("playlist_name_empty"));
+    }
+    if query.is_empty() {
+        return Err(ApiError::invalid_request("smart_query_empty"));
+    }
+    let matched_count = state
+        .playlists
+        .create_or_update_smart(name, query, request.description.as_deref())
+        .await
+        .map_err(map_playlist_error)?;
+
+    Ok(Json(ApiResponse::ok(SmartPlaylistUpsertResponse {
+        name: name.to_string(),
+        query: query.to_string(),
+        matched_count,
     })))
 }
 

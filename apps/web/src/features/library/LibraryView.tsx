@@ -8,6 +8,7 @@ import {
   ListMusic,
   RefreshCw,
   Search,
+  Sparkles,
   UserRound,
 } from 'lucide-react'
 import {
@@ -52,6 +53,11 @@ const LazyLibraryMaintenanceModal = lazy(() =>
     default: m.LibraryMaintenanceModal,
   })),
 )
+const LazySmartPlaylistBuilderModal = lazy(() =>
+  import('./SmartPlaylistBuilderModal').then((m) => ({
+    default: m.SmartPlaylistBuilderModal,
+  })),
+)
 
 type LibraryBrowseDimension = 'songs' | 'artists' | 'albums'
 
@@ -92,6 +98,7 @@ export function LibraryView({
   onNotify,
 }: LibraryViewProps) {
   const [searchText, setSearchText] = useState('')
+  const [smartBuilderOpen, setSmartBuilderOpen] = useState(false)
   const [lyricsOnly, setLyricsOnly] = useState(false)
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [minRating, setMinRating] = useState(0)
@@ -628,6 +635,20 @@ export function LibraryView({
                 <FolderSync className="h-3.5 w-3.5" />
                 <span>路径整理</span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setSmartBuilderOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition hover:border-[var(--accent-primary)]"
+                style={{
+                  background: 'var(--accent-soft)',
+                  borderColor: 'var(--accent-primary)',
+                  color: 'var(--accent-primary)',
+                }}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>智能拉歌</span>
+              </button>
             </>
           )}
         </div>
@@ -667,6 +688,22 @@ export function LibraryView({
             initialTab={maintenanceTab}
             onClose={() => setMaintenanceTab(null)}
             onNotify={onNotify}
+          />
+        </Suspense>
+      )}
+
+      {/* v2 精修版智能拉歌单 & 条件构造器弹窗 */}
+      {smartBuilderOpen && (
+        <Suspense fallback={null}>
+          <LazySmartPlaylistBuilderModal
+            open
+            initialQuery={searchText}
+            onClose={() => setSmartBuilderOpen(false)}
+            onNotify={onNotify}
+            onOpenTagManager={() => {
+              setSmartBuilderOpen(false)
+              setMaintenanceTab('tags')
+            }}
           />
         </Suspense>
       )}

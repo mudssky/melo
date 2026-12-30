@@ -38,6 +38,7 @@ fn render_template_handles_fallbacks_connector_collapse_and_unicode_sanitization
         top_dir: Some("Singer".to_string()),
         parent_dir: Some("Singer/HoneyWorks".to_string()),
         playlist: Some("Singer".to_string()),
+        ..Default::default()
     };
     let rendered = render_relative_path(&tpl, &ctx_full, "flac");
     assert_eq!(
@@ -65,6 +66,7 @@ fn render_template_handles_fallbacks_connector_collapse_and_unicode_sanitization
         top_dir: None,
         parent_dir: None,
         playlist: None,
+        ..Default::default()
     };
     let rendered_missing = render_relative_path(&tpl, &ctx_missing, "mp3");
     assert_eq!(
@@ -268,6 +270,7 @@ async fn preview_and_apply_moves_audio_sidecars_respects_read_only_and_disambigu
         &settings,
         &OrganizePreviewRequest {
             template: "{{album_artist}}/{{album}}/{{track_number}} - {{title}}".to_string(),
+            rules: Vec::new(),
             root_id: Some(root_rec.id),
             song_ids: None,
             target_root_id: None,
@@ -287,6 +290,7 @@ async fn preview_and_apply_moves_audio_sidecars_respects_read_only_and_disambigu
         &settings,
         &OrganizeApplyRequest {
             template: "{{album_artist}}/{{album}}/{{track_number}} - {{title}}".to_string(),
+            rules: Vec::new(),
             root_id: Some(root_rec.id),
             song_ids: None,
             target_root_id: None,
@@ -310,6 +314,7 @@ async fn preview_and_apply_moves_audio_sidecars_respects_read_only_and_disambigu
         &settings,
         &OrganizePreviewRequest {
             template: "{{album_artist}}/{{album}}/{{track_number}} - {{title}}".to_string(),
+            rules: Vec::new(),
             root_id: Some(root_rec.id),
             song_ids: None,
             target_root_id: None,
@@ -331,6 +336,7 @@ async fn preview_and_apply_moves_audio_sidecars_respects_read_only_and_disambigu
         &settings,
         &OrganizeApplyRequest {
             template: "{{album_artist}}/{{album}}/{{track_number}} - {{title}}".to_string(),
+            rules: Vec::new(),
             root_id: Some(root_rec.id),
             song_ids: None,
             target_root_id: None,
@@ -349,6 +355,7 @@ async fn preview_and_apply_moves_audio_sidecars_respects_read_only_and_disambigu
         &settings,
         &OrganizeApplyRequest {
             template: "{{album_artist}}/{{album}}/{{track_number}} - {{title}}".to_string(),
+            rules: Vec::new(),
             root_id: Some(root_rec.id),
             song_ids: None,
             target_root_id: None,
@@ -414,6 +421,7 @@ async fn preview_and_apply_moves_audio_sidecars_respects_read_only_and_disambigu
         &settings,
         &OrganizePreviewRequest {
             template: "{{album_artist}}/{{album}}/{{track_number}} - {{title}}".to_string(),
+            rules: Vec::new(),
             root_id: Some(root_rec.id),
             song_ids: Some(vec![s1_id]),
             target_root_id: None,
@@ -489,6 +497,7 @@ async fn apply_prunes_empty_dirs_when_enabled_and_preserves_root_and_skip_policy
         &settings,
         &OrganizePreviewRequest {
             template: "{{artist}}/{{title}}".to_string(),
+            rules: Vec::new(),
             root_id: Some(root_rec.id),
             song_ids: None,
             target_root_id: None,
@@ -508,6 +517,7 @@ async fn apply_prunes_empty_dirs_when_enabled_and_preserves_root_and_skip_policy
         &settings,
         &OrganizeApplyRequest {
             template: "{{artist}}/{{title}}".to_string(),
+            rules: Vec::new(),
             root_id: Some(root_rec.id),
             song_ids: None,
             target_root_id: None,
@@ -528,5 +538,141 @@ async fn apply_prunes_empty_dirs_when_enabled_and_preserves_root_and_skip_policy
     assert_eq!(
         fs::read(root_dir.join("Artist").join("Title (2).mp3")).unwrap(),
         b"audio-a"
+    );
+}
+
+#[tokio::test]
+async fn organize_supports_grouping_custom_fields_and_ordered_conditional_rules() {
+    // 1. 纯模板渲染：支持多级 {{grouping}} 与 {{field.<key>}}
+    let tpl =
+        parse_organize_template("{{grouping}}/{{field.vtubername}}/{{title}} [{{bpm}}]").unwrap();
+    let mut cf = BTreeMap::new();
+    cf.insert("vtubername".to_string(), "AZKi".to_string());
+    let ctx = OrganizeTemplateContext {
+        title: "ハートビート".to_string(),
+        grouping: Some("Vtuber/Hololive".to_string()),
+        bpm: Some(158),
+        custom_fields: cf,
+        ..Default::default()
+    };
+    assert_eq!(
+        render_relative_path(&tpl, &ctx, "flac").to_relative_string(None),
+        "Vtuber/Hololive/AZKi/ハートビート [158].flac"
+    );
+
+    // 2. 有序条件路径规则：同时命中 Vtuber 与 AnimeSongs 时，按首条命中规则决定物理目录
+    let temp = tempdir().unwrap();
+    let root_dir = temp.path().join("lib");
+    fs::create_dir_all(&root_dir).unwrap();
+    let song_vtb = root_dir.join("vtb.flac");
+    let song_anime = root_dir.join("anime.flac");
+    fs::write(&song_vtb, b"vtb-audio").unwrap();
+    fs::write(&song_anime, b"anime-audio").unwrap();
+
+    let mut settings = Settings::for_test(temp.path().join("melo.db"));
+    settings.library.read_only = false;
+    crate::core::db::bootstrap::DatabaseBootstrap::new(&settings)
+        .init()
+        .await
+        .unwrap();
+
+    let repo = LibraryRepository::new(settings.clone());
+    let root_rec = repo
+        .upsert_library_root(&root_dir.to_string_lossy(), None, false, true, false)
+        .await
+        .unwrap();
+    let pool = connect(&settings).await.unwrap();
+    let now = crate::core::db::now_text();
+
+    let id_vtb: i64 = sqlx::query_scalar(
+        "INSERT INTO songs (path, relative_path, root_id, title, format, lyrics_source_kind, file_size, file_mtime, added_at, scanned_at, updated_at)
+         VALUES (?, 'vtb.flac', ?, 'ハートビート', 'flac', 'none', 9, 100, ?, ?, ?) RETURNING id",
+    )
+    .bind(song_vtb.to_string_lossy().as_ref())
+    .bind(root_rec.id)
+    .bind(&now)
+    .bind(&now)
+    .bind(&now)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let id_anime: i64 = sqlx::query_scalar(
+        "INSERT INTO songs (path, relative_path, root_id, title, format, lyrics_source_kind, file_size, file_mtime, added_at, scanned_at, updated_at)
+         VALUES (?, 'anime.flac', ?, '雨だれの歌', 'flac', 'none', 11, 100, ?, ?, ?) RETURNING id",
+    )
+    .bind(song_anime.to_string_lossy().as_ref())
+    .bind(root_rec.id)
+    .bind(&now)
+    .bind(&now)
+    .bind(&now)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    // vtb 同时拥有 Vtuber/AZKi 与 AnimeSongs 标签，验证规则 1 优先于规则 2
+    crate::domain::library::tags::set_song_tags(
+        &settings,
+        id_vtb,
+        &["Vtuber/AZKi".to_string(), "AnimeSongs".to_string()],
+    )
+    .await
+    .unwrap();
+    let mut vtb_fields = BTreeMap::new();
+    vtb_fields.insert("vtubername".to_string(), "AZKi".to_string());
+    crate::domain::library::tags::set_song_custom_fields(&settings, id_vtb, &vtb_fields)
+        .await
+        .unwrap();
+
+    crate::domain::library::tags::set_song_tags(&settings, id_anime, &["AnimeSongs".to_string()])
+        .await
+        .unwrap();
+
+    let preview = preview_library_organize(
+        &settings,
+        &OrganizePreviewRequest {
+            template: "Album/{{title}}".to_string(),
+            rules: vec![
+                OrganizePathRule {
+                    query: "tag:Vtuber".to_string(),
+                    template: "Vtuber/{{field.vtubername}}/{{title}}".to_string(),
+                },
+                OrganizePathRule {
+                    query: "tag:AnimeSongs".to_string(),
+                    template: "AnimeSongs/{{title}}".to_string(),
+                },
+            ],
+            root_id: Some(root_rec.id),
+            song_ids: None,
+            target_root_id: None,
+            conflict_policy: OrganizeConflictPolicy::Suffix,
+            copy_dir_cover: false,
+            prune_empty_dirs: false,
+            limit: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let item_vtb = preview.items.iter().find(|i| i.song_id == id_vtb).unwrap();
+    let item_anime = preview
+        .items
+        .iter()
+        .find(|i| i.song_id == id_anime)
+        .unwrap();
+    assert_eq!(item_vtb.target_relative, "Vtuber/AZKi/ハートビート.flac");
+    assert!(
+        item_vtb
+            .reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("命中条件规则 #1")
+    );
+    assert_eq!(item_anime.target_relative, "AnimeSongs/雨だれの歌.flac");
+    assert!(
+        item_anime
+            .reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("命中条件规则 #2")
     );
 }

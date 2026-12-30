@@ -346,6 +346,7 @@ impl PluginMediaManager {
             disc_no: final_disc_no,
             lyrics: final_lyrics.clone(),
             cover: embedded_cover_art.clone(),
+            ..Default::default()
         };
         // 临时路径的所有权移入阻塞任务；即使 HTTP 请求被取消也会在写入结束后清除。
         let staging = tokio::task::spawn_blocking(move || {

@@ -899,11 +899,14 @@ impl PlaylistRepository {
         Ok(())
     }
 
-    /// 删除静态或文件夹动态歌单，并返回 `(影响行数, 原类型)`。
+    /// 删除静态、文件夹动态或 SQLite 智能歌单，并返回 `(影响行数, 原类型)`。
     pub async fn delete_static_or_folder(&self, name: &str) -> MeloResult<(u64, String)> {
         let pool = connect(&self.settings).await?;
         let row = sqlx::query(
-            "SELECT id, kind FROM playlists WHERE name = ? AND kind IN ('static', 'folder') LIMIT 1",
+            "SELECT id, kind FROM playlists
+             WHERE name = ?
+               AND (kind IN ('static', 'folder') OR (kind = 'smart' AND source_kind = 'smart_query'))
+             LIMIT 1",
         )
         .bind(name)
         .fetch_optional(&pool)
@@ -938,11 +941,14 @@ impl PlaylistRepository {
         Ok((result.rows_affected(), kind))
     }
 
-    /// 重命名静态或文件夹动态歌单，并返回歌单类型。
+    /// 重命名静态、文件夹动态或 SQLite 智能歌单，并返回歌单类型。
     pub async fn rename_static_or_folder(&self, old: &str, new: &str) -> MeloResult<String> {
         let pool = connect(&self.settings).await?;
         let row = sqlx::query(
-            "SELECT id, kind FROM playlists WHERE name = ? AND kind IN ('static', 'folder') LIMIT 1",
+            "SELECT id, kind FROM playlists
+             WHERE name = ?
+               AND (kind IN ('static', 'folder') OR (kind = 'smart' AND source_kind = 'smart_query'))
+             LIMIT 1",
         )
         .bind(old)
         .fetch_optional(&pool)
@@ -1011,6 +1017,155 @@ impl PlaylistRepository {
             }
         }
         Ok(out)
+    }
+
+    /// 创建或更新持久化于 SQLite 的动态智能歌单（`kind='smart', source_kind='smart_query'`）。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    /// - `query`：已校验合法的 `SmartQuery` 表达式
+    /// - `description`：可选描述
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：写入结果；若存在同名非智能歌单返回 `playlist_conflict`
+    pub async fn upsert_smart_playlist(
+        &self,
+        name: &str,
+        query: &str,
+        description: Option<&str>,
+    ) -> MeloResult<()> {
+        let pool = connect(&self.settings).await?;
+        let now = crate::core::db::now_text();
+        let existing =
+            sqlx::query("SELECT id, kind, source_kind FROM playlists WHERE name = ? LIMIT 1")
+                .bind(name)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        match existing {
+            Some(row) => {
+                let id: i64 = row
+                    .try_get("id")
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                let kind: String = row
+                    .try_get("kind")
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                let source_kind: Option<String> = row
+                    .try_get("source_kind")
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                if kind != "smart" || source_kind.as_deref() != Some("smart_query") {
+                    return Err(MeloError::Message("playlist_conflict".to_string()));
+                }
+                sqlx::query(
+                    "UPDATE playlists
+                     SET source_key = ?, description = COALESCE(?, description), visible = 1, updated_at = ?
+                     WHERE id = ?",
+                )
+                .bind(query)
+                .bind(description)
+                .bind(&now)
+                .bind(id)
+                .execute(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            }
+            None => {
+                sqlx::query(
+                    "INSERT INTO playlists
+                     (name, description, kind, source_kind, source_key, visible, expires_at, last_activated_at, created_at, updated_at)
+                     VALUES (?, ?, 'smart', 'smart_query', ?, 1, NULL, NULL, ?, ?)",
+                )
+                .bind(name)
+                .bind(description)
+                .bind(query)
+                .bind(&now)
+                .bind(&now)
+                .execute(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 列出所有持久化于 SQLite 的动态智能歌单（`(name, query, description, updated_at, cover_blob_sha256)`）。
+    pub async fn list_db_smart_playlists(
+        &self,
+    ) -> MeloResult<
+        Vec<(
+            String,
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )>,
+    > {
+        let pool = connect(&self.settings).await?;
+        let rows = sqlx::query(
+            "SELECT name, source_key, description, updated_at, cover_blob_sha256
+             FROM playlists
+             WHERE kind = 'smart' AND source_kind = 'smart_query' AND visible = 1
+             ORDER BY name ASC",
+        )
+        .fetch_all(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let name: String = row
+                .try_get("name")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let query: Option<String> = row
+                .try_get("source_key")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let Some(query) = query.filter(|q| !q.trim().is_empty()) else {
+                continue;
+            };
+            let description: Option<String> = row
+                .try_get("description")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let updated_at: Option<String> = row
+                .try_get("updated_at")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            let cover_blob_sha256: Option<String> = row
+                .try_get("cover_blob_sha256")
+                .map_err(|err| MeloError::Message(err.to_string()))?;
+            out.push((name, query, description, updated_at, cover_blob_sha256));
+        }
+        Ok(out)
+    }
+
+    /// 按名称查找持久化于 SQLite 的动态智能歌单规则（`(query, description)`）。
+    pub async fn find_db_smart_query(
+        &self,
+        name: &str,
+    ) -> MeloResult<Option<(String, Option<String>)>> {
+        let pool = connect(&self.settings).await?;
+        let row = sqlx::query(
+            "SELECT source_key, description
+             FROM playlists
+             WHERE name = ? AND kind = 'smart' AND source_kind = 'smart_query'
+             LIMIT 1",
+        )
+        .bind(name)
+        .fetch_optional(&pool)
+        .await
+        .map_err(|err| MeloError::Message(err.to_string()))?;
+
+        match row {
+            Some(row) => {
+                let query: Option<String> = row
+                    .try_get("source_key")
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                let description: Option<String> = row
+                    .try_get("description")
+                    .map_err(|err| MeloError::Message(err.to_string()))?;
+                Ok(query.map(|q| (q, description)))
+            }
+            None => Ok(None),
+        }
     }
 
     /// 在单事务内新建或覆盖静态歌单的全部成员（供导入提交与文件夹快照使用）。

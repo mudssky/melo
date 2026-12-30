@@ -13,12 +13,14 @@ import {
 const mockGet = vi.fn()
 const mockPatch = vi.fn()
 const mockPost = vi.fn()
+const mockPut = vi.fn()
 
 vi.mock('../../api/client', () => ({
   createApiClient: () => ({
     GET: mockGet,
     PATCH: mockPatch,
     POST: mockPost,
+    PUT: mockPut,
   }),
   unwrapApiData: (resp: { data?: { data?: unknown } }) => resp.data?.data,
   buildSongArtworkUrl: (id: number, size: string) =>

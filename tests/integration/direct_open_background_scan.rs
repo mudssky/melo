@@ -49,6 +49,7 @@ impl MetadataReader for SlowReader {
             channels: None,
             acoustid_id: None,
             acoustid_fingerprint: None,
+            ..Default::default()
         })
     }
 }

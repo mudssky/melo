@@ -29,6 +29,7 @@ fn write_embedded_tags_atomic_embeds_metadata_lrc_and_cover() {
             mime: Some("image/png".to_string()),
             bytes: vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00],
         }),
+        ..Default::default()
     };
 
     let verified = write_embedded_tags_atomic(&target, &patch, false).unwrap();
@@ -73,4 +74,57 @@ fn write_embedded_tags_atomic_blocks_when_read_only_enabled() {
     let after = std::fs::read(&target).unwrap();
     assert_eq!(before, after);
     let _ = LoftyMetadataReader.read(&target).unwrap();
+}
+
+#[test]
+fn write_embedded_tags_atomic_roundtrips_extended_standard_tags_and_melo_extensions() {
+    let temp = tempdir().unwrap();
+    let target = temp.path().join("extended.mp3");
+    std::fs::copy(fixture_mp3(), &target).unwrap();
+
+    let mut custom_fields = std::collections::BTreeMap::new();
+    custom_fields.insert("vtubername".to_string(), "AZKi".to_string());
+    custom_fields.insert("data_source".to_string(), "bilibili".to_string());
+
+    let patch = EmbeddedTagPatch {
+        title: Some("ハートビート".to_string()),
+        artist: Some("AZKi".to_string()),
+        album_artist: Some("AZKi".to_string()),
+        year: Some(2019),
+        bpm: Some(158),
+        language: Some("jp".to_string()),
+        grouping: Some("Vtuber/AZKi".to_string()),
+        comment: Some("VirtuaREAL 00".to_string()),
+        composer: Some("TAKU INOUE".to_string()),
+        lyricist: Some("AZKi".to_string()),
+        compilation: Some(true),
+        isrc: Some("JPXX01900001".to_string()),
+        melo_tags: Some(vec![
+            "语言/日语".to_string(),
+            "Vtuber/AZKi".to_string(),
+            "情绪/高燃".to_string(),
+        ]),
+        melo_custom_fields: Some(custom_fields.clone()),
+        ..Default::default()
+    };
+
+    let verified = write_embedded_tags_atomic(&target, &patch, false).unwrap();
+    assert_eq!(verified.year, Some(2019));
+    assert_eq!(verified.bpm, Some(158));
+    assert_eq!(verified.language.as_deref(), Some("jp"));
+    assert_eq!(verified.grouping.as_deref(), Some("Vtuber/AZKi"));
+    assert_eq!(verified.comment.as_deref(), Some("VirtuaREAL 00"));
+    assert_eq!(verified.composer.as_deref(), Some("TAKU INOUE"));
+    assert_eq!(verified.lyricist.as_deref(), Some("AZKi"));
+    assert!(verified.compilation);
+    assert_eq!(verified.isrc.as_deref(), Some("JPXX01900001"));
+    assert_eq!(
+        verified.embedded_tags,
+        vec![
+            "Vtuber/AZKi".to_string(),
+            "情绪/高燃".to_string(),
+            "语言/日语".to_string(),
+        ]
+    );
+    assert_eq!(verified.embedded_custom_fields, custom_fields);
 }

@@ -158,11 +158,23 @@ pub struct OrganizePresetsResponse {
     pub variables: Vec<OrganizeTemplateVariable>,
 }
 
+/// 按条件匹配优先级的路径整理规则（类似升级版 beets `paths:`，自上而下按首条命中生效）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OrganizePathRule {
+    /// 命中条件（`SmartQuery` 表达式，如 `tag:Vtuber`、`grouping:AnimeSongs`）。
+    pub query: String,
+    /// 命中该条件时采用的路径模板（如 `Vtuber/{{field.vtubername}}/{{album}}/{{title}}`）。
+    pub template: String,
+}
+
 /// 路径整理预览请求。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct OrganizePreviewRequest {
-    /// 路径模板（不含文件扩展名，如 `{{album_artist}}/{{album}}/{{track_number}} - {{title}}`）。
+    /// 默认/兜底路径模板（不含文件扩展名，如 `{{album_artist}}/{{album}}/{{track_number}} - {{title}}`）。
     pub template: String,
+    /// 可选有序条件路径规则：自上而下按首条命中的 `query` 采用对应模板，全未命中则回退主 `template`。
+    #[serde(default)]
+    pub rules: Vec<OrganizePathRule>,
     /// 可选限定源曲库根目录 ID。
     #[serde(default)]
     pub root_id: Option<i64>,
@@ -222,8 +234,11 @@ pub struct OrganizePreviewResponse {
 /// 路径整理执行请求。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct OrganizeApplyRequest {
-    /// 路径模板（需与预览一致）。
+    /// 默认/兜底路径模板（需与预览一致）。
     pub template: String,
+    /// 可选有序条件路径规则（需与预览一致）。
+    #[serde(default)]
+    pub rules: Vec<OrganizePathRule>,
     /// 可选限定源曲库根目录 ID。
     #[serde(default)]
     pub root_id: Option<i64>,
@@ -325,6 +340,13 @@ pub fn list_organize_presets() -> OrganizePresetsResponse {
                 description: "单层平铺命名，适合车载 U 盘或临时精选目录。".to_string(),
             },
             OrganizeTemplatePreset {
+                id: "grouping_hierarchy".to_string(),
+                label: "按主分类 Grouping 归档".to_string(),
+                template: "{{grouping}}/{{title}} - {{artist}}".to_string(),
+                description: "按音频标准 Grouping 字段（支持多级如 Vtuber/AZKi）确定唯一物理目录。"
+                    .to_string(),
+            },
+            OrganizeTemplatePreset {
                 id: "playlist_group".to_string(),
                 label: "按主歌单归类".to_string(),
                 template: "{{playlist}}/{{title}} - {{artist}}".to_string(),
@@ -410,12 +432,45 @@ pub fn list_organize_presets() -> OrganizePresetsResponse {
                     .to_string(),
                 example: "AnimeSongs".to_string(),
             },
+            OrganizeTemplateVariable {
+                name: "grouping".to_string(),
+                token: "{{grouping}}".to_string(),
+                description: "主内容分组（标准 Grouping 帧，支持多级目录如 Vtuber/AZKi）"
+                    .to_string(),
+                example: "Vtuber/AZKi".to_string(),
+            },
+            OrganizeTemplateVariable {
+                name: "language".to_string(),
+                token: "{{language}}".to_string(),
+                description: "歌词/音频语言（如 jp / zh / en；缺失时自动折叠分隔符）".to_string(),
+                example: "jp".to_string(),
+            },
+            OrganizeTemplateVariable {
+                name: "bpm".to_string(),
+                token: "{{bpm}}".to_string(),
+                description: "BPM 节拍速度（缺失时自动折叠分隔符）".to_string(),
+                example: "158".to_string(),
+            },
+            OrganizeTemplateVariable {
+                name: "tag".to_string(),
+                token: "{{tag}}".to_string(),
+                description: "歌曲首个自定义标签（支持多级如 Vtuber/AZKi，无标签时省略）"
+                    .to_string(),
+                example: "Vtuber/AZKi".to_string(),
+            },
+            OrganizeTemplateVariable {
+                name: "field.<key>".to_string(),
+                token: "{{field.vtubername}}".to_string(),
+                description: "引用任意自定义 KV 灵活字段（将 vtubername 替换为实际键名）"
+                    .to_string(),
+                example: "AZKi".to_string(),
+            },
         ],
     }
 }
 
 /// 模板变量枚举。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum TemplateVar {
     Artist,
     AlbumArtist,
@@ -429,11 +484,28 @@ enum TemplateVar {
     TopDir,
     ParentDir,
     Playlist,
+    Grouping,
+    Language,
+    Bpm,
+    Tag,
+    CustomField(String),
 }
 
 impl TemplateVar {
     fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
+        let lower = raw.trim().to_ascii_lowercase();
+        if let Some(key) = lower.strip_prefix("field.") {
+            let trimmed = key.trim();
+            if !trimmed.is_empty()
+                && trimmed
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                return Some(Self::CustomField(trimmed.to_string()));
+            }
+            return None;
+        }
+        match lower.as_str() {
             "artist" => Some(Self::Artist),
             "album_artist" | "albumartist" => Some(Self::AlbumArtist),
             "album" => Some(Self::Album),
@@ -446,12 +518,28 @@ impl TemplateVar {
             "top_dir" => Some(Self::TopDir),
             "parent_dir" => Some(Self::ParentDir),
             "playlist" => Some(Self::Playlist),
+            "grouping" => Some(Self::Grouping),
+            "language" | "lang" => Some(Self::Language),
+            "bpm" => Some(Self::Bpm),
+            "tag" => Some(Self::Tag),
             _ => None,
         }
     }
 
-    fn is_optional_numeric(self) -> bool {
-        matches!(self, Self::TrackNumber | Self::DiscNumber | Self::Year)
+    fn is_optional_collapsible(&self) -> bool {
+        matches!(
+            self,
+            Self::TrackNumber
+                | Self::DiscNumber
+                | Self::Year
+                | Self::Bpm
+                | Self::Language
+                | Self::TopDir
+                | Self::ParentDir
+                | Self::Grouping
+                | Self::Tag
+                | Self::CustomField(_)
+        )
     }
 }
 
@@ -502,6 +590,16 @@ pub struct OrganizeTemplateContext {
     pub parent_dir: Option<String>,
     /// 歌曲归属的主歌单名。
     pub playlist: Option<String>,
+    /// 主内容分组（支持多级 `/` 路径，如 `Vtuber/AZKi`）。
+    pub grouping: Option<String>,
+    /// 歌词/音频语言。
+    pub language: Option<String>,
+    /// BPM 节拍速度。
+    pub bpm: Option<i64>,
+    /// 歌曲首个自定义标签（支持多级 `/` 路径）。
+    pub primary_tag: Option<String>,
+    /// 自定义 KV 灵活字段映射。
+    pub custom_fields: BTreeMap<String, String>,
 }
 
 /// 渲染完成后的相对路径结果（已通过跨平台清洗与安全校验）。
@@ -766,7 +864,7 @@ fn render_segment_parts(parts: &[SegmentPart], ctx: &OrganizeTemplateContext) ->
                 empty_optional: false,
             }),
             SegmentPart::Var { var, width } => {
-                let rendered = resolve_var(*var, *width, ctx);
+                let rendered = resolve_var(var, *width, ctx);
                 match rendered {
                     Some(val) if !val.trim().is_empty() => tokens.push(Token {
                         text: val,
@@ -776,8 +874,7 @@ fn render_segment_parts(parts: &[SegmentPart], ctx: &OrganizeTemplateContext) ->
                     _ => tokens.push(Token {
                         text: String::new(),
                         is_literal: false,
-                        empty_optional: var.is_optional_numeric()
-                            || matches!(var, TemplateVar::TopDir | TemplateVar::ParentDir),
+                        empty_optional: var.is_optional_collapsible(),
                     }),
                 }
             }
@@ -861,7 +958,7 @@ fn strip_trailing_connector(raw: &str) -> String {
 
 /// 解析单个模板变量在给定歌曲上下文下的渲染值。
 fn resolve_var(
-    var: TemplateVar,
+    var: &TemplateVar,
     width: Option<usize>,
     ctx: &OrganizeTemplateContext,
 ) -> Option<String> {
@@ -951,6 +1048,31 @@ fn resolve_var(
                 .unwrap_or("Unassigned")
                 .to_string(),
         ),
+        TemplateVar::Grouping => ctx
+            .grouping
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        TemplateVar::Language => ctx
+            .language
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        TemplateVar::Bpm => ctx.bpm.filter(|&b| b > 0).map(|b| b.to_string()),
+        TemplateVar::Tag => ctx
+            .primary_tag
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        TemplateVar::CustomField(key) => ctx
+            .custom_fields
+            .get(key)
+            .map(|v| v.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
     }
 }
 
@@ -974,25 +1096,30 @@ pub fn render_relative_path(
     for (idx, parts) in template.segments.iter().enumerate() {
         let is_last = idx + 1 == total;
         if !is_last {
-            // 若该目录段恰好是纯 `{{parent_dir}}`，拆分为多级子目录并逐段清洗
+            // 若该目录段恰好是纯层级变量（`parent_dir` / `grouping` / `tag`），拆分为多级子目录并逐段清洗
             if parts.len() == 1
-                && matches!(
-                    parts[0],
-                    SegmentPart::Var {
-                        var: TemplateVar::ParentDir,
-                        ..
-                    }
-                )
+                && let SegmentPart::Var { var, .. } = &parts[0]
             {
-                if let Some(parent) = ctx.parent_dir.as_deref() {
-                    for sub in parent.split('/') {
-                        let cleaned = sanitize_path_segment(sub);
-                        if !cleaned.is_empty() {
-                            dirs.push(cleaned);
+                let multi_level_value = match var {
+                    TemplateVar::ParentDir => ctx.parent_dir.as_deref(),
+                    TemplateVar::Grouping => ctx.grouping.as_deref(),
+                    TemplateVar::Tag => ctx.primary_tag.as_deref(),
+                    _ => None,
+                };
+                if matches!(
+                    var,
+                    TemplateVar::ParentDir | TemplateVar::Grouping | TemplateVar::Tag
+                ) {
+                    if let Some(raw_path) = multi_level_value {
+                        for sub in raw_path.replace('\\', "/").split('/') {
+                            let cleaned = sanitize_path_segment(sub);
+                            if !cleaned.is_empty() {
+                                dirs.push(cleaned);
+                            }
                         }
                     }
+                    continue;
                 }
-                continue;
             }
             let rendered = render_segment_parts(parts, ctx);
             if !rendered.is_empty() {
@@ -1138,9 +1265,14 @@ struct SongOrganizeRow {
     year: Option<i64>,
     genre: Option<String>,
     format: Option<String>,
+    grouping: Option<String>,
+    language: Option<String>,
+    bpm: Option<i64>,
     lyrics_source_path: Option<String>,
     playlist: Option<String>,
     multi_playlist_count: usize,
+    primary_tag: Option<String>,
+    custom_fields: BTreeMap<String, String>,
 }
 
 /// 单首曲目内部执行计划。
@@ -1184,12 +1316,15 @@ async fn load_organize_songs(
             s.title,
             ar.name AS artist_name,
             al.title AS album_title,
-            al.year AS album_year,
+            COALESCE(s.year, al.year) AS effective_year,
             aar.name AS album_artist_name,
             s.track_no,
             s.disc_no,
             s.genre,
             s.format,
+            s.grouping,
+            s.language,
+            s.bpm,
             s.lyrics_source_path
          FROM songs s
          LEFT JOIN artists ar ON ar.id = s.artist_id
@@ -1231,6 +1366,32 @@ async fn load_organize_songs(
         }
     }
 
+    // 批量预加载歌曲自定义标签与自定义 KV 字段（供 {{tag}} 与 {{field.<key>}} 模板变量使用）
+    let mut candidate_ids = Vec::new();
+    for row in &rows {
+        let id: i64 = row
+            .try_get("id")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        if let Some(filter) = &song_id_filter
+            && !filter.contains(&id)
+        {
+            continue;
+        }
+        let song_root_id: Option<i64> = row
+            .try_get("root_id")
+            .map_err(|err| MeloError::Message(err.to_string()))?;
+        if let Some(expected_root) = root_id
+            && song_root_id != Some(expected_root)
+        {
+            continue;
+        }
+        candidate_ids.push(id);
+    }
+    let mut song_tags_map =
+        crate::domain::library::tags::load_song_tags_map(settings, &candidate_ids).await?;
+    let mut song_fields_map =
+        crate::domain::library::tags::load_song_custom_fields_map(settings, &candidate_ids).await?;
+
     let mut out = Vec::new();
     for row in rows {
         let id: i64 = row
@@ -1252,6 +1413,8 @@ async fn load_organize_songs(
         let playlists = song_playlists.remove(&id).unwrap_or_default();
         let multi_playlist_count = playlists.len();
         let primary_playlist = playlists.into_iter().next();
+        let primary_tag = song_tags_map.remove(&id).and_then(|v| v.into_iter().next());
+        let custom_fields = song_fields_map.remove(&id).unwrap_or_default();
 
         out.push(SongOrganizeRow {
             id,
@@ -1281,7 +1444,7 @@ async fn load_organize_songs(
                 .try_get("disc_no")
                 .map_err(|err| MeloError::Message(err.to_string()))?,
             year: row
-                .try_get("album_year")
+                .try_get("effective_year")
                 .map_err(|err| MeloError::Message(err.to_string()))?,
             genre: row
                 .try_get("genre")
@@ -1289,11 +1452,22 @@ async fn load_organize_songs(
             format: row
                 .try_get("format")
                 .map_err(|err| MeloError::Message(err.to_string()))?,
+            grouping: row
+                .try_get("grouping")
+                .map_err(|err| MeloError::Message(err.to_string()))?,
+            language: row
+                .try_get("language")
+                .map_err(|err| MeloError::Message(err.to_string()))?,
+            bpm: row
+                .try_get("bpm")
+                .map_err(|err| MeloError::Message(err.to_string()))?,
             lyrics_source_path: row
                 .try_get("lyrics_source_path")
                 .map_err(|err| MeloError::Message(err.to_string()))?,
             playlist: primary_playlist,
             multi_playlist_count,
+            primary_tag,
+            custom_fields,
         });
     }
 
@@ -1367,9 +1541,11 @@ fn dir_has_shared_cover(dir: &Path) -> bool {
 }
 
 /// 计算完整整理计划（纯只读操作，供 `preview` 与 `apply` 共享）。
+#[allow(clippy::too_many_arguments)]
 async fn compute_organize_plan(
     settings: &Settings,
     template_raw: &str,
+    rules: &[OrganizePathRule],
     root_id: Option<i64>,
     song_ids: Option<&[i64]>,
     target_root_id: Option<i64>,
@@ -1377,6 +1553,40 @@ async fn compute_organize_plan(
     copy_dir_cover: bool,
 ) -> MeloResult<ComputedOrganizePlan> {
     let parsed = parse_organize_template(template_raw)?;
+
+    // 预解析并评估有序条件路径规则（按首条命中决定物理目录落点）
+    let mut compiled_rules: Vec<(usize, String, ParsedTemplate, HashSet<i64>)> =
+        Vec::with_capacity(rules.len());
+    if !rules.is_empty() {
+        let pool = connect(settings).await?;
+        for (idx, rule) in rules.iter().enumerate() {
+            let rule_tpl = parse_organize_template(&rule.template)?;
+            let smart =
+                crate::domain::playlist::query::SmartQuery::parse(&rule.query).map_err(|e| {
+                    MeloError::Message(format!(
+                        "invalid_template: rule #{} query error: {e}",
+                        idx + 1
+                    ))
+                })?;
+            let (where_sql, params) = crate::domain::library::query::build_song_search_sql(&smart);
+            let sql = format!(
+                "SELECT songs.id FROM songs LEFT JOIN artists ON artists.id = songs.artist_id \
+                 LEFT JOIN albums ON albums.id = songs.album_id WHERE {where_sql}"
+            );
+            let mut stmt = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql));
+            for p in params {
+                stmt = stmt.bind(p);
+            }
+            let matched: HashSet<i64> = stmt
+                .fetch_all(&pool)
+                .await
+                .map_err(|err| MeloError::Message(err.to_string()))?
+                .into_iter()
+                .collect();
+            compiled_rules.push((idx + 1, rule.query.trim().to_string(), rule_tpl, matched));
+        }
+    }
+
     let repo = LibraryRepository::new(settings.clone());
     let roots = repo.list_library_roots().await?;
 
@@ -1502,9 +1712,20 @@ async fn compute_organize_plan(
             top_dir,
             parent_dir,
             playlist: song.playlist.clone(),
+            grouping: song.grouping.clone(),
+            language: song.language.clone(),
+            bpm: song.bpm,
+            primary_tag: song.primary_tag.clone(),
+            custom_fields: song.custom_fields.clone(),
         };
 
-        let rendered = render_relative_path(&parsed, &ctx, &ext);
+        let matched_rule = compiled_rules
+            .iter()
+            .find(|(_, _, _, ids)| ids.contains(&song.id));
+        let active_tpl = matched_rule.map(|(_, _, tpl, _)| tpl).unwrap_or(&parsed);
+        let rule_hint = matched_rule.map(|(no, q, _, _)| format!("命中条件规则 #{no}（{q}）"));
+
+        let rendered = render_relative_path(active_tpl, &ctx, &ext);
         let desired_target = rendered.to_target_path(Path::new(&troot.path), None);
 
         // 幂等判定：路径完全一致时直接 unchanged（即使只读也无需移动）
@@ -1572,15 +1793,21 @@ async fn compute_organize_plan(
             movable_source_keys.insert(fold_path_key(sc_path));
         }
 
-        let multi_hint = if song.multi_playlist_count > 1 && parsed.normalized.contains("playlist")
-        {
-            Some(format!(
-                "该曲属于 {} 个歌单，已按主歌单「{}」规划",
-                song.multi_playlist_count,
-                song.playlist.as_deref().unwrap_or("Unassigned")
-            ))
-        } else {
-            None
+        let multi_hint =
+            if song.multi_playlist_count > 1 && active_tpl.normalized.contains("playlist") {
+                Some(format!(
+                    "该曲属于 {} 个歌单，已按主歌单「{}」规划",
+                    song.multi_playlist_count,
+                    song.playlist.as_deref().unwrap_or("Unassigned")
+                ))
+            } else {
+                None
+            };
+        let combined_hint = match (rule_hint, multi_hint) {
+            (Some(a), Some(b)) => Some(format!("{a}；{b}")),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
         };
 
         drafts.push(DraftEntry {
@@ -1591,7 +1818,7 @@ async fn compute_organize_plan(
             source_relative,
             rendered: Some(rendered),
             initial_status: None,
-            reason: multi_hint,
+            reason: combined_hint,
             sidecars,
             dir_cover_source,
         });
@@ -1888,6 +2115,7 @@ pub async fn preview_library_organize(
     let plan = compute_organize_plan(
         settings,
         &request.template,
+        &request.rules,
         request.root_id,
         request.song_ids.as_deref(),
         request.target_root_id,
@@ -2122,6 +2350,7 @@ pub async fn apply_library_organize(
     let plan = compute_organize_plan(
         settings,
         &request.template,
+        &request.rules,
         request.root_id,
         request.song_ids.as_deref(),
         request.target_root_id,

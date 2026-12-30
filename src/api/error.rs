@@ -216,7 +216,10 @@ impl From<MeloError> for ApiError {
             err @ (MeloError::SongNotFound(_) | MeloError::AudioFileMissing) => {
                 Self::not_found(err.to_string())
             }
-            MeloError::Message(message) if message.starts_with("library_root_not_found:") => {
+            MeloError::Message(message)
+                if message.starts_with("library_root_not_found:")
+                    || message.starts_with("tag_not_found:") =>
+            {
                 Self::not_found(message)
             }
             MeloError::LibraryReadOnly => Self {
@@ -229,7 +232,8 @@ impl From<MeloError> for ApiError {
                 if message == "scan_cancelled"
                     || message == "library_scan_already_running"
                     || message == "audio_changed_during_write"
-                    || message == "organize_plan_stale" =>
+                    || message == "organize_plan_stale"
+                    || message == "tag_conflict" =>
             {
                 Self {
                     status: StatusCode::CONFLICT,
@@ -238,7 +242,14 @@ impl From<MeloError> for ApiError {
                     data: None,
                 }
             }
-            MeloError::Message(message) if message.starts_with("invalid_template:") => {
+            MeloError::Message(message)
+                if message.starts_with("invalid_template:")
+                    || message == "invalid_tag_name"
+                    || message == "cannot_merge_same_tag"
+                    || message.starts_with("invalid_custom_field_key:")
+                    || message.starts_with("invalid_modify_field:")
+                    || message.starts_with("invalid_modify_request:") =>
+            {
                 Self::invalid_request(message)
             }
             MeloError::Message(message) => Self::internal(message),

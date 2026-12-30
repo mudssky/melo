@@ -1,14 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ChevronDown,
+  ChevronUp,
   FileText,
   HardDrive,
   ImagePlus,
   Layers,
   Lock,
+  Plus,
   Save,
   ShieldAlert,
   Sparkles,
   Tag,
+  Trash2,
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -242,11 +246,35 @@ export function TagEditorDrawer({
   const [genre, setGenre] = useState('')
   const [lyrics, setLyrics] = useState('')
 
+  // 扩展标准音乐规范字段（year / bpm / language / grouping / composer / lyricist / arranger / comment）
+  const [yearText, setYearText] = useState('')
+  const [bpmText, setBpmText] = useState('')
+  const [language, setLanguage] = useState('')
+  const [grouping, setGrouping] = useState('')
+  const [composer, setComposer] = useState('')
+  const [lyricist, setLyricist] = useState('')
+  const [arranger, setArranger] = useState('')
+  const [comment, setComment] = useState('')
+  const [showExtendedFields, setShowExtendedFields] = useState(false)
+
+  // 可搜索复用的自定义标签与自定义 KV 灵活字段
+  const customFieldSeqRef = useRef(1)
+  const [songTags, setSongTags] = useState<string[]>([])
+  const [initialSongTags, setInitialSongTags] = useState<string[]>([])
+  const [tagDraft, setTagDraft] = useState('')
+  const [customFields, setCustomFields] = useState<
+    { id: number; key: string; value: string }[]
+  >([])
+  const [initialCustomFieldsJson, setInitialCustomFieldsJson] = useState('[]')
+  const [newFieldKey, setNewFieldKey] = useState('')
+  const [newFieldValue, setNewFieldValue] = useState('')
+
   const [initialTitle, setInitialTitle] = useState('')
   const [initialArtist, setInitialArtist] = useState('')
   const [initialAlbum, setInitialAlbum] = useState('')
   const [initialGenre, setInitialGenre] = useState('')
   const [initialLyrics, setInitialLyrics] = useState('')
+  const [initialExtendedJson, setInitialExtendedJson] = useState('{}')
 
   const [metadataStrategy, setMetadataStrategy] =
     useState<MetadataSaveStrategy>('overlay')
@@ -313,6 +341,20 @@ export function TagEditorDrawer({
     },
   })
 
+  const { data: tagDict = [] } = useQuery({
+    queryKey: ['library', 'tags'],
+    enabled: target != null,
+    queryFn: async () => {
+      const api = createApiClient()
+      const resp = await api.GET('/api/library/tags')
+      const data = unwrapApiData(resp) as
+        | { items?: { id: number; name: string; song_count: number }[] }
+        | undefined
+      return data?.items ?? []
+    },
+    staleTime: 15_000,
+  })
+
   useEffect(() => {
     if (!target) return
     const t = target.title ?? ''
@@ -328,6 +370,33 @@ export function TagEditorDrawer({
     setInitialGenre('')
     setLyrics('')
     setInitialLyrics('')
+    setYearText('')
+    setBpmText('')
+    setLanguage('')
+    setGrouping('')
+    setComposer('')
+    setLyricist('')
+    setArranger('')
+    setComment('')
+    setInitialExtendedJson(
+      JSON.stringify({
+        yearText: '',
+        bpmText: '',
+        language: '',
+        grouping: '',
+        composer: '',
+        lyricist: '',
+        arranger: '',
+        comment: '',
+      }),
+    )
+    setSongTags([])
+    setInitialSongTags([])
+    setTagDraft('')
+    setCustomFields([])
+    setInitialCustomFieldsJson('[]')
+    setNewFieldKey('')
+    setNewFieldValue('')
     setUserOverrodePolicy(false)
     setLyricsFormat('auto')
     setCoverScope('track')
@@ -350,6 +419,27 @@ export function TagEditorDrawer({
     const nextAlbum = detail.album ?? ''
     const nextGenre = detail.genre ?? ''
     const rawLyrics = detail.lyrics ?? ''
+    const nextYear =
+      detail.year != null && detail.year > 0 ? String(detail.year) : ''
+    const nextBpm =
+      detail.bpm != null && detail.bpm > 0 ? String(detail.bpm) : ''
+    const nextLang = detail.language ?? ''
+    const nextGrouping = detail.grouping ?? ''
+    const nextComposer = detail.composer ?? ''
+    const nextLyricist = detail.lyricist ?? ''
+    const nextArranger = detail.arranger ?? ''
+    const nextComment = detail.comment ?? ''
+    const nextTags = (detail.tags ?? []).map((t) => t.name)
+    const nextCustom = (detail.custom_fields ?? []).map((f) => ({
+      id: customFieldSeqRef.current++,
+      key: f.key,
+      value: f.value,
+    }))
+    const nextCustomSnapshot = nextCustom.map(({ key, value }) => ({
+      key,
+      value,
+    }))
+
     setTitle(nextTitle)
     setInitialTitle(nextTitle)
     setArtist(nextArtist)
@@ -360,6 +450,30 @@ export function TagEditorDrawer({
     setInitialGenre(nextGenre)
     setLyrics(rawLyrics)
     setInitialLyrics(rawLyrics)
+    setYearText(nextYear)
+    setBpmText(nextBpm)
+    setLanguage(nextLang)
+    setGrouping(nextGrouping)
+    setComposer(nextComposer)
+    setLyricist(nextLyricist)
+    setArranger(nextArranger)
+    setComment(nextComment)
+    setInitialExtendedJson(
+      JSON.stringify({
+        yearText: nextYear,
+        bpmText: nextBpm,
+        language: nextLang,
+        grouping: nextGrouping,
+        composer: nextComposer,
+        lyricist: nextLyricist,
+        arranger: nextArranger,
+        comment: nextComment,
+      }),
+    )
+    setSongTags(nextTags)
+    setInitialSongTags(nextTags)
+    setCustomFields(nextCustom)
+    setInitialCustomFieldsJson(JSON.stringify(nextCustomSnapshot))
   }, [detail])
 
   const handleCoverPick = (file: File | undefined) => {
@@ -408,20 +522,53 @@ export function TagEditorDrawer({
       const artistChanged = artist.trim() !== initialArtist.trim()
       const albumChanged = album.trim() !== initialAlbum.trim()
       const genreChanged = genre.trim() !== initialGenre.trim()
+      const currentExtendedJson = JSON.stringify({
+        yearText: yearText.trim(),
+        bpmText: bpmText.trim(),
+        language: language.trim(),
+        grouping: grouping.trim(),
+        composer: composer.trim(),
+        lyricist: lyricist.trim(),
+        arranger: arranger.trim(),
+        comment: comment.trim(),
+      })
+      const extendedChanged = currentExtendedJson !== initialExtendedJson
       const metadataDirty =
-        titleChanged || artistChanged || albumChanged || genreChanged
+        titleChanged ||
+        artistChanged ||
+        albumChanged ||
+        genreChanged ||
+        extendedChanged
+      const tagsDirty =
+        JSON.stringify(songTags) !== JSON.stringify(initialSongTags)
+      const cleanCustomFields = customFields
+        .map((f) => ({
+          key: f.key.trim().toLowerCase(),
+          value: f.value.trim(),
+        }))
+        .filter((f) => f.key.length > 0 && f.value.length > 0)
+      const customFieldsDirty =
+        JSON.stringify(cleanCustomFields) !== initialCustomFieldsJson
       const lyricsDirty =
         lyrics.trim() !== initialLyrics.trim() && lyrics.trim().length > 0
       const coverDirty = coverDataUrl != null
 
-      if (!metadataDirty && !lyricsDirty && !coverDirty) {
+      if (
+        !metadataDirty &&
+        !tagsDirty &&
+        !customFieldsDirty &&
+        !lyricsDirty &&
+        !coverDirty
+      ) {
         throw new Error('没有检测到需要保存的修改')
       }
 
       const notes: string[] = []
 
-      // 1. 保存基础元数据（支持快速本地覆盖层 overlay 或原子写回音频本体 embedded，绝不改文件路径）
+      // 1. 保存基础与扩展标准元数据（支持快速本地覆盖层 overlay 或原子写回音频本体 embedded，绝不改文件路径）
       if (metadataDirty) {
+        const parsedYear = yearText.trim() ? Number(yearText.trim()) : 0
+        const parsedBpm = bpmText.trim() ? Number(bpmText.trim()) : 0
         const resp = await api.PATCH('/api/library/songs/{id}/tags', {
           params: { path: { id: songId } },
           body: {
@@ -429,6 +576,18 @@ export function TagEditorDrawer({
             artist: artistChanged ? artist.trim() || null : null,
             album: albumChanged ? album.trim() || null : null,
             genre: genreChanged ? genre.trim() || null : null,
+            ...(extendedChanged
+              ? {
+                  year: Number.isFinite(parsedYear) ? parsedYear : null,
+                  bpm: Number.isFinite(parsedBpm) ? parsedBpm : null,
+                  language: language.trim(),
+                  grouping: grouping.trim(),
+                  composer: composer.trim(),
+                  lyricist: lyricist.trim(),
+                  arranger: arranger.trim(),
+                  comment: comment.trim(),
+                }
+              : {}),
             strategy: metadataStrategy,
             allow_overlay_fallback: true,
           },
@@ -443,6 +602,29 @@ export function TagEditorDrawer({
         } else {
           notes.push('基础元数据已原子写回音频本体')
         }
+      }
+
+      // 1.5 保存自定义标签与自定义 KV 灵活字段（快写 SQLite，不反复惊动音频文件）
+      if (tagsDirty) {
+        const resp = await api.PUT('/api/library/songs/{id}/custom-tags', {
+          params: { path: { id: songId } },
+          body: { tags: songTags },
+        })
+        unwrapApiData(resp)
+        notes.push(`已更新 ${songTags.length} 个自定义标签`)
+      }
+
+      if (customFieldsDirty) {
+        const fieldMap: Record<string, string> = {}
+        for (const f of cleanCustomFields) {
+          fieldMap[f.key] = f.value
+        }
+        const resp = await api.PUT('/api/library/songs/{id}/custom-fields', {
+          params: { path: { id: songId } },
+          body: { fields: fieldMap },
+        })
+        unwrapApiData(resp)
+        notes.push(`已更新 ${cleanCustomFields.length} 项自定义字段`)
       }
 
       // 2. 封面与歌词按各自独立策略落盘（sidecar / follow / embedded / overlay）
@@ -505,6 +687,13 @@ export function TagEditorDrawer({
       })
       void queryClient.invalidateQueries({ queryKey: ['storage-overlays'] })
       void queryClient.invalidateQueries({ queryKey: ['storage-overview'] })
+      void queryClient.invalidateQueries({ queryKey: ['library', 'tags'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['library', 'custom-field-keys'],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['library', 'enriched-query'],
+      })
       onNotify(`✓ ${summary}`)
       onClose()
     },
@@ -512,6 +701,54 @@ export function TagEditorDrawer({
       onNotify(`保存失败：${err instanceof Error ? err.message : String(err)}`)
     },
   })
+
+  const embedAllMutation = useMutation({
+    mutationFn: async () => {
+      if (songId == null) throw new Error('未选择曲目')
+      const api = createApiClient()
+      const resp = await api.POST('/api/library/songs/{id}/embed-all', {
+        params: { path: { id: songId } },
+      })
+      return unwrapApiData(resp)
+    },
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ['song-detail', songId] })
+      onNotify(
+        `✓ 已原子嵌入音频本体（含 ${res.embedded_tag_count} 个标签、${res.embedded_field_count} 项自定义字段）`,
+      )
+    },
+    onError: (err) => {
+      onNotify(
+        `嵌入音频失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
+
+  const addSongTag = (raw: string) => {
+    const clean = raw
+      .trim()
+      .replace(/^#+/, '')
+      .replace(/\\/g, '/')
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join('/')
+    if (!clean) return
+    if (!songTags.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+      setSongTags((prev) => [...prev, clean])
+    }
+    setTagDraft('')
+  }
+
+  const tagSuggestions = tagDict
+    .filter((t) => {
+      if (songTags.some((s) => s.toLowerCase() === t.name.toLowerCase())) {
+        return false
+      }
+      const q = tagDraft.trim().toLowerCase()
+      return !q || t.name.toLowerCase().includes(q)
+    })
+    .slice(0, 8)
 
   return (
     <DrawerShell
@@ -675,6 +912,385 @@ export function TagEditorDrawer({
                 }}
               />
             </label>
+          </div>
+
+          {/* 折叠式标准扩展音乐标签（规范帧：Year / BPM / Language / Grouping / 词曲编 / 备注） */}
+          <div
+            className="rounded-md border p-2.5"
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setShowExtendedFields((v) => !v)}
+              className="flex w-full items-center justify-between text-[11px] font-medium"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <span>
+                标准扩展字段（年份 / BPM / 语言 / Grouping 主分类 / 词曲编）
+              </span>
+              {showExtendedFields ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            {showExtendedFields && (
+              <div className="mt-2.5 space-y-2">
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="flex flex-col gap-0.5">
+                    <span
+                      className="text-[10.5px]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      发行年份
+                    </span>
+                    <input
+                      type="number"
+                      value={yearText}
+                      onChange={(e) => setYearText(e.target.value)}
+                      placeholder="如 2019"
+                      className="rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent-primary)]"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5">
+                    <span
+                      className="text-[10.5px]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      BPM 节奏
+                    </span>
+                    <input
+                      type="number"
+                      value={bpmText}
+                      onChange={(e) => setBpmText(e.target.value)}
+                      placeholder="如 158"
+                      className="rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent-primary)]"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5">
+                    <span
+                      className="text-[10.5px]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      语言 (Language)
+                    </span>
+                    <input
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value)}
+                      placeholder="jp / zh / en"
+                      className="rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent-primary)]"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <label className="flex flex-col gap-0.5">
+                  <span
+                    className="text-[10.5px]"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    主分类 Grouping（物理目录归属锚点，支持多级如 Vtuber/AZKi）
+                  </span>
+                  <input
+                    value={grouping}
+                    onChange={(e) => setGrouping(e.target.value)}
+                    placeholder="如 Vtuber/AZKi 或 AnimeSongs"
+                    className="rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent-primary)]"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  />
+                </label>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="flex flex-col gap-0.5">
+                    <span
+                      className="text-[10.5px]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      作曲
+                    </span>
+                    <input
+                      value={composer}
+                      onChange={(e) => setComposer(e.target.value)}
+                      className="rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent-primary)]"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5">
+                    <span
+                      className="text-[10.5px]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      作词
+                    </span>
+                    <input
+                      value={lyricist}
+                      onChange={(e) => setLyricist(e.target.value)}
+                      className="rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent-primary)]"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5">
+                    <span
+                      className="text-[10.5px]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      编曲
+                    </span>
+                    <input
+                      value={arranger}
+                      onChange={(e) => setArranger(e.target.value)}
+                      className="rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent-primary)]"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <label className="flex flex-col gap-0.5">
+                  <span
+                    className="text-[10.5px]"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    备注 (Comment)
+                  </span>
+                  <input
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    placeholder="出处、版本说明…"
+                    className="rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent-primary)]"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* 自定义标签（可搜索复用）与自定义 KV 灵活字段 */}
+          <div
+            className="space-y-2.5 rounded-md border p-2.5"
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <div className="flex items-center justify-between text-[11px] font-medium">
+              <span className="inline-flex items-center gap-1">
+                <Tag
+                  className="h-3 w-3"
+                  style={{ color: 'var(--accent-primary)' }}
+                />
+                自定义标签（回车添加，支持搜索复用已有标签）
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {songTags.map((tg) => (
+                <span
+                  key={tg}
+                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]"
+                  style={{
+                    background: 'var(--accent-soft)',
+                    borderColor: 'var(--accent-primary)',
+                    color: 'var(--accent-primary)',
+                  }}
+                >
+                  <span>#{tg}</span>
+                  <button
+                    type="button"
+                    aria-label={`移除标签 ${tg}`}
+                    onClick={() =>
+                      setSongTags((prev) => prev.filter((x) => x !== tg))
+                    }
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+
+            <div className="flex gap-1.5">
+              <input
+                value={tagDraft}
+                onChange={(e) => setTagDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    addSongTag(tagDraft)
+                  }
+                }}
+                placeholder="输入标签名（如 语言/日语、Vtuber/AZKi）…"
+                className="h-7 flex-1 rounded border px-2 text-xs outline-none focus:border-[var(--accent-primary)]"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => addSongTag(tagDraft)}
+                disabled={!tagDraft.trim()}
+                className="inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] disabled:opacity-45"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Plus className="h-3 w-3" />
+                <span>添加</span>
+              </button>
+            </div>
+
+            {tagSuggestions.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {tagSuggestions.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => addSongTag(t.name)}
+                    className="rounded-full border px-2 py-0.5 text-[10.5px] transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    +{t.name} ({t.song_count})
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* 自定义 KV 灵活字段 */}
+            <div
+              className="space-y-1.5 border-t pt-2"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div
+                className="text-[10.5px]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                自定义 KV 字段（如 vtubername / llgroupname / data_source）
+              </div>
+              {customFields.map((item) => (
+                <div key={item.id} className="flex items-center gap-1.5">
+                  <input
+                    value={item.key}
+                    onChange={(e) =>
+                      setCustomFields((prev) =>
+                        prev.map((x) =>
+                          x.id === item.id ? { ...x, key: e.target.value } : x,
+                        ),
+                      )
+                    }
+                    className="h-7 w-28 rounded border px-2 font-mono text-[11px]"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  />
+                  <input
+                    value={item.value}
+                    onChange={(e) =>
+                      setCustomFields((prev) =>
+                        prev.map((x) =>
+                          x.id === item.id
+                            ? { ...x, value: e.target.value }
+                            : x,
+                        ),
+                      )
+                    }
+                    className="h-7 flex-1 rounded border px-2 text-xs"
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`删除字段 ${item.key}`}
+                    onClick={() =>
+                      setCustomFields((prev) =>
+                        prev.filter((x) => x.id !== item.id),
+                      )
+                    }
+                    className="rounded p-1 hover:bg-[var(--bg-hover)]"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+              <div className="flex items-center gap-1.5">
+                <input
+                  value={newFieldKey}
+                  onChange={(e) => setNewFieldKey(e.target.value)}
+                  placeholder="键名 (如 vtubername)"
+                  className="h-7 w-32 rounded border px-2 font-mono text-[11px]"
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                />
+                <input
+                  value={newFieldValue}
+                  onChange={(e) => setNewFieldValue(e.target.value)}
+                  placeholder="属性值 (如 AZKi)"
+                  className="h-7 flex-1 rounded border px-2 text-xs"
+                  style={{
+                    background: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={!newFieldKey.trim() || !newFieldValue.trim()}
+                  onClick={() => {
+                    const k = newFieldKey.trim().toLowerCase()
+                    const v = newFieldValue.trim()
+                    if (!k || !v) return
+                    setCustomFields((prev) => [
+                      ...prev.filter((x) => x.key.toLowerCase() !== k),
+                      { id: customFieldSeqRef.current++, key: k, value: v },
+                    ])
+                    setNewFieldKey('')
+                    setNewFieldValue('')
+                  }}
+                  className="h-7 rounded border px-2 text-[11px] disabled:opacity-45"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  + 字段
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="space-y-1.5 pt-0.5">
@@ -1015,30 +1631,53 @@ export function TagEditorDrawer({
           </div>
         </section>
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-md border px-3 py-1.5 text-xs"
+            disabled={readOnly || embedAllMutation.isPending}
+            title={
+              readOnly
+                ? '只读曲库保护中，请先在曲库目录管理解锁写回'
+                : '将当前已保存的标准扩展字段、自定义标签与自定义 KV 原子嵌入音频文件本体'
+            }
+            onClick={() => embedAllMutation.mutate()}
+            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-45"
             style={{
               borderColor: 'var(--border-subtle)',
               color: 'var(--text-secondary)',
             }}
           >
-            取消
+            <HardDrive className="h-3.5 w-3.5" />
+            <span>
+              {embedAllMutation.isPending ? '嵌入中…' : '全字段嵌入音频'}
+            </span>
           </button>
-          <button
-            type="submit"
-            disabled={saveMutation.isPending}
-            className="melo-pressable inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-55"
-            style={{
-              background: 'var(--accent-primary)',
-              color: '#fff',
-            }}
-          >
-            <Save className="h-3.5 w-3.5" />
-            <span>{saveMutation.isPending ? '保存中…' : '保存修改'}</span>
-          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md border px-3 py-1.5 text-xs"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={saveMutation.isPending}
+              className="melo-pressable inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-55"
+              style={{
+                background: 'var(--accent-primary)',
+                color: '#fff',
+              }}
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span>{saveMutation.isPending ? '保存中…' : '保存修改'}</span>
+            </button>
+          </div>
         </div>
       </form>
     </DrawerShell>

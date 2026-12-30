@@ -39,6 +39,8 @@ pub struct PlaylistSummary {
     pub description: Option<String>,
     /// 当 `kind == "folder"` 时附带绑定的目录与递归规则。
     pub folder_spec: Option<FolderPlaylistSpec>,
+    /// 当 `kind == "smart"` 时附带关联的 `SmartQuery` 查询表达式。
+    pub smart_query: Option<String>,
     /// 自定义封面 Blob SHA-256（位于 `BlobStore`）。
     pub cover_blob_sha256: Option<String>,
 }
@@ -217,6 +219,57 @@ impl PlaylistService {
         self.repository.create_static(name, description).await?;
         self.publish_mutated(name, "static", PlaylistMutationAction::Created);
         Ok(())
+    }
+
+    /// 创建或更新持久化于 SQLite 的动态智能歌单（先校验 `SmartQuery` 合法性）。
+    ///
+    /// # 参数
+    /// - `name`：智能歌单名称
+    /// - `query`：`SmartQuery` 规则表达式（如 `tag:语言/日语 -tag:形式/伴奏 bpm>=140`）
+    /// - `description`：可选描述
+    ///
+    /// # 返回值
+    /// - `MeloResult<usize>`：当前规则实时命中的曲目数
+    pub async fn create_or_update_smart(
+        &self,
+        name: &str,
+        query: &str,
+        description: Option<&str>,
+    ) -> MeloResult<usize> {
+        let trimmed_name = name.trim();
+        let trimmed_query = query.trim();
+        if trimmed_name.is_empty() {
+            return Err(MeloError::Message("playlist_name_empty".to_string()));
+        }
+        if trimmed_query.is_empty() {
+            return Err(MeloError::Message("smart_query_empty".to_string()));
+        }
+        let parsed = SmartQuery::parse(trimmed_query)?;
+        self.repository
+            .upsert_smart_playlist(trimmed_name, trimmed_query, description)
+            .await?;
+        let count = self.library_repository.count_by_query(&parsed).await?;
+        self.publish_mutated(trimmed_name, "smart", PlaylistMutationAction::Created);
+        Ok(count)
+    }
+
+    /// 解析单个智能歌单对应的 `SmartQuery` 字符串（优先 SQLite，回退 `config.toml`）。
+    ///
+    /// # 参数
+    /// - `name`：歌单名
+    ///
+    /// # 返回值
+    /// - `MeloResult<Option<String>>`：命中智能歌单时返回查询表达式
+    pub async fn resolve_smart_query(&self, name: &str) -> MeloResult<Option<String>> {
+        if let Some((query, _)) = self.repository.find_db_smart_query(name).await? {
+            return Ok(Some(query));
+        }
+        let settings = self.current_settings()?;
+        Ok(settings
+            .playlists
+            .smart
+            .get(name)
+            .map(|def| def.query.clone()))
     }
 
     /// 向静态歌单添加歌曲。
@@ -440,13 +493,42 @@ impl PlaylistService {
                     cover_song_ids,
                     description: playlist.description,
                     folder_spec,
+                    smart_query: None,
                     cover_blob_sha256: playlist.cover_blob_sha256,
                 }
             })
             .collect::<Vec<_>>();
 
+        // 1. 先叠加 SQLite 中持久化的用户自定义智能歌单
+        let mut seen_smart_names = std::collections::HashSet::new();
+        for (name, query_str, description, updated_at, cover_blob_sha256) in
+            self.repository.list_db_smart_playlists().await?
+        {
+            if let Ok(query) = SmartQuery::parse(&query_str) {
+                let (count, total_duration_seconds, latest_song_at, cover_song_ids) =
+                    self.library_repository.summarize_by_query(&query).await?;
+                seen_smart_names.insert(name.clone());
+                playlists.push(PlaylistSummary {
+                    name,
+                    kind: "smart".to_string(),
+                    count,
+                    total_duration_seconds,
+                    updated_at: updated_at.or(latest_song_at),
+                    cover_song_ids,
+                    description,
+                    folder_spec: None,
+                    smart_query: Some(query_str),
+                    cover_blob_sha256,
+                });
+            }
+        }
+
+        // 2. 再叠加 config.toml 中声明的静态配置智能歌单（同名去重）
         let settings = self.current_settings()?;
         for (name, definition) in settings.playlists.smart {
+            if seen_smart_names.contains(&name) {
+                continue;
+            }
             let query = SmartQuery::parse(&definition.query)?;
             let (count, total_duration_seconds, updated_at, cover_song_ids) =
                 self.library_repository.summarize_by_query(&query).await?;
@@ -459,6 +541,7 @@ impl PlaylistService {
                 cover_song_ids,
                 description: definition.description,
                 folder_spec: None,
+                smart_query: Some(definition.query),
                 cover_blob_sha256: None,
             });
         }
@@ -495,6 +578,7 @@ impl PlaylistService {
                         cover_song_ids: playlist.cover_song_ids,
                         description: playlist.description,
                         folder_spec,
+                        smart_query: None,
                         cover_blob_sha256: playlist.cover_blob_sha256,
                     }
                 })
@@ -535,9 +619,8 @@ impl PlaylistService {
     /// # 返回值
     /// - `MeloResult<Vec<SongRecord>>`：歌单歌曲列表
     pub async fn preview(&self, name: &str) -> MeloResult<Vec<SongRecord>> {
-        let settings = self.current_settings()?;
-        if let Some(definition) = settings.playlists.smart.get(name) {
-            let query = SmartQuery::parse(&definition.query)?;
+        if let Some(raw_query) = self.resolve_smart_query(name).await? {
+            let query = SmartQuery::parse(&raw_query)?;
             return self.library_repository.list_by_query(&query).await;
         }
         if let Some(stored) = self.repository.find_by_name(name).await?
@@ -608,9 +691,8 @@ impl PlaylistService {
     /// # 返回值
     /// - `MeloResult<Vec<QueueItem>>`：播放器队列项列表
     pub async fn queue_items(&self, name: &str) -> MeloResult<Vec<QueueItem>> {
-        let settings = self.current_settings()?;
-        if let Some(definition) = settings.playlists.smart.get(name) {
-            let query = SmartQuery::parse(&definition.query)?;
+        if let Some(raw_query) = self.resolve_smart_query(name).await? {
+            let query = SmartQuery::parse(&raw_query)?;
             return self.library_repository.queue_for_query(&query).await;
         }
         if let Some(stored) = self.repository.find_by_name(name).await?

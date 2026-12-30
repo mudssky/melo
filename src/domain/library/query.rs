@@ -27,6 +27,8 @@ pub enum TrackSortBy {
     Duration,
     /// 相对路径 / 文件名。
     Path,
+    /// 节拍速度（BPM，缺失 BPM 排后）。
+    Bpm,
 }
 
 impl TrackSortBy {
@@ -47,6 +49,7 @@ impl TrackSortBy {
             "rating" => Some(Self::Rating),
             "duration" | "duration_seconds" => Some(Self::Duration),
             "path" | "relative_path" => Some(Self::Path),
+            "bpm" => Some(Self::Bpm),
             _ => None,
         }
     }
@@ -62,6 +65,7 @@ impl TrackSortBy {
             Self::Rating => "rating",
             Self::Duration => "duration",
             Self::Path => "path",
+            Self::Bpm => "bpm",
         }
     }
 }
@@ -121,22 +125,22 @@ pub fn build_song_order_sql(sort_by: TrackSortBy, sort_order: SortOrder) -> &'st
         (TrackSortBy::Title, SortOrder::Asc) => "LOWER(songs.title) ASC, songs.id ASC",
         (TrackSortBy::Title, SortOrder::Desc) => "LOWER(songs.title) DESC, songs.id DESC",
         (TrackSortBy::Artist, SortOrder::Asc) => {
-            "CASE WHEN artists.name IS NULL OR artists.name = '' THEN 1 ELSE 0 END ASC, LOWER(COALESCE(artists.name, '')) ASC, LOWER(songs.title) ASC, songs.id ASC"
+            "artists.name IS NULL ASC, LOWER(COALESCE(artists.name, '')) ASC, LOWER(songs.title) ASC, songs.id ASC"
         }
         (TrackSortBy::Artist, SortOrder::Desc) => {
-            "CASE WHEN artists.name IS NULL OR artists.name = '' THEN 1 ELSE 0 END ASC, LOWER(COALESCE(artists.name, '')) DESC, LOWER(songs.title) ASC, songs.id DESC"
+            "artists.name IS NULL ASC, LOWER(COALESCE(artists.name, '')) DESC, LOWER(songs.title) ASC, songs.id DESC"
         }
         (TrackSortBy::Rating, SortOrder::Asc) => {
-            "songs.rating ASC, songs.is_favorite ASC, LOWER(songs.title) ASC, songs.id ASC"
+            "songs.rating ASC, songs.is_favorite ASC, songs.id ASC"
         }
         (TrackSortBy::Rating, SortOrder::Desc) => {
-            "songs.rating DESC, songs.is_favorite DESC, LOWER(songs.title) ASC, songs.id ASC"
+            "songs.rating DESC, songs.is_favorite DESC, songs.id DESC"
         }
         (TrackSortBy::Duration, SortOrder::Asc) => {
-            "CASE WHEN songs.duration_seconds IS NULL THEN 1 ELSE 0 END ASC, songs.duration_seconds ASC, songs.id ASC"
+            "songs.duration_seconds IS NULL ASC, songs.duration_seconds ASC, songs.id ASC"
         }
         (TrackSortBy::Duration, SortOrder::Desc) => {
-            "CASE WHEN songs.duration_seconds IS NULL THEN 1 ELSE 0 END ASC, songs.duration_seconds DESC, songs.id DESC"
+            "songs.duration_seconds IS NULL ASC, songs.duration_seconds DESC, songs.id DESC"
         }
         (TrackSortBy::Path, SortOrder::Asc) => {
             "LOWER(COALESCE(songs.relative_path, songs.path)) ASC, songs.id ASC"
@@ -144,16 +148,20 @@ pub fn build_song_order_sql(sort_by: TrackSortBy, sort_order: SortOrder) -> &'st
         (TrackSortBy::Path, SortOrder::Desc) => {
             "LOWER(COALESCE(songs.relative_path, songs.path)) DESC, songs.id DESC"
         }
+        (TrackSortBy::Bpm, SortOrder::Asc) => "songs.bpm IS NULL ASC, songs.bpm ASC, songs.id ASC",
+        (TrackSortBy::Bpm, SortOrder::Desc) => {
+            "songs.bpm IS NULL ASC, songs.bpm DESC, songs.id DESC"
+        }
     }
 }
 
-/// 将结构化查询转换成 SQLite where 子句和参数列表。
+/// 构造 SQLite 歌曲检索 SQL 片段与参数（覆盖标准扩展列、层级自定义标签与自定义 KV 字段）。
 ///
 /// # 参数
-/// - `query`：结构化 smart query
+/// - `query`：结构化查询
 ///
-/// # 返回
-/// - `(String, Vec<String>)`：where 子句与参数
+/// # 返回值
+/// - `(String, Vec<String>)`：`WHERE` 条件子句与按顺序绑定的参数列表
 pub fn build_song_search_sql(query: &SmartQuery) -> (String, Vec<String>) {
     let mut clauses = Vec::new();
     let mut params = Vec::new();
@@ -171,11 +179,11 @@ pub fn build_song_search_sql(query: &SmartQuery) -> (String, Vec<String>) {
         params.push(format!("%{genre}%"));
     }
     if let Some(start) = query.year_start {
-        clauses.push("albums.year >= ?".to_string());
+        clauses.push("COALESCE(songs.year, albums.year) >= CAST(? AS INTEGER)".to_string());
         params.push(start.to_string());
     }
     if let Some(end) = query.year_end {
-        clauses.push("albums.year <= ?".to_string());
+        clauses.push("COALESCE(songs.year, albums.year) <= CAST(? AS INTEGER)".to_string());
         params.push(end.to_string());
     }
     if let Some(fav) = query.favorite {
@@ -190,6 +198,88 @@ pub fn build_song_search_sql(query: &SmartQuery) -> (String, Vec<String>) {
         clauses.push("songs.rating <= ?".to_string());
         params.push(max_rating.to_string());
     }
+    if let Some(min_bpm) = query.min_bpm {
+        clauses.push("songs.bpm >= ?".to_string());
+        params.push(min_bpm.to_string());
+    }
+    if let Some(max_bpm) = query.max_bpm {
+        clauses.push("songs.bpm <= ?".to_string());
+        params.push(max_bpm.to_string());
+    }
+    if let Some(language) = &query.language {
+        clauses.push("LOWER(COALESCE(songs.language, '')) LIKE LOWER(?)".to_string());
+        params.push(format!("%{language}%"));
+    }
+    if let Some(grouping) = &query.grouping {
+        clauses.push("LOWER(COALESCE(songs.grouping, '')) LIKE LOWER(?)".to_string());
+        params.push(format!("%{grouping}%"));
+    }
+    if let Some(format) = &query.format {
+        clauses.push("LOWER(COALESCE(songs.format, '')) = LOWER(?)".to_string());
+        params.push(format.clone());
+    }
+    if let Some(dir) = &query.dir {
+        clauses.push("LOWER(COALESCE(songs.relative_path, songs.path)) LIKE LOWER(?)".to_string());
+        params.push(format!("%{dir}%"));
+    }
+    if let Some(composer) = &query.composer {
+        clauses.push("LOWER(COALESCE(songs.composer, '')) LIKE LOWER(?)".to_string());
+        params.push(format!("%{composer}%"));
+    }
+    if let Some(lyricist) = &query.lyricist {
+        clauses.push("LOWER(COALESCE(songs.lyricist, '')) LIKE LOWER(?)".to_string());
+        params.push(format!("%{lyricist}%"));
+    }
+    if let Some(arranger) = &query.arranger {
+        clauses.push("LOWER(COALESCE(songs.arranger, '')) LIKE LOWER(?)".to_string());
+        params.push(format!("%{arranger}%"));
+    }
+    if let Some(comment) = &query.comment {
+        clauses.push("LOWER(COALESCE(songs.comment, '')) LIKE LOWER(?)".to_string());
+        params.push(format!("%{comment}%"));
+    }
+
+    // 自定义标签包含（支持层级前缀：tag:Vtuber 匹配 Vtuber 与 Vtuber/*）
+    for tag in &query.include_tags {
+        let norm = tag.trim().to_lowercase();
+        if norm.is_empty() {
+            continue;
+        }
+        clauses.push(
+            "EXISTS (SELECT 1 FROM song_tags st INNER JOIN tags t ON t.id = st.tag_id \
+             WHERE st.song_id = songs.id AND (t.normalized_name = ? OR t.normalized_name LIKE ?))"
+                .to_string(),
+        );
+        params.push(norm.clone());
+        params.push(format!("{norm}/%"));
+    }
+
+    // 自定义标签排除（同样支持层级前缀排除）
+    for tag in &query.exclude_tags {
+        let norm = tag.trim().to_lowercase();
+        if norm.is_empty() {
+            continue;
+        }
+        clauses.push(
+            "NOT EXISTS (SELECT 1 FROM song_tags st INNER JOIN tags t ON t.id = st.tag_id \
+             WHERE st.song_id = songs.id AND (t.normalized_name = ? OR t.normalized_name LIKE ?))"
+                .to_string(),
+        );
+        params.push(norm.clone());
+        params.push(format!("{norm}/%"));
+    }
+
+    // 自定义 KV 灵活字段过滤
+    for (field_key, field_val) in &query.custom_fields {
+        clauses.push(
+            "EXISTS (SELECT 1 FROM song_custom_fields scf \
+             WHERE scf.song_id = songs.id AND scf.field_key = ? AND LOWER(scf.field_value) LIKE LOWER(?))"
+                .to_string(),
+        );
+        params.push(field_key.to_ascii_lowercase());
+        params.push(format!("%{field_val}%"));
+    }
+
     for term in &query.free_text {
         // FTS5 trigram 为至少三个字符的子串提供 LIKE 候选；短词仍直接扫描，
         // 避免两个虚表全扫描。艺人和专辑从各自的维表检索，不复制进歌曲。

@@ -30,6 +30,12 @@ vi.mock('./OrganizePathsPanel', () => ({
   ),
 }))
 
+vi.mock('./TagDictionaryPanel', () => ({
+  TagDictionaryPanel: () => (
+    <div data-testid="mock-tags-panel">TagDictionary</div>
+  ),
+}))
+
 describe('LibraryMaintenanceModal', () => {
   it('renders nothing when closed and supports switching tabs & Escape close when open', () => {
     const onClose = vi.fn()
@@ -68,6 +74,10 @@ describe('LibraryMaintenanceModal', () => {
     expect(screen.getByTestId('mock-organize-panel')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '去解锁路径整理' }))
     expect(screen.getByTestId('mock-roots-panel')).toBeTruthy()
+
+    // 切换到「标签词典」标签页
+    fireEvent.click(screen.getByRole('button', { name: '标签词典' }))
+    expect(screen.getByTestId('mock-tags-panel')).toBeTruthy()
 
     // 按 Escape 关闭弹窗
     fireEvent.keyDown(window, { key: 'Escape' })

@@ -1,10 +1,12 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::core::error::MeloResult;
 
 /// 歌词来源类型。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum LyricsSourceKind {
+    #[default]
     None,
     Embedded,
     Sidecar,
@@ -42,8 +44,8 @@ pub struct EmbeddedArtwork {
     pub bytes: Vec<u8>,
 }
 
-/// 扫描阶段读取到的歌曲元数据。
-#[derive(Debug, Clone)]
+/// 扫描阶段读取到的歌曲元数据（覆盖核心规范帧、扩展标准帧及 Melo 扩展槽）。
+#[derive(Debug, Clone, Default)]
 pub struct SongMetadata {
     /// 标题。
     pub title: String,
@@ -63,6 +65,26 @@ pub struct SongMetadata {
     pub duration_seconds: Option<f64>,
     /// 流派。
     pub genre: Option<String>,
+    /// 节拍速度（BPM，对应 `TBPM` / `BPM` / `tmpo`）。
+    pub bpm: Option<u32>,
+    /// 歌词/音频语言（对应 `TLAN` / `LANGUAGE`）。
+    pub language: Option<String>,
+    /// 主内容分组（对应 `TIT1` / `GROUPING` / `©grp`，可作为物理目录归属锚点）。
+    pub grouping: Option<String>,
+    /// 备注说明（对应 `COMM` / `COMMENT` / `©cmt`）。
+    pub comment: Option<String>,
+    /// 作曲（对应 `TCOM` / `COMPOSER` / `©wrt`）。
+    pub composer: Option<String>,
+    /// 作词（对应 `TEXT` / `LYRICIST`）。
+    pub lyricist: Option<String>,
+    /// 编曲（对应 `TIPL` / `ARRANGER`）。
+    pub arranger: Option<String>,
+    /// 是否属于合辑（对应 `TCMP` / `COMPILATION` / `cpil`）。
+    pub compilation: bool,
+    /// MusicBrainz 录音/曲目 UUID（对应 `UFID` / `MUSICBRAINZ_TRACKID`）。
+    pub musicbrainz_track_id: Option<String>,
+    /// 国际标准录音代码（对应 `TSRC` / `ISRC`）。
+    pub isrc: Option<String>,
     /// 歌词文本。
     pub lyrics: Option<String>,
     /// 歌词来源。
@@ -85,6 +107,10 @@ pub struct SongMetadata {
     pub acoustid_id: Option<String>,
     /// 音频已有标签中的 `ACOUSTID_FINGERPRINT`（免费只读提取，不触发解码）。
     pub acoustid_fingerprint: Option<String>,
+    /// 音频内嵌的 Melo 自定义标签列表（来自 `MELO_TAG` / `MELO_TAGS` 扩展槽）。
+    pub embedded_tags: Vec<String>,
+    /// 音频内嵌的 Melo 自定义 KV 字段（来自 `MELO_FIELD_<KEY>` 扩展槽）。
+    pub embedded_custom_fields: BTreeMap<String, String>,
 }
 
 /// 元数据读取器接口，便于切换为真实实现或测试替身。

@@ -13,4 +13,5 @@ pub mod scanner;
 pub mod service;
 pub mod sidecar;
 pub mod tag_writer;
+pub mod tags;
 pub mod transcode;

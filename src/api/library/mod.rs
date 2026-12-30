@@ -3,12 +3,14 @@ mod fingerprint;
 mod organize;
 mod roots;
 mod sidecar;
+mod tags;
 
 pub use artwork::*;
 pub use fingerprint::*;
 pub use organize::*;
 pub use roots::*;
 pub use sidecar::*;
+pub use tags::*;
 
 use axum::{
     Json,
@@ -202,6 +204,45 @@ pub struct LibrarySongDetail {
     /// 碟片号。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disc_no: Option<u32>,
+    /// 单曲发行年份（缺省回退专辑年份）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<i32>,
+    /// 节拍速度（BPM）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bpm: Option<u32>,
+    /// 歌词/音频语言。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// 主内容分组（`TIT1` / `GROUPING` / `©grp`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grouping: Option<String>,
+    /// 备注说明。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    /// 作曲。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composer: Option<String>,
+    /// 作词。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lyricist: Option<String>,
+    /// 编曲。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arranger: Option<String>,
+    /// 是否属于合辑。
+    #[serde(default)]
+    pub compilation: bool,
+    /// MusicBrainz 录音/曲目 UUID。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub musicbrainz_track_id: Option<String>,
+    /// ISRC 国际标准录音代码。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isrc: Option<String>,
+    /// 歌曲关联的自定义标签列表。
+    #[serde(default)]
+    pub tags: Vec<crate::domain::library::tags::TagSummary>,
+    /// 歌曲关联的自定义 KV 灵活字段列表。
+    #[serde(default)]
+    pub custom_fields: Vec<crate::domain::library::tags::CustomFieldItem>,
     /// 基础元数据当前来源类型（`overlay` 或 `embedded`）。
     #[serde(default)]
     pub metadata_source_kind: String,
@@ -435,6 +476,39 @@ pub struct UpdateSongTagsRequest {
     /// 碟片号。
     #[serde(default)]
     pub disc_no: Option<u32>,
+    /// 发行年份（传 `0` 清除）。
+    #[serde(default)]
+    pub year: Option<i32>,
+    /// 节拍速度 BPM（传 `0` 清除）。
+    #[serde(default)]
+    pub bpm: Option<u32>,
+    /// 歌词/音频语言（传空字符串清除）。
+    #[serde(default)]
+    pub language: Option<String>,
+    /// 主内容分组（传空字符串清除）。
+    #[serde(default)]
+    pub grouping: Option<String>,
+    /// 备注说明（传空字符串清除）。
+    #[serde(default)]
+    pub comment: Option<String>,
+    /// 作曲（传空字符串清除）。
+    #[serde(default)]
+    pub composer: Option<String>,
+    /// 作词（传空字符串清除）。
+    #[serde(default)]
+    pub lyricist: Option<String>,
+    /// 编曲（传空字符串清除）。
+    #[serde(default)]
+    pub arranger: Option<String>,
+    /// 是否属于合辑。
+    #[serde(default)]
+    pub compilation: Option<bool>,
+    /// MusicBrainz 录音/曲目 UUID（传空字符串清除）。
+    #[serde(default)]
+    pub musicbrainz_track_id: Option<String>,
+    /// ISRC 国际标准录音代码（传空字符串清除）。
+    #[serde(default)]
+    pub isrc: Option<String>,
     /// 歌词文本（支持带 `[mm:ss.xx]` 时间轴的 LRC 或纯文本）。
     #[serde(default)]
     pub lyrics: Option<String>,
@@ -721,6 +795,14 @@ pub async fn show_song(
     }
     .to_string();
 
+    let tags = crate::domain::library::tags::get_song_tags(&state.settings, song_id)
+        .await
+        .map_err(ApiError::from)?;
+    let custom_fields =
+        crate::domain::library::tags::get_song_custom_fields(&state.settings, song_id)
+            .await
+            .map_err(ApiError::from)?;
+
     Ok(Json(ApiResponse::ok(LibrarySongDetail {
         id: record.song_id,
         audio_hash: record.audio_hash,
@@ -730,6 +812,19 @@ pub async fn show_song(
         genre: record.genre,
         track_no: record.track_no,
         disc_no: record.disc_no,
+        year: record.year,
+        bpm: record.bpm,
+        language: record.language,
+        grouping: record.grouping,
+        comment: record.comment,
+        composer: record.composer,
+        lyricist: record.lyricist,
+        arranger: record.arranger,
+        compilation: record.compilation,
+        musicbrainz_track_id: record.musicbrainz_track_id,
+        isrc: record.isrc,
+        tags,
+        custom_fields,
         metadata_source_kind,
         has_metadata_overlay: record.has_metadata_overlay,
         read_only,
@@ -1304,6 +1399,58 @@ pub async fn update_song_tags(
     Path(song_id): Path<i64>,
     Json(req): Json<UpdateSongTagsRequest>,
 ) -> Result<Json<ApiResponse<UpdateSongTagsResponse>>, ApiError> {
+    let mut extended_set_fields = std::collections::BTreeMap::new();
+    if let Some(year) = req.year {
+        extended_set_fields.insert(
+            "year".to_string(),
+            if year > 0 {
+                year.to_string()
+            } else {
+                String::new()
+            },
+        );
+    }
+    if let Some(bpm) = req.bpm {
+        extended_set_fields.insert(
+            "bpm".to_string(),
+            if bpm > 0 {
+                bpm.to_string()
+            } else {
+                String::new()
+            },
+        );
+    }
+    if let Some(ref language) = req.language {
+        extended_set_fields.insert("language".to_string(), language.trim().to_string());
+    }
+    if let Some(ref grouping) = req.grouping {
+        extended_set_fields.insert("grouping".to_string(), grouping.trim().to_string());
+    }
+    if let Some(ref comment) = req.comment {
+        extended_set_fields.insert("comment".to_string(), comment.trim().to_string());
+    }
+    if let Some(ref composer) = req.composer {
+        extended_set_fields.insert("composer".to_string(), composer.trim().to_string());
+    }
+    if let Some(ref lyricist) = req.lyricist {
+        extended_set_fields.insert("lyricist".to_string(), lyricist.trim().to_string());
+    }
+    if let Some(ref arranger) = req.arranger {
+        extended_set_fields.insert("arranger".to_string(), arranger.trim().to_string());
+    }
+    if let Some(compilation) = req.compilation {
+        extended_set_fields.insert(
+            "compilation".to_string(),
+            if compilation { "1" } else { "0" }.to_string(),
+        );
+    }
+    if let Some(ref mbid) = req.musicbrainz_track_id {
+        extended_set_fields.insert("musicbrainz_track_id".to_string(), mbid.trim().to_string());
+    }
+    if let Some(ref isrc) = req.isrc {
+        extended_set_fields.insert("isrc".to_string(), isrc.trim().to_string());
+    }
+
     let patch = crate::domain::library::tag_writer::EmbeddedTagPatch {
         title: req.title,
         artist: req.artist,
@@ -1311,8 +1458,20 @@ pub async fn update_song_tags(
         genre: req.genre,
         track_no: req.track_no,
         disc_no: req.disc_no,
+        year: req.year,
+        bpm: req.bpm,
+        language: req.language,
+        grouping: req.grouping,
+        comment: req.comment,
+        composer: req.composer,
+        lyricist: req.lyricist,
+        arranger: req.arranger,
+        compilation: req.compilation,
+        musicbrainz_track_id: req.musicbrainz_track_id,
+        isrc: req.isrc,
         lyrics: req.lyrics,
         cover: None,
+        ..Default::default()
     };
 
     let saved = state
@@ -1324,6 +1483,20 @@ pub async fn update_song_tags(
             req.allow_overlay_fallback.unwrap_or(true),
         )
         .await?;
+
+    if !extended_set_fields.is_empty() {
+        let _ = crate::domain::library::tags::modify_library_songs(
+            &state.settings,
+            &crate::domain::library::tags::ModifySongsRequest {
+                song_ids: Some(vec![song_id]),
+                set_fields: extended_set_fields,
+                dry_run: false,
+                embed: false,
+                ..Default::default()
+            },
+        )
+        .await?;
+    }
 
     Ok(Json(ApiResponse::ok(UpdateSongTagsResponse {
         song_id: saved.song_id,

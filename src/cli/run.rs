@@ -403,14 +403,19 @@ async fn run_clap(
                     command: crate::cli::args::LibraryFingerprintCommand::Status,
                 }
                 | LibraryCommand::Duplicates { .. }
-                | LibraryCommand::Organize { apply: false, .. } => {
-                    match observe_read_only_daemon().await? {
-                        ObservedDaemon::Running { client, .. } => client,
-                        ObservedDaemon::Unavailable { reason, hint } => {
-                            return Err(print_unavailable_and_error(&reason, &hint));
-                        }
+                | LibraryCommand::Organize { apply: false, .. }
+                | LibraryCommand::Ls { .. }
+                | LibraryCommand::Modify { apply: false, .. }
+                | LibraryCommand::Fields {
+                    command:
+                        crate::cli::args::LibraryFieldsCommand::Keys
+                        | crate::cli::args::LibraryFieldsCommand::Get { .. },
+                } => match observe_read_only_daemon().await? {
+                    ObservedDaemon::Running { client, .. } => client,
+                    ObservedDaemon::Unavailable { reason, hint } => {
+                        return Err(print_unavailable_and_error(&reason, &hint));
                     }
-                }
+                },
                 LibraryCommand::Scan { .. }
                 | LibraryCommand::Sidecars {
                     command: crate::cli::args::LibrarySidecarsCommand::Pack { .. },
@@ -423,11 +428,37 @@ async fn run_clap(
                         crate::cli::args::LibraryFingerprintCommand::Run { .. }
                         | crate::cli::args::LibraryFingerprintCommand::Cancel,
                 }
-                | LibraryCommand::Organize { apply: true, .. } => {
+                | LibraryCommand::Organize { apply: true, .. }
+                | LibraryCommand::Modify { apply: true, .. }
+                | LibraryCommand::Fields {
+                    command:
+                        crate::cli::args::LibraryFieldsCommand::Set { .. }
+                        | crate::cli::args::LibraryFieldsCommand::Unset { .. },
+                }
+                | LibraryCommand::Embed { .. } => daemon_client_with_autostart(logging).await?,
+            };
+            crate::cli::library::run_library_command(command, &client).await?;
+        }
+        Some(Command::Tags { command }) => {
+            let client = match &command {
+                crate::cli::args::TagsCommand::List { .. } => {
+                    match observe_read_only_daemon().await? {
+                        ObservedDaemon::Running { client, .. } => client,
+                        ObservedDaemon::Unavailable { reason, hint } => {
+                            return Err(print_unavailable_and_error(&reason, &hint));
+                        }
+                    }
+                }
+                crate::cli::args::TagsCommand::Create { .. }
+                | crate::cli::args::TagsCommand::Rename { .. }
+                | crate::cli::args::TagsCommand::Merge { .. }
+                | crate::cli::args::TagsCommand::Delete { .. }
+                | crate::cli::args::TagsCommand::Add { .. }
+                | crate::cli::args::TagsCommand::Remove { .. } => {
                     daemon_client_with_autostart(logging).await?
                 }
             };
-            crate::cli::library::run_library_command(command, &client).await?;
+            crate::cli::library::run_tags_command(command, &client).await?;
         }
         Some(Command::Playlist { command }) => {
             let client = match &command {
@@ -441,6 +472,7 @@ async fn run_clap(
                     }
                 },
                 PlaylistCommand::Create { .. }
+                | PlaylistCommand::CreateSmart { .. }
                 | PlaylistCommand::Delete { .. }
                 | PlaylistCommand::Rename { .. }
                 | PlaylistCommand::Add { .. }

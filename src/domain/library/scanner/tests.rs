@@ -43,6 +43,7 @@ impl MetadataReader for SelectiveFaultReader {
             channels: Some(2),
             acoustid_id: None,
             acoustid_fingerprint: None,
+            ..Default::default()
         })
     }
 }

@@ -508,6 +508,27 @@
         }
       }
     },
+    "/api/library/custom-fields/keys": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "列出曲库已发现的自定义字段键及高频示例值（供可视化条件构造器动态发现与联想）。",
+        "operationId": "list_library_custom_field_keys",
+        "responses": {
+          "200": {
+            "description": "自定义字段键汇总",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CustomFieldKeysResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/library/duplicates": {
       "get": {
         "tags": [
@@ -947,6 +968,47 @@
         }
       }
     },
+    "/api/library/modify": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "按 SmartQuery 或歌曲 ID 列表批量预览/修改标准字段、自定义标签与自定义 KV 字段（支持 `--embed` 原子写回）。",
+        "operationId": "modify_library_songs_api",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModifySongsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "批量修改预览或执行结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ModifySongsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或字段名无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/library/organize/apply": {
       "post": {
         "tags": [
@@ -1102,6 +1164,111 @@
           },
           "500": {
             "description": "预览失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/query": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "增强 SmartQuery 检索：返回聚合统计（总数、预计总时长、平均 BPM）、全量命中 ID 与分页富曲目。",
+        "operationId": "query_library_enriched",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "description": "SmartQuery 查询字符串（为空返回全库）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "description": "排序维度（支持 `default` / `added_at` / `file_mtime` / `title` / `artist` / `rating` / `duration` / `path` / `bpm`）。",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TrackSortBy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "description": "排序方向（`asc` 或 `desc`）。",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SortOrder"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "返回条数上限（默认 60，最大 500）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "跳过条数（默认 0）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "增强检索结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EnrichedSongQueryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "查询语法无效",
             "content": {
               "application/json": {
                 "schema": {
@@ -1886,6 +2053,237 @@
         ]
       }
     },
+    "/api/library/songs/{id}/custom-fields": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询单首歌曲的自定义 KV 灵活字段列表。",
+        "operationId": "get_song_custom_fields_api",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "单曲自定义字段",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SongCustomFieldsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "整体更新单首歌曲的自定义 KV 灵活字段。",
+        "operationId": "set_song_custom_fields_api",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSongCustomFieldsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的自定义字段",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SongCustomFieldsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "字段键名无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "歌曲不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/songs/{id}/custom-tags": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询单首歌曲关联的自定义标签列表。",
+        "operationId": "get_song_custom_tags_api",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "单曲标签列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TagListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "整体更新单首歌曲的自定义标签集合（自动将新标签入词典）。",
+        "operationId": "set_song_custom_tags_api",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSongTagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的单曲标签",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TagListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "歌曲不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/songs/{id}/embed-all": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "将单首曲目在 SQLite 中的全部标准扩展字段、自定义标签与自定义 KV 字段原子嵌入音频文件本体。",
+        "operationId": "embed_song_all_api",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "原子嵌入完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_EmbedSongAllResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "曲库受只读保护禁止修改音频文件",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "歌曲不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/library/songs/{id}/lyrics": {
       "get": {
         "tags": [
@@ -2231,6 +2629,266 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_LibraryStatsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/tags": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "列出或模糊搜索曲库自定义标签词典（按曲目引用数倒序，便于搜索复用）。",
+        "operationId": "list_library_tags",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "可选模糊搜索关键词（如 `Vtuber`、`日`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "标签词典列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TagListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "创建（或幂等获取）自定义标签词典条目。",
+        "operationId": "create_library_tag",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已创建或已存在的标签",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TagSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "标签名无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/tags/batch-assign": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "批量为多首曲目追加或移除标签。",
+        "operationId": "batch_assign_library_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchAssignTagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "批量打标结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_BatchAssignTagsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/tags/merge": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "无损合并同义标签（将源标签下的全部曲目迁入目标标签并移除源标签）。",
+        "operationId": "merge_library_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeTagsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "合并成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_MergeTagsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "标签不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/library/tags/{id}": {
+      "delete": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "删除标签词典条目及其曲目关联（不改动歌曲与原音频）。",
+        "operationId": "delete_library_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "标签 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DeleteTagResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "标签不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "重命名、配色或修改自定义标签备注。",
+        "operationId": "update_library_tag",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "标签 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "更新后的标签",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_TagSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "标签不存在",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "目标名称已存在冲突",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
                 }
               }
             }
@@ -3374,6 +4032,55 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_PlaylistPreviewResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playlists/smart": {
+      "post": {
+        "tags": [
+          "crate::api::playlist"
+        ],
+        "summary": "创建或更新持久化于 SQLite 的动态智能歌单（支持标签、BPM、语言与自定义字段组合规则）。",
+        "description": "# 参数\n- `state`：应用状态\n- `request`：歌单名称、SmartQuery 表达式与可选描述\n\n# 返回值\n- `Result<Json<ApiResponse<SmartPlaylistUpsertResponse>>, ApiError>`：创建结果与当前命中曲目数",
+        "operationId": "upsert_smart",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartPlaylistUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SmartPlaylistUpsertResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_Value"
                 }
               }
             }
@@ -5851,6 +6558,53 @@
           }
         }
       },
+      "ApiResponse_BatchAssignTagsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "批量增删标签响应。",
+            "required": [
+              "song_count",
+              "added_links",
+              "removed_links"
+            ],
+            "properties": {
+              "added_links": {
+                "type": "integer",
+                "format": "int64",
+                "description": "新增的关联条数。",
+                "minimum": 0
+              },
+              "removed_links": {
+                "type": "integer",
+                "format": "int64",
+                "description": "移除的关联条数。",
+                "minimum": 0
+              },
+              "song_count": {
+                "type": "integer",
+                "description": "处理的歌曲数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_BatchImportServerDirResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -6379,6 +7133,41 @@
           }
         }
       },
+      "ApiResponse_CustomFieldKeysResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "已发现自定义字段键列表响应。",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CustomFieldKeySummary"
+                },
+                "description": "按曲目使用频次倒序排列的自定义字段键与高频示例值。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_DaemonStatusResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -6520,6 +7309,39 @@
           }
         }
       },
+      "ApiResponse_DeleteTagResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "删除标签响应。",
+            "required": [
+              "deleted_id"
+            ],
+            "properties": {
+              "deleted_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "被删除的标签 ID。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_DismissDuplicateResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -6622,6 +7444,126 @@
                 "type": "integer",
                 "description": "重复分组总数。",
                 "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_EmbedSongAllResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "单首曲目全字段原子嵌入音频本体结果。",
+            "required": [
+              "song_id",
+              "path",
+              "embedded_tag_count",
+              "embedded_field_count"
+            ],
+            "properties": {
+              "embedded_field_count": {
+                "type": "integer",
+                "description": "嵌入的自定义 KV 字段数量。",
+                "minimum": 0
+              },
+              "embedded_tag_count": {
+                "type": "integer",
+                "description": "嵌入的自定义标签数量。",
+                "minimum": 0
+              },
+              "path": {
+                "type": "string",
+                "description": "写入的音频文件路径。"
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲 ID。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_EnrichedSongQueryResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "增强查询响应（含汇总时长、平均 BPM 与分页命中明细）。",
+            "required": [
+              "query",
+              "total",
+              "total_duration_seconds",
+              "matched_song_ids",
+              "items"
+            ],
+            "properties": {
+              "average_bpm": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "命中曲目中含 BPM 项的平均 BPM。",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EnrichedSongItem"
+                },
+                "description": "当前页增强曲目列表。"
+              },
+              "matched_song_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "description": "命中全部曲目的有序 ID 列表（最多 2000 条，便于前端一键拉起整批临时队列）。"
+              },
+              "query": {
+                "type": "string",
+                "description": "实际解析的 SmartQuery 文本。"
+              },
+              "total": {
+                "type": "integer",
+                "description": "命中曲目总数。",
+                "minimum": 0
+              },
+              "total_duration_seconds": {
+                "type": "number",
+                "format": "double",
+                "description": "命中全部曲目的预计总时长（秒）。"
               }
             }
           },
@@ -7762,6 +8704,13 @@
                 ],
                 "description": "专辑名。"
               },
+              "arranger": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "编曲。"
+              },
               "artist": {
                 "type": [
                   "string",
@@ -7784,6 +8733,40 @@
                 "format": "int32",
                 "description": "源音频码率（kbps）。",
                 "minimum": 0
+              },
+              "bpm": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "节拍速度（BPM）。",
+                "minimum": 0
+              },
+              "comment": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "备注说明。"
+              },
+              "compilation": {
+                "type": "boolean",
+                "description": "是否属于合辑。"
+              },
+              "composer": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "作曲。"
+              },
+              "custom_fields": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CustomFieldItem"
+                },
+                "description": "歌曲关联的自定义 KV 灵活字段列表。"
               },
               "disc_no": {
                 "type": [
@@ -7816,6 +8799,13 @@
                 ],
                 "description": "流派。"
               },
+              "grouping": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "主内容分组（`TIT1` / `GROUPING` / `©grp`）。"
+              },
               "has_metadata_overlay": {
                 "type": "boolean",
                 "description": "是否存在尚未写回音频本体的基础元数据本地覆盖层。"
@@ -7828,6 +8818,27 @@
               "is_favorite": {
                 "type": "boolean",
                 "description": "是否加入「我喜欢的音乐」。"
+              },
+              "isrc": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "ISRC 国际标准录音代码。"
+              },
+              "language": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "歌词/音频语言。"
+              },
+              "lyricist": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "作词。"
               },
               "lyrics": {
                 "type": [
@@ -7843,6 +8854,13 @@
               "metadata_source_kind": {
                 "type": "string",
                 "description": "基础元数据当前来源类型（`overlay` 或 `embedded`）。"
+              },
+              "musicbrainz_track_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "MusicBrainz 录音/曲目 UUID。"
               },
               "path": {
                 "type": "string",
@@ -7874,6 +8892,13 @@
                 "description": "源音频采样率（Hz）。",
                 "minimum": 0
               },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TagSummary"
+                },
+                "description": "歌曲关联的自定义标签列表。"
+              },
               "title": {
                 "type": "string",
                 "description": "标题。"
@@ -7886,6 +8911,14 @@
                 "format": "int32",
                 "description": "曲目号。",
                 "minimum": 0
+              },
+              "year": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "单曲发行年份（缺省回退专辑年份）。"
               }
             }
           },
@@ -8195,6 +9228,45 @@
           }
         }
       },
+      "ApiResponse_MergeTagsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "合并同义标签响应。",
+            "required": [
+              "target",
+              "affected_songs"
+            ],
+            "properties": {
+              "affected_songs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "从源标签迁移或去重合并的曲目关联数。",
+                "minimum": 0
+              },
+              "target": {
+                "$ref": "#/components/schemas/TagSummary",
+                "description": "保留的目标标签最新快照。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_MetadataScrapeResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -8218,6 +9290,76 @@
                   "$ref": "#/components/schemas/PluginMetadataCandidate"
                 },
                 "description": "刮削候选列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_ModifySongsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "批量修改预览或执行响应。",
+            "required": [
+              "dry_run",
+              "matched_songs",
+              "changed_songs",
+              "embedded_songs",
+              "read_only_blocked_count",
+              "failed_songs",
+              "items"
+            ],
+            "properties": {
+              "changed_songs": {
+                "type": "integer",
+                "description": "发生实际改动的曲目数。",
+                "minimum": 0
+              },
+              "dry_run": {
+                "type": "boolean",
+                "description": "是否为演练预览。"
+              },
+              "embedded_songs": {
+                "type": "integer",
+                "description": "若 `embed=true`，实际原子嵌入成功的曲目数。",
+                "minimum": 0
+              },
+              "failed_songs": {
+                "type": "integer",
+                "description": "失败条数。",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ModifySongDiffItem"
+                },
+                "description": "明细条目（按 `limit` 截断）。"
+              },
+              "matched_songs": {
+                "type": "integer",
+                "description": "命中的总曲目数。",
+                "minimum": 0
+              },
+              "read_only_blocked_count": {
+                "type": "integer",
+                "description": "因只读保护被阻断的曲目数。",
+                "minimum": 0
               }
             }
           },
@@ -9247,6 +10389,13 @@
               "name": {
                 "type": "string",
                 "description": "歌单名。"
+              },
+              "smart_query": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "当 `kind == \"smart\"` 时附带关联的 `SmartQuery` 规则文本。"
               },
               "songs": {
                 "type": "array",
@@ -10294,6 +11443,49 @@
           }
         }
       },
+      "ApiResponse_SmartPlaylistUpsertResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "创建或更新智能歌单响应。",
+            "required": [
+              "name",
+              "query",
+              "matched_count"
+            ],
+            "properties": {
+              "matched_count": {
+                "type": "integer",
+                "description": "当前实时命中的曲目数量。",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string",
+                "description": "智能歌单名称。"
+              },
+              "query": {
+                "type": "string",
+                "description": "生效的 `SmartQuery` 表达式。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_SnapshotPlaylistResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -10323,6 +11515,47 @@
               "name": {
                 "type": "string",
                 "description": "新建静态歌单名。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_SongCustomFieldsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "单曲自定义 KV 字段列表响应。",
+            "required": [
+              "song_id",
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CustomFieldItem"
+                },
+                "description": "自定义 KV 字段列表。"
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲 ID。"
               }
             }
           },
@@ -10678,6 +11911,110 @@
               "transcode_cache": {
                 "$ref": "#/components/schemas/CacheBucketStats",
                 "description": "服务端按需转码流式缓存统计。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_TagListResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "标签词典列表响应。",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TagSummary"
+                },
+                "description": "按曲目引用数倒序排列的标签词典项。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_TagSummary": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "标签词典摘要项（含曲目引用数，供搜索联想、层级树与标签管理页共用）。",
+            "required": [
+              "id",
+              "name",
+              "normalized_name",
+              "song_count",
+              "updated_at"
+            ],
+            "properties": {
+              "color": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选十六进制标签颜色（如 `#b57420`）。"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选说明备注。"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "标签 ID。"
+              },
+              "name": {
+                "type": "string",
+                "description": "标签展示名称（支持层级路径，如 `Vtuber/AZKi`、`语言/日语`）。"
+              },
+              "normalized_name": {
+                "type": "string",
+                "description": "归一化小写名称（用于去重与层级前缀查询）。"
+              },
+              "song_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "关联曲目数。",
+                "minimum": 0
+              },
+              "updated_at": {
+                "type": "string",
+                "description": "更新时间（RFC3339）。"
               }
             }
           },
@@ -11363,6 +12700,13 @@
                   "type": "string",
                   "description": "歌单名。"
                 },
+                "smart_query": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "当 `kind == \"smart\"` 时附带关联的 `SmartQuery` 规则文本。"
+                },
                 "total_duration_seconds": {
                   "type": "number",
                   "format": "double",
@@ -11839,6 +13183,65 @@
           "authenticated": {
             "type": "boolean",
             "description": "当前请求是否已通过认证（含免登、Bearer 或 Cookie）。"
+          }
+        }
+      },
+      "BatchAssignTagsRequest": {
+        "type": "object",
+        "description": "批量给多首曲目增删标签请求。",
+        "required": [
+          "song_ids"
+        ],
+        "properties": {
+          "add_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "要追加的标签名列表（不存在时自动创建入词典）。"
+          },
+          "remove_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "要移除的标签名列表。"
+          },
+          "song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "目标歌曲 ID 列表。"
+          }
+        }
+      },
+      "BatchAssignTagsResponse": {
+        "type": "object",
+        "description": "批量增删标签响应。",
+        "required": [
+          "song_count",
+          "added_links",
+          "removed_links"
+        ],
+        "properties": {
+          "added_links": {
+            "type": "integer",
+            "format": "int64",
+            "description": "新增的关联条数。",
+            "minimum": 0
+          },
+          "removed_links": {
+            "type": "integer",
+            "format": "int64",
+            "description": "移除的关联条数。",
+            "minimum": 0
+          },
+          "song_count": {
+            "type": "integer",
+            "description": "处理的歌曲数。",
+            "minimum": 0
           }
         }
       },
@@ -12670,6 +14073,33 @@
           }
         }
       },
+      "CreateTagRequest": {
+        "type": "object",
+        "description": "创建标签请求。",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选颜色（如 `#0f8a64`）。"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选描述。"
+          },
+          "name": {
+            "type": "string",
+            "description": "标签名（支持层级路径如 `Vtuber/AZKi`）。"
+          }
+        }
+      },
       "CurrentTrackSnapshot": {
         "type": "object",
         "description": "当前播放曲目的聚合详情快照。",
@@ -12713,6 +14143,78 @@
               "null"
             ],
             "description": "当前曲目标题。"
+          }
+        }
+      },
+      "CustomFieldItem": {
+        "type": "object",
+        "description": "单首曲目的自定义 KV 字段条目。",
+        "required": [
+          "key",
+          "value",
+          "source",
+          "updated_at"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "字段键名（小写，如 `vtubername`）。"
+          },
+          "source": {
+            "type": "string",
+            "description": "来源（`manual` / `embedded` / `beets_import`）。"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "最近更新时间。"
+          },
+          "value": {
+            "type": "string",
+            "description": "字段值。"
+          }
+        }
+      },
+      "CustomFieldKeySummary": {
+        "type": "object",
+        "description": "曲库中已发现的自定义字段键汇总（供可视化条件构造器自动发现字段与值联想）。",
+        "required": [
+          "key",
+          "song_count",
+          "top_values"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "字段键名。"
+          },
+          "song_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "拥有该字段的曲目数量。",
+            "minimum": 0
+          },
+          "top_values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "高频示例值列表（按出现频次倒序，最多 12 个）。"
+          }
+        }
+      },
+      "CustomFieldKeysResponse": {
+        "type": "object",
+        "description": "已发现自定义字段键列表响应。",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomFieldKeySummary"
+            },
+            "description": "按曲目使用频次倒序排列的自定义字段键与高频示例值。"
           }
         }
       },
@@ -12797,6 +14299,20 @@
             "format": "int64",
             "description": "同步从数据库移除的歌曲索引数。",
             "minimum": 0
+          }
+        }
+      },
+      "DeleteTagResponse": {
+        "type": "object",
+        "description": "删除标签响应。",
+        "required": [
+          "deleted_id"
+        ],
+        "properties": {
+          "deleted_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "被删除的标签 ID。"
           }
         }
       },
@@ -13166,6 +14682,250 @@
             "type": "integer",
             "description": "重复分组总数。",
             "minimum": 0
+          }
+        }
+      },
+      "EmbedSongAllResult": {
+        "type": "object",
+        "description": "单首曲目全字段原子嵌入音频本体结果。",
+        "required": [
+          "song_id",
+          "path",
+          "embedded_tag_count",
+          "embedded_field_count"
+        ],
+        "properties": {
+          "embedded_field_count": {
+            "type": "integer",
+            "description": "嵌入的自定义 KV 字段数量。",
+            "minimum": 0
+          },
+          "embedded_tag_count": {
+            "type": "integer",
+            "description": "嵌入的自定义标签数量。",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string",
+            "description": "写入的音频文件路径。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          }
+        }
+      },
+      "EnrichedSongItem": {
+        "type": "object",
+        "description": "增强曲目摘要（附带扩展标准字段、标签列表与自定义字段，供 `melo library ls` 与智能拉歌构造器实时预览共用）。",
+        "required": [
+          "id",
+          "title",
+          "lyrics_source_kind",
+          "is_favorite",
+          "rating",
+          "path",
+          "tags",
+          "custom_fields"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "专辑名。"
+          },
+          "arranger": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "编曲。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "艺术家。"
+          },
+          "bpm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "BPM 节拍速度。",
+            "minimum": 0
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "备注。"
+          },
+          "composer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "作曲。"
+          },
+          "custom_fields": {
+            "type": "object",
+            "description": "自定义 KV 字段映射。",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "时长（秒）。"
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "音频格式（如 `flac` / `mp3`）。"
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "流派。"
+          },
+          "grouping": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "主内容分组。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "is_favorite": {
+            "type": "boolean",
+            "description": "是否红心喜欢。"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "语言。"
+          },
+          "lyricist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "作词。"
+          },
+          "lyrics_source_kind": {
+            "type": "string",
+            "description": "歌词来源类型。"
+          },
+          "path": {
+            "type": "string",
+            "description": "磁盘绝对路径。"
+          },
+          "rating": {
+            "type": "integer",
+            "format": "int32",
+            "description": "半星评分（`0..=10`）。",
+            "minimum": 0
+          },
+          "relative_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "相对曲库根路径。"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "所属自定义标签名列表。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "发行年份（优先单曲年份，缺省回退专辑年份）。"
+          }
+        }
+      },
+      "EnrichedSongQueryResponse": {
+        "type": "object",
+        "description": "增强查询响应（含汇总时长、平均 BPM 与分页命中明细）。",
+        "required": [
+          "query",
+          "total",
+          "total_duration_seconds",
+          "matched_song_ids",
+          "items"
+        ],
+        "properties": {
+          "average_bpm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "命中曲目中含 BPM 项的平均 BPM。",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnrichedSongItem"
+            },
+            "description": "当前页增强曲目列表。"
+          },
+          "matched_song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "命中全部曲目的有序 ID 列表（最多 2000 条，便于前端一键拉起整批临时队列）。"
+          },
+          "query": {
+            "type": "string",
+            "description": "实际解析的 SmartQuery 文本。"
+          },
+          "total": {
+            "type": "integer",
+            "description": "命中曲目总数。",
+            "minimum": 0
+          },
+          "total_duration_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "命中全部曲目的预计总时长（秒）。"
           }
         }
       },
@@ -14786,6 +16546,13 @@
             ],
             "description": "专辑名。"
           },
+          "arranger": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "编曲。"
+          },
           "artist": {
             "type": [
               "string",
@@ -14808,6 +16575,40 @@
             "format": "int32",
             "description": "源音频码率（kbps）。",
             "minimum": 0
+          },
+          "bpm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "节拍速度（BPM）。",
+            "minimum": 0
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "备注说明。"
+          },
+          "compilation": {
+            "type": "boolean",
+            "description": "是否属于合辑。"
+          },
+          "composer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "作曲。"
+          },
+          "custom_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomFieldItem"
+            },
+            "description": "歌曲关联的自定义 KV 灵活字段列表。"
           },
           "disc_no": {
             "type": [
@@ -14840,6 +16641,13 @@
             ],
             "description": "流派。"
           },
+          "grouping": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "主内容分组（`TIT1` / `GROUPING` / `©grp`）。"
+          },
           "has_metadata_overlay": {
             "type": "boolean",
             "description": "是否存在尚未写回音频本体的基础元数据本地覆盖层。"
@@ -14852,6 +16660,27 @@
           "is_favorite": {
             "type": "boolean",
             "description": "是否加入「我喜欢的音乐」。"
+          },
+          "isrc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISRC 国际标准录音代码。"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词/音频语言。"
+          },
+          "lyricist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "作词。"
           },
           "lyrics": {
             "type": [
@@ -14867,6 +16696,13 @@
           "metadata_source_kind": {
             "type": "string",
             "description": "基础元数据当前来源类型（`overlay` 或 `embedded`）。"
+          },
+          "musicbrainz_track_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MusicBrainz 录音/曲目 UUID。"
           },
           "path": {
             "type": "string",
@@ -14898,6 +16734,13 @@
             "description": "源音频采样率（Hz）。",
             "minimum": 0
           },
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagSummary"
+            },
+            "description": "歌曲关联的自定义标签列表。"
+          },
           "title": {
             "type": "string",
             "description": "标题。"
@@ -14910,6 +16753,14 @@
             "format": "int32",
             "description": "曲目号。",
             "minimum": 0
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "单曲发行年份（缺省回退专辑年份）。"
           }
         }
       },
@@ -15209,6 +17060,46 @@
           }
         }
       },
+      "MergeTagsRequest": {
+        "type": "object",
+        "description": "合并同义标签请求（将 `source_tag_id` 下全部曲目无损迁入 `target_tag_id` 并删除源标签）。",
+        "required": [
+          "source_tag_id",
+          "target_tag_id"
+        ],
+        "properties": {
+          "source_tag_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "被合并的源标签 ID（合并后删除）。"
+          },
+          "target_tag_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "保留的目标标签 ID。"
+          }
+        }
+      },
+      "MergeTagsResponse": {
+        "type": "object",
+        "description": "合并同义标签响应。",
+        "required": [
+          "target",
+          "affected_songs"
+        ],
+        "properties": {
+          "affected_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "从源标签迁移或去重合并的曲目关联数。",
+            "minimum": 0
+          },
+          "target": {
+            "$ref": "#/components/schemas/TagSummary",
+            "description": "保留的目标标签最新快照。"
+          }
+        }
+      },
       "MetadataOverlayPatch": {
         "type": "object",
         "description": "单曲基础元数据本地覆盖层字段补丁（仅包含用户在 SQLite 覆盖层中覆写过的字段）。",
@@ -15279,6 +17170,187 @@
               "$ref": "#/components/schemas/PluginMetadataCandidate"
             },
             "description": "刮削候选列表。"
+          }
+        }
+      },
+      "ModifySongDiffItem": {
+        "type": "object",
+        "description": "单首曲目在批量修改中的变更预览/结果条目。",
+        "required": [
+          "song_id",
+          "title",
+          "path",
+          "changes",
+          "read_only_blocked",
+          "embedded"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "变更项描述列表（如 `grouping: None -> \"Vtuber/AZKi\"`、`+tag:语言/日语`）。"
+          },
+          "embedded": {
+            "type": "boolean",
+            "description": "实际执行后的嵌入状态（仅 `dry_run=false` 且 `embed=true` 时有值）。"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "单曲执行错误（若有）。"
+          },
+          "path": {
+            "type": "string",
+            "description": "相对路径或绝对路径。"
+          },
+          "read_only_blocked": {
+            "type": "boolean",
+            "description": "若请求 `embed=true` 时是否会因只读保护被阻断。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          }
+        }
+      },
+      "ModifySongsRequest": {
+        "type": "object",
+        "description": "批量修改曲目元数据/标签/自定义字段请求（对应 `melo library modify` 与批量打标）。",
+        "properties": {
+          "add_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "要追加的自定义标签名列表。"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "演练预览模式（默认 `true`，仅返回变更 Diff 不修改数据库与磁盘）。"
+          },
+          "embed": {
+            "type": "boolean",
+            "description": "修改后是否同步原子嵌入音频文件本体（默认 `false` 仅快写 SQLite；`true` 受只读保护限制）。"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "返回明细条目上限（默认 200）。",
+            "minimum": 0
+          },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选 SmartQuery 筛选表达式（与 `song_ids` 至少提供其一）。"
+          },
+          "remove_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "要移除的自定义标签名列表。"
+          },
+          "set_custom_fields": {
+            "type": "object",
+            "description": "要设置的自定义 KV 字段映射。",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "set_fields": {
+            "type": "object",
+            "description": "待批量设置的标准字段映射（支持 `title`/`artist`/`album`/`genre`/`year`/`bpm`/`language`/`grouping`/`comment`/`composer`/`lyricist`/`arranger`/`compilation`/`isrc`/`musicbrainz_track_id`；传空字符串表示清空可选字段）。",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "song_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "可选显式歌曲 ID 列表。"
+          },
+          "unset_custom_fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "要删除的自定义 KV 字段键列表。"
+          }
+        }
+      },
+      "ModifySongsResponse": {
+        "type": "object",
+        "description": "批量修改预览或执行响应。",
+        "required": [
+          "dry_run",
+          "matched_songs",
+          "changed_songs",
+          "embedded_songs",
+          "read_only_blocked_count",
+          "failed_songs",
+          "items"
+        ],
+        "properties": {
+          "changed_songs": {
+            "type": "integer",
+            "description": "发生实际改动的曲目数。",
+            "minimum": 0
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "是否为演练预览。"
+          },
+          "embedded_songs": {
+            "type": "integer",
+            "description": "若 `embed=true`，实际原子嵌入成功的曲目数。",
+            "minimum": 0
+          },
+          "failed_songs": {
+            "type": "integer",
+            "description": "失败条数。",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModifySongDiffItem"
+            },
+            "description": "明细条目（按 `limit` 截断）。"
+          },
+          "matched_songs": {
+            "type": "integer",
+            "description": "命中的总曲目数。",
+            "minimum": 0
+          },
+          "read_only_blocked_count": {
+            "type": "integer",
+            "description": "因只读保护被阻断的曲目数。",
+            "minimum": 0
           }
         }
       },
@@ -15413,6 +17485,13 @@
             "format": "int64",
             "description": "可选限定源曲库根目录 ID。"
           },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizePathRule"
+            },
+            "description": "可选有序条件路径规则（需与预览一致）。"
+          },
           "song_ids": {
             "type": [
               "array",
@@ -15434,7 +17513,7 @@
           },
           "template": {
             "type": "string",
-            "description": "路径模板（需与预览一致）。"
+            "description": "默认/兜底路径模板（需与预览一致）。"
           }
         }
       },
@@ -15515,6 +17594,24 @@
           "skipped_missing",
           "skipped_no_root"
         ]
+      },
+      "OrganizePathRule": {
+        "type": "object",
+        "description": "按条件匹配优先级的路径整理规则（类似升级版 beets `paths:`，自上而下按首条命中生效）。",
+        "required": [
+          "query",
+          "template"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "命中条件（`SmartQuery` 表达式，如 `tag:Vtuber`、`grouping:AnimeSongs`）。"
+          },
+          "template": {
+            "type": "string",
+            "description": "命中该条件时采用的路径模板（如 `Vtuber/{{field.vtubername}}/{{album}}/{{title}}`）。"
+          }
+        }
       },
       "OrganizePresetsResponse": {
         "type": "object",
@@ -15664,6 +17761,13 @@
             "format": "int64",
             "description": "可选限定源曲库根目录 ID。"
           },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizePathRule"
+            },
+            "description": "可选有序条件路径规则：自上而下按首条命中的 `query` 采用对应模板，全未命中则回退主 `template`。"
+          },
           "song_ids": {
             "type": [
               "array",
@@ -15685,7 +17789,7 @@
           },
           "template": {
             "type": "string",
-            "description": "路径模板（不含文件扩展名，如 `{{album_artist}}/{{album}}/{{track_number}} - {{title}}`）。"
+            "description": "默认/兜底路径模板（不含文件扩展名，如 `{{album_artist}}/{{album}}/{{track_number}} - {{title}}`）。"
           }
         }
       },
@@ -16788,6 +18892,13 @@
             "type": "string",
             "description": "歌单名。"
           },
+          "smart_query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当 `kind == \"smart\"` 时附带关联的 `SmartQuery` 规则文本。"
+          },
           "songs": {
             "type": "array",
             "items": {
@@ -17350,6 +19461,13 @@
           "name": {
             "type": "string",
             "description": "歌单名。"
+          },
+          "smart_query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "当 `kind == \"smart\"` 时附带关联的 `SmartQuery` 规则文本。"
           },
           "total_duration_seconds": {
             "type": "number",
@@ -19104,6 +21222,35 @@
           }
         }
       },
+      "SetSongCustomFieldsRequest": {
+        "type": "object",
+        "description": "替换单曲自定义 KV 字段请求。",
+        "properties": {
+          "fields": {
+            "type": "object",
+            "description": "最新自定义 KV 映射（值为空字符串时自动删除对应键）。",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SetSongTagsRequest": {
+        "type": "object",
+        "description": "替换单曲自定义标签请求。",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "歌曲的最新标签名列表（不存在时自动加入标签词典）。"
+          }
+        }
+      },
       "SidecarAfterPackAction": {
         "type": "string",
         "description": "打包内嵌完成后对原旁置 Sidecar 文件的处置方式。",
@@ -19254,6 +21401,55 @@
           }
         }
       },
+      "SmartPlaylistUpsertRequest": {
+        "type": "object",
+        "description": "创建或更新持久化智能歌单请求。",
+        "required": [
+          "name",
+          "query"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选描述。"
+          },
+          "name": {
+            "type": "string",
+            "description": "智能歌单名称（同名智能歌单原地更新规则）。"
+          },
+          "query": {
+            "type": "string",
+            "description": "`SmartQuery` 查询表达式（如 `tag:语言/日语 -tag:形式/伴奏 bpm>=140`）。"
+          }
+        }
+      },
+      "SmartPlaylistUpsertResponse": {
+        "type": "object",
+        "description": "创建或更新智能歌单响应。",
+        "required": [
+          "name",
+          "query",
+          "matched_count"
+        ],
+        "properties": {
+          "matched_count": {
+            "type": "integer",
+            "description": "当前实时命中的曲目数量。",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "智能歌单名称。"
+          },
+          "query": {
+            "type": "string",
+            "description": "生效的 `SmartQuery` 表达式。"
+          }
+        }
+      },
       "SnapshotPlaylistRequest": {
         "type": "object",
         "description": "将动态歌单另存为静态歌单快照请求。",
@@ -19283,6 +21479,28 @@
           "name": {
             "type": "string",
             "description": "新建静态歌单名。"
+          }
+        }
+      },
+      "SongCustomFieldsResponse": {
+        "type": "object",
+        "description": "单曲自定义 KV 字段列表响应。",
+        "required": [
+          "song_id",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomFieldItem"
+            },
+            "description": "自定义 KV 字段列表。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
           }
         }
       },
@@ -19814,6 +22032,72 @@
           "saver"
         ]
       },
+      "TagListResponse": {
+        "type": "object",
+        "description": "标签词典列表响应。",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TagSummary"
+            },
+            "description": "按曲目引用数倒序排列的标签词典项。"
+          }
+        }
+      },
+      "TagSummary": {
+        "type": "object",
+        "description": "标签词典摘要项（含曲目引用数，供搜索联想、层级树与标签管理页共用）。",
+        "required": [
+          "id",
+          "name",
+          "normalized_name",
+          "song_count",
+          "updated_at"
+        ],
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选十六进制标签颜色（如 `#b57420`）。"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选说明备注。"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "标签 ID。"
+          },
+          "name": {
+            "type": "string",
+            "description": "标签展示名称（支持层级路径，如 `Vtuber/AZKi`、`语言/日语`）。"
+          },
+          "normalized_name": {
+            "type": "string",
+            "description": "归一化小写名称（用于去重与层级前缀查询）。"
+          },
+          "song_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "关联曲目数。",
+            "minimum": 0
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "更新时间（RFC3339）。"
+          }
+        }
+      },
       "TasksCurrentResponse": {
         "type": "object",
         "description": "当前运行时任务查询响应（单槽 store）。",
@@ -19939,7 +22223,8 @@
           "artist",
           "rating",
           "duration",
-          "path"
+          "path",
+          "bpm"
         ]
       },
       "TuiSnapshot": {
@@ -20219,12 +22504,49 @@
             ],
             "description": "当策略为 `embedded` 且曲库只读时是否自动安全回落至本地覆盖层（默认 `true`）。"
           },
+          "arranger": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "编曲（传空字符串清除）。"
+          },
           "artist": {
             "type": [
               "string",
               "null"
             ],
             "description": "艺人名。"
+          },
+          "bpm": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "节拍速度 BPM（传 `0` 清除）。",
+            "minimum": 0
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "备注说明（传空字符串清除）。"
+          },
+          "compilation": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否属于合辑。"
+          },
+          "composer": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "作曲（传空字符串清除）。"
           },
           "disc_no": {
             "type": [
@@ -20242,12 +22564,47 @@
             ],
             "description": "流派。"
           },
+          "grouping": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "主内容分组（传空字符串清除）。"
+          },
+          "isrc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISRC 国际标准录音代码（传空字符串清除）。"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌词/音频语言（传空字符串清除）。"
+          },
+          "lyricist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "作词（传空字符串清除）。"
+          },
           "lyrics": {
             "type": [
               "string",
               "null"
             ],
             "description": "歌词文本（支持带 `[mm:ss.xx]` 时间轴的 LRC 或纯文本）。"
+          },
+          "musicbrainz_track_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "MusicBrainz 录音/曲目 UUID（传空字符串清除）。"
           },
           "strategy": {
             "oneOf": [
@@ -20275,6 +22632,14 @@
             "format": "int32",
             "description": "曲目号。",
             "minimum": 0
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "发行年份（传 `0` 清除）。"
           }
         }
       },
@@ -20351,6 +22716,33 @@
           "used_overlay_fallback": {
             "type": "boolean",
             "description": "是否因只读曲库保护自动安全回落至本地覆盖层。"
+          }
+        }
+      },
+      "UpdateTagRequest": {
+        "type": "object",
+        "description": "更新/重命名标签请求。",
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "更新颜色（传空字符串可清除）。"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "更新描述（传空字符串可清除）。"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "新标签名（若与其他已有标签冲突返回 `tag_conflict`）。"
           }
         }
       },

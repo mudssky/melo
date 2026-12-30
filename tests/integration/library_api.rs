@@ -732,6 +732,7 @@ async fn acoustic_fingerprint_compute_duplicates_dismiss_and_safe_resolve() {
         channels: Some(2),
         acoustid_id: None,
         acoustid_fingerprint: None,
+        ..Default::default()
     };
     let keep_id = repo
         .upsert_song(&wav_hi, &meta_hi, None, None)
@@ -1057,6 +1058,7 @@ async fn fingerprint_compute_prefers_embedded_acoustid_tag_without_decoding() {
         channels: Some(2),
         acoustid_id: None,
         acoustid_fingerprint: None,
+        ..Default::default()
     };
     repo.upsert_song(&tagged_mp3, &meta, None, None)
         .await
@@ -1117,6 +1119,7 @@ async fn duplicate_resolve_supports_multi_keep_and_auto_dismisses_kept_pairs() {
         channels: Some(2),
         acoustid_id: None,
         acoustid_fingerprint: None,
+        ..Default::default()
     };
     let id_album_a = repo
         .upsert_song(&p_album_a, &meta, None, None)
@@ -1569,4 +1572,213 @@ async fn library_organize_preview_apply_read_only_and_preserves_references() {
     .await
     .unwrap();
     assert_eq!(play_event_count, 1);
+}
+
+#[tokio::test]
+async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e2e() {
+    let harness = melo::test_support::TestHarness::new().await;
+    let music_dir = harness.root.path().join("tags_e2e");
+    std::fs::create_dir_all(&music_dir).unwrap();
+    let fixture =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/full_test.mp3");
+    let song_path = music_dir.join("azki_track.mp3");
+    std::fs::copy(&fixture, &song_path).unwrap();
+
+    let mut settings = harness.settings.clone();
+    settings.library.read_only = false;
+    let app = melo::daemon::app::test_router_with_settings(settings.clone()).await;
+
+    let repo = melo::domain::library::repository::LibraryRepository::new(settings.clone());
+    repo.upsert_library_root(
+        &music_dir.to_string_lossy(),
+        Some("TagsLib"),
+        false,
+        true,
+        false,
+    )
+    .await
+    .unwrap();
+
+    let mut meta = melo::domain::library::metadata::SongMetadata {
+        title: "ハートビート".to_string(),
+        artist: Some("AZKi".to_string()),
+        album: Some("VirtuaREAL.00".to_string()),
+        year: Some(2019),
+        bpm: Some(158),
+        language: Some("jp".to_string()),
+        grouping: Some("Vtuber/AZKi".to_string()),
+        format: Some("mp3".to_string()),
+        duration_seconds: Some(256.0),
+        ..Default::default()
+    };
+    let song_id = repo
+        .upsert_song(&song_path, &meta, None, None)
+        .await
+        .unwrap();
+    meta.title = "Off Vocal".to_string();
+    meta.bpm = Some(90);
+    let song2_path = music_dir.join("off_vocal.mp3");
+    std::fs::copy(&fixture, &song2_path).unwrap();
+    let song2_id = repo
+        .upsert_song(&song2_path, &meta, None, None)
+        .await
+        .unwrap();
+
+    // 1. 批量分配标签 & 自定义字段
+    let assign_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/tags/batch-assign")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "song_ids": [song_id],
+                        "add_tags": ["Vtuber/AZKi", "语言/日语", "情绪/高燃"]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(assign_resp.status(), StatusCode::OK);
+
+    let assign2_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/tags/batch-assign")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "song_ids": [song2_id],
+                        "add_tags": ["语言/日语", "形式/伴奏"]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(assign2_resp.status(), StatusCode::OK);
+
+    let cf_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/library/songs/{song_id}/custom-fields"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "fields": { "vtubername": "AZKi", "data_source": "bilibili" }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cf_resp.status(), StatusCode::OK);
+
+    // 2. GET /api/library/query 支持层级标签、排除标签、BPM 与自定义字段组合查询
+    let query_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/library/query?query=tag:Vtuber%20-tag:%E5%BD%A2%E5%BC%8F/%E4%BC%B4%E5%A5%8F%20bpm%3E%3D140%20field.vtubername:AZKi")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(query_resp.status(), StatusCode::OK);
+    let qdata = data_from_body(&to_bytes(query_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(qdata["total"], 1);
+    assert_eq!(qdata["average_bpm"], 158);
+    assert_eq!(qdata["items"][0]["id"], song_id);
+
+    // 3. POST /api/playlists/smart 创建持久化智能歌单并验证 GET /api/playlists/{name}
+    let smart_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/playlists/smart")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "name": "高燃Vtuber",
+                        "query": "tag:Vtuber bpm>=140",
+                        "description": "自动汇总高燃 Vtuber 曲目"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(smart_resp.status(), StatusCode::OK);
+    let sdata = data_from_body(&to_bytes(smart_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(sdata["matched_count"], 1);
+
+    let show_smart = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/playlists/%E9%AB%98%E7%87%83Vtuber")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(show_smart.status(), StatusCode::OK);
+    let detail = data_from_body(&to_bytes(show_smart.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(detail["kind"], "smart");
+    assert_eq!(detail["smart_query"], "tag:Vtuber bpm>=140");
+    assert_eq!(detail["count"], 1);
+
+    // 4. POST /api/library/modify 批量改字段 + POST /api/library/songs/{id}/embed-all 原子嵌入音频并回读验证
+    let mod_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/library/modify")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "query": "tag:Vtuber",
+                        "set_fields": { "composer": "TAKU INOUE" },
+                        "dry_run": false,
+                        "embed": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mod_resp.status(), StatusCode::OK);
+    let mdata = data_from_body(&to_bytes(mod_resp.into_body(), usize::MAX).await.unwrap());
+    assert_eq!(mdata["changed_songs"], 1);
+    assert_eq!(mdata["embedded_songs"], 1);
+
+    let reread = melo::domain::library::metadata::MetadataReader::read(
+        &melo::domain::library::lofty_reader::LoftyMetadataReader,
+        &song_path,
+    )
+    .unwrap();
+    assert_eq!(reread.composer.as_deref(), Some("TAKU INOUE"));
+    assert!(reread.embedded_tags.contains(&"Vtuber/AZKi".to_string()));
+    assert_eq!(
+        reread
+            .embedded_custom_fields
+            .get("vtubername")
+            .map(String::as_str),
+        Some("AZKi")
+    );
 }

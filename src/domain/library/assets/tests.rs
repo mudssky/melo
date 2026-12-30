@@ -28,6 +28,7 @@ fn sample_metadata(embedded_lyrics: Option<&str>) -> SongMetadata {
         channels: None,
         acoustid_id: None,
         acoustid_fingerprint: None,
+        ..Default::default()
     }
 }
 

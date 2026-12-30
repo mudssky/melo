@@ -157,6 +157,7 @@ impl crate::domain::library::metadata::MetadataReader for FixtureMetadataReader 
             channels: None,
             acoustid_id: None,
             acoustid_fingerprint: None,
+            ..Default::default()
         })
     }
 }

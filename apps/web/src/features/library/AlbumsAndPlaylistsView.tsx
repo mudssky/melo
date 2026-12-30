@@ -26,6 +26,8 @@ import {
 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
 import {
+  lazy,
+  Suspense,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -79,6 +81,12 @@ import { trackRowToPlayable } from './TrackTable'
 export const DEFAULT_MISC_FOLDERS = new Set(['others', 'trashsongs', 'trash'])
 
 const MAX_PLAYLIST_COVER_BYTES = 10 * 1024 * 1024
+
+const LazySmartPlaylistBuilderModal = lazy(() =>
+  import('./SmartPlaylistBuilderModal').then((m) => ({
+    default: m.SmartPlaylistBuilderModal,
+  })),
+)
 
 /** 统一合并后的歌单卡片数据模型（自建/导入/智能歌单与曲库文件夹歌单平等共存，自动去重）。 */
 export interface UnifiedPlaylistCard {
@@ -287,6 +295,7 @@ export function PlaylistsView({
   )
 
   const [filter, setFilter] = useState<PlaylistWallFilter>('all')
+  const [smartBuilderOpen, setSmartBuilderOpen] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const deferredSearch = useDeferredValue(searchInput)
   const [viewMode, setViewMode] = useState<PlaylistWallViewMode>(() =>
@@ -1123,6 +1132,19 @@ export function PlaylistsView({
           )}
           <button
             type="button"
+            onClick={() => setSmartBuilderOpen(true)}
+            className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition hover:border-[var(--accent-primary)]"
+            style={{
+              background: 'var(--accent-soft)',
+              borderColor: 'var(--accent-primary)',
+              color: 'var(--accent-primary)',
+            }}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>智能拉歌</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setImportOpen(true)}
             className="melo-pressable inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-[var(--bg-hover)]"
             style={{
@@ -1542,6 +1564,16 @@ export function PlaylistsView({
         onClose={() => setImportOpen(false)}
         onNotify={onNotify}
       />
+
+      {smartBuilderOpen && (
+        <Suspense fallback={null}>
+          <LazySmartPlaylistBuilderModal
+            open
+            onClose={() => setSmartBuilderOpen(false)}
+            onNotify={onNotify}
+          />
+        </Suspense>
+      )}
     </section>
   )
 }

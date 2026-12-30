@@ -1,4 +1,5 @@
-use super::{SortOrder, TrackSortBy, build_song_order_sql};
+use super::{SortOrder, TrackSortBy, build_song_order_sql, build_song_search_sql};
+use crate::domain::playlist::query::SmartQuery;
 
 #[test]
 fn parses_sort_enums_and_produces_deterministic_sql() {
@@ -11,6 +12,7 @@ fn parses_sort_enums_and_produces_deterministic_sql() {
         Some(TrackSortBy::FileMtime)
     );
     assert_eq!(TrackSortBy::parse_str("rating"), Some(TrackSortBy::Rating));
+    assert_eq!(TrackSortBy::parse_str("bpm"), Some(TrackSortBy::Bpm));
     assert_eq!(TrackSortBy::parse_str("unknown"), None);
 
     assert_eq!(SortOrder::parse_str("asc"), Some(SortOrder::Asc));
@@ -28,4 +30,36 @@ fn parses_sort_enums_and_produces_deterministic_sql() {
     assert!(
         build_song_order_sql(TrackSortBy::Artist, SortOrder::Asc).contains("artists.name IS NULL")
     );
+    assert!(build_song_order_sql(TrackSortBy::Bpm, SortOrder::Desc).contains("songs.bpm DESC"));
+}
+
+#[test]
+fn smart_query_parses_extended_tags_bpm_custom_fields_and_builds_sql() {
+    let q = SmartQuery::parse(
+        "tag:Vtuber tag:语言/日语 -tag:形式/伴奏 bpm:130..200 lang:jp grouping:Vtuber format:FLAC field.vtubername:AZKi year:2019",
+    )
+    .unwrap();
+    assert_eq!(q.include_tags, vec!["Vtuber", "语言/日语"]);
+    assert_eq!(q.exclude_tags, vec!["形式/伴奏"]);
+    assert_eq!(q.min_bpm, Some(130));
+    assert_eq!(q.max_bpm, Some(200));
+    assert_eq!(q.language.as_deref(), Some("jp"));
+    assert_eq!(q.grouping.as_deref(), Some("Vtuber"));
+    assert_eq!(q.format.as_deref(), Some("flac"));
+    assert_eq!(
+        q.custom_fields,
+        vec![("vtubername".to_string(), "AZKi".to_string())]
+    );
+    assert_eq!(q.year_start, Some(2019));
+    assert_eq!(q.year_end, Some(2019));
+
+    let (where_sql, params) = build_song_search_sql(&q);
+    assert!(where_sql.contains("COALESCE(songs.year, albums.year)"));
+    assert!(where_sql.contains("songs.bpm >= ?"));
+    assert!(where_sql.contains("songs.bpm <= ?"));
+    assert!(where_sql.contains("EXISTS (SELECT 1 FROM song_tags"));
+    assert!(where_sql.contains("NOT EXISTS (SELECT 1 FROM song_tags"));
+    assert!(where_sql.contains("song_custom_fields"));
+    assert!(params.contains(&"vtuber/%".to_string()));
+    assert!(params.contains(&"vtubername".to_string()));
 }

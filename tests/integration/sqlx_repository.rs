@@ -44,6 +44,7 @@ async fn library_repository_updates_existing_song_and_playlist_entries() {
         channels: Some(2),
         acoustid_id: None,
         acoustid_fingerprint: None,
+        ..Default::default()
     };
     let first_song_id = library_repository
         .upsert_song(

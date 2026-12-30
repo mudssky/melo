@@ -371,6 +371,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/custom-fields/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出曲库已发现的自定义字段键及高频示例值（供可视化条件构造器动态发现与联想）。 */
+        get: operations["list_library_custom_field_keys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/duplicates": {
         parameters: {
             query?: never;
@@ -602,6 +619,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/modify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按 SmartQuery 或歌曲 ID 列表批量预览/修改标准字段、自定义标签与自定义 KV 字段（支持 `--embed` 原子写回）。 */
+        post: operations["modify_library_songs_api"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/organize/apply": {
         parameters: {
             query?: never;
@@ -670,6 +704,23 @@ export interface paths {
          *     - `Result<Json<ApiResponse<OrganizePreviewResponse>>, ApiError>`：汇总统计、`plan_hash` 与 Diff 清单
          */
         post: operations["preview_organize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 增强 SmartQuery 检索：返回聚合统计（总数、预计总时长、平均 BPM）、全量命中 ID 与分页富曲目。 */
+        get: operations["query_library_enriched"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1046,6 +1097,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/songs/{id}/custom-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询单首歌曲的自定义 KV 灵活字段列表。 */
+        get: operations["get_song_custom_fields_api"];
+        /** 整体更新单首歌曲的自定义 KV 灵活字段。 */
+        put: operations["set_song_custom_fields_api"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/songs/{id}/custom-tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询单首歌曲关联的自定义标签列表。 */
+        get: operations["get_song_custom_tags_api"];
+        /** 整体更新单首歌曲的自定义标签集合（自动将新标签入词典）。 */
+        put: operations["set_song_custom_tags_api"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/songs/{id}/embed-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 将单首曲目在 SQLite 中的全部标准扩展字段、自定义标签与自定义 KV 字段原子嵌入音频文件本体。 */
+        post: operations["embed_song_all_api"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/songs/{id}/lyrics": {
         parameters: {
             query?: never;
@@ -1201,6 +1305,76 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/library/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出或模糊搜索曲库自定义标签词典（按曲目引用数倒序，便于搜索复用）。 */
+        get: operations["list_library_tags"];
+        put?: never;
+        /** 创建（或幂等获取）自定义标签词典条目。 */
+        post: operations["create_library_tag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/tags/batch-assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 批量为多首曲目追加或移除标签。 */
+        post: operations["batch_assign_library_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/tags/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 无损合并同义标签（将源标签下的全部曲目迁入目标标签并移除源标签）。 */
+        post: operations["merge_library_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/tags/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除标签词典条目及其曲目关联（不改动歌曲与原音频）。 */
+        delete: operations["delete_library_tag"];
+        options?: never;
+        head?: never;
+        /** 重命名、配色或修改自定义标签备注。 */
+        patch: operations["update_library_tag"];
         trace?: never;
     };
     "/api/open": {
@@ -1945,6 +2119,31 @@ export interface paths {
         get: operations["preview"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playlists/smart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 创建或更新持久化于 SQLite 的动态智能歌单（支持标签、BPM、语言与自定义字段组合规则）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `request`：歌单名称、SmartQuery 表达式与可选描述
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<SmartPlaylistUpsertResponse>>, ApiError>`：创建结果与当前命中曲目数
+         */
+        post: operations["upsert_smart"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3512,6 +3711,39 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_BatchAssignTagsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 批量增删标签响应。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 新增的关联条数。
+                 */
+                added_links: number;
+                /**
+                 * Format: int64
+                 * @description 移除的关联条数。
+                 */
+                removed_links: number;
+                /** @description 处理的歌曲数。 */
+                song_count: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_BatchImportServerDirResponse: {
             /**
              * Format: int32
@@ -3838,6 +4070,29 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_CustomFieldKeysResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 已发现自定义字段键列表响应。 */
+            data?: {
+                /** @description 按曲目使用频次倒序排列的自定义字段键与高频示例值。 */
+                items: components["schemas"]["CustomFieldKeySummary"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_DaemonStatusResponse: {
             /**
              * Format: int32
@@ -3932,6 +4187,32 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_DeleteTagResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 删除标签响应。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 被删除的标签 ID。
+                 */
+                deleted_id: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_DismissDuplicateResponse: {
             /**
              * Format: int32
@@ -3985,6 +4266,77 @@ export interface components {
                 total_duplicate_tracks: number;
                 /** @description 重复分组总数。 */
                 total_groups: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_EmbedSongAllResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 单首曲目全字段原子嵌入音频本体结果。 */
+            data?: {
+                /** @description 嵌入的自定义 KV 字段数量。 */
+                embedded_field_count: number;
+                /** @description 嵌入的自定义标签数量。 */
+                embedded_tag_count: number;
+                /** @description 写入的音频文件路径。 */
+                path: string;
+                /**
+                 * Format: int64
+                 * @description 歌曲 ID。
+                 */
+                song_id: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_EnrichedSongQueryResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 增强查询响应（含汇总时长、平均 BPM 与分页命中明细）。 */
+            data?: {
+                /**
+                 * Format: int32
+                 * @description 命中曲目中含 BPM 项的平均 BPM。
+                 */
+                average_bpm?: number | null;
+                /** @description 当前页增强曲目列表。 */
+                items: components["schemas"]["EnrichedSongItem"][];
+                /** @description 命中全部曲目的有序 ID 列表（最多 2000 条，便于前端一键拉起整批临时队列）。 */
+                matched_song_ids: number[];
+                /** @description 实际解析的 SmartQuery 文本。 */
+                query: string;
+                /** @description 命中曲目总数。 */
+                total: number;
+                /**
+                 * Format: double
+                 * @description 命中全部曲目的预计总时长（秒）。
+                 */
+                total_duration_seconds: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -4654,6 +5006,8 @@ export interface components {
             data?: {
                 /** @description 专辑名。 */
                 album?: string | null;
+                /** @description 编曲。 */
+                arranger?: string | null;
                 /** @description 艺术家名。 */
                 artist?: string | null;
                 /** @description 音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。 */
@@ -4663,6 +5017,19 @@ export interface components {
                  * @description 源音频码率（kbps）。
                  */
                 bitrate?: number | null;
+                /**
+                 * Format: int32
+                 * @description 节拍速度（BPM）。
+                 */
+                bpm?: number | null;
+                /** @description 备注说明。 */
+                comment?: string | null;
+                /** @description 是否属于合辑。 */
+                compilation?: boolean;
+                /** @description 作曲。 */
+                composer?: string | null;
+                /** @description 歌曲关联的自定义 KV 灵活字段列表。 */
+                custom_fields?: components["schemas"]["CustomFieldItem"][];
                 /**
                  * Format: int32
                  * @description 碟片号。
@@ -4677,6 +5044,8 @@ export interface components {
                 format?: string | null;
                 /** @description 流派。 */
                 genre?: string | null;
+                /** @description 主内容分组（`TIT1` / `GROUPING` / `©grp`）。 */
+                grouping?: string | null;
                 /** @description 是否存在尚未写回音频本体的基础元数据本地覆盖层。 */
                 has_metadata_overlay?: boolean;
                 /**
@@ -4686,12 +5055,20 @@ export interface components {
                 id: number;
                 /** @description 是否加入「我喜欢的音乐」。 */
                 is_favorite?: boolean;
+                /** @description ISRC 国际标准录音代码。 */
+                isrc?: string | null;
+                /** @description 歌词/音频语言。 */
+                language?: string | null;
+                /** @description 作词。 */
+                lyricist?: string | null;
                 /** @description 歌词原文。 */
                 lyrics?: string | null;
                 /** @description 歌词来源类型。 */
                 lyrics_source_kind: string;
                 /** @description 基础元数据当前来源类型（`overlay` 或 `embedded`）。 */
                 metadata_source_kind?: string;
+                /** @description MusicBrainz 录音/曲目 UUID。 */
+                musicbrainz_track_id?: string | null;
                 /** @description 文件路径。 */
                 path: string;
                 /** @description 最近评分更新时间（RFC3339）。 */
@@ -4708,6 +5085,8 @@ export interface components {
                  * @description 源音频采样率（Hz）。
                  */
                 sample_rate?: number | null;
+                /** @description 歌曲关联的自定义标签列表。 */
+                tags?: components["schemas"]["TagSummary"][];
                 /** @description 标题。 */
                 title: string;
                 /**
@@ -4715,6 +5094,11 @@ export interface components {
                  * @description 曲目号。
                  */
                 track_no?: number | null;
+                /**
+                 * Format: int32
+                 * @description 单曲发行年份（缺省回退专辑年份）。
+                 */
+                year?: number | null;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -4919,6 +5303,34 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_MergeTagsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 合并同义标签响应。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 从源标签迁移或去重合并的曲目关联数。
+                 */
+                affected_songs: number;
+                /** @description 保留的目标标签最新快照。 */
+                target: components["schemas"]["TagSummary"];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_MetadataScrapeResponse: {
             /**
              * Format: int32
@@ -4929,6 +5341,41 @@ export interface components {
             data?: {
                 /** @description 刮削候选列表。 */
                 candidates?: components["schemas"]["PluginMetadataCandidate"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_ModifySongsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 批量修改预览或执行响应。 */
+            data?: {
+                /** @description 发生实际改动的曲目数。 */
+                changed_songs: number;
+                /** @description 是否为演练预览。 */
+                dry_run: boolean;
+                /** @description 若 `embed=true`，实际原子嵌入成功的曲目数。 */
+                embedded_songs: number;
+                /** @description 失败条数。 */
+                failed_songs: number;
+                /** @description 明细条目（按 `limit` 截断）。 */
+                items: components["schemas"]["ModifySongDiffItem"][];
+                /** @description 命中的总曲目数。 */
+                matched_songs: number;
+                /** @description 因只读保护被阻断的曲目数。 */
+                read_only_blocked_count: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -5461,6 +5908,8 @@ export interface components {
                 kind: string;
                 /** @description 歌单名。 */
                 name: string;
+                /** @description 当 `kind == "smart"` 时附带关联的 `SmartQuery` 规则文本。 */
+                smart_query?: string | null;
                 /** @description 歌曲预览列表。 */
                 songs: components["schemas"]["PlaylistPreviewSong"][];
             };
@@ -6033,6 +6482,33 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_SmartPlaylistUpsertResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 创建或更新智能歌单响应。 */
+            data?: {
+                /** @description 当前实时命中的曲目数量。 */
+                matched_count: number;
+                /** @description 智能歌单名称。 */
+                name: string;
+                /** @description 生效的 `SmartQuery` 表达式。 */
+                query: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_SnapshotPlaylistResponse: {
             /**
              * Format: int32
@@ -6045,6 +6521,34 @@ export interface components {
                 count: number;
                 /** @description 新建静态歌单名。 */
                 name: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_SongCustomFieldsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 单曲自定义 KV 字段列表响应。 */
+            data?: {
+                /** @description 自定义 KV 字段列表。 */
+                items: components["schemas"]["CustomFieldItem"][];
+                /**
+                 * Format: int64
+                 * @description 歌曲 ID。
+                 */
+                song_id: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -6262,6 +6766,70 @@ export interface components {
                 total_blobs: number;
                 /** @description 服务端按需转码流式缓存统计。 */
                 transcode_cache: components["schemas"]["CacheBucketStats"];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_TagListResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 标签词典列表响应。 */
+            data?: {
+                /** @description 按曲目引用数倒序排列的标签词典项。 */
+                items: components["schemas"]["TagSummary"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_TagSummary: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 标签词典摘要项（含曲目引用数，供搜索联想、层级树与标签管理页共用）。 */
+            data?: {
+                /** @description 可选十六进制标签颜色（如 `#b57420`）。 */
+                color?: string | null;
+                /** @description 可选说明备注。 */
+                description?: string | null;
+                /**
+                 * Format: int64
+                 * @description 标签 ID。
+                 */
+                id: number;
+                /** @description 标签展示名称（支持层级路径，如 `Vtuber/AZKi`、`语言/日语`）。 */
+                name: string;
+                /** @description 归一化小写名称（用于去重与层级前缀查询）。 */
+                normalized_name: string;
+                /**
+                 * Format: int64
+                 * @description 关联曲目数。
+                 */
+                song_count: number;
+                /** @description 更新时间（RFC3339）。 */
+                updated_at: string;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -6650,6 +7218,8 @@ export interface components {
                 kind: string;
                 /** @description 歌单名。 */
                 name: string;
+                /** @description 当 `kind == "smart"` 时附带关联的 `SmartQuery` 规则文本。 */
+                smart_query?: string | null;
                 /**
                  * Format: double
                  * @description 累计总时长（秒）。
@@ -6888,6 +7458,30 @@ export interface components {
             auth_enabled: boolean;
             /** @description 当前请求是否已通过认证（含免登、Bearer 或 Cookie）。 */
             authenticated: boolean;
+        };
+        /** @description 批量给多首曲目增删标签请求。 */
+        BatchAssignTagsRequest: {
+            /** @description 要追加的标签名列表（不存在时自动创建入词典）。 */
+            add_tags?: string[];
+            /** @description 要移除的标签名列表。 */
+            remove_tags?: string[];
+            /** @description 目标歌曲 ID 列表。 */
+            song_ids: number[];
+        };
+        /** @description 批量增删标签响应。 */
+        BatchAssignTagsResponse: {
+            /**
+             * Format: int64
+             * @description 新增的关联条数。
+             */
+            added_links: number;
+            /**
+             * Format: int64
+             * @description 移除的关联条数。
+             */
+            removed_links: number;
+            /** @description 处理的歌曲数。 */
+            song_count: number;
         };
         /** @description 服务端目录批量导入单文件明细。 */
         BatchImportFileResult: {
@@ -7250,6 +7844,15 @@ export interface components {
             /** @description 是否开启该目录只读保护（禁止内嵌标签/封面/歌词写回）。 */
             read_only?: boolean;
         };
+        /** @description 创建标签请求。 */
+        CreateTagRequest: {
+            /** @description 可选颜色（如 `#0f8a64`）。 */
+            color?: string | null;
+            /** @description 可选描述。 */
+            description?: string | null;
+            /** @description 标签名（支持层级路径如 `Vtuber/AZKi`）。 */
+            name: string;
+        };
         /** @description 当前播放曲目的聚合详情快照。 */
         CurrentTrackSnapshot: {
             artwork?: components["schemas"]["ArtworkRefSnapshot"] | null;
@@ -7264,6 +7867,34 @@ export interface components {
             song_id?: number | null;
             /** @description 当前曲目标题。 */
             title?: string | null;
+        };
+        /** @description 单首曲目的自定义 KV 字段条目。 */
+        CustomFieldItem: {
+            /** @description 字段键名（小写，如 `vtubername`）。 */
+            key: string;
+            /** @description 来源（`manual` / `embedded` / `beets_import`）。 */
+            source: string;
+            /** @description 最近更新时间。 */
+            updated_at: string;
+            /** @description 字段值。 */
+            value: string;
+        };
+        /** @description 曲库中已发现的自定义字段键汇总（供可视化条件构造器自动发现字段与值联想）。 */
+        CustomFieldKeySummary: {
+            /** @description 字段键名。 */
+            key: string;
+            /**
+             * Format: int64
+             * @description 拥有该字段的曲目数量。
+             */
+            song_count: number;
+            /** @description 高频示例值列表（按出现频次倒序，最多 12 个）。 */
+            top_values: string[];
+        };
+        /** @description 已发现自定义字段键列表响应。 */
+        CustomFieldKeysResponse: {
+            /** @description 按曲目使用频次倒序排列的自定义字段键与高频示例值。 */
+            items: components["schemas"]["CustomFieldKeySummary"][];
         };
         /** @description daemon 系统状态响应。 */
         DaemonStatusResponse: {
@@ -7304,6 +7935,14 @@ export interface components {
              * @description 同步从数据库移除的歌曲索引数。
              */
             pruned_songs: number;
+        };
+        /** @description 删除标签响应。 */
+        DeleteTagResponse: {
+            /**
+             * Format: int64
+             * @description 被删除的标签 ID。
+             */
+            deleted_id: number;
         };
         /** @description 设备收听分布项。 */
         DeviceUsageStat: {
@@ -7479,6 +8118,105 @@ export interface components {
             total_duplicate_tracks: number;
             /** @description 重复分组总数。 */
             total_groups: number;
+        };
+        /** @description 单首曲目全字段原子嵌入音频本体结果。 */
+        EmbedSongAllResult: {
+            /** @description 嵌入的自定义 KV 字段数量。 */
+            embedded_field_count: number;
+            /** @description 嵌入的自定义标签数量。 */
+            embedded_tag_count: number;
+            /** @description 写入的音频文件路径。 */
+            path: string;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+        };
+        /** @description 增强曲目摘要（附带扩展标准字段、标签列表与自定义字段，供 `melo library ls` 与智能拉歌构造器实时预览共用）。 */
+        EnrichedSongItem: {
+            /** @description 专辑名。 */
+            album?: string | null;
+            /** @description 编曲。 */
+            arranger?: string | null;
+            /** @description 艺术家。 */
+            artist?: string | null;
+            /**
+             * Format: int32
+             * @description BPM 节拍速度。
+             */
+            bpm?: number | null;
+            /** @description 备注。 */
+            comment?: string | null;
+            /** @description 作曲。 */
+            composer?: string | null;
+            /** @description 自定义 KV 字段映射。 */
+            custom_fields: {
+                [key: string]: string;
+            };
+            /**
+             * Format: double
+             * @description 时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /** @description 音频格式（如 `flac` / `mp3`）。 */
+            format?: string | null;
+            /** @description 流派。 */
+            genre?: string | null;
+            /** @description 主内容分组。 */
+            grouping?: string | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            id: number;
+            /** @description 是否红心喜欢。 */
+            is_favorite: boolean;
+            /** @description 语言。 */
+            language?: string | null;
+            /** @description 作词。 */
+            lyricist?: string | null;
+            /** @description 歌词来源类型。 */
+            lyrics_source_kind: string;
+            /** @description 磁盘绝对路径。 */
+            path: string;
+            /**
+             * Format: int32
+             * @description 半星评分（`0..=10`）。
+             */
+            rating: number;
+            /** @description 相对曲库根路径。 */
+            relative_path?: string | null;
+            /** @description 所属自定义标签名列表。 */
+            tags: string[];
+            /** @description 标题。 */
+            title: string;
+            /**
+             * Format: int32
+             * @description 发行年份（优先单曲年份，缺省回退专辑年份）。
+             */
+            year?: number | null;
+        };
+        /** @description 增强查询响应（含汇总时长、平均 BPM 与分页命中明细）。 */
+        EnrichedSongQueryResponse: {
+            /**
+             * Format: int32
+             * @description 命中曲目中含 BPM 项的平均 BPM。
+             */
+            average_bpm?: number | null;
+            /** @description 当前页增强曲目列表。 */
+            items: components["schemas"]["EnrichedSongItem"][];
+            /** @description 命中全部曲目的有序 ID 列表（最多 2000 条，便于前端一键拉起整批临时队列）。 */
+            matched_song_ids: number[];
+            /** @description 实际解析的 SmartQuery 文本。 */
+            query: string;
+            /** @description 命中曲目总数。 */
+            total: number;
+            /**
+             * Format: double
+             * @description 命中全部曲目的预计总时长（秒）。
+             */
+            total_duration_seconds: number;
         };
         /**
          * @description 导出歌单时的路径写入策略。
@@ -8184,6 +8922,8 @@ export interface components {
         LibrarySongDetail: {
             /** @description 专辑名。 */
             album?: string | null;
+            /** @description 编曲。 */
+            arranger?: string | null;
             /** @description 艺术家名。 */
             artist?: string | null;
             /** @description 音频流稳定内容哈希（供桌面端离线缓存稳定键与跨搬迁统计归属）。 */
@@ -8193,6 +8933,19 @@ export interface components {
              * @description 源音频码率（kbps）。
              */
             bitrate?: number | null;
+            /**
+             * Format: int32
+             * @description 节拍速度（BPM）。
+             */
+            bpm?: number | null;
+            /** @description 备注说明。 */
+            comment?: string | null;
+            /** @description 是否属于合辑。 */
+            compilation?: boolean;
+            /** @description 作曲。 */
+            composer?: string | null;
+            /** @description 歌曲关联的自定义 KV 灵活字段列表。 */
+            custom_fields?: components["schemas"]["CustomFieldItem"][];
             /**
              * Format: int32
              * @description 碟片号。
@@ -8207,6 +8960,8 @@ export interface components {
             format?: string | null;
             /** @description 流派。 */
             genre?: string | null;
+            /** @description 主内容分组（`TIT1` / `GROUPING` / `©grp`）。 */
+            grouping?: string | null;
             /** @description 是否存在尚未写回音频本体的基础元数据本地覆盖层。 */
             has_metadata_overlay?: boolean;
             /**
@@ -8216,12 +8971,20 @@ export interface components {
             id: number;
             /** @description 是否加入「我喜欢的音乐」。 */
             is_favorite?: boolean;
+            /** @description ISRC 国际标准录音代码。 */
+            isrc?: string | null;
+            /** @description 歌词/音频语言。 */
+            language?: string | null;
+            /** @description 作词。 */
+            lyricist?: string | null;
             /** @description 歌词原文。 */
             lyrics?: string | null;
             /** @description 歌词来源类型。 */
             lyrics_source_kind: string;
             /** @description 基础元数据当前来源类型（`overlay` 或 `embedded`）。 */
             metadata_source_kind?: string;
+            /** @description MusicBrainz 录音/曲目 UUID。 */
+            musicbrainz_track_id?: string | null;
             /** @description 文件路径。 */
             path: string;
             /** @description 最近评分更新时间（RFC3339）。 */
@@ -8238,6 +9001,8 @@ export interface components {
              * @description 源音频采样率（Hz）。
              */
             sample_rate?: number | null;
+            /** @description 歌曲关联的自定义标签列表。 */
+            tags?: components["schemas"]["TagSummary"][];
             /** @description 标题。 */
             title: string;
             /**
@@ -8245,6 +9010,11 @@ export interface components {
              * @description 曲目号。
              */
             track_no?: number | null;
+            /**
+             * Format: int32
+             * @description 单曲发行年份（缺省回退专辑年份）。
+             */
+            year?: number | null;
         };
         /** @description 分页歌曲列表。 */
         LibrarySongPage: {
@@ -8394,6 +9164,29 @@ export interface components {
             /** @description 当前是否已通过鉴权（个人模式恒为 true）。 */
             authenticated: boolean;
         };
+        /** @description 合并同义标签请求（将 `source_tag_id` 下全部曲目无损迁入 `target_tag_id` 并删除源标签）。 */
+        MergeTagsRequest: {
+            /**
+             * Format: int64
+             * @description 被合并的源标签 ID（合并后删除）。
+             */
+            source_tag_id: number;
+            /**
+             * Format: int64
+             * @description 保留的目标标签 ID。
+             */
+            target_tag_id: number;
+        };
+        /** @description 合并同义标签响应。 */
+        MergeTagsResponse: {
+            /**
+             * Format: int64
+             * @description 从源标签迁移或去重合并的曲目关联数。
+             */
+            affected_songs: number;
+            /** @description 保留的目标标签最新快照。 */
+            target: components["schemas"]["TagSummary"];
+        };
         /** @description 单曲基础元数据本地覆盖层字段补丁（仅包含用户在 SQLite 覆盖层中覆写过的字段）。 */
         MetadataOverlayPatch: {
             /** @description 覆写的专辑名。 */
@@ -8424,6 +9217,70 @@ export interface components {
         MetadataScrapeResponse: {
             /** @description 刮削候选列表。 */
             candidates?: components["schemas"]["PluginMetadataCandidate"][];
+        };
+        /** @description 单首曲目在批量修改中的变更预览/结果条目。 */
+        ModifySongDiffItem: {
+            /** @description 变更项描述列表（如 `grouping: None -> "Vtuber/AZKi"`、`+tag:语言/日语`）。 */
+            changes: string[];
+            /** @description 实际执行后的嵌入状态（仅 `dry_run=false` 且 `embed=true` 时有值）。 */
+            embedded: boolean;
+            /** @description 单曲执行错误（若有）。 */
+            error?: string | null;
+            /** @description 相对路径或绝对路径。 */
+            path: string;
+            /** @description 若请求 `embed=true` 时是否会因只读保护被阻断。 */
+            read_only_blocked: boolean;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 歌曲标题。 */
+            title: string;
+        };
+        /** @description 批量修改曲目元数据/标签/自定义字段请求（对应 `melo library modify` 与批量打标）。 */
+        ModifySongsRequest: {
+            /** @description 要追加的自定义标签名列表。 */
+            add_tags?: string[];
+            /** @description 演练预览模式（默认 `true`，仅返回变更 Diff 不修改数据库与磁盘）。 */
+            dry_run?: boolean;
+            /** @description 修改后是否同步原子嵌入音频文件本体（默认 `false` 仅快写 SQLite；`true` 受只读保护限制）。 */
+            embed?: boolean;
+            /** @description 返回明细条目上限（默认 200）。 */
+            limit?: number | null;
+            /** @description 可选 SmartQuery 筛选表达式（与 `song_ids` 至少提供其一）。 */
+            query?: string | null;
+            /** @description 要移除的自定义标签名列表。 */
+            remove_tags?: string[];
+            /** @description 要设置的自定义 KV 字段映射。 */
+            set_custom_fields?: {
+                [key: string]: string;
+            };
+            /** @description 待批量设置的标准字段映射（支持 `title`/`artist`/`album`/`genre`/`year`/`bpm`/`language`/`grouping`/`comment`/`composer`/`lyricist`/`arranger`/`compilation`/`isrc`/`musicbrainz_track_id`；传空字符串表示清空可选字段）。 */
+            set_fields?: {
+                [key: string]: string;
+            };
+            /** @description 可选显式歌曲 ID 列表。 */
+            song_ids?: number[] | null;
+            /** @description 要删除的自定义 KV 字段键列表。 */
+            unset_custom_fields?: string[];
+        };
+        /** @description 批量修改预览或执行响应。 */
+        ModifySongsResponse: {
+            /** @description 发生实际改动的曲目数。 */
+            changed_songs: number;
+            /** @description 是否为演练预览。 */
+            dry_run: boolean;
+            /** @description 若 `embed=true`，实际原子嵌入成功的曲目数。 */
+            embedded_songs: number;
+            /** @description 失败条数。 */
+            failed_songs: number;
+            /** @description 明细条目（按 `limit` 截断）。 */
+            items: components["schemas"]["ModifySongDiffItem"][];
+            /** @description 命中的总曲目数。 */
+            matched_songs: number;
+            /** @description 因只读保护被阻断的曲目数。 */
+            read_only_blocked_count: number;
         };
         /** @description 当前正在播放的歌曲摘要。 */
         NowPlayingSong: {
@@ -8485,6 +9342,8 @@ export interface components {
              * @description 可选限定源曲库根目录 ID。
              */
             root_id?: number | null;
+            /** @description 可选有序条件路径规则（需与预览一致）。 */
+            rules?: components["schemas"]["OrganizePathRule"][];
             /** @description 可选限定歌曲 ID 列表。 */
             song_ids?: number[] | null;
             /**
@@ -8492,7 +9351,7 @@ export interface components {
              * @description 可选指定目标曲库根目录 ID。
              */
             target_root_id?: number | null;
-            /** @description 路径模板（需与预览一致）。 */
+            /** @description 默认/兜底路径模板（需与预览一致）。 */
             template: string;
         };
         /** @description 路径整理执行结果。 */
@@ -8524,6 +9383,13 @@ export interface components {
          * @enum {string}
          */
         OrganizeItemStatus: "move" | "conflict_renamed" | "unchanged" | "skipped_read_only" | "skipped_conflict" | "skipped_missing" | "skipped_no_root";
+        /** @description 按条件匹配优先级的路径整理规则（类似升级版 beets `paths:`，自上而下按首条命中生效）。 */
+        OrganizePathRule: {
+            /** @description 命中条件（`SmartQuery` 表达式，如 `tag:Vtuber`、`grouping:AnimeSongs`）。 */
+            query: string;
+            /** @description 命中该条件时采用的路径模板（如 `Vtuber/{{field.vtubername}}/{{album}}/{{title}}`）。 */
+            template: string;
+        };
         /** @description 预设模板与变量目录响应。 */
         OrganizePresetsResponse: {
             /** @description 内置预设列表。 */
@@ -8584,6 +9450,8 @@ export interface components {
              * @description 可选限定源曲库根目录 ID。
              */
             root_id?: number | null;
+            /** @description 可选有序条件路径规则：自上而下按首条命中的 `query` 采用对应模板，全未命中则回退主 `template`。 */
+            rules?: components["schemas"]["OrganizePathRule"][];
             /** @description 可选限定待整理歌曲 ID 列表。 */
             song_ids?: number[] | null;
             /**
@@ -8591,7 +9459,7 @@ export interface components {
              * @description 可选指定目标曲库根目录 ID（省略则原地保留在各曲所属根目录内）。
              */
             target_root_id?: number | null;
-            /** @description 路径模板（不含文件扩展名，如 `{{album_artist}}/{{album}}/{{track_number}} - {{title}}`）。 */
+            /** @description 默认/兜底路径模板（不含文件扩展名，如 `{{album_artist}}/{{album}}/{{track_number}} - {{title}}`）。 */
             template: string;
         };
         /** @description 路径整理预览汇总与 Diff 响应。 */
@@ -9026,6 +9894,8 @@ export interface components {
             kind: string;
             /** @description 歌单名。 */
             name: string;
+            /** @description 当 `kind == "smart"` 时附带关联的 `SmartQuery` 规则文本。 */
+            smart_query?: string | null;
             /** @description 歌曲预览列表。 */
             songs: components["schemas"]["PlaylistPreviewSong"][];
         };
@@ -9234,6 +10104,8 @@ export interface components {
             kind: string;
             /** @description 歌单名。 */
             name: string;
+            /** @description 当 `kind == "smart"` 时附带关联的 `SmartQuery` 规则文本。 */
+            smart_query?: string | null;
             /**
              * Format: double
              * @description 累计总时长（秒）。
@@ -9919,6 +10791,18 @@ export interface components {
             /** @description 若显式注入了 `MELO_DATA_DIR`，展示其原值。 */
             env_data_dir?: string | null;
         };
+        /** @description 替换单曲自定义 KV 字段请求。 */
+        SetSongCustomFieldsRequest: {
+            /** @description 最新自定义 KV 映射（值为空字符串时自动删除对应键）。 */
+            fields?: {
+                [key: string]: string;
+            };
+        };
+        /** @description 替换单曲自定义标签请求。 */
+        SetSongTagsRequest: {
+            /** @description 歌曲的最新标签名列表（不存在时自动加入标签词典）。 */
+            tags?: string[];
+        };
         /**
          * @description 打包内嵌完成后对原旁置 Sidecar 文件的处置方式。
          * @enum {string}
@@ -9977,6 +10861,24 @@ export interface components {
              */
             root_id?: number | null;
         };
+        /** @description 创建或更新持久化智能歌单请求。 */
+        SmartPlaylistUpsertRequest: {
+            /** @description 可选描述。 */
+            description?: string | null;
+            /** @description 智能歌单名称（同名智能歌单原地更新规则）。 */
+            name: string;
+            /** @description `SmartQuery` 查询表达式（如 `tag:语言/日语 -tag:形式/伴奏 bpm>=140`）。 */
+            query: string;
+        };
+        /** @description 创建或更新智能歌单响应。 */
+        SmartPlaylistUpsertResponse: {
+            /** @description 当前实时命中的曲目数量。 */
+            matched_count: number;
+            /** @description 智能歌单名称。 */
+            name: string;
+            /** @description 生效的 `SmartQuery` 表达式。 */
+            query: string;
+        };
         /** @description 将动态歌单另存为静态歌单快照请求。 */
         SnapshotPlaylistRequest: {
             /** @description 目标静态歌单名（留空默认 `<原名> (快照)`）。 */
@@ -9988,6 +10890,16 @@ export interface components {
             count: number;
             /** @description 新建静态歌单名。 */
             name: string;
+        };
+        /** @description 单曲自定义 KV 字段列表响应。 */
+        SongCustomFieldsResponse: {
+            /** @description 自定义 KV 字段列表。 */
+            items: components["schemas"]["CustomFieldItem"][];
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
         };
         /** @description 一首存在本地覆盖层（基础元数据、封面和/或歌词）的曲目摘要。 */
         SongOverlayItem: {
@@ -10245,6 +11157,34 @@ export interface components {
          * @enum {string}
          */
         StreamQuality: "original" | "high" | "balanced" | "saver";
+        /** @description 标签词典列表响应。 */
+        TagListResponse: {
+            /** @description 按曲目引用数倒序排列的标签词典项。 */
+            items: components["schemas"]["TagSummary"][];
+        };
+        /** @description 标签词典摘要项（含曲目引用数，供搜索联想、层级树与标签管理页共用）。 */
+        TagSummary: {
+            /** @description 可选十六进制标签颜色（如 `#b57420`）。 */
+            color?: string | null;
+            /** @description 可选说明备注。 */
+            description?: string | null;
+            /**
+             * Format: int64
+             * @description 标签 ID。
+             */
+            id: number;
+            /** @description 标签展示名称（支持层级路径，如 `Vtuber/AZKi`、`语言/日语`）。 */
+            name: string;
+            /** @description 归一化小写名称（用于去重与层级前缀查询）。 */
+            normalized_name: string;
+            /**
+             * Format: int64
+             * @description 关联曲目数。
+             */
+            song_count: number;
+            /** @description 更新时间（RFC3339）。 */
+            updated_at: string;
+        };
         /** @description 当前运行时任务查询响应（单槽 store）。 */
         TasksCurrentResponse: {
             task?: components["schemas"]["RuntimeTaskSnapshot"] | null;
@@ -10296,7 +11236,7 @@ export interface components {
          * @description 曲目列表统一排序维度（供曲库分页、文件夹与歌单详情及后端视图偏好共用）。
          * @enum {string}
          */
-        TrackSortBy: "default" | "added_at" | "file_mtime" | "title" | "artist" | "rating" | "duration" | "path";
+        TrackSortBy: "default" | "added_at" | "file_mtime" | "title" | "artist" | "rating" | "duration" | "path" | "bpm";
         /** @description 提供给 TUI 的聚合快照。 */
         TuiSnapshot: {
             active_task?: components["schemas"]["RuntimeTaskSnapshot"] | null;
@@ -10385,8 +11325,21 @@ export interface components {
             album?: string | null;
             /** @description 当策略为 `embedded` 且曲库只读时是否自动安全回落至本地覆盖层（默认 `true`）。 */
             allow_overlay_fallback?: boolean | null;
+            /** @description 编曲（传空字符串清除）。 */
+            arranger?: string | null;
             /** @description 艺人名。 */
             artist?: string | null;
+            /**
+             * Format: int32
+             * @description 节拍速度 BPM（传 `0` 清除）。
+             */
+            bpm?: number | null;
+            /** @description 备注说明（传空字符串清除）。 */
+            comment?: string | null;
+            /** @description 是否属于合辑。 */
+            compilation?: boolean | null;
+            /** @description 作曲（传空字符串清除）。 */
+            composer?: string | null;
             /**
              * Format: int32
              * @description 碟片号。
@@ -10394,8 +11347,18 @@ export interface components {
             disc_no?: number | null;
             /** @description 流派。 */
             genre?: string | null;
+            /** @description 主内容分组（传空字符串清除）。 */
+            grouping?: string | null;
+            /** @description ISRC 国际标准录音代码（传空字符串清除）。 */
+            isrc?: string | null;
+            /** @description 歌词/音频语言（传空字符串清除）。 */
+            language?: string | null;
+            /** @description 作词（传空字符串清除）。 */
+            lyricist?: string | null;
             /** @description 歌词文本（支持带 `[mm:ss.xx]` 时间轴的 LRC 或纯文本）。 */
             lyrics?: string | null;
+            /** @description MusicBrainz 录音/曲目 UUID（传空字符串清除）。 */
+            musicbrainz_track_id?: string | null;
             strategy?: components["schemas"]["MetadataSaveStrategy"] | null;
             /** @description 歌曲标题。 */
             title?: string | null;
@@ -10404,6 +11367,11 @@ export interface components {
              * @description 曲目号。
              */
             track_no?: number | null;
+            /**
+             * Format: int32
+             * @description 发行年份（传 `0` 清除）。
+             */
+            year?: number | null;
         };
         /** @description 歌曲基础元数据保存结果。 */
         UpdateSongTagsResponse: {
@@ -10438,6 +11406,15 @@ export interface components {
             track_no?: number | null;
             /** @description 是否因只读曲库保护自动安全回落至本地覆盖层。 */
             used_overlay_fallback?: boolean;
+        };
+        /** @description 更新/重命名标签请求。 */
+        UpdateTagRequest: {
+            /** @description 更新颜色（传空字符串可清除）。 */
+            color?: string | null;
+            /** @description 更新描述（传空字符串可清除）。 */
+            description?: string | null;
+            /** @description 新标签名（若与其他已有标签冲突返回 `tag_conflict`）。 */
+            name?: string | null;
         };
         /** @description 更新视图排序偏好请求。 */
         UpdateViewPreferenceRequest: {
@@ -10866,6 +11843,26 @@ export interface operations {
             };
         };
     };
+    list_library_custom_field_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 自定义字段键汇总 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CustomFieldKeysResponse"];
+                };
+            };
+        };
+    };
     list_library_duplicates: {
         parameters: {
             query?: {
@@ -11170,6 +12167,39 @@ export interface operations {
             };
         };
     };
+    modify_library_songs_api: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModifySongsRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量修改预览或执行结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_ModifySongsResponse"];
+                };
+            };
+            /** @description 参数或字段名无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
     apply_organize: {
         parameters: {
             query?: never;
@@ -11301,6 +12331,46 @@ export interface operations {
             };
             /** @description 预览失败 */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    query_library_enriched: {
+        parameters: {
+            query?: {
+                /** @description SmartQuery 查询字符串（为空返回全库）。 */
+                query?: string | null;
+                /** @description 排序维度（支持 `default` / `added_at` / `file_mtime` / `title` / `artist` / `rating` / `duration` / `path` / `bpm`）。 */
+                sort_by?: components["schemas"]["TrackSortBy"] | null;
+                /** @description 排序方向（`asc` 或 `desc`）。 */
+                sort_order?: components["schemas"]["SortOrder"] | null;
+                /** @description 返回条数上限（默认 60，最大 500）。 */
+                limit?: number | null;
+                /** @description 跳过条数（默认 0）。 */
+                offset?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 增强检索结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_EnrichedSongQueryResponse"];
+                };
+            };
+            /** @description 查询语法无效 */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11793,6 +12863,174 @@ export interface operations {
             };
         };
     };
+    get_song_custom_fields_api: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 单曲自定义字段 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SongCustomFieldsResponse"];
+                };
+            };
+        };
+    };
+    set_song_custom_fields_api: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSongCustomFieldsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的自定义字段 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SongCustomFieldsResponse"];
+                };
+            };
+            /** @description 字段键名无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 歌曲不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    get_song_custom_tags_api: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 单曲标签列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TagListResponse"];
+                };
+            };
+        };
+    };
+    set_song_custom_tags_api: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSongTagsRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的单曲标签 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TagListResponse"];
+                };
+            };
+            /** @description 歌曲不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    embed_song_all_api: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 原子嵌入完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_EmbedSongAllResult"];
+                };
+            };
+            /** @description 曲库受只读保护禁止修改音频文件 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 歌曲不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
     song_lyrics: {
         parameters: {
             query?: never;
@@ -12058,6 +13296,205 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_LibraryStatsResponse"];
+                };
+            };
+        };
+    };
+    list_library_tags: {
+        parameters: {
+            query?: {
+                /** @description 可选模糊搜索关键词（如 `Vtuber`、`日`）。 */
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 标签词典列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TagListResponse"];
+                };
+            };
+        };
+    };
+    create_library_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTagRequest"];
+            };
+        };
+        responses: {
+            /** @description 已创建或已存在的标签 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TagSummary"];
+                };
+            };
+            /** @description 标签名无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    batch_assign_library_tags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchAssignTagsRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量打标结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_BatchAssignTagsResponse"];
+                };
+            };
+        };
+    };
+    merge_library_tags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeTagsRequest"];
+            };
+        };
+        responses: {
+            /** @description 合并成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MergeTagsResponse"];
+                };
+            };
+            /** @description 参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 标签不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    delete_library_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标签 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 删除成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DeleteTagResponse"];
+                };
+            };
+            /** @description 标签不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+        };
+    };
+    update_library_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标签 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTagRequest"];
+            };
+        };
+        responses: {
+            /** @description 更新后的标签 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_TagSummary"];
+                };
+            };
+            /** @description 标签不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            /** @description 目标名称已存在冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
                 };
             };
         };
@@ -13047,6 +14484,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_PlaylistPreviewResponse"];
+                };
+            };
+        };
+    };
+    upsert_smart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartPlaylistUpsertRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SmartPlaylistUpsertResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_Value"];
                 };
             };
         };

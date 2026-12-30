@@ -342,6 +342,10 @@ pub fn router(state: AppState) -> Router {
             axum::routing::get(crate::api::playlist::list).post(crate::api::playlist::create),
         )
         .route(
+            "/api/playlists/smart",
+            axum::routing::post(crate::api::playlist::upsert_smart),
+        )
+        .route(
             "/api/playlists/preview",
             axum::routing::get(crate::api::playlist::preview),
         )
@@ -476,6 +480,50 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/library/organize/apply",
             axum::routing::post(crate::api::library::apply_organize),
+        )
+        .route(
+            "/api/library/tags",
+            axum::routing::get(crate::api::library::list_library_tags)
+                .post(crate::api::library::create_library_tag),
+        )
+        .route(
+            "/api/library/tags/merge",
+            axum::routing::post(crate::api::library::merge_library_tags),
+        )
+        .route(
+            "/api/library/tags/batch-assign",
+            axum::routing::post(crate::api::library::batch_assign_library_tags),
+        )
+        .route(
+            "/api/library/tags/{id}",
+            axum::routing::patch(crate::api::library::update_library_tag)
+                .delete(crate::api::library::delete_library_tag),
+        )
+        .route(
+            "/api/library/songs/{id}/custom-tags",
+            axum::routing::get(crate::api::library::get_song_custom_tags_api)
+                .put(crate::api::library::set_song_custom_tags_api),
+        )
+        .route(
+            "/api/library/songs/{id}/custom-fields",
+            axum::routing::get(crate::api::library::get_song_custom_fields_api)
+                .put(crate::api::library::set_song_custom_fields_api),
+        )
+        .route(
+            "/api/library/songs/{id}/embed-all",
+            axum::routing::post(crate::api::library::embed_song_all_api),
+        )
+        .route(
+            "/api/library/custom-fields/keys",
+            axum::routing::get(crate::api::library::list_library_custom_field_keys),
+        )
+        .route(
+            "/api/library/query",
+            axum::routing::get(crate::api::library::query_library_enriched),
+        )
+        .route(
+            "/api/library/modify",
+            axum::routing::post(crate::api::library::modify_library_songs_api),
         )
         .route(
             "/api/library/roots",
