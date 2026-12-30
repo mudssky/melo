@@ -11,7 +11,7 @@ description: 通过 MCP、CLI 与 HTTP API 安全控制运行中的 Melo 音乐�
 
 | 候选入口 | 选择信号 | 不选用条件 | 最小验证 |
 | --- | --- | --- | --- |
-| MCP（HTTP `/mcp` 或 stdio `melo-mcp`） | 宿主已连接 Melo MCP 工具，用于日常播放、搜库、歌单、标签与插件控制 | 未接入 MCP、需要事件流/任务等待，或需调用 MCP 未覆盖的高级端点 | 调用 `melo_status` 返回健康与播放快照 |
+| MCP（HTTP `/mcp` 或 stdio `melo mcp`） | 宿主已连接 Melo MCP 工具，用于日常播放、搜库、歌单、标签与插件控制 | 未接入 MCP、需要事件流/任务等待，或需调用 MCP 未覆盖的高级端点 | 调用 `melo_status` 返回健康与播放快照 |
 | `melo` CLI（`--format json`） | 未接 MCP、脚本编排，或需 `tools` / `bootstrap` / `tasks wait` / `watch` / `db` / `update` | 当前环境未安装 `melo` 二进制 | `melo status --format json` 返回有效 JSON |
 | 原始 HTTP/WS API | 仅用于访问 MCP 与 CLI 未封装的端点（喜欢/评分、歌单导入导出、sidecar 打包、听歌统计） | 已有等价 MCP 工具或 CLI 子命令 | `GET /api/system/health` 返回 `200` |
 

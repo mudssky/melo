@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
  * 根据 GitHub Release 的 `SHA256SUMS.txt` 自动生成多渠道包管理清单：
- * - `homebrew-tap/Formula/melo.rb`（CLI `melo` + `melo-mcp`，覆盖 macOS arm64 + Linux amd64/arm64）
+ * - `homebrew-tap/Formula/melo.rb`（CLI 单二进制 `melo`，含 `melo mcp`，覆盖 macOS arm64 + Linux amd64/arm64）
  * - `homebrew-tap/Casks/melo.rb`（macOS arm64 Tauri 桌面端 `.dmg`）
- * - `scoop-bucket/bucket/melo.json`（Windows amd64 `melo.exe` + `melo-mcp.exe`）
+ * - `scoop-bucket/bucket/melo.json`（Windows amd64 单二进制 `melo.exe`）
  *
  * 用法：
  * `node scripts/generate-pkg-manifests.mjs --version 2.0.0 --sums SHA256SUMS.txt --out-dir dist-manifests [--repo mudssky/melo]`
@@ -77,7 +77,6 @@ export function renderHomebrewFormula({ version, repo, sums }) {
 
   def install
     bin.install "melo"
-    bin.install "melo-mcp" if File.exist?("melo-mcp")
   end
 
   test do
@@ -133,7 +132,7 @@ export function renderScoopManifest({ version, repo, sums }) {
         hash: requireSum(sums, zipName),
       },
     },
-    bin: ['melo.exe', 'melo-mcp.exe'],
+    bin: ['melo.exe'],
     checkver: 'github',
     autoupdate: {
       architecture: {

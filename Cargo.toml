@@ -14,10 +14,6 @@ path = "src/main.rs"
 name = "export_openapi"
 path = "src/bin/export_openapi.rs"
 
-[[bin]]
-name = "melo-mcp"
-path = "src/bin/melo_mcp.rs"
-
 [features]
 default = []
 # 预留 PostgreSQL 扩展位（v2.0 默认仅启用 SQLite）
@@ -118,6 +114,12 @@ debug = false
 debug = "line-tables-only"
 # Windows 下测试二进制链接体积较大，降低 codegen-units 避免 rust-lld 峰值内存失控
 codegen-units = 64
+
+[profile.release]
+# 发布二进制剥离符号表并开启 Thin LTO + 单代码生成单元，显著缩减安装包与 CLI 压缩包体积
+strip = "symbols"
+lto = "thin"
+codegen-units = 1
 
 [dev-dependencies]
 assert_cmd = "2.2.2"

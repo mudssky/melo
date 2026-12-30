@@ -2,7 +2,7 @@
 //!
 //! 安全边界：
 //! - 从 GitHub Releases 拉取目标平台压缩包与 `SHA256SUMS.txt`，强制校验 SHA-256 一致后才执行原子替换；
-//! - 同时更新同目录下的 `melo` 与 `melo-mcp`（若压缩包内包含）；
+//! - 原子替换同目录下的单二进制 `melo`（含 daemon / CLI / TUI / 内嵌 WebUI / `melo mcp`）；
 //! - 仅输出清晰的重启提示（如 `systemctl --user restart melo`），绝不擅自强杀外部托管的常驻服务。
 
 use std::fs;
@@ -156,9 +156,9 @@ pub async fn run_update(
 
     let mut installed = Vec::new();
     let bin_names = if cfg!(target_os = "windows") {
-        ["melo.exe", "melo-mcp.exe"]
+        ["melo.exe"]
     } else {
-        ["melo", "melo-mcp"]
+        ["melo"]
     };
 
     for bin_name in bin_names {

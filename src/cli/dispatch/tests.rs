@@ -47,3 +47,11 @@ fn dispatch_watch_stays_in_clap_mode() {
         Dispatch::Clap
     );
 }
+
+#[test]
+fn dispatch_mcp_stays_in_clap_mode() {
+    assert_eq!(
+        dispatch_args(&[OsString::from("melo"), OsString::from("mcp")]),
+        Dispatch::Clap
+    );
+}

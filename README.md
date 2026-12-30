@@ -21,7 +21,7 @@ Melo 是一个面向个人曲库的 **Hi-Fi 本地音乐库、自托管音乐服
   - 单 WebView 迷你胶囊模式（边缘磁吸 + 展开队列）与按需透明穿透桌面歌词独立窗口；支持基于 Ed25519 验签的 `tauri-plugin-updater` 静默更新。
 - **AI Agent 与插件扩展**
   - CLI 全命令支持 `--format json` 机器可读输出，提供 `melo tools` 工具目录、`melo tasks wait` 阻塞等待与 `melo watch` NDJSON 实时事件流。
-  - `melo daemon` 原生挂载 Streamable HTTP `/mcp` 端点，同时提供独立 stdio 二进制 `melo-mcp`，共享同一套 10 个控制工具。
+  - `melo daemon` 原生挂载 Streamable HTTP `/mcp` 端点，同时支持通过 `melo mcp` 启动 stdio MCP 服务，共享同一套 10 个控制工具。
   - 内置 `rquickjs` 沙盒插件运行时，支持音源/元数据插件扩展与一键收入本地曲库。
 
 ## 架构概览
@@ -57,7 +57,7 @@ brew install --cask mudssky/tap/melo
 
 > **macOS 首次打开提示**：当前桌面端未配置 Apple 商业公证证书，若 Gatekeeper 提示“应用已损坏/无法验证开发者”，可执行 `xattr -cr /Applications/Melo.app` 后再打开。
 
-### CLI 与自托管服务端（`melo` + `melo-mcp`）
+### CLI 与自托管服务端（单二进制 `melo`）
 
 **Homebrew（macOS arm64 / Linux amd64 & arm64）**：
 
@@ -184,8 +184,8 @@ Melo 提供两种等价的 MCP 接入方式，共享同一套 10 个播放/曲�
 1. **原生 Streamable HTTP `/mcp`（推荐，自托管与桌面端开箱即用）**：
    - `melo daemon` 默认开启 `[mcp] http_enabled = true`，端点地址为 `http://<host>:<port>/mcp`。
    - 复用 `[auth]` Bearer Token 鉴权（请求头携带 `Authorization: Bearer <MELO_API_TOKEN>`）。
-2. **独立 stdio 服务端 `melo-mcp`**：
-   - 适用于本地 stdio MCP 客户端，通过环境变量 `MELO_BASE_URL` 与 `MELO_API_TOKEN` 连接目标 `melo daemon`。
+2. **stdio 子命令 `melo mcp`**：
+   - 适用于本地 stdio MCP 客户端（配置 `"command": "melo", "args": ["mcp"]`），通过环境变量 `MELO_BASE_URL` 与 `MELO_API_TOKEN` 连接目标 `melo daemon`。
 
 ## 配置与环境变量
 
@@ -196,7 +196,7 @@ Melo 默认使用 TOML 配置（完整注释见 [config.example.toml](./config.e
 | `MELO_DATA_DIR` | 统一应用数据根目录（配置、SQLite、日志、转码/封面缓存默认落在此目录下） |
 | `MELO_CONFIG_PATH` | 显式指定 `config.toml` 文件路径 |
 | `MELO_DB_PATH` | 覆盖 SQLite 数据库文件路径 |
-| `MELO_BASE_URL` | CLI / `melo-mcp` 连接的目标 daemon 地址（默认自动读取本机注册状态） |
+| `MELO_BASE_URL` | CLI / `melo mcp` 连接的目标 daemon 地址（默认自动读取本机注册状态） |
 | `MELO_API_TOKEN` | 静态 Bearer Token（非空时自动启用 `[auth]` 鉴权） |
 | `MELO_UPDATE_MIRROR` | `melo update` 下载镜像前缀（如 `https://gh-proxy.org/`） |
 | `MELO_<SECTION>__<KEY>` | 逐项覆盖任意 TOML 配置键（例如 `MELO_PLAYER__VOLUME=80`） |

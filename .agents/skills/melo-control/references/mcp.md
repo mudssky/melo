@@ -26,15 +26,16 @@
 }
 ```
 
-### 2. 独立 stdio `melo-mcp`（本机按需由客户端拉起）
+### 2. stdio 子命令 `melo mcp`（本机按需由客户端拉起）
 
-`melo-mcp` 通过 stdio 提供 JSON-RPC，日志走 `stderr`；通过 `MELO_BASE_URL`（留空则自动读取本机 daemon 注册表）与 `MELO_API_TOKEN` 连接 daemon。
+`melo mcp` 通过 stdio 提供 JSON-RPC，日志走 `stderr`；通过 `MELO_BASE_URL`（留空则自动读取本机 daemon 注册表）与 `MELO_API_TOKEN` 连接 daemon。
 
 ```json
 {
   "mcpServers": {
     "melo": {
-      "command": "melo-mcp",
+      "command": "melo",
+      "args": ["mcp"],
       "env": {
         "MELO_BASE_URL": "http://127.0.0.1:38123",
         "MELO_API_TOKEN": "${MELO_API_TOKEN}"

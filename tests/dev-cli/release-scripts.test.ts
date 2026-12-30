@@ -99,7 +99,7 @@ describe('release version-sync & package manifest scripts', () => {
         'utf8',
       )
       expect(formula).toContain('bin.install "melo"')
-      expect(formula).toContain('bin.install "melo-mcp"')
+      expect(formula).not.toContain('melo-mcp')
       expect(formula).toContain('c'.repeat(64))
 
       const cask = fs.readFileSync(
@@ -120,7 +120,7 @@ describe('release version-sync & package manifest scripts', () => {
         architecture: { '64bit': { hash: string } }
       }
       expect(scoop.version).toBe('2.0.0')
-      expect(scoop.bin).toEqual(['melo.exe', 'melo-mcp.exe'])
+      expect(scoop.bin).toEqual(['melo.exe'])
       expect(scoop.architecture['64bit'].hash).toBe('d'.repeat(64))
     } finally {
       fs.rmSync(outDir, { recursive: true, force: true })

@@ -8,6 +8,10 @@ async fn main() {
         std::process::exit(code);
     });
     melo::cli::output::set_format(prepared.output_format);
+    let is_mcp_stdio = matches!(
+        prepared.clap_args.get(1).and_then(|arg| arg.to_str()),
+        Some("mcp")
+    );
     let settings = melo::core::config::settings::Settings::load().unwrap_or_default();
     let component = if matches!(
         prepared.clap_args.get(1).and_then(|arg| arg.to_str()),
@@ -32,17 +36,24 @@ async fn main() {
     unsafe {
         std::env::set_var("MELO_COMMAND_ID", &command_id);
     }
-    melo::core::logging::init_tracing(
-        &settings,
-        component,
-        &prepared.logging,
-        melo::core::logging::RuntimeLogContext {
-            session_id: uuid::Uuid::new_v4().to_string(),
-            command_id,
-        },
-    );
+    // `melo mcp` 模式下 stdout 专用于纯净 JSON-RPC 帧，交由 `run_stdio_server` 强制将日志初始化至 stderr。
+    if !is_mcp_stdio {
+        melo::core::logging::init_tracing(
+            &settings,
+            component,
+            &prepared.logging,
+            melo::core::logging::RuntimeLogContext {
+                session_id: uuid::Uuid::new_v4().to_string(),
+                command_id,
+            },
+        );
+    }
 
     if let Err(err) = melo::cli::run::run_prepared(prepared).await {
+        if is_mcp_stdio {
+            eprintln!("melo mcp failed: {err}");
+            std::process::exit(1);
+        }
         tracing::error!(error = %err, "command_failed");
         let code = melo::cli::output::emit_error(&err);
         std::process::exit(code);

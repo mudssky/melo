@@ -12,8 +12,8 @@ stdio MCP server that exposes main-path Melo controls as tools for hosts (Cursor
 ## Build
 
 ```bash
-cargo build -q --bin melo-mcp
-# binary: target/debug/melo-mcp
+cargo build -q --bin melo
+# binary: target/debug/melo (subcommand: melo mcp)
 ```
 
 ## Host config example
@@ -22,8 +22,8 @@ cargo build -q --bin melo-mcp
 {
   "mcpServers": {
     "melo": {
-      "command": "/absolute/path/to/melo-mcp",
-      "args": [],
+      "command": "/absolute/path/to/melo",
+      "args": ["mcp"],
       "env": {
         "MELO_BASE_URL": "http://127.0.0.1:8787"
       }
@@ -46,14 +46,14 @@ printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-  | cargo run -q --bin melo-mcp
+  | cargo run -q --bin melo -- mcp
 
 # with daemon: call status
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
-  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}' \
-  | MELO_BASE_URL=http://127.0.0.1:PORT cargo run -q --bin melo-mcp
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"melo_status","arguments":{}}}' \
+  | MELO_BASE_URL=http://127.0.0.1:PORT cargo run -q --bin melo -- mcp
 ```
 
 Or: `bash scripts/mcp-smoke.sh`

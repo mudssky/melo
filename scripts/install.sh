@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Melo 跨平台幂等一键安装脚本（Linux amd64/arm64 + macOS arm64）
-# 一次安装 `melo`（内嵌 WebUI / daemon / TUI）与 `melo-mcp`（stdio MCP 桥接）。
+# 一次安装单二进制 `melo`（内嵌 WebUI / daemon / TUI / `melo mcp` stdio 桥接）。
 #
 # 用法示例：
 #   curl -fsSL https://raw.githubusercontent.com/mudssky/melo/master/scripts/install.sh | bash
@@ -106,7 +106,7 @@ else
 fi
 CLEAN_VER="${TAG#v}"
 
-# 幂等检查：若目标目录已安装相同版本且 melo-mcp 同在，则直接跳过下载
+# 幂等检查：若目标目录已安装相同版本，则直接跳过下载
 if [[ -x "${INSTALL_DIR}/melo" ]]; then
   INSTALLED_VER="$("${INSTALL_DIR}/melo" --version 2>/dev/null | awk '{print $2}' || true)"
   if [[ "$INSTALLED_VER" == "$CLEAN_VER" ]]; then
@@ -141,12 +141,10 @@ fi
 tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "$TMP_DIR"
 mkdir -p "$INSTALL_DIR"
 
-for bin_name in melo melo-mcp; do
-  if [[ -f "${TMP_DIR}/${bin_name}" ]]; then
-    install -m 0755 "${TMP_DIR}/${bin_name}" "${INSTALL_DIR}/${bin_name}.new"
-    mv -f "${INSTALL_DIR}/${bin_name}.new" "${INSTALL_DIR}/${bin_name}"
-  fi
-done
+if [[ -f "${TMP_DIR}/melo" ]]; then
+  install -m 0755 "${TMP_DIR}/melo" "${INSTALL_DIR}/melo.new"
+  mv -f "${INSTALL_DIR}/melo.new" "${INSTALL_DIR}/melo"
+fi
 
 echo "[melo-install] Installed melo ${CLEAN_VER} to ${INSTALL_DIR}"
 echo "[melo-install] If running as a systemd user service, restart with: systemctl --user restart melo"

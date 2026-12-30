@@ -75,21 +75,21 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm web:build
-      - name: Build melo and melo-mcp release binaries
-        run: cargo build --release --bin melo --bin melo-mcp
+      - name: Build melo release binary
+        run: cargo build --release --bin melo
       - name: Package Unix archive
         if: ${{ !matrix.is_windows }}
         run: |
           mkdir -p dist-cli
           ARCHIVE="melo-${{ needs.verify-version.outputs.tag }}-${{ matrix.target_label }}.tar.gz"
-          tar -czf "dist-cli/${ARCHIVE}" -C target/release melo melo-mcp
+          tar -czf "dist-cli/${ARCHIVE}" -C target/release melo
       - name: Package Windows archive
         if: ${{ matrix.is_windows }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path dist-cli -Force | Out-Null
           $archive = "dist-cli/melo-${{ needs.verify-version.outputs.tag }}-${{ matrix.target_label }}.zip"
-          Compress-Archive -Path target/release/melo.exe, target/release/melo-mcp.exe -DestinationPath $archive -Force
+          Compress-Archive -Path target/release/melo.exe -DestinationPath $archive -Force
       - uses: actions/upload-artifact@v4
         with:
           name: cli-${{ matrix.target_label }}

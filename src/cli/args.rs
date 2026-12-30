@@ -513,8 +513,14 @@ pub enum Command {
         max_events: Option<u64>,
     },
     #[command(
-        about = "Check or self-update melo (and melo-mcp) from GitHub Releases",
-        long_about = "Verify SHA256SUMS.txt and atomically replace melo / melo-mcp from GitHub Releases. Supports --check, --version, and --mirror without killing externally managed daemons.",
+        about = "Run stdio MCP server (JSON-RPC over stdin/stdout)",
+        long_about = "Start the official rmcp-based stdio MCP server exposing Melo's 10 cohesive control tools. All logs are forced to stderr so stdout carries pure JSON-RPC frames.",
+        after_help = "Examples:\n  melo mcp\n  MELO_BASE_URL=http://127.0.0.1:38123 melo mcp"
+    )]
+    Mcp,
+    #[command(
+        about = "Check or self-update melo from GitHub Releases",
+        long_about = "Verify SHA256SUMS.txt and atomically replace melo from GitHub Releases. Supports --check, --version, and --mirror without killing externally managed daemons.",
         after_help = "Examples:\n  melo update --check\n  melo update\n  melo update --version v2.0.1 --mirror https://gh-proxy.org/"
     )]
     Update {

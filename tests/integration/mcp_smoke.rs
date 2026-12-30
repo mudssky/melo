@@ -7,16 +7,17 @@ use tempfile::TempDir;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
-/// 向基于官方 `rmcp` 的 `melo-mcp` stdio 写入 initialize + tools/list，断言精确返回 10 个高内聚工具。
+/// 向基于官方 `rmcp` 的 `melo mcp` stdio 写入 initialize + tools/list，断言精确返回 10 个高内聚工具。
 #[test]
 fn rmcp_stdio_initialize_and_list_ten_cohesive_tools() {
-    let melo_mcp = assert_cmd::cargo::cargo_bin!("melo-mcp");
-    let mut child = StdCommand::new(melo_mcp)
+    let melo_bin = assert_cmd::cargo::cargo_bin!("melo");
+    let mut child = StdCommand::new(melo_bin)
+        .arg("mcp")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn melo-mcp");
+        .expect("spawn melo mcp");
 
     {
         let stdin = child.stdin.as_mut().expect("stdin");
@@ -70,14 +71,15 @@ async fn rmcp_tools_call_v2_endpoints_against_daemon() {
     });
     let base_url = format!("http://{addr}");
 
-    let melo_mcp = assert_cmd::cargo::cargo_bin!("melo-mcp");
-    let mut child = StdCommand::new(melo_mcp)
+    let melo_bin = assert_cmd::cargo::cargo_bin!("melo");
+    let mut child = StdCommand::new(melo_bin)
+        .arg("mcp")
         .env("MELO_BASE_URL", &base_url)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn melo-mcp");
+        .expect("spawn melo mcp");
 
     {
         let stdin = child.stdin.as_mut().expect("stdin");
@@ -255,7 +257,8 @@ async fn rmcp_library_queue_playback_and_playlist_contracts() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let mut child = tokio::process::Command::new(assert_cmd::cargo::cargo_bin!("melo-mcp"))
+    let mut child = tokio::process::Command::new(assert_cmd::cargo::cargo_bin!("melo"))
+        .arg("mcp")
         .env("MELO_BASE_URL", base)
         .kill_on_drop(true)
         .stdin(Stdio::piped())

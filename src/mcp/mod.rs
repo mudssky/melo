@@ -1,6 +1,6 @@
 //! 基于官方 `rmcp` SDK 的 Melo MCP 服务端入口（同时支持 stdio 与 daemon 内置 Streamable HTTP `/mcp`）。
 //!
-//! - stdio 模式（`melo-mcp`）：所有日志强制输出至 `stderr`，确保 `stdout` 仅承载纯净 MCP JSON-RPC 帧；
+//! - stdio 模式（`melo mcp`）：所有日志强制输出至 `stderr`，确保 `stdout` 仅承载纯净 MCP JSON-RPC 帧；
 //! - HTTP 模式（`melo daemon` `/mcp`）：复用同一套 `MeloMcpServer` 工具面与进程内 API 路由，零逻辑复制。
 
 pub mod tools;
@@ -50,7 +50,7 @@ pub async fn run_stdio_server() -> MeloResult<()> {
 /// 构造供 `melo daemon` 挂载在 `/mcp` 的 Streamable HTTP `tower::Service`。
 ///
 /// 设计约束：
-/// - 与 stdio `melo-mcp` 共享同一套 `MeloMcpServer` 10 工具定义与领域校验；
+/// - 与 stdio `melo mcp` 共享同一套 `MeloMcpServer` 10 工具定义与领域校验；
 /// - 通过进程内 `ApiClient::in_process` 直调 daemon 内部 API 路由，不依赖 `MELO_BASE_URL` 或 loopback 端口；
 /// - 禁用 `rmcp` 默认仅限 loopback 的 Host 白名单（外层已由 `origin_guard` + `auth_middleware` 保护），
 ///   以便兼容反代域名（如 `http://melo.internal/mcp`）与局域网监听地址。

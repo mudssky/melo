@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-Melo Windows 幂等一键安装脚本（安装 melo.exe 与 melo-mcp.exe 并校验 SHA256SUMS.txt）。
+Melo Windows 幂等一键安装脚本（安装单二进制 melo.exe 并校验 SHA256SUMS.txt）。
 
 .EXAMPLE
 irm https://raw.githubusercontent.com/mudssky/melo/master/scripts/install.ps1 | iex
@@ -76,7 +76,7 @@ try {
     Expand-Archive -Path $ArchivePath -DestinationPath $ExtractDir -Force
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 
-    foreach ($binName in @("melo.exe", "melo-mcp.exe")) {
+    foreach ($binName in @("melo.exe")) {
         $src = Join-Path $ExtractDir $binName
         if (Test-Path $src) {
             $dest = Join-Path $InstallDir $binName

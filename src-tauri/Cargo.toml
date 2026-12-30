@@ -35,3 +35,9 @@ uuid = { version = "1.24.0", features = ["v4"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[profile.release]
+# 桌面壳发布二进制开启符号剥离与 Thin LTO，减小跨平台安装包体积
+strip = "symbols"
+lto = "thin"
+codegen-units = 1

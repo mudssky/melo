@@ -44,6 +44,7 @@ pub fn dispatch_args(args: &[OsString]) -> Dispatch {
             | "config"
             | "tools"
             | "tasks"
+            | "mcp"
             | "update"
             | "watch"
             | "-h"

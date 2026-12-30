@@ -5,10 +5,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-BIN="${MELO_MCP_BIN:-}"
+BIN="${MELO_BIN:-}"
 if [[ -z "$BIN" ]]; then
-  cargo build -q --bin melo-mcp
-  BIN="$ROOT/target/debug/melo-mcp"
+  cargo build -q --bin melo
+  BIN="$ROOT/target/debug/melo"
 fi
 
 TMP="$(mktemp)"
@@ -20,10 +20,9 @@ trap cleanup EXIT
   printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
   printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
   if [[ -n "${MELO_BASE_URL:-}" ]]; then
-    printf '%s\n' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}'
-    printf '%s\n' '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bootstrap","arguments":{}}}'
+    printf '%s\n' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"melo_status","arguments":{}}}'
   fi
-} | "$BIN" >"$TMP"
+} | "$BIN" mcp >"$TMP"
 
 # 至少两行成功响应：initialize + tools/list
 LINES=$(wc -l <"$TMP" | tr -d ' ')
@@ -33,14 +32,14 @@ if [[ "$LINES" -lt 2 ]]; then
   exit 1
 fi
 
-if ! grep -q '"name":"status"' "$TMP"; then
-  echo "mcp-smoke: tools/list missing status" >&2
+if ! grep -q '"name":"melo_status"' "$TMP"; then
+  echo "mcp-smoke: tools/list missing melo_status" >&2
   cat "$TMP" >&2
   exit 1
 fi
 
-if ! grep -q '"name":"queue.select"' "$TMP"; then
-  echo "mcp-smoke: tools/list missing queue.select" >&2
+if ! grep -q '"name":"melo_queue_manage"' "$TMP"; then
+  echo "mcp-smoke: tools/list missing melo_queue_manage" >&2
   cat "$TMP" >&2
   exit 1
 fi
