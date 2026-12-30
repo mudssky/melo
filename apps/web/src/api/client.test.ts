@@ -3,6 +3,7 @@ import {
   buildSongArtworkUrl,
   buildSongStreamUrl,
   buildWsUrl,
+  bumpSongArtworkRevision,
   detectPreferredStreamFormat,
   ensureMediaTicket,
   formatStreamQualityLabel,
@@ -10,6 +11,7 @@ import {
   PLAYLIST_EXPORT_FORMATS,
   parseDownloadFilename,
   resetPreferredStreamFormatCache,
+  resetSongArtworkRevisions,
   setApiBaseUrl,
   setApiToken,
   setLoginToken,
@@ -20,6 +22,7 @@ describe('api/client URL 与单 Bearer Token 组装', () => {
   beforeEach(() => {
     window.localStorage.clear()
     resetPreferredStreamFormatCache()
+    resetSongArtworkRevisions()
   })
 
   it('同源免登模式生成不带 token 参数的流与封面 URL（支持格式与偏移）', () => {
@@ -59,6 +62,20 @@ describe('api/client URL 与单 Bearer Token 组装', () => {
     )
     expect(buildSongArtworkUrl(42, 'full')).toBe(
       '/api/library/songs/42/artwork?size=full',
+    )
+    // 换图后仅目标歌曲附带 v 版本戳穿透浏览器 24h 旧缓存，其他歌曲 URL 保持不变
+    const rev42 = bumpSongArtworkRevision(42)
+    expect(buildSongArtworkUrl(42, 'thumb')).toBe(
+      `/api/library/songs/42/artwork?size=thumb&v=${rev42}`,
+    )
+    expect(buildSongArtworkUrl(43, 'thumb')).toBe(
+      '/api/library/songs/43/artwork?size=thumb',
+    )
+    // 全局刷新（目录级封面/批量回写）后所有歌曲均获得最新版本号
+    const globalRev = bumpSongArtworkRevision()
+    expect(globalRev).toBeGreaterThan(rev42)
+    expect(buildSongArtworkUrl(43, 'full')).toBe(
+      `/api/library/songs/43/artwork?size=full&v=${globalRev}`,
     )
   })
 

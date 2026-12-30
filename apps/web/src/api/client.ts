@@ -708,8 +708,119 @@ export async function prewarmSongStream(
   })
 }
 
+const ARTWORK_REV_STORAGE_KEY = 'melo.v2.artworkRevisions'
+const MAX_STORED_ARTWORK_REVISIONS = 64
+
+let artworkRevisionsLoaded = false
+let globalArtworkRevision = 0
+let latestArtworkRevision = 0
+const songArtworkRevisions = new Map<number, number>()
+
+function ensureArtworkRevisionsLoaded(): void {
+  if (artworkRevisionsLoaded) return
+  artworkRevisionsLoaded = true
+  if (typeof window === 'undefined') return
+  try {
+    const raw = window.sessionStorage.getItem(ARTWORK_REV_STORAGE_KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as {
+      global?: unknown
+      songs?: Record<string, unknown>
+    }
+    if (typeof parsed.global === 'number' && Number.isFinite(parsed.global)) {
+      globalArtworkRevision = Math.max(0, Math.trunc(parsed.global))
+      latestArtworkRevision = Math.max(
+        latestArtworkRevision,
+        globalArtworkRevision,
+      )
+    }
+    if (parsed.songs && typeof parsed.songs === 'object') {
+      for (const [k, v] of Object.entries(parsed.songs)) {
+        const id = Number(k)
+        if (
+          Number.isInteger(id) &&
+          id > 0 &&
+          typeof v === 'number' &&
+          Number.isFinite(v) &&
+          v > 0
+        ) {
+          const rev = Math.trunc(v)
+          songArtworkRevisions.set(id, rev)
+          latestArtworkRevision = Math.max(latestArtworkRevision, rev)
+        }
+      }
+    }
+  } catch {
+    // 忽略 sessionStorage 不可用或损坏数据
+  }
+}
+
+function persistArtworkRevisions(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const entries = Array.from(songArtworkRevisions.entries()).slice(
+      -MAX_STORED_ARTWORK_REVISIONS,
+    )
+    const songs: Record<string, number> = {}
+    for (const [id, rev] of entries) {
+      songs[String(id)] = rev
+    }
+    window.sessionStorage.setItem(
+      ARTWORK_REV_STORAGE_KEY,
+      JSON.stringify({ global: globalArtworkRevision, songs }),
+    )
+  } catch {
+    // 忽略隐私模式或配额限制
+  }
+}
+
 /**
- * 构造歌曲封面图片 URL。
+ * 递增歌曲封面缓存版本戳，在更换封面或批量回写后立即穿透浏览器 24h 磁盘缓存。
+ *
+ * # 参数
+ * - `songId`：可选歌曲 ID；缺省表示全局刷新（适用于目录级 `cover.jpg` 更新或批量回写）
+ *
+ * # 返回值
+ * - `number`：递增后的最新版本号
+ */
+export function bumpSongArtworkRevision(songId?: number | null): number {
+  ensureArtworkRevisionsLoaded()
+  const next = Math.max(latestArtworkRevision + 1, Date.now())
+  latestArtworkRevision = next
+  if (songId == null || !Number.isInteger(songId) || songId <= 0) {
+    globalArtworkRevision = next
+    persistArtworkRevisions()
+    return globalArtworkRevision
+  }
+  songArtworkRevisions.delete(songId)
+  songArtworkRevisions.set(songId, next)
+  if (songArtworkRevisions.size > MAX_STORED_ARTWORK_REVISIONS) {
+    const oldestKey = songArtworkRevisions.keys().next().value
+    if (oldestKey !== undefined) {
+      songArtworkRevisions.delete(oldestKey)
+    }
+  }
+  persistArtworkRevisions()
+  return next
+}
+
+/** 仅用于单测重置封面版本戳状态。 */
+export function resetSongArtworkRevisions(): void {
+  artworkRevisionsLoaded = true
+  globalArtworkRevision = 0
+  latestArtworkRevision = 0
+  songArtworkRevisions.clear()
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(ARTWORK_REV_STORAGE_KEY)
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
+ * 构造歌曲封面图片 URL（未换图时保持稳定 URL 命中 24h 浏览器缓存；换图后自动附带 `&v=` 穿透旧缓存）。
  *
  * # 参数
  * - `songId`：歌曲 ID
@@ -722,9 +833,17 @@ export function buildSongArtworkUrl(
   songId: number,
   size: 'thumb' | 'full' = 'thumb',
 ): string {
+  ensureArtworkRevisionsLoaded()
   const base = getApiBaseUrl()
   const token = currentTicket()
   const params = new URLSearchParams({ size })
+  const rev = Math.max(
+    globalArtworkRevision,
+    songArtworkRevisions.get(songId) ?? 0,
+  )
+  if (rev > 0) {
+    params.set('v', String(rev))
+  }
   if (token) {
     params.set('token', token)
   }

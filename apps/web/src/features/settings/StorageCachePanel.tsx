@@ -12,7 +12,11 @@ import {
   UploadCloud,
 } from 'lucide-react'
 import { useState } from 'react'
-import { createApiClient, unwrapApiData } from '../../api/client'
+import {
+  bumpSongArtworkRevision,
+  createApiClient,
+  unwrapApiData,
+} from '../../api/client'
 import type { components } from '../../api/schema'
 
 type MetadataOverlayPatch = components['schemas']['MetadataOverlayPatch']
@@ -139,6 +143,9 @@ export function StorageCachePanel({ onNotify }: StorageCachePanelProps) {
         return
       }
       setDryRunPreview(null)
+      if (res.written_songs > 0) {
+        bumpSongArtworkRevision()
+      }
       void queryClient.invalidateQueries({ queryKey: ['storage-overview'] })
       void queryClient.invalidateQueries({ queryKey: ['storage-overlays'] })
       void queryClient.invalidateQueries({ queryKey: ['library-songs'] })

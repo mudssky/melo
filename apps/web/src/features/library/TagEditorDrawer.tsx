@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import {
   buildSongArtworkUrl,
+  bumpSongArtworkRevision,
   createApiClient,
   unwrapApiData,
 } from '../../api/client'
@@ -483,9 +484,18 @@ export function TagEditorDrawer({
         }
       }
 
-      return notes.join('；')
+      return {
+        summary: notes.join('；'),
+        coverUpdated: coverDirty,
+        isDirectoryCover:
+          (coverTarget === 'sidecar' || coverTarget === 'follow') &&
+          coverScope === 'directory',
+      }
     },
-    onSuccess: (summary) => {
+    onSuccess: ({ summary, coverUpdated, isDirectoryCover }) => {
+      if (coverUpdated) {
+        bumpSongArtworkRevision(isDirectoryCover ? undefined : songId)
+      }
       void queryClient.invalidateQueries({ queryKey: ['library-songs'] })
       void queryClient.invalidateQueries({ queryKey: ['library-albums'] })
       void queryClient.invalidateQueries({ queryKey: ['song-detail', songId] })

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setApiBaseUrl } from '../../api/client'
 import {
   SONG_LYRICS_STALE_TIME_MS,
   songLyricsQueryKey,
@@ -19,7 +20,14 @@ function LyricsProbe({
 }
 
 describe('useSongLyrics 统一歌词长缓存 Hook', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    setApiBaseUrl('http://127.0.0.1:38123')
+  })
+
   afterEach(() => {
+    cleanup()
+    window.localStorage.clear()
     vi.restoreAllMocks()
   })
 
