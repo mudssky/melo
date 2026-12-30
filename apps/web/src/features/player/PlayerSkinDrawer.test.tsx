@@ -86,13 +86,16 @@ describe('PlayerSkinDrawer', () => {
     fireEvent.click(screen.getByText('无频谱'))
     expect(screen.queryByLabelText('全局频谱高度')).toBeNull()
 
-    // 重新打开频谱并在单皮肤页单独覆写高度，再一键恢复全局默认
+    // 重新打开频谱并在单皮肤页单独覆写高度，再点击「自适应」切回自动档
     fireEvent.click(screen.getByText('山峦极光波'))
+    fireEvent.click(screen.getByRole('button', { name: '自适应' }))
+    expect(usePlayerSkinStore.getState().globalSpectrumHeight).toBe('auto')
+
     fireEvent.click(screen.getByRole('tab', { name: '皮肤' }))
     fireEvent.click(screen.getByRole('button', { name: '定制 经典黑胶' }))
     const skinHeight = screen.getByLabelText('经典黑胶 频谱高度')
     fireEvent.change(skinHeight, { target: { value: '140' } })
     expect(usePlayerSkinStore.getState().spectrumHeight).toBe(140)
-    expect(usePlayerSkinStore.getState().globalSpectrumHeight).toBe(96)
+    expect(usePlayerSkinStore.getState().globalSpectrumHeight).toBe('auto')
   })
 })

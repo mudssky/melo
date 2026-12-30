@@ -4,6 +4,8 @@ import {
   DEFAULT_SPECTRUM_HEIGHT,
   DEFAULT_SPECTRUM_INTENSITY,
   DEFAULT_SPECTRUM_OPACITY,
+  SPECTRUM_ADAPTIVE_CSS_HEIGHT,
+  type SpectrumHeightSetting,
   type SpectrumStyle,
 } from './playerSkinStore'
 
@@ -12,11 +14,11 @@ interface AudioSpectrumCanvasProps {
   isPlaying: boolean
   active: boolean
   colors: [string, string, string]
-  /** 频谱可视槽固定高度（px，默认 44px）。通过外层定高容器测量，彻底杜绝 Canvas DPR 正反馈撑爆。 */
-  heightPx?: number
-  /** 频谱跳动幅度倍率（默认 0.75，范围 0.3..=1.4）。 */
+  /** 频谱可视槽高度（`'auto'` 走 `clamp(88px, 16dvh, 188px)` 自适应，或手动固定像素）。始终由外层定高容器测量，彻底杜绝 Canvas DPR 正反馈撑爆。 */
+  height?: SpectrumHeightSetting
+  /** 频谱跳动幅度倍率（默认 1.0，范围 0.3..=1.6）。 */
   intensity?: number
-  /** 频谱整体视觉透明度（默认 0.65，范围 0.2..=1.0）。 */
+  /** 频谱整体视觉透明度（默认 0.70，范围 0.2..=1.0）。 */
   opacity?: number
   className?: string
 }
@@ -87,7 +89,7 @@ export function AudioSpectrumCanvas({
   isPlaying,
   active,
   colors,
-  heightPx = DEFAULT_SPECTRUM_HEIGHT,
+  height = DEFAULT_SPECTRUM_HEIGHT,
   intensity = DEFAULT_SPECTRUM_INTENSITY,
   opacity = DEFAULT_SPECTRUM_OPACITY,
   className = '',
@@ -187,13 +189,17 @@ export function AudioSpectrumCanvas({
 
   if (styleType === 'none') return null
 
+  const resolvedCssHeight =
+    height === 'auto' ? SPECTRUM_ADAPTIVE_CSS_HEIGHT : `${height}px`
+
   return (
     <div
       ref={hostRef}
       data-testid="spectrum-canvas-host"
+      data-height-mode={height === 'auto' ? 'auto' : 'fixed'}
       className={`pointer-events-none relative w-full overflow-hidden transition-[height,opacity] duration-200 ${className}`}
       style={{
-        height: `${heightPx}px`,
+        height: resolvedCssHeight,
         opacity,
       }}
     >

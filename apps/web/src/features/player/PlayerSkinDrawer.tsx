@@ -8,7 +8,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   DrawerShell,
   MotionTabIndicator,
@@ -25,6 +25,7 @@ import {
   LYRICS_MOTION_OPTIONS,
   PLAYER_SKINS,
   type PlayerSkinId,
+  resolveAdaptiveSpectrumHeight,
   SPECTRUM_HEIGHT_MAX,
   SPECTRUM_HEIGHT_MIN,
   SPECTRUM_INTENSITY_MAX,
@@ -32,6 +33,7 @@ import {
   SPECTRUM_OPACITY_MAX,
   SPECTRUM_OPACITY_MIN,
   SPECTRUM_STYLE_OPTIONS,
+  type SpectrumHeightSetting,
   type SpectrumStyle,
   usePlayerSkinStore,
 } from './playerSkinStore'
@@ -292,14 +294,14 @@ function SkinMiniStage({
 interface SpectrumTuningSlidersProps {
   /** 控件标签前缀（如「全局」或皮肤名），用于无障碍标签区分。 */
   scopeLabel: string
-  height: number
+  height: SpectrumHeightSetting
   intensity: number
   opacity: number
   heightOverridden?: boolean
   intensityOverridden?: boolean
   opacityOverridden?: boolean
   showInheritanceTag?: boolean
-  onChangeHeight: (val: number) => void
+  onChangeHeight: (val: SpectrumHeightSetting) => void
   onChangeIntensity: (val: number) => void
   onChangeOpacity: (val: number) => void
   onResetHeight?: () => void
@@ -309,8 +311,8 @@ interface SpectrumTuningSlidersProps {
 }
 
 /**
- * 频谱表现力微调滑块组（高度 / 跳动幅度 / 视觉透明度）：
- * - 在「全局表现」页调节跨皮肤默认基线并支持一键恢复克制默认值；
+ * 频谱表现力微调滑块组（高度自适应/固定像素 / 跳动幅度 / 视觉透明度）：
+ * - 在「全局表现」页调节跨皮肤默认基线并支持一键恢复默认（自适应高度 + 100% 幅度 + 70% 透明度）；
  * - 在「单皮肤定制」页支持逐项独立覆写与单项恢复跟随全局。
  */
 function SpectrumTuningSliders({
@@ -330,6 +332,21 @@ function SpectrumTuningSliders({
   onResetOpacity,
   onResetAll,
 }: SpectrumTuningSlidersProps) {
+  const [viewportH, setViewportH] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 900,
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handleResize = () => setViewportH(window.innerHeight)
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  const isAdaptiveHeight = height === 'auto'
+  const adaptivePx = resolveAdaptiveSpectrumHeight(viewportH)
+  const sliderHeightValue = isAdaptiveHeight ? adaptivePx : height
+
   const isCustomDefault =
     height !== DEFAULT_SPECTRUM_HEIGHT ||
     intensity !== DEFAULT_SPECTRUM_INTENSITY ||
@@ -363,16 +380,38 @@ function SpectrumTuningSliders({
         )}
       </div>
 
-      {/* 1. 频谱高度（默认 100px，拉高至 280px 自动沉入主舞台底层不遮字） */}
+      {/* 1. 频谱高度（默认自适应 clamp(88px, 16dvh, 188px)，拖动滑块无缝切手动固定像素 36..=280px） */}
       <div>
         <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
-          <span style={{ color: 'var(--text-secondary)' }}>高度</span>
+          <div className="flex items-center gap-1.5">
+            <span style={{ color: 'var(--text-secondary)' }}>高度</span>
+            <button
+              type="button"
+              aria-pressed={isAdaptiveHeight}
+              onClick={() => onChangeHeight('auto')}
+              title="按当前窗口高度自动缩放（88–188 px）"
+              className="rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition"
+              style={{
+                background: isAdaptiveHeight
+                  ? 'var(--accent-soft)'
+                  : 'transparent',
+                borderColor: isAdaptiveHeight
+                  ? 'var(--accent-primary)'
+                  : 'var(--border-subtle)',
+                color: isAdaptiveHeight
+                  ? 'var(--accent-primary)'
+                  : 'var(--text-muted)',
+              }}
+            >
+              自适应
+            </button>
+          </div>
           <div className="flex items-center gap-2">
             <span
               className="font-mono-num"
               style={{ color: 'var(--text-muted)' }}
             >
-              {height} px
+              {isAdaptiveHeight ? `自适应 · ${adaptivePx} px` : `${height} px`}
               {showInheritanceTag && !heightOverridden ? ' · 全局' : ''}
             </span>
             {heightOverridden && onResetHeight && (
@@ -403,11 +442,11 @@ function SpectrumTuningSliders({
             低矮
           </span>
           <RangeSlider
-            value={height}
+            value={sliderHeightValue}
             min={SPECTRUM_HEIGHT_MIN}
             max={SPECTRUM_HEIGHT_MAX}
             step={4}
-            onChange={onChangeHeight}
+            onChange={(val) => onChangeHeight(val)}
             formatTooltip={(v) => `${v} px`}
             ariaLabel={`${scopeLabel}频谱高度`}
             className="flex-1"

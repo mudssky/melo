@@ -16,10 +16,39 @@ export type PlayerLyricsMotion = 'glow' | 'bounce' | 'fade' | 'simple'
 /** 实时音频频谱样式（对齐 5 档可视化）。 */
 export type SpectrumStyle = 'none' | 'bars' | 'wave' | 'fine-bars' | 'hills'
 
-/** 频谱高度约束（px）：默认 100px 兼顾大屏视觉张力与底栏留白，最高 280px 作为底层氛围声场。 */
+/** 频谱高度设置：`'auto'` 按当前窗口高度自适应，`number` 为手动固定像素（`36..=280`）。 */
+export type SpectrumHeightSetting = 'auto' | number
+
+/** 频谱高度约束（px）：手动模式范围 36..=280px；默认 `'auto'` 随窗口高度平滑自适应。 */
 export const SPECTRUM_HEIGHT_MIN = 36
 export const SPECTRUM_HEIGHT_MAX = 280
-export const DEFAULT_SPECTRUM_HEIGHT = 100
+export const SPECTRUM_ADAPTIVE_MIN = 88
+export const SPECTRUM_ADAPTIVE_MAX = 188
+export const SPECTRUM_ADAPTIVE_VH_RATIO = 0.16
+export const SPECTRUM_ADAPTIVE_CSS_HEIGHT = 'clamp(88px, 16dvh, 188px)'
+export const DEFAULT_SPECTRUM_HEIGHT: SpectrumHeightSetting = 'auto'
+
+/**
+ * 按窗口高度计算自适应档的实际频谱像素高度（与 `clamp(88px, 16dvh, 188px)` 保持一致）。
+ *
+ * # 参数
+ * - `viewportHeight`：当前视口高度（px）
+ *
+ * # 返回值
+ * - `number`：解析后的频谱高度（`88..=188` px）
+ */
+export function resolveAdaptiveSpectrumHeight(viewportHeight: number): number {
+  if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) {
+    return 120
+  }
+  return Math.max(
+    SPECTRUM_ADAPTIVE_MIN,
+    Math.min(
+      SPECTRUM_ADAPTIVE_MAX,
+      Math.round(viewportHeight * SPECTRUM_ADAPTIVE_VH_RATIO),
+    ),
+  )
+}
 
 /** 频谱跳动幅度（灵敏度倍率）：默认 1.0（100%）自然舒展，高档走峰谷塑形 + 软限幅防平顶，最高 1.6（160%）。 */
 export const SPECTRUM_INTENSITY_MIN = 0.3
@@ -47,9 +76,9 @@ export interface PerSkinAppearance {
   lyricsBlur?: number | null
   /** 覆写全局频谱样式（`null`/`undefined` 表示跟随全局）。 */
   spectrumStyle?: SpectrumStyle | null
-  /** 覆写全局频谱高度（`28..=160` px，`null`/`undefined` 表示跟随全局）。 */
-  spectrumHeight?: number | null
-  /** 覆写全局频谱跳动幅度（`0.3..=1.4`，`null`/`undefined` 表示跟随全局）。 */
+  /** 覆写全局频谱高度（`'auto'` 或 `36..=280` px，`null`/`undefined` 表示跟随全局）。 */
+  spectrumHeight?: SpectrumHeightSetting | null
+  /** 覆写全局频谱跳动幅度（`0.3..=1.6`，`null`/`undefined` 表示跟随全局）。 */
   spectrumIntensity?: number | null
   /** 覆写全局频谱透明度（`0.2..=1.0`，`null`/`undefined` 表示跟随全局）。 */
   spectrumOpacity?: number | null
@@ -224,7 +253,7 @@ export interface PersistedPlayerSkin {
   globalLyricsMotion: PlayerLyricsMotion
   globalLyricsBlur: number
   globalSpectrumStyle: SpectrumStyle
-  globalSpectrumHeight: number
+  globalSpectrumHeight: SpectrumHeightSetting
   globalSpectrumIntensity: number
   globalSpectrumOpacity: number
   followAppTheme: boolean
@@ -233,7 +262,7 @@ export interface PersistedPlayerSkin {
   lyricsMotion: PlayerLyricsMotion
   lyricsBlur: number
   spectrumStyle: SpectrumStyle
-  spectrumHeight: number
+  spectrumHeight: SpectrumHeightSetting
   spectrumIntensity: number
   spectrumOpacity: number
 }
@@ -257,6 +286,14 @@ function clampSpectrumHeight(val: number): number {
     SPECTRUM_HEIGHT_MIN,
     Math.min(SPECTRUM_HEIGHT_MAX, Math.round(val)),
   )
+}
+
+function sanitizeSpectrumHeight(val: unknown): SpectrumHeightSetting | null {
+  if (val === 'auto') return 'auto'
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return clampSpectrumHeight(val)
+  }
+  return null
 }
 
 function clampSpectrumIntensity(val: number): number {
@@ -313,11 +350,7 @@ function sanitizeAppearance(
     spectrumStyle: isSpectrumStyle(raw?.spectrumStyle)
       ? raw.spectrumStyle
       : null,
-    spectrumHeight:
-      typeof raw?.spectrumHeight === 'number' &&
-      Number.isFinite(raw.spectrumHeight)
-        ? clampSpectrumHeight(raw.spectrumHeight)
-        : null,
+    spectrumHeight: sanitizeSpectrumHeight(raw?.spectrumHeight),
     spectrumIntensity:
       typeof raw?.spectrumIntensity === 'number' &&
       Number.isFinite(raw.spectrumIntensity)
@@ -337,7 +370,7 @@ function projectState(base: {
   globalLyricsMotion: PlayerLyricsMotion
   globalLyricsBlur: number
   globalSpectrumStyle: SpectrumStyle
-  globalSpectrumHeight: number
+  globalSpectrumHeight: SpectrumHeightSetting
   globalSpectrumIntensity: number
   globalSpectrumOpacity: number
 }): PersistedPlayerSkin {
@@ -432,9 +465,8 @@ function loadPersisted(): PersistedPlayerSkin {
         ? rawGlobalSpectrum
         : defaults.globalSpectrumStyle,
       globalSpectrumHeight:
-        typeof rawGlobalHeight === 'number' && Number.isFinite(rawGlobalHeight)
-          ? clampSpectrumHeight(rawGlobalHeight)
-          : defaults.globalSpectrumHeight,
+        sanitizeSpectrumHeight(rawGlobalHeight) ??
+        defaults.globalSpectrumHeight,
       globalSpectrumIntensity:
         typeof rawGlobalIntensity === 'number' &&
         Number.isFinite(rawGlobalIntensity)
@@ -476,8 +508,8 @@ interface PlayerSkinStoreState extends PersistedPlayerSkin {
   setLyricsBlur: (blur: number) => void
   /** 设置全局默认频谱样式（所有未单独覆写的皮肤同步生效）。 */
   setSpectrumStyle: (style: SpectrumStyle) => void
-  /** 设置全局默认频谱高度（`28..=160` px）。 */
-  setSpectrumHeight: (height: number) => void
+  /** 设置全局默认频谱高度（`'auto'` 自适应或 `36..=280` px）。 */
+  setSpectrumHeight: (height: SpectrumHeightSetting) => void
   /** 设置全局默认频谱跳动幅度（`0.3..=1.4`）。 */
   setSpectrumIntensity: (intensity: number) => void
   /** 设置全局默认频谱透明度（`0.2..=1.0`）。 */
@@ -501,7 +533,7 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       globalLyricsMotion: PlayerLyricsMotion
       globalLyricsBlur: number
       globalSpectrumStyle: SpectrumStyle
-      globalSpectrumHeight: number
+      globalSpectrumHeight: SpectrumHeightSetting
       globalSpectrumIntensity: number
       globalSpectrumOpacity: number
     }>,
@@ -552,7 +584,7 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
     const nextSpectrumHeight =
       'spectrumHeight' in partial
         ? partial.spectrumHeight != null
-          ? clampSpectrumHeight(partial.spectrumHeight)
+          ? (sanitizeSpectrumHeight(partial.spectrumHeight) ?? null)
           : null
         : (base.spectrumHeight ?? null)
     const nextSpectrumIntensity =
@@ -613,7 +645,8 @@ export const usePlayerSkinStore = create<PlayerSkinStoreState>((set, get) => {
       projectFromCurrent({ globalSpectrumStyle }),
     setSpectrumHeight: (height) =>
       projectFromCurrent({
-        globalSpectrumHeight: clampSpectrumHeight(height),
+        globalSpectrumHeight:
+          sanitizeSpectrumHeight(height) ?? DEFAULT_SPECTRUM_HEIGHT,
       }),
     setSpectrumIntensity: (intensity) =>
       projectFromCurrent({

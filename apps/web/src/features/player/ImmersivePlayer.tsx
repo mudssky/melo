@@ -1068,7 +1068,7 @@ export function ImmersivePlayer({
                     isPlaying={isPlaying}
                     active={open}
                     colors={spectrumColors}
-                    heightPx={spectrumHeight}
+                    height={spectrumHeight}
                     intensity={spectrumIntensity}
                     opacity={spectrumOpacity}
                   />
