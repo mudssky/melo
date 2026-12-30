@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-release-binary-slim",
+  "name": "melo-v2-release-binary-slim",
+  "title": "Release 二进制瘦身（profile.release 裁剪与 melo-mcp 收拢至 melo mcp 子命令）",
+  "description": "在根 Cargo.toml 与 src-tauri/Cargo.toml 补充 [profile.release]（strip + thin LTO），并将独立 melo-mcp 二进制收拢为 melo mcp 子命令，同步更新打包脚本、CI、包管理器模板、文档与测试，消除双份静态链接体积膨胀。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": "feat/release-binary-slim",
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
