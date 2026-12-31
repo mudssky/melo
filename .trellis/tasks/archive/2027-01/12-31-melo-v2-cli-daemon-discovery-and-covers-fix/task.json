@@ -1,0 +1,35 @@
+{
+  "id": "melo-v2-cli-daemon-discovery-and-covers-fix",
+  "name": "melo-v2-cli-daemon-discovery-and-covers-fix",
+  "title": "CLI 自动发现本机运行中的 Daemon 并修复封面统计超时与 404 诊断",
+  "description": "Daemon 启动后自动写入 0600 本机运行态发现文件，CLI 零配置自动定位并鉴权连接现役 Daemon（杜绝连错默认端口或误起空库副本）；同时修复 covers stats/compress 长耗时超时与 404 晦涩报错。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-31",
+  "completedAt": "2027-01-01",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
