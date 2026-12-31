@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io::BufReader;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use lofty::config::{ParseOptions, ParsingMode, WriteOptions};
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
@@ -17,6 +17,7 @@ use lofty::probe::Probe;
 use lofty::tag::{Tag, TagType};
 
 use crate::core::error::{MeloError, MeloResult};
+use crate::domain::library::atomic_file::{TempFileGuard, build_sibling_temp_path};
 use crate::domain::library::lofty_reader::{
     LoftyMetadataReader, MELO_FIELD_PREFIX, MELO_TAG_KEY, MELO_TAGS_KEY, MP4_FREEFORM_MEAN,
 };
@@ -73,30 +74,6 @@ pub struct EmbeddedTagPatch {
     pub melo_custom_fields: Option<BTreeMap<String, String>>,
 }
 
-/// 临时文件 RAII 清理守卫：在未显式提交（`disarm`）时自动删除残余临时文件。
-struct TempFileGuard {
-    path: PathBuf,
-    armed: bool,
-}
-
-impl TempFileGuard {
-    fn new(path: PathBuf) -> Self {
-        Self { path, armed: true }
-    }
-
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for TempFileGuard {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
-
 /// 将元数据、扩展标准帧、自定义标签/字段、封面或 LRC 歌词**原子写回**音频文件本体。
 ///
 /// 安全流程：
@@ -132,7 +109,7 @@ pub fn write_embedded_tags_atomic(
 
     let mut source = super::assets::safe_file(path)?;
     let before = super::repository::LibraryRepository::file_stats(path)?;
-    let tmp_path = build_sibling_temp_path(path);
+    let tmp_path = build_sibling_temp_path(path, "melo");
     let mut temp = std::fs::File::create_new(&tmp_path)
         .map_err(|e| MeloError::Message(format!("create_temp_failed: {e}")))?;
     let mut guard = TempFileGuard::new(tmp_path.clone());
@@ -250,7 +227,7 @@ pub fn replace_primary_embedded_cover_atomic(
 
     let mut source = super::assets::safe_file(path)?;
     let before = super::repository::LibraryRepository::file_stats(path)?;
-    let tmp_path = build_sibling_temp_path(path);
+    let tmp_path = build_sibling_temp_path(path, "melo");
     let mut temp = std::fs::File::create_new(&tmp_path)
         .map_err(|e| MeloError::Message(format!("create_temp_failed: {e}")))?;
     let mut guard = TempFileGuard::new(tmp_path.clone());
@@ -760,15 +737,6 @@ fn parse_mime_type(mime: Option<&str>, bytes: &[u8]) -> MimeType {
         Some("image/bmp") => MimeType::Bmp,
         _ => MimeType::Jpeg,
     }
-}
-
-/// 在源文件同目录下生成保留扩展名的临时文件路径，确保同一文件系统可原子 rename。
-fn build_sibling_temp_path(path: &Path) -> PathBuf {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("tmp");
-    let suffix = uuid::Uuid::new_v4().simple();
-    parent.join(format!(".{stem}.melo-tmp-{suffix}.{ext}"))
 }
 
 #[cfg(test)]

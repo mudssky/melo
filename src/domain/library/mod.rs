@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod atomic_file;
 pub mod audio_capture;
 pub mod audio_hash;
 pub mod beets_import;

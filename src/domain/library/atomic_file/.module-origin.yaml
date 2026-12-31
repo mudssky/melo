@@ -1,0 +1,9 @@
+# Managed by dev-workspace/scripts/sync-modules.py — do not hand-edit.
+source_repo: modules
+module: filelock
+source_path: modules/filelock/rust
+source_commit: 07a10991fb64c417943b73af66bbeb3f6fe8411d
+synced_at: "2026-12-31T19:33:09Z"
+managed_files:
+  mod.rs: "sha256:1198dc197d7508aa96a8a090473f288268c902d935268ddf3190fd3560a1f53f"
+  tests.rs: "sha256:a8239d81f7b87f031be04dbbc037a1fd48b6bfe4af38fca8d2e60125bfeef9dd"
