@@ -7,6 +7,12 @@ use crate::core::error::{MeloError, MeloResult};
 const STATE_FILE_NAME: &str = "daemon.json";
 const LOG_FILE_NAME: &str = "daemon.log";
 
+/// 供本 crate 内修改 daemon 相关环境变量（`MELO_DAEMON_STATE_FILE` / `MELO_BASE_URL`）的测试共享的进程级锁，
+/// 避免并发 `cargo test` 互相污染环境变量。
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
+
 /// daemon 运行期文件路径集合。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaemonPaths {

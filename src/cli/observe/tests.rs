@@ -1,12 +1,8 @@
 use std::ffi::{OsStr, OsString};
-use std::sync::LazyLock;
 use std::time::Duration;
 
-use tokio::sync::Mutex;
-
 use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon};
-
-static ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+use crate::daemon::registry::TEST_ENV_LOCK as ENV_LOCK;
 
 struct EnvVarGuard {
     key: &'static str,

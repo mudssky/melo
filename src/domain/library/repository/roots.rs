@@ -4,10 +4,95 @@ use crate::core::db::connection::connect;
 use crate::core::error::{MeloError, MeloResult};
 use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
+
+/// 跨平台路径前缀类型，用于在任意宿主机上一致解析 POSIX 与 Windows 路径。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ParsedPathPrefix {
+    /// Windows 盘符前缀（统一标准化为 ASCII 大写字母，如 `D`）。
+    WindowsDrive(char),
+    /// Windows UNC 共享前缀（`\\server\share`，服务器与共享名大小写不敏感）。
+    WindowsUnc(String, String),
+    /// POSIX 绝对路径（以 `/` 开头）。
+    PosixAbsolute,
+    /// 相对路径。
+    Relative,
+}
+
+impl ParsedPathPrefix {
+    fn is_windows_style(&self) -> bool {
+        matches!(self, Self::WindowsDrive(_) | Self::WindowsUnc(_, _))
+    }
+}
+
+/// 解析跨平台路径字符串为「前缀类型 + 规范化路径段」；若包含 `..` 或空字符串则返回 `None`。
+fn parse_cross_os_path(raw: &str) -> Option<(ParsedPathPrefix, Vec<&str>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let bytes = trimmed.as_bytes();
+    let (prefix, rest) = if bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || bytes[2] == b'/' || bytes[2] == b'\\')
+    {
+        (
+            ParsedPathPrefix::WindowsDrive((bytes[0] as char).to_ascii_uppercase()),
+            &trimmed[2..],
+        )
+    } else if let Some(after_unc) = trimmed.strip_prefix("\\\\") {
+        let mut iter = after_unc.split(['/', '\\']).filter(|seg| !seg.is_empty());
+        let server = iter.next()?;
+        let share = iter.next()?;
+        if server == "." || server == ".." || share == "." || share == ".." {
+            return None;
+        }
+        let mut segs = Vec::new();
+        for seg in iter {
+            match seg {
+                "." => {}
+                ".." => return None,
+                other => segs.push(other),
+            }
+        }
+        return Some((
+            ParsedPathPrefix::WindowsUnc(server.to_ascii_lowercase(), share.to_ascii_lowercase()),
+            segs,
+        ));
+    } else if let Some(after_slash) = trimmed.strip_prefix('/') {
+        (ParsedPathPrefix::PosixAbsolute, after_slash)
+    } else {
+        (ParsedPathPrefix::Relative, trimmed)
+    };
+
+    let mut segs = Vec::new();
+    for seg in rest.split(['/', '\\']).filter(|seg| !seg.is_empty()) {
+        match seg {
+            "." => {}
+            ".." => return None,
+            other => segs.push(other),
+        }
+    }
+    Some((prefix, segs))
+}
+
+fn is_windows_style_path(raw: &str) -> bool {
+    parse_cross_os_path(raw)
+        .map(|(prefix, _)| prefix.is_windows_style())
+        .unwrap_or(false)
+}
+
+fn escape_like_literal(raw: &str) -> String {
+    raw.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
 
 impl LibraryRepository {
-    /// 规范化曲库根目录路径字符串（去除尾部斜杠，保留 POSIX 根 `/`）。
+    /// 规范化曲库根目录路径字符串（去除尾部斜杠；保留 POSIX 根 `/` 与 Windows 盘符根如 `D:\`，
+    /// 并将 Windows 盘符/UNC 路径统一为 `\` 分隔符）。
     ///
     /// # 参数
     /// - `raw`：原始目录路径
@@ -16,18 +101,41 @@ impl LibraryRepository {
     /// - `String`：规范化路径
     pub fn normalize_root_path(raw: &str) -> String {
         let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return String::new();
+        }
         if trimmed == "/" {
             return "/".to_string();
         }
+        if is_windows_style_path(trimmed) {
+            let unified = trimmed.replace('/', "\\");
+            let stripped = unified.trim_end_matches('\\');
+            let bytes = stripped.as_bytes();
+            if bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+                return format!("{stripped}\\");
+            }
+            return if stripped.is_empty() {
+                unified
+            } else {
+                stripped.to_string()
+            };
+        }
         let stripped = trimmed.trim_end_matches(['/', '\\']);
         if stripped.is_empty() {
-            trimmed.to_string()
+            if trimmed.starts_with('/') {
+                "/".to_string()
+            } else {
+                trimmed.to_string()
+            }
         } else {
             stripped.to_string()
         }
     }
 
     /// 计算歌曲路径相对于曲库根目录的 POSIX `/` 规范化相对路径。
+    ///
+    /// 同时兼容 `/` 与 `\` 分隔符及 Windows 盘符/目录大小写不敏感匹配（如 `D:\Music` 匹配 `d:/music/...`），
+    /// 同时对 POSIX 路径保持严格大小写敏感。
     ///
     /// # 参数
     /// - `root`：曲库根目录路径
@@ -36,29 +144,79 @@ impl LibraryRepository {
     /// # 返回值
     /// - `Option<String>`：属于该根目录时返回 `/` 分隔的相对路径，否则返回 `None`
     pub fn compute_relative_path(root: &Path, song_path: &Path) -> Option<String> {
-        let rel = song_path.strip_prefix(root).ok()?;
-        let mut parts = Vec::new();
-        for comp in rel.components() {
-            match comp {
-                Component::Normal(seg) => parts.push(seg.to_str()?.to_string()),
-                Component::CurDir => {}
-                _ => return None,
+        Self::compute_relative_path_str(root.to_str()?, song_path.to_str()?)
+    }
+
+    /// 字符串版跨平台相对路径计算。
+    pub(crate) fn compute_relative_path_str(root: &str, song_path: &str) -> Option<String> {
+        let (root_prefix, root_segs) = parse_cross_os_path(root)?;
+        let (song_prefix, song_segs) = parse_cross_os_path(song_path)?;
+        if root_prefix != song_prefix || song_segs.len() <= root_segs.len() {
+            return None;
+        }
+        let case_insensitive = root_prefix.is_windows_style();
+        for (r_seg, s_seg) in root_segs.iter().zip(song_segs.iter()) {
+            let matched = if case_insensitive {
+                r_seg.eq_ignore_ascii_case(s_seg)
+            } else {
+                r_seg == s_seg
+            };
+            if !matched {
+                return None;
             }
         }
-        if parts.is_empty() {
+        let rest = &song_segs[root_segs.len()..];
+        if rest.is_empty() {
             None
         } else {
-            Some(parts.join("/"))
+            Some(rest.join("/"))
         }
     }
 
-    /// 将 POSIX `/` 相对路径拼接到目标根目录路径下。
-    fn join_relative_path(root: &Path, relative_path: &str) -> PathBuf {
-        let mut out = root.to_path_buf();
-        for seg in relative_path.split('/').filter(|s| !s.is_empty()) {
-            out.push(seg);
+    /// 判断两个跨平台路径字符串是否指向同一目录（Windows 风格忽略分隔符与 ASCII 大小写，POSIX 保持精确匹配）。
+    fn same_cross_os_path(a: &str, b: &str) -> bool {
+        let (Some((pa, sa)), Some((pb, sb))) = (parse_cross_os_path(a), parse_cross_os_path(b))
+        else {
+            return a == b;
+        };
+        if pa != pb || sa.len() != sb.len() {
+            return false;
         }
-        out
+        let case_insensitive = pa.is_windows_style();
+        sa.iter().zip(sb.iter()).all(|(lhs, rhs)| {
+            if case_insensitive {
+                lhs.eq_ignore_ascii_case(rhs)
+            } else {
+                lhs == rhs
+            }
+        })
+    }
+
+    /// 按目标根目录的路径风格（Windows 盘符/UNC 使用 `\`，POSIX 使用 `/`）拼接 POSIX 相对路径。
+    pub(crate) fn join_relative_path_str(root: &str, relative_path: &str) -> String {
+        let norm_root = Self::normalize_root_path(root);
+        let segs: Vec<&str> = relative_path
+            .split(['/', '\\'])
+            .filter(|seg| !seg.is_empty() && *seg != ".")
+            .collect();
+        if segs.is_empty() {
+            return norm_root;
+        }
+        if is_windows_style_path(&norm_root) {
+            let joined = segs.join("\\");
+            if norm_root.ends_with('\\') {
+                format!("{norm_root}{joined}")
+            } else {
+                format!("{norm_root}\\{joined}")
+            }
+        } else {
+            let joined = segs.join("/");
+            if norm_root == "/" {
+                format!("/{joined}")
+            } else {
+                format!("{norm_root}/{joined}")
+            }
+        }
     }
 
     /// 按规范化目录路径查询已注册的曲库根目录 ID。
@@ -82,16 +240,30 @@ impl LibraryRepository {
     }
 
     /// 构造用于精确匹配某根目录及其子路径的 SQL LIKE 模式（转义 `%`、`_`、`\`）。
+    /// 对 Windows 盘符/UNC 路径同时生成正斜杠与反斜杠模式，兼容跨 OS 历史记录。
     fn root_like_patterns(normalized_root: &str) -> (String, String) {
-        let escaped = normalized_root
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
         if normalized_root == "/" {
-            ("/%".to_string(), "/%".to_string())
-        } else {
-            (format!("{escaped}/%"), format!("{escaped}\\\\%"))
+            return ("/%".to_string(), "/%".to_string());
         }
+        if is_windows_style_path(normalized_root) {
+            let slash_root = normalized_root.replace('\\', "/");
+            let backslash_root = normalized_root.replace('/', "\\");
+            let slash_escaped = escape_like_literal(&slash_root);
+            let backslash_escaped = escape_like_literal(&backslash_root);
+            let slash_pat = if slash_root.ends_with('/') {
+                format!("{slash_escaped}%")
+            } else {
+                format!("{slash_escaped}/%")
+            };
+            let backslash_pat = if backslash_root.ends_with('\\') {
+                format!("{backslash_escaped}%")
+            } else {
+                format!("{backslash_escaped}\\\\%")
+            };
+            return (slash_pat, backslash_pat);
+        }
+        let escaped = escape_like_literal(normalized_root);
+        (format!("{escaped}/%"), format!("{escaped}\\\\%"))
     }
 
     /// 将单行 `library_roots` 转换为领域记录。按目录组件匹配，SQLite LIKE
@@ -175,9 +347,11 @@ impl LibraryRepository {
         let rows = sqlx::query(
             "SELECT id, path, name, read_only, enabled, from_config,
                     auto_scrape_enabled, auto_scrape_imported_after,
-                    (SELECT COUNT(*) FROM songs s WHERE s.path = library_roots.path
+                    (SELECT COUNT(*) FROM songs s WHERE s.root_id = library_roots.id
+                      OR s.path = library_roots.path
                       OR substr(s.path, 1, length(rtrim(library_roots.path, '/'))+1) = rtrim(library_roots.path, '/') || '/'
-                      OR (? AND substr(s.path, 1, length(library_roots.path)+1) = library_roots.path || char(92))) AS song_count,
+                      OR ((? OR instr(library_roots.path, char(92)) > 0)
+                          AND substr(s.path, 1, length(rtrim(library_roots.path, char(92)))+1) = rtrim(library_roots.path, char(92)) || char(92))) AS song_count,
                     last_scanned_at, last_scan_duration_ms,
                     last_scan_added, last_scan_updated, last_scan_skipped,
                     last_scan_pruned, last_scan_errors, last_scan_error_summary,
@@ -209,9 +383,11 @@ impl LibraryRepository {
         let row = sqlx::query(
             "SELECT id, path, name, read_only, enabled, from_config,
                     auto_scrape_enabled, auto_scrape_imported_after,
-                    (SELECT COUNT(*) FROM songs s WHERE s.path = library_roots.path
+                    (SELECT COUNT(*) FROM songs s WHERE s.root_id = library_roots.id
+                      OR s.path = library_roots.path
                       OR substr(s.path, 1, length(rtrim(library_roots.path, '/'))+1) = rtrim(library_roots.path, '/') || '/'
-                      OR (? AND substr(s.path, 1, length(library_roots.path)+1) = library_roots.path || char(92))) AS song_count,
+                      OR ((? OR instr(library_roots.path, char(92)) > 0)
+                          AND substr(s.path, 1, length(rtrim(library_roots.path, char(92)))+1) = rtrim(library_roots.path, char(92)) || char(92))) AS song_count,
                     last_scanned_at, last_scan_duration_ms,
                     last_scan_added, last_scan_updated, last_scan_skipped,
                     last_scan_pruned, last_scan_errors, last_scan_error_summary,
@@ -362,11 +538,9 @@ impl LibraryRepository {
                     return Err(MeloError::Message("library_root_path_conflict".to_string()));
                 }
 
-                let old_root = Path::new(&old_path);
-                let new_root = Path::new(&normalized);
                 let (slash_pat, backslash_pat) = Self::root_like_patterns(&old_path);
                 let song_rows = sqlx::query(
-                    "SELECT id, path, relative_path, lyrics_source_path
+                    "SELECT id, root_id, path, relative_path, lyrics_source_path
                      FROM songs
                      WHERE root_id = ?
                         OR path = ?
@@ -381,35 +555,41 @@ impl LibraryRepository {
                 .await
                 .map_err(db_error)?;
 
-                let mut relocated_song_ids = Vec::new();
+                let mut relocated_paths: HashMap<i64, String> = HashMap::new();
                 for row in song_rows {
                     let song_id: i64 = row.try_get("id").map_err(db_error)?;
+                    let song_root_id: Option<i64> = row.try_get("root_id").map_err(db_error)?;
                     let current_path: String = row.try_get("path").map_err(db_error)?;
                     let stored_rel: Option<String> =
                         row.try_get("relative_path").map_err(db_error)?;
-                    let rel = match stored_rel.filter(|s| !s.is_empty()) {
-                        Some(r) => r,
-                        None => {
-                            let Some(derived) =
-                                Self::compute_relative_path(old_root, Path::new(&current_path))
-                            else {
-                                continue;
-                            };
-                            derived
+                    // 仅对明确归属本 root_id 或精确命中旧根目录前缀的歌曲执行迁移，
+                    // 防止 SQLite LIKE 的 ASCII 大小写折叠误伤 POSIX 下的其他目录。
+                    let rel = if song_root_id == Some(id) {
+                        match stored_rel.filter(|s| !s.is_empty()) {
+                            Some(r) => r.replace('\\', "/"),
+                            None => {
+                                let Some(derived) =
+                                    Self::compute_relative_path_str(&old_path, &current_path)
+                                else {
+                                    continue;
+                                };
+                                derived
+                            }
                         }
+                    } else {
+                        let Some(derived) =
+                            Self::compute_relative_path_str(&old_path, &current_path)
+                        else {
+                            continue;
+                        };
+                        derived
                     };
-                    let rebound_path = Self::join_relative_path(new_root, &rel)
-                        .to_string_lossy()
-                        .into_owned();
+                    let rebound_path = Self::join_relative_path_str(&normalized, &rel);
                     let lyrics_path: Option<String> =
                         row.try_get("lyrics_source_path").map_err(db_error)?;
                     let rebound_lyrics = lyrics_path.map(|lp| {
-                        Self::compute_relative_path(old_root, Path::new(&lp))
-                            .map(|lrel| {
-                                Self::join_relative_path(new_root, &lrel)
-                                    .to_string_lossy()
-                                    .into_owned()
-                            })
+                        Self::compute_relative_path_str(&old_path, &lp)
+                            .map(|lrel| Self::join_relative_path_str(&normalized, &lrel))
                             .unwrap_or(lp)
                     });
 
@@ -431,11 +611,29 @@ impl LibraryRepository {
                     .execute(&mut *tx)
                     .await
                     .map_err(db_error)?;
-                    relocated_song_ids.push(song_id);
+                    relocated_paths.insert(song_id, rebound_path);
                 }
 
-                // 同步重绑外置封面 source_path，避免整库迁移后目录封面失效。
-                if !relocated_song_ids.is_empty() {
+                // 同步重绑外置封面 source_path，并清空受影响封面的旧机器 cache_path（按需重建本地缓存）。
+                if !relocated_paths.is_empty() {
+                    sqlx::query(
+                        "UPDATE artwork_refs
+                         SET cache_path = NULL, updated_at = ?
+                         WHERE cache_path IS NOT NULL
+                           AND (
+                               (owner_kind = 'song' AND owner_id IN (SELECT id FROM songs WHERE root_id = ?))
+                               OR embedded_song_id IN (SELECT id FROM songs WHERE root_id = ?)
+                               OR (owner_kind = 'album' AND owner_id IN (SELECT DISTINCT album_id FROM songs WHERE root_id = ? AND album_id IS NOT NULL))
+                           )",
+                    )
+                    .bind(&now)
+                    .bind(id)
+                    .bind(id)
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(db_error)?;
+
                     let art_rows = sqlx::query(
                         "SELECT id, source_path FROM artwork_refs WHERE source_path IS NOT NULL",
                     )
@@ -445,12 +643,12 @@ impl LibraryRepository {
                     for art in art_rows {
                         let art_id: i64 = art.try_get("id").map_err(db_error)?;
                         let src: String = art.try_get("source_path").map_err(db_error)?;
-                        if let Some(arel) = Self::compute_relative_path(old_root, Path::new(&src)) {
-                            let rebound_src = Self::join_relative_path(new_root, &arel)
-                                .to_string_lossy()
-                                .into_owned();
+                        if let Some(arel) = Self::compute_relative_path_str(&old_path, &src) {
+                            let rebound_src = Self::join_relative_path_str(&normalized, &arel);
                             sqlx::query(
-                                "UPDATE artwork_refs SET source_path = ?, updated_at = ? WHERE id = ?",
+                                "UPDATE artwork_refs
+                                 SET source_path = ?, cache_path = NULL, updated_at = ?
+                                 WHERE id = ?",
                             )
                             .bind(&rebound_src)
                             .bind(&now)
@@ -459,6 +657,63 @@ impl LibraryRepository {
                             .await
                             .map_err(db_error)?;
                         }
+                    }
+
+                    // 同步更新 albums.source_dir，避免专辑来源目录仍指向旧机器路径。
+                    let album_rows = sqlx::query(
+                        "SELECT id, source_dir FROM albums WHERE source_dir IS NOT NULL",
+                    )
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(db_error)?;
+                    for album in album_rows {
+                        let album_id: i64 = album.try_get("id").map_err(db_error)?;
+                        let src_dir: String = album.try_get("source_dir").map_err(db_error)?;
+                        let rebound_dir = if Self::same_cross_os_path(&src_dir, &old_path) {
+                            Some(normalized.clone())
+                        } else {
+                            Self::compute_relative_path_str(&old_path, &src_dir)
+                                .map(|drel| Self::join_relative_path_str(&normalized, &drel))
+                        };
+                        if let Some(new_dir) = rebound_dir
+                            && new_dir != src_dir
+                        {
+                            sqlx::query(
+                                "UPDATE albums SET source_dir = ?, updated_at = ? WHERE id = ?",
+                            )
+                            .bind(&new_dir)
+                            .bind(&now)
+                            .bind(album_id)
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(db_error)?;
+                        }
+                    }
+                }
+
+                // 同步重写播放会话队列快照路径，确保跨机迁移后首开即可恢复上次播放会话。
+                let session_rows =
+                    sqlx::query("SELECT id, song_id, path FROM player_session_items")
+                        .fetch_all(&mut *tx)
+                        .await
+                        .map_err(db_error)?;
+                for item in session_rows {
+                    let item_id: i64 = item.try_get("id").map_err(db_error)?;
+                    let song_id: i64 = item.try_get("song_id").map_err(db_error)?;
+                    let item_path: String = item.try_get("path").map_err(db_error)?;
+                    let rebound_item_path = relocated_paths.get(&song_id).cloned().or_else(|| {
+                        Self::compute_relative_path_str(&old_path, &item_path)
+                            .map(|srel| Self::join_relative_path_str(&normalized, &srel))
+                    });
+                    if let Some(new_item_path) = rebound_item_path
+                        && new_item_path != item_path
+                    {
+                        sqlx::query("UPDATE player_session_items SET path = ? WHERE id = ?")
+                            .bind(&new_item_path)
+                            .bind(item_id)
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(db_error)?;
                     }
                 }
 
@@ -786,8 +1041,10 @@ impl LibraryRepository {
                 relative_path: row.try_get("relative_path").map_err(db_error)?,
                 audio_hash: row.try_get("audio_hash").map_err(db_error)?,
             };
-            // SQL LIKE 只选出候选集：大小写不同或 Linux 上含反斜杠的目录不得参与误删。
-            if Path::new(&path).starts_with(Path::new(&normalized)) {
+            // SQL LIKE 只选出候选集：按跨平台组件语义精确过滤，POSIX 大小写敏感目录绝不误伤。
+            if Self::same_cross_os_path(&path, &normalized)
+                || Self::compute_relative_path_str(&normalized, &path).is_some()
+            {
                 map.insert(path, fp);
             }
         }

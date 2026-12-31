@@ -1,15 +1,12 @@
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
-use std::sync::LazyLock;
 use std::time::Duration;
-
-use tokio::sync::Mutex;
 
 use crate::core::config::settings::Settings;
 use crate::daemon::process::{DaemonLaunchOverrides, daemon_bind_addr, daemon_command};
-use crate::daemon::registry::{DaemonRegistration, store_registration_to};
-
-static ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+use crate::daemon::registry::{
+    DaemonRegistration, TEST_ENV_LOCK as ENV_LOCK, store_registration_to,
+};
 
 struct EnvVarGuard {
     key: &'static str,

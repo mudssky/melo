@@ -118,19 +118,55 @@ pub fn managed_ffmpeg_path(settings: &Settings) -> PathBuf {
     managed_tools_dir(settings).join(filename)
 }
 
+/// 判断工具配置项是否为显式文件路径（含目录分隔符或盘符），而非裸命令名。
+fn is_explicit_tool_path(raw: &str) -> bool {
+    raw.contains('/')
+        || raw.contains('\\')
+        || (raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':')
+}
+
 /// 按统一优先级解析 `ffmpeg` 可执行路径：
-/// `MELO_FFMPEG_BIN` > `settings.stream.ffmpeg_path` > `{data_dir}/tools/ffmpeg` > `PATH`。
+/// `MELO_FFMPEG_BIN` > `settings.stream.ffmpeg_path`（仅当前宿主机存在时生效，失效自动回退并告警）> `{data_dir}/tools/ffmpeg` > `PATH`。
 pub fn resolve_ffmpeg_bin(settings: &Settings) -> (PathBuf, ToolSource) {
-    if let Ok(env_bin) = std::env::var("MELO_FFMPEG_BIN") {
-        let trimmed = env_bin.trim();
-        if !trimmed.is_empty() {
-            return (PathBuf::from(trimmed), ToolSource::Configured);
-        }
+    let env_bin = std::env::var("MELO_FFMPEG_BIN").ok();
+    resolve_ffmpeg_bin_with_env(settings, env_bin.as_deref())
+}
+
+fn resolve_ffmpeg_bin_with_env(
+    settings: &Settings,
+    env_bin: Option<&str>,
+) -> (PathBuf, ToolSource) {
+    if let Some(trimmed) = env_bin.map(str::trim).filter(|s| !s.is_empty()) {
+        return (PathBuf::from(trimmed), ToolSource::Configured);
     }
     if let Some(cfg_path) = settings.stream.ffmpeg_path.as_ref() {
-        let p = cfg_path.as_std_path();
-        if !p.as_os_str().is_empty() {
-            return (p.to_path_buf(), ToolSource::Configured);
+        let raw = cfg_path.as_str().trim();
+        if !raw.is_empty() {
+            let p = Path::new(raw);
+            if is_explicit_tool_path(raw) {
+                if p.is_file() {
+                    return (p.to_path_buf(), ToolSource::Configured);
+                }
+                tracing::warn!(
+                    configured_path = %raw,
+                    "configured stream.ffmpeg_path does not exist on this host; falling back to managed tools or system PATH"
+                );
+            } else {
+                let found = find_in_path(raw).or_else(|| {
+                    if cfg!(windows) && !raw.to_ascii_lowercase().ends_with(".exe") {
+                        find_in_path(&format!("{raw}.exe"))
+                    } else {
+                        None
+                    }
+                });
+                if let Some(bin) = found {
+                    return (bin, ToolSource::Configured);
+                }
+                tracing::warn!(
+                    configured_command = %raw,
+                    "configured stream.ffmpeg_path command was not found in PATH; falling back to managed tools or system PATH"
+                );
+            }
         }
     }
     let managed = managed_ffmpeg_path(settings);
@@ -462,6 +498,47 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  *yt-dlp_macos
         let (resolved, source) = resolve_ytdlp_bin(&settings);
         assert_eq!(source, ToolSource::Managed);
         assert_eq!(resolved, managed);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn missing_configured_ffmpeg_path_falls_back_to_managed_or_system_path() {
+        let tmp = std::env::temp_dir().join(format!("melo-ffmpeg-fallback-{}", Uuid::new_v4()));
+        let tools_dir = tmp.join("tools");
+        std::fs::create_dir_all(&tools_dir).unwrap();
+
+        let mut settings = Settings::default();
+        settings.database.path = Utf8PathBuf::from_path_buf(tmp.join("melo.db")).unwrap();
+        // 模拟跨机迁移过来的旧宿主机路径（当前机器磁盘不存在）
+        settings.stream.ffmpeg_path = Some(Utf8PathBuf::from("/nonexistent/other-os/bin/ffmpeg"));
+
+        // 1. 托管目录存在时优先回退到托管目录
+        let managed = managed_ffmpeg_path(&settings);
+        std::fs::write(&managed, b"stub").unwrap();
+        let (resolved, source) = resolve_ffmpeg_bin_with_env(&settings, None);
+        assert_eq!(source, ToolSource::Managed);
+        assert_eq!(resolved, managed);
+
+        // 2. 托管目录不存在时回退到系统 PATH
+        std::fs::remove_file(&managed).unwrap();
+        let (_resolved, source) = resolve_ffmpeg_bin_with_env(&settings, None);
+        assert_eq!(source, ToolSource::SystemPath);
+
+        // 3. 当 config.toml 配置的路径在本机真实存在时仍使用 Configured
+        let existing_custom = tmp.join("custom-ffmpeg");
+        std::fs::write(&existing_custom, b"stub").unwrap();
+        settings.stream.ffmpeg_path =
+            Some(Utf8PathBuf::from_path_buf(existing_custom.clone()).unwrap());
+        let (resolved, source) = resolve_ffmpeg_bin_with_env(&settings, None);
+        assert_eq!(source, ToolSource::Configured);
+        assert_eq!(resolved, existing_custom);
+
+        // 4. 显式环境变量 MELO_FFMPEG_BIN 保持最高优先级且不做静默回退
+        let (resolved, source) =
+            resolve_ffmpeg_bin_with_env(&settings, Some("/explicit/env/ffmpeg"));
+        assert_eq!(source, ToolSource::Configured);
+        assert_eq!(resolved, PathBuf::from("/explicit/env/ffmpeg"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
