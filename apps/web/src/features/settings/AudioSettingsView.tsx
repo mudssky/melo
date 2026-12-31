@@ -29,6 +29,7 @@ import { DesktopSettingsPanel } from './DesktopSettingsPanel'
 import { ServerConfigPanel } from './ServerConfigPanel'
 import { SongEditPolicyPanel } from './SongEditPolicyPanel'
 import { StorageCachePanel } from './StorageCachePanel'
+import { TaskCenterPanel } from './TaskCenterPanel'
 
 const LazyLibraryMaintenanceModal = lazy(() =>
   import('../library/LibraryMaintenanceModal').then((m) => ({
@@ -147,6 +148,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
         <DesktopSettingsPanel onNotify={onNotify} />
         <DesktopRemotePanel onNotify={onNotify} />
         <ServerConfigPanel onNotify={onNotify} />
+        <TaskCenterPanel />
         <LibraryRootsPanel onNotify={onNotify} />
         <DuplicatesSummaryCard
           onNotify={onNotify}

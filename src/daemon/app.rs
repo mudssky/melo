@@ -202,6 +202,10 @@ pub struct AppState {
     pub events: EventBus,
     /// rquickjs 沙盒插件注册表（启动时加载，单插件失败隔离）。
     pub plugins: Arc<PluginRegistry>,
+    /// 统一后台任务队列与定时调度中心（独立 SQLite `jobloom.db`）。
+    pub jobloom: jobloom::JobLoom,
+    /// 独立 `jobloom.db` 文件路径（用于优雅停机 WAL checkpoint；纯内存单测为 `None`）。
+    pub jobloom_db_path: Option<std::path::PathBuf>,
     /// 当前活动运行时任务存储。
     runtime_tasks: Arc<crate::daemon::tasks::RuntimeTaskStore>,
     /// 当前播放来源存储。
@@ -267,6 +271,19 @@ impl AppState {
                 "failed to sync config library.roots on startup"
             );
         }
+        let (jobloom, jobloom_db_path) =
+            crate::daemon::job_center::open_sqlite_jobloom(settings.database.path.as_std_path())
+                .await?;
+        state.jobloom = jobloom;
+        state.jobloom_db_path = Some(jobloom_db_path);
+        let effective_interval = state
+            .library
+            .repository()
+            .get_server_runtime_config()
+            .await
+            .map(|c| c.scan_interval_minutes)
+            .unwrap_or(settings.library.scan_interval_minutes);
+        state.sync_library_scan_schedule(effective_interval).await?;
         Ok(state)
     }
 
@@ -358,6 +375,8 @@ impl AppState {
             open,
             events,
             plugins,
+            jobloom: crate::daemon::job_center::memory_jobloom(),
+            jobloom_db_path: None,
             runtime_tasks,
             playback_context,
             runtime: Arc::new(runtime),
@@ -472,7 +491,25 @@ impl AppState {
             None,
             |settings| LibraryService::new(settings, Arc::new(FixtureMetadataReader)),
         );
+        let (jobloom, jobloom_db_path) = crate::daemon::job_center::open_sqlite_jobloom(
+            state.settings.database.path.as_std_path(),
+        )
+        .await
+        .expect("测试态 AppState 初始化 JobLoom SQLite 失败");
         state.auth_sessions = auth_sessions;
+        state.jobloom = jobloom;
+        state.jobloom_db_path = Some(jobloom_db_path);
+        let effective_interval = state
+            .library
+            .repository()
+            .get_server_runtime_config()
+            .await
+            .map(|c| c.scan_interval_minutes)
+            .unwrap_or(state.settings.library.scan_interval_minutes);
+        state
+            .sync_library_scan_schedule(effective_interval)
+            .await
+            .expect("测试态 AppState 注册 library_scan 调度失败");
         state
     }
 
@@ -584,6 +621,17 @@ impl AppState {
         request: crate::domain::open::service::OpenRequest,
     ) -> crate::core::error::MeloResult<crate::domain::open::service::OpenResponse> {
         self.open.open(request).await
+    }
+
+    /// 按当前运行态间隔热同步 JobLoom `library_scan` 定时任务定义与暂停状态。
+    ///
+    /// # 参数
+    /// - `interval_minutes`：定时扫描间隔（分钟，`0` 表示暂停自动定时触发）
+    ///
+    /// # 返回值
+    /// - `MeloResult<()>`：同步结果
+    pub async fn sync_library_scan_schedule(&self, interval_minutes: u64) -> MeloResult<()> {
+        crate::daemon::job_center::sync_library_scan_schedule(self, interval_minutes).await
     }
 
     /// 返回共享的运行时任务存储。

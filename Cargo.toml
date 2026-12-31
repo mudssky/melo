@@ -46,6 +46,7 @@ getrandom = "0.4.4"
 hmac = "0.13.0"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 iocraft = "0.9.7"
+jobloom = { version = "0.1.0", features = ["sqlite", "axum", "webui"] }
 lofty = "0.26.0"
 md-5 = "0.11.0"
 melo-web-assets = { path = "crates/melo-web-assets" }

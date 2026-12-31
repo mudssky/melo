@@ -284,6 +284,10 @@ pub async fn update_runtime_config(
         .update_server_runtime_config(&payload)
         .await
         .map_err(ApiError::from)?;
+    state
+        .sync_library_scan_schedule(cfg.scan_interval_minutes)
+        .await
+        .map_err(ApiError::from)?;
     Ok(Json(ApiResponse::ok(cfg)))
 }
 

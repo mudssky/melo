@@ -1,6 +1,6 @@
 # 自动刮削元数据策略与统一后台队列/定时任务中心（基于 JobLoom）
 
-> 状态：方案已确认，Phase 1 进行中
+> 状态：Phase 1 已完成并验证，待进入 Phase 2
 
 ## Goal
 
@@ -27,12 +27,12 @@
 
 ### Phase 1：JobLoom 底座 + 内嵌任务中心 + `library_scan` 定时任务收编
 
-- [ ] 在 `Cargo.toml` 引入 `jobloom = { version = "0.1.0", features = ["sqlite", "axum", "webui"] }`。
-- [ ] 在 `AppState` / `daemon` 初始化独立 `jobloom.db` 的 `JobLoom` 实例、注册 `library_scan` 任务与 Schedule，并对接 `serve.rs` 优雅停机排空。
-- [ ] 将 `serve.rs` 原本手工 `tokio::time::interval` 的定时增量扫描逻辑收编为 JobLoom Schedule；当设置页通过 `PUT /api/system/runtime-config` 修改 `scan_interval_minutes` 时同步更新/暂停/恢复 Schedule，保持零重启热生效；保留 `scan_on_startup` 启动后自动增量扫描。
-- [ ] 在 `daemon/server.rs` 受鉴权保护的路由中挂载 `/_jobloom/`（`OpsService` + `WebUiService`），不污染匿名健康检查，且正确配合 `origin_guard` 与 `auth_middleware`。
-- [ ] 在 Melo Web 设置/维护页接入内嵌任务中心视图（`iframe` 加载 `/_jobloom/?layout=embed&theme=...&lang=zh-CN`，同步 Melo 主题并支持新窗口打开独立控制台）。
-- [ ] 补齐 Rust 后端测试（`/_jobloom/` 鉴权拦截、已授权访问 Ops 健康/调度接口、Schedule 热更新与手动 Run Now 触发）与前端构建/单测。
+- [x] 在 `Cargo.toml` 引入 `jobloom = { version = "0.1.0", features = ["sqlite", "axum", "webui"] }`。
+- [x] 在 `AppState` / `daemon` 初始化独立 `jobloom.db` 的 `JobLoom` 实例、注册 `library_scan` 任务与 Schedule，并对接 `serve.rs` 优雅停机排空。
+- [x] 将 `serve.rs` 原本手工 `tokio::time::interval` 的定时增量扫描逻辑收编为 JobLoom Schedule；当设置页通过 `PUT /api/system/runtime-config` 修改 `scan_interval_minutes` 时同步更新/暂停/恢复 Schedule，保持零重启热生效；保留 `scan_on_startup` 启动后自动增量扫描。
+- [x] 在 `daemon/server.rs` 受鉴权保护的路由中挂载 `/_jobloom/`（`OpsService` + `WebUiService`），不污染匿名健康检查，且正确配合 `origin_guard` 与 `auth_middleware`。
+- [x] 在 Melo Web 设置/维护页接入内嵌任务中心视图（`iframe` 加载 `/_jobloom/?layout=embed&theme=...&lang=zh-CN`，同步 Melo 主题并支持新窗口打开独立控制台）。
+- [x] 补齐 Rust 后端测试（`/_jobloom/` 鉴权拦截、已授权访问 Ops 健康/调度接口、Schedule 热更新与手动 Run Now 触发）与前端构建/单测。
 
 ### Phase 2：自动刮削闭环与歌单批量刮削
 

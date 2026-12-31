@@ -1,5 +1,6 @@
 pub mod app;
 pub mod auth;
+pub mod job_center;
 pub mod manager;
 pub mod observe;
 pub mod playback_context;

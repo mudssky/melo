@@ -155,6 +155,7 @@ export function ServerConfigPanel({ onNotify }: ServerConfigPanelProps) {
       })
       void queryClient.invalidateQueries({ queryKey: ['system-config-full'] })
       void queryClient.invalidateQueries({ queryKey: ['library-duplicates'] })
+      void queryClient.invalidateQueries({ queryKey: ['jobloom-summary'] })
       onNotify(
         resetToFile
           ? '✓ 已清除 SQLite 运行态覆盖，全部参数已回落 config.toml'

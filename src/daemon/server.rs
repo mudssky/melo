@@ -901,15 +901,30 @@ pub fn router(state: AppState) -> Router {
         api_and_ws = api_and_ws.merge(mcp_router);
     }
 
+    let jobloom_router = Router::new()
+        .route(
+            "/_jobloom",
+            axum::routing::get(|| async { axum::response::Redirect::permanent("/_jobloom/") }),
+        )
+        .nest(
+            "/_jobloom/",
+            crate::daemon::job_center::build_jobloom_router(state.jobloom.clone()),
+        )
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ));
+
     let mut router = api_and_ws
         .fallback(crate::daemon::web_ui::serve_web_ui)
+        .with_state(state.clone())
+        .merge(jobloom_router)
         .layer(build_compression_layer())
         .layer(build_cors_layer(&state.settings.daemon))
         // 不记录带媒体票据的 query，也不采集 Authorization/Cookie。
         .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
             tracing::debug_span!("http_request", method = %request.method(), path = %request.uri().path())
-        }))
-        .with_state(state.clone());
+        }));
 
     if state.docs_mode() != crate::core::config::settings::DaemonDocsMode::Disabled {
         let docs_router = Router::new()
