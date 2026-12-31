@@ -1,0 +1,35 @@
+{
+  "id": "melo-v2-cross-os-library-migration",
+  "name": "melo-v2-cross-os-library-migration",
+  "title": "跨操作系统曲库整库迁移与路径重绑增强（Linux ↔ Windows / macOS）",
+  "description": "完善 Linux ↔ Windows / macOS 双向整库迁移重绑：兼容 / 与 \\ 路径分隔符剥离、同步置空旧机器 artwork_refs.cache_path 与更新播放会话快照、并在 config.toml 宿主路径失效时自动回退当前系统 PATH。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-31",
+  "completedAt": "2027-01-01",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
