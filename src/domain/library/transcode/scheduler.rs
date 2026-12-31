@@ -75,12 +75,7 @@ impl StreamTranscoder {
         let max_concurrency = settings.stream.transcode_max_concurrency.clamp(1, 16);
         let timeout_secs = settings.stream.transcode_timeout_secs.clamp(10, 1800);
         let ffmpeg = if settings.stream.transcode_enabled {
-            let candidate = settings
-                .stream
-                .ffmpeg_path
-                .as_ref()
-                .map(|p| p.as_std_path().to_path_buf())
-                .unwrap_or_else(|| PathBuf::from("ffmpeg"));
+            let (candidate, _source) = crate::domain::tools::resolve_ffmpeg_bin(settings);
             probe_ffmpeg(&candidate)
         } else {
             None

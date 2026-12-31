@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Compass,
   Disc,
+  Download,
   Folder,
   Heart,
   ListMusic,
@@ -122,6 +123,11 @@ const DiscoverView = lazy(() =>
     default: m.DiscoverView,
   })),
 )
+const DownloadView = lazy(() =>
+  import('./features/downloads/DownloadView').then((m) => ({
+    default: m.DownloadView,
+  })),
+)
 const AudioSettingsView = lazy(() =>
   import('./features/settings/AudioSettingsView').then((m) => ({
     default: m.AudioSettingsView,
@@ -149,6 +155,7 @@ const VIEW_TITLES: Record<NavSection, string> = {
   playlists: '我的歌单',
   stats: '听歌足迹',
   discover: '发现',
+  downloads: '下载收歌',
   plugins: '插件',
   audio: '设置',
 }
@@ -163,6 +170,7 @@ function readInitialSection(): NavSection {
     saved === 'playlists' ||
     saved === 'stats' ||
     saved === 'discover' ||
+    saved === 'downloads' ||
     saved === 'plugins' ||
     saved === 'audio'
   ) {
@@ -769,6 +777,13 @@ export function App() {
                         onClick={() => navigateSection('discover')}
                       />
                       <NavButton
+                        active={section === 'downloads'}
+                        collapsed={sidebarCollapsed}
+                        icon={<Download className="h-4 w-4 shrink-0" />}
+                        label="下载收歌"
+                        onClick={() => navigateSection('downloads')}
+                      />
+                      <NavButton
                         active={section === 'plugins'}
                         collapsed={sidebarCollapsed}
                         icon={<Puzzle className="h-4 w-4 shrink-0" />}
@@ -1074,6 +1089,9 @@ export function App() {
                         onNotify={notify}
                       />
                     )}
+                    {section === 'downloads' && (
+                      <DownloadView onNotify={notify} />
+                    )}
                     {section === 'plugins' && <PluginsView onNotify={notify} />}
                     {section === 'audio' && (
                       <AudioSettingsView onNotify={notify} />
@@ -1113,6 +1131,7 @@ export function App() {
                     ['playlists', '我的歌单', ListMusic],
                     ['stats', '听歌足迹', BarChart3],
                     ['discover', '发现', Compass],
+                    ['downloads', '下载收歌', Download],
                     ['plugins', '插件', Puzzle],
                     ['audio', '设置', Settings],
                   ] as const

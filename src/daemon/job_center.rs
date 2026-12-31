@@ -345,6 +345,7 @@ pub fn spawn_jobloom_runtime(state: AppState) -> (CancellationToken, tokio::task
             fair_queues: Some(vec![
                 JOBLOOM_DEFAULT_QUEUE.to_string(),
                 crate::daemon::auto_scrape::AUTO_SCRAPE_QUEUE.to_string(),
+                crate::domain::download::MEDIA_DOWNLOAD_QUEUE.to_string(),
             ]),
             concurrency: 2,
             poll_interval: Duration::from_millis(500),

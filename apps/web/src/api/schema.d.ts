@@ -247,6 +247,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/downloads/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 预解析视频/合集链接，返回标题、UP主、封面、分 P 列表、字幕轨与弹幕支持情况。 */
+        post: operations["probe_download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/downloads/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询宿主机 `yt-dlp` 与 `ffmpeg` 工具链可用状态，并确保独立隔离默认下载根 `{data_dir}/downloads` 就绪。 */
+        get: operations["downloader_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/downloads/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 提交单曲或分 P/合集媒体下载任务至 JobLoom 后台队列。 */
+        post: operations["submit_download"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/downloads/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询最近的下载任务列表与实时阶段进度。 */
+        get: operations["list_tasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/downloads/tasks/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重试一条失败的下载任务。 */
+        post: operations["retry_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fonts": {
         parameters: {
             query?: never;
@@ -473,6 +558,56 @@ export interface paths {
          *     - `Result<Json<ApiResponse<LibraryArtworkResponse>>, ApiError>`：封面引用
          */
         get: operations["artwork"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/covers/compress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量预览或原子压缩曲库超大内嵌封面（默认 `dry_run = true`，受只读保护约束）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：压缩阈值、尺寸、质量、目标格式与演练开关
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<CompressCoversResult>>, ApiError>`：汇总统计与逐曲目明细
+         */
+        post: operations["library_compress_covers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/covers/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询曲库封面格式分布、体积分档与 Top 超大封面列表（可选自动回填存量元数据）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `query`：筛选阈值、根目录与回填开关
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<CoverLibraryStatsResponse>>, ApiError>`：封面统计报告
+         */
+        get: operations["library_covers_stats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1439,6 +1574,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/library/songs/{id}/danmaku": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取曲目的伴随 B 站弹幕（`.danmaku.xml` 解析为紧凑 JSON）与 MV 视频存在状态。 */
+        get: operations["get_song_danmaku"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/library/songs/{id}/embed-all": {
         parameters: {
             query?: never;
@@ -1473,6 +1625,23 @@ export interface paths {
          *     - `Result<Json<ApiResponse<LibraryLyricsResponse>>, ApiError>`：歌词结果
          */
         get: operations["song_lyrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/songs/{id}/mv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 流式返回曲目的伴随 MV 视频文件（支持 HTTP Range 拖拽 Seek 与短期媒体票据）。 */
+        get: operations["stream_song_mv"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3957,6 +4126,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询外部 CLI 工具链（`ffmpeg` / `yt-dlp`）可用状态、生效来源与解析路径。 */
+        get: operations["get_system_tools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/tools/yt-dlp/managed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 移除 `{data_dir}/tools/yt-dlp` 托管二进制，恢复复用宿主机系统 `PATH` 中的 `yt-dlp`。 */
+        delete: operations["delete_managed_ytdlp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/tools/yt-dlp/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 从官方 GitHub Release 下载最新独立 `yt-dlp` 二进制（校验 `SHA2-256SUMS` 与 `--version`），
+         *     原子写入 `{data_dir}/tools/yt-dlp` 立即生效。
+         */
+        post: operations["update_managed_ytdlp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/current": {
         parameters: {
             query?: never;
@@ -4812,6 +5035,60 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_CompressCoversResult: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 批量压缩内嵌封面的汇总响应。 */
+            data?: {
+                /** @description 达到 `min_bytes` 阈值的候选曲目数。 */
+                candidate_songs: number;
+                /** @description 成功压缩（或预览计划压缩）的曲目数。 */
+                compressed_songs: number;
+                /**
+                 * Format: int64
+                 * @description 命中压缩曲目的压缩后封面总字节数。
+                 */
+                compressed_total_bytes: number;
+                /** @description 本次是否为只读预览模式。 */
+                dry_run: boolean;
+                /** @description 执行出错的曲目数。 */
+                error_count: number;
+                /** @description 逐曲目执行明细。 */
+                items: components["schemas"]["CompressCoverItemResult"][];
+                /**
+                 * Format: int64
+                 * @description 命中压缩曲目的原始封面总字节数。
+                 */
+                original_total_bytes: number;
+                /**
+                 * Format: int64
+                 * @description 预计或实际节省的总字节数。
+                 */
+                saved_bytes: number;
+                /** @description 实际检查的内嵌封面曲目总数。 */
+                scanned_songs: number;
+                /** @description 因压缩后未变小而跳过的曲目数。 */
+                skipped_not_smaller: number;
+                /** @description 因只读保护跳过的曲目数。 */
+                skipped_read_only: number;
+                /** @description 因音频容器或图片格式不受支持（含动图 GIF）而跳过的曲目数。 */
+                skipped_unsupported: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_ContextStatsResponse: {
             /**
              * Format: int32
@@ -4858,6 +5135,68 @@ export interface components {
                  * @description 当前列表内曲目总数。
                  */
                 total_tracks: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_CoverLibraryStatsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 曲库封面元数据统计响应。 */
+            data?: {
+                /**
+                 * Format: int64
+                 * @description 本次查询顺带回填了体积/分辨率元数据的 `artwork_refs` 条数。
+                 */
+                backfilled_count: number;
+                /** @description 按 `(source_kind, mime)` 分组的汇总统计。 */
+                by_format: components["schemas"]["CoverFormatBucket"][];
+                /**
+                 * Format: int64
+                 * @description 超大封面统计门槛（字节）。
+                 */
+                min_bytes: number;
+                /**
+                 * Format: int64
+                 * @description 超过阈值的封面曲目数。
+                 */
+                oversized_count: number;
+                /**
+                 * Format: int64
+                 * @description 超过阈值的封面总字节数。
+                 */
+                oversized_total_bytes: number;
+                /** @description 按体积分档的封面分布。 */
+                size_buckets: components["schemas"]["CoverSizeBuckets"];
+                /**
+                 * Format: int64
+                 * @description 已关联封面的曲目数。
+                 */
+                songs_with_artwork: number;
+                /**
+                 * Format: int64
+                 * @description 尚无单曲封面的曲目数。
+                 */
+                songs_without_artwork: number;
+                /** @description 体积最大的前 N 张超大封面列表。 */
+                top_oversized: components["schemas"]["OversizedCoverItem"][];
+                /**
+                 * Format: int64
+                 * @description 曲库（或指定根目录）总曲目数。
+                 */
+                total_songs: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -5248,6 +5587,98 @@ export interface components {
                  * @description 受影响的曲目配对数。
                  */
                 affected_pairs: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_DownloadProbeResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 链接预解析响应。 */
+            data?: {
+                /**
+                 * Format: double
+                 * @description 单视频时长（秒）。
+                 */
+                duration_seconds?: number | null;
+                /** @description 可勾选下载的条目列表（单视频也包含 1 项，统一前端处理）。 */
+                entries: components["schemas"]["DownloadProbeEntry"][];
+                /** @description 是否支持 B 站弹幕下载。 */
+                has_danmaku: boolean;
+                /** @description 是否为分 P / 合集 / 播放列表。 */
+                is_playlist: boolean;
+                /** @description 平台视频 ID。 */
+                source_id?: string | null;
+                /** @description 规范化来源平台（`bilibili` / `youtube` / extractor 名）。 */
+                source_platform: string;
+                /** @description 可用字幕轨列表（已排除 `danmaku`）。 */
+                subtitles: components["schemas"]["DownloadSubtitleTrack"][];
+                /** @description 缩略图封面 URL。 */
+                thumbnail_url?: string | null;
+                /** @description 标题（合集名或单视频标题）。 */
+                title: string;
+                /** @description UP 主 / 频道名。 */
+                uploader?: string | null;
+                /** @description 原始链接。 */
+                url: string;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_DownloaderStatusResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 宿主机外部下载工具链可用状态与默认隔离下载根信息。 */
+            data?: {
+                /** @description 默认独立下载收歌目录路径（`{data_dir}/downloads`，与现有曲库物理隔离）。 */
+                default_download_dir: string;
+                /**
+                 * Format: int64
+                 * @description 默认独立下载曲库根 ID（自动登记为「下载收歌」可写曲库根）。
+                 */
+                default_root_id?: number | null;
+                /** @description `ffmpeg` 是否可用（用于无损转封装、截帧封面与音视频合并）。 */
+                ffmpeg_available: boolean;
+                /** @description `ffmpeg` 当前解析路径。 */
+                ffmpeg_path?: string | null;
+                /** @description `ffmpeg` 生效来源。 */
+                ffmpeg_source: components["schemas"]["ToolSource"];
+                /** @description `ffmpeg` 版本摘要。 */
+                ffmpeg_version?: string | null;
+                /** @description `yt-dlp` 是否可用。 */
+                ytdlp_available: boolean;
+                /** @description 是否已在 `{data_dir}/tools/` 安装托管版 `yt-dlp`。 */
+                ytdlp_managed_installed: boolean;
+                /** @description `yt-dlp` 当前解析路径。 */
+                ytdlp_path?: string | null;
+                /** @description `yt-dlp` 生效来源（`configured` / `managed` / `system_path` / `missing`）。 */
+                ytdlp_source: components["schemas"]["ToolSource"];
+                /** @description `yt-dlp` 版本号。 */
+                ytdlp_version?: string | null;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -5776,6 +6207,18 @@ export interface components {
             data?: {
                 /**
                  * Format: int64
+                 * @description 原始封面字节大小。
+                 */
+                byte_size?: number | null;
+                /**
+                 * Format: int64
+                 * @description 封面像素高度。
+                 */
+                height?: number | null;
+                /** @description 图片 MIME（如 `image/jpeg`、`image/png`）。 */
+                mime?: string | null;
+                /**
+                 * Format: int64
                  * @description 归属 ID。
                  */
                 owner_id: number;
@@ -5785,6 +6228,11 @@ export interface components {
                 source_kind: string;
                 /** @description 封面路径（sidecar 时有值）。 */
                 source_path?: string | null;
+                /**
+                 * Format: int64
+                 * @description 封面像素宽度。
+                 */
+                width?: number | null;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -6455,6 +6903,75 @@ export interface components {
                 auth_enabled: boolean;
                 /** @description 当前是否已通过鉴权（个人模式恒为 true）。 */
                 authenticated: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_MediaDownloadTaskListResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 下载任务列表响应。 */
+            data?: {
+                items: components["schemas"]["MediaDownloadTaskRecord"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_MediaDownloadTaskRecord: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 持久化媒体下载任务记录（供下载中心实时轮询展示）。 */
+            data?: {
+                album?: string | null;
+                artist?: string | null;
+                cover_url?: string | null;
+                created_at: string;
+                error_message?: string | null;
+                id: string;
+                jobloom_job_id?: string | null;
+                jobloom_run_id?: string | null;
+                mode: components["schemas"]["MediaDownloadMode"];
+                output_audio_path?: string | null;
+                output_danmaku_path?: string | null;
+                output_lyrics_path?: string | null;
+                output_mv_path?: string | null;
+                phase?: string | null;
+                /** Format: int64 */
+                progress_percent: number;
+                /** Format: int64 */
+                song_id?: number | null;
+                source_id?: string | null;
+                source_platform: string;
+                status: string;
+                target_dir: string;
+                title: string;
+                updated_at: string;
+                uploader?: string | null;
+                url: string;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -8026,6 +8543,40 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_SongDanmakuResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 曲目伴随弹幕与 MV 状态响应。 */
+            data?: {
+                /** @description 是否存在 `.danmaku.xml` 伴随弹幕文件。 */
+                has_danmaku: boolean;
+                /** @description 是否存在 `.mv.mp4` 等伴随 MV 视频文件。 */
+                has_mv: boolean;
+                /** @description 弹幕条目列表。 */
+                items: components["schemas"]["DanmakuItem"][];
+                /**
+                 * Format: int64
+                 * @description 歌曲 ID。
+                 */
+                song_id: number;
+                /** @description 解析后的弹幕总数（按时间升序，上限 5000 条）。 */
+                total: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_SongOverlayListResponse: {
             /**
              * Format: int32
@@ -8259,6 +8810,54 @@ export interface components {
                 skipped_locked: number;
                 /** @description 实际进入批次的待刮削曲目数。 */
                 total_items: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_SubmitDownloadResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 提交下载任务响应。 */
+            data?: {
+                /** @description 若提交多条（分 P/合集），返回对应的 JobLoom Batch Run ID。 */
+                run_id?: string | null;
+                /** @description 本次创建的下载任务记录列表。 */
+                tasks: components["schemas"]["MediaDownloadTaskRecord"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_SystemToolsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 系统外部工具链状态快照。 */
+            data?: {
+                ffmpeg: components["schemas"]["ExternalToolStatus"];
+                ytdlp: components["schemas"]["ExternalToolStatus"];
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -8545,6 +9144,31 @@ export interface components {
                 track_no?: number | null;
                 /** @description 是否因只读曲库保护自动安全回落至本地覆盖层。 */
                 used_overlay_fallback?: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_UpdateYtdlpResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description `yt-dlp` 托管版安装/更新结果。 */
+            data?: {
+                path: string;
+                sha256: string;
+                source: components["schemas"]["ToolSource"];
+                version: string;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -9490,6 +10114,126 @@ export interface components {
              */
             total_listened_seconds: number;
         };
+        /** @description 单首歌曲的封面压缩执行结果明细。 */
+        CompressCoverItemResult: {
+            /** @description 音频格式（如 `mp3` / `flac` / `m4a`）。 */
+            audio_format?: string | null;
+            /** @description 附加说明或错误信息。 */
+            message?: string | null;
+            /**
+             * Format: int64
+             * @description 压缩后封面字节数（跳过或失败时等于原始字节数）。
+             */
+            new_bytes: number;
+            /**
+             * Format: int32
+             * @description 压缩后高度。
+             */
+            new_height?: number | null;
+            /** @description 压缩后图片 MIME。 */
+            new_mime?: string | null;
+            /**
+             * Format: int32
+             * @description 压缩后宽度。
+             */
+            new_width?: number | null;
+            /**
+             * Format: int64
+             * @description 原始封面字节数。
+             */
+            original_bytes: number;
+            /**
+             * Format: int32
+             * @description 原始高度。
+             */
+            original_height?: number | null;
+            /** @description 原始图片 MIME。 */
+            original_mime?: string | null;
+            /**
+             * Format: int32
+             * @description 原始宽度。
+             */
+            original_width?: number | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /**
+             * @description 执行状态：`compressed` / `would_compress` / `skipped_read_only` /
+             *     `skipped_not_smaller` / `skipped_unsupported` / `skipped_animated_gif` / `error`。
+             */
+            status: string;
+            /** @description 歌曲标题。 */
+            title: string;
+        };
+        /** @description 内嵌封面批量压缩请求参数。 */
+        CompressCoversInput: {
+            /** @description 是否仅预览不写盘（默认 `true`，确保未经显式确认绝不修改原音频）。 */
+            dry_run?: boolean;
+            /** @description 目标图片格式策略：`auto`（默认，无真透明转 JPEG）/ `jpeg` / `png`。 */
+            format?: components["schemas"]["CoverCompressFormat"];
+            /** @description 最多处理的候选曲目数量（可选）。 */
+            limit?: number | null;
+            /**
+             * Format: int32
+             * @description 最大边长像素上限（默认 1200，合法范围 `256..=4096`，绝不放大原图）。
+             */
+            max_dim?: number;
+            /**
+             * Format: int64
+             * @description 仅压缩内嵌封面字节数 `>= min_bytes` 的曲目（默认 1 MiB）。
+             */
+            min_bytes?: number;
+            /**
+             * Format: int32
+             * @description JPEG 压缩质量（默认 88，合法范围 `50..=98`）。
+             */
+            quality?: number;
+            /**
+             * Format: int64
+             * @description 可选曲库根目录 ID 过滤。
+             */
+            root_id?: number | null;
+            /** @description 可选指定歌曲 ID 列表；留空扫描全部符合阈值的曲目。 */
+            song_ids?: number[] | null;
+        };
+        /** @description 批量压缩内嵌封面的汇总响应。 */
+        CompressCoversResult: {
+            /** @description 达到 `min_bytes` 阈值的候选曲目数。 */
+            candidate_songs: number;
+            /** @description 成功压缩（或预览计划压缩）的曲目数。 */
+            compressed_songs: number;
+            /**
+             * Format: int64
+             * @description 命中压缩曲目的压缩后封面总字节数。
+             */
+            compressed_total_bytes: number;
+            /** @description 本次是否为只读预览模式。 */
+            dry_run: boolean;
+            /** @description 执行出错的曲目数。 */
+            error_count: number;
+            /** @description 逐曲目执行明细。 */
+            items: components["schemas"]["CompressCoverItemResult"][];
+            /**
+             * Format: int64
+             * @description 命中压缩曲目的原始封面总字节数。
+             */
+            original_total_bytes: number;
+            /**
+             * Format: int64
+             * @description 预计或实际节省的总字节数。
+             */
+            saved_bytes: number;
+            /** @description 实际检查的内嵌封面曲目总数。 */
+            scanned_songs: number;
+            /** @description 因压缩后未变小而跳过的曲目数。 */
+            skipped_not_smaller: number;
+            /** @description 因只读保护跳过的曲目数。 */
+            skipped_read_only: number;
+            /** @description 因音频容器或图片格式不受支持（含动图 GIF）而跳过的曲目数。 */
+            skipped_unsupported: number;
+        };
         /**
          * @description 配置文件路径的解析来源标识（供 `/api/system/config`、Web 设置页与 CLI 透明展示）。
          * @enum {string}
@@ -9549,6 +10293,139 @@ export interface components {
              * @description 当前列表内曲目总数。
              */
             total_tracks: number;
+        };
+        /**
+         * @description 封面压缩目标图片格式策略。
+         * @enum {string}
+         */
+        CoverCompressFormat: "auto" | "jpeg" | "png";
+        /** @description 按来源与图片格式分组的封面统计桶。 */
+        CoverFormatBucket: {
+            /**
+             * Format: int64
+             * @description 单曲平均封面字节数。
+             */
+            avg_bytes: number;
+            /**
+             * Format: int64
+             * @description 曲目数量。
+             */
+            count: number;
+            /** @description 图片 MIME（如 `image/jpeg`、`image/png`）。 */
+            mime: string;
+            /** @description 封面来源类型（`embedded` / `sidecar` / `overlay`）。 */
+            source_kind: string;
+            /**
+             * Format: int64
+             * @description 累计封面字节数。
+             */
+            total_bytes: number;
+        };
+        /** @description 封面统计查询参数。 */
+        CoverLibraryStatsOptions: {
+            /** @description 是否自动为存量缺失 `byte_size / width / height` 的 `artwork_refs` 回填元数据（默认 `true`）。 */
+            backfill_metadata?: boolean;
+            /**
+             * Format: int64
+             * @description 判定为「超大封面」的最低字节门槛（默认 `1_048_576` 即 1 MiB）。
+             */
+            min_bytes?: number;
+            /**
+             * Format: int64
+             * @description 可选曲库根目录 ID 过滤。
+             */
+            root_id?: number | null;
+            /** @description 返回 Top 超大封面的最大条数（默认 20，最大 200）。 */
+            top_limit?: number;
+        };
+        /** @description 曲库封面元数据统计响应。 */
+        CoverLibraryStatsResponse: {
+            /**
+             * Format: int64
+             * @description 本次查询顺带回填了体积/分辨率元数据的 `artwork_refs` 条数。
+             */
+            backfilled_count: number;
+            /** @description 按 `(source_kind, mime)` 分组的汇总统计。 */
+            by_format: components["schemas"]["CoverFormatBucket"][];
+            /**
+             * Format: int64
+             * @description 超大封面统计门槛（字节）。
+             */
+            min_bytes: number;
+            /**
+             * Format: int64
+             * @description 超过阈值的封面曲目数。
+             */
+            oversized_count: number;
+            /**
+             * Format: int64
+             * @description 超过阈值的封面总字节数。
+             */
+            oversized_total_bytes: number;
+            /** @description 按体积分档的封面分布。 */
+            size_buckets: components["schemas"]["CoverSizeBuckets"];
+            /**
+             * Format: int64
+             * @description 已关联封面的曲目数。
+             */
+            songs_with_artwork: number;
+            /**
+             * Format: int64
+             * @description 尚无单曲封面的曲目数。
+             */
+            songs_without_artwork: number;
+            /** @description 体积最大的前 N 张超大封面列表。 */
+            top_oversized: components["schemas"]["OversizedCoverItem"][];
+            /**
+             * Format: int64
+             * @description 曲库（或指定根目录）总曲目数。
+             */
+            total_songs: number;
+        };
+        /** @description 封面体积分档统计。 */
+        CoverSizeBuckets: {
+            /**
+             * Format: int64
+             * @description `200 KB .. 500 KB`
+             */
+            kb_200_to_500: number;
+            /**
+             * Format: int64
+             * @description `500 KB .. 1 MB`
+             */
+            kb_500_to_1mb: number;
+            /**
+             * Format: int64
+             * @description `1 MB .. 2 MB`
+             */
+            mb_1_to_2: number;
+            /**
+             * Format: int64
+             * @description `>= 2 MB`
+             */
+            over_2mb: number;
+            /**
+             * Format: int64
+             * @description `< 200 KB`
+             */
+            under_200kb: number;
+        };
+        /** @description 曲库封面元数据统计查询参数。 */
+        CoverStatsQuery: {
+            /** @description 是否自动为存量缺失体积/分辨率的 `artwork_refs` 回填元数据（默认 `true`）。 */
+            backfill_metadata?: boolean | null;
+            /**
+             * Format: int64
+             * @description 判定为「超大封面」的最低字节门槛（默认 `1_048_576` 即 1 MiB）。
+             */
+            min_bytes?: number | null;
+            /**
+             * Format: int64
+             * @description 可选曲库根目录 ID 过滤。
+             */
+            root_id?: number | null;
+            /** @description Top 超大封面返回上限（默认 20，最大 200）。 */
+            top_limit?: number | null;
         };
         /** @description 浏览器登录换取 `HttpOnly` Cookie 的请求体。 */
         CreateAuthSessionRequest: {
@@ -9677,6 +10554,28 @@ export interface components {
             started_at: string;
             /** @description 当前 Melo 版本。 */
             version: string;
+        };
+        /** @description 单条 B 站弹幕记录（前端渲染专用紧凑结构）。 */
+        DanmakuItem: {
+            /** @description RGB 十六进制颜色（如 `"#FFFFFF"`）。 */
+            color: string;
+            /**
+             * Format: int32
+             * @description 弹幕模式：`1..=3` 滚动，`4` 底部固定，`5` 顶部固定。
+             */
+            mode: number;
+            /**
+             * Format: int32
+             * @description 字号（常见 18 / 25 / 36）。
+             */
+            size: number;
+            /** @description 弹幕正文。 */
+            text: string;
+            /**
+             * Format: double
+             * @description 弹幕出现时间（秒）。
+             */
+            time: number;
         };
         /** @description 删除自定义字体响应体。 */
         DeleteCustomFontResponse: {
@@ -9895,6 +10794,91 @@ export interface components {
              * @description 受影响的曲目配对数。
              */
             affected_pairs: number;
+        };
+        /** @description 预解析发现的分 P / 合集单条视频项。 */
+        DownloadProbeEntry: {
+            /**
+             * Format: double
+             * @description 时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /** @description 序号（从 1 开始）。 */
+            index: number;
+            /** @description 平台视频 ID（如 BV 号或 YouTube ID）。 */
+            source_id?: string | null;
+            /** @description 缩略图封面 URL。 */
+            thumbnail_url?: string | null;
+            /** @description 标题。 */
+            title: string;
+            /** @description UP 主 / 频道名。 */
+            uploader?: string | null;
+            /** @description 单条视频 URL。 */
+            url: string;
+        };
+        /** @description 链接预解析响应。 */
+        DownloadProbeResponse: {
+            /**
+             * Format: double
+             * @description 单视频时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /** @description 可勾选下载的条目列表（单视频也包含 1 项，统一前端处理）。 */
+            entries: components["schemas"]["DownloadProbeEntry"][];
+            /** @description 是否支持 B 站弹幕下载。 */
+            has_danmaku: boolean;
+            /** @description 是否为分 P / 合集 / 播放列表。 */
+            is_playlist: boolean;
+            /** @description 平台视频 ID。 */
+            source_id?: string | null;
+            /** @description 规范化来源平台（`bilibili` / `youtube` / extractor 名）。 */
+            source_platform: string;
+            /** @description 可用字幕轨列表（已排除 `danmaku`）。 */
+            subtitles: components["schemas"]["DownloadSubtitleTrack"][];
+            /** @description 缩略图封面 URL。 */
+            thumbnail_url?: string | null;
+            /** @description 标题（合集名或单视频标题）。 */
+            title: string;
+            /** @description UP 主 / 频道名。 */
+            uploader?: string | null;
+            /** @description 原始链接。 */
+            url: string;
+        };
+        /** @description 预解析发现的单个字幕轨。 */
+        DownloadSubtitleTrack: {
+            /** @description 是否为平台自动生成字幕。 */
+            auto_generated: boolean;
+            /** @description 展示标签。 */
+            label: string;
+            /** @description 字幕语言代码（传入 `yt-dlp --sub-langs`，如 `zh-CN` / `ai-zh` / `ja`）。 */
+            lang: string;
+        };
+        /** @description 宿主机外部下载工具链可用状态与默认隔离下载根信息。 */
+        DownloaderStatusResponse: {
+            /** @description 默认独立下载收歌目录路径（`{data_dir}/downloads`，与现有曲库物理隔离）。 */
+            default_download_dir: string;
+            /**
+             * Format: int64
+             * @description 默认独立下载曲库根 ID（自动登记为「下载收歌」可写曲库根）。
+             */
+            default_root_id?: number | null;
+            /** @description `ffmpeg` 是否可用（用于无损转封装、截帧封面与音视频合并）。 */
+            ffmpeg_available: boolean;
+            /** @description `ffmpeg` 当前解析路径。 */
+            ffmpeg_path?: string | null;
+            /** @description `ffmpeg` 生效来源。 */
+            ffmpeg_source: components["schemas"]["ToolSource"];
+            /** @description `ffmpeg` 版本摘要。 */
+            ffmpeg_version?: string | null;
+            /** @description `yt-dlp` 是否可用。 */
+            ytdlp_available: boolean;
+            /** @description 是否已在 `{data_dir}/tools/` 安装托管版 `yt-dlp`。 */
+            ytdlp_managed_installed: boolean;
+            /** @description `yt-dlp` 当前解析路径。 */
+            ytdlp_path?: string | null;
+            /** @description `yt-dlp` 生效来源（`configured` / `managed` / `system_path` / `missing`）。 */
+            ytdlp_source: components["schemas"]["ToolSource"];
+            /** @description `yt-dlp` 版本号。 */
+            ytdlp_version?: string | null;
         };
         /** @description 一组相互匹配的重复曲目。 */
         DuplicateGroup: {
@@ -10136,6 +11120,27 @@ export interface components {
          * @enum {string}
          */
         ExportPathMode: "relative" | "absolute";
+        /** @description 单个外部 CLI 工具的运行态信息。 */
+        ExternalToolStatus: {
+            /** @description 当前是否可执行。 */
+            available: boolean;
+            /** @description 是否支持在 WebUI 一键安装 / 更新托管版。 */
+            can_manage_update: boolean;
+            /** @description 缺失或参考用的安装提示。 */
+            install_hint?: string | null;
+            /** @description 托管目录中是否已落盘该工具。 */
+            managed_installed: boolean;
+            /** @description 托管二进制的目标路径（仅支持托管更新的工具返回）。 */
+            managed_path?: string | null;
+            /** @description 工具标识（`ffmpeg` / `yt-dlp`）。 */
+            name: string;
+            /** @description 当前解析到的实际路径或命令名。 */
+            path?: string | null;
+            /** @description 生效来源。 */
+            source: components["schemas"]["ToolSource"];
+            /** @description 探测到的版本摘要。 */
+            version?: string | null;
+        };
         /** @description 取消后台指纹计算任务响应。 */
         FingerprintCancelResponse: {
             /** @description 是否成功向正在运行的任务发送了取消信号。 */
@@ -10642,6 +11647,18 @@ export interface components {
         LibraryArtworkResponse: {
             /**
              * Format: int64
+             * @description 原始封面字节大小。
+             */
+            byte_size?: number | null;
+            /**
+             * Format: int64
+             * @description 封面像素高度。
+             */
+            height?: number | null;
+            /** @description 图片 MIME（如 `image/jpeg`、`image/png`）。 */
+            mime?: string | null;
+            /**
+             * Format: int64
              * @description 归属 ID。
              */
             owner_id: number;
@@ -10651,6 +11668,11 @@ export interface components {
             source_kind: string;
             /** @description 封面路径（sidecar 时有值）。 */
             source_path?: string | null;
+            /**
+             * Format: int64
+             * @description 封面像素宽度。
+             */
+            width?: number | null;
         };
         /** @description 当前生效的歌曲信息保存策略快照（SQLite 持久化配置优先，未设置项回落 `config.toml`）。 */
         LibraryEditPolicy: {
@@ -11248,6 +12270,44 @@ export interface components {
             /** @description 当前是否已通过鉴权（个人模式恒为 true）。 */
             authenticated: boolean;
         };
+        /**
+         * @description 下载形态：纯最高音质原轨（一图流）或原轨 + 伴随 MV 视频。
+         * @enum {string}
+         */
+        MediaDownloadMode: "audio_only" | "audio_with_mv";
+        /** @description 下载任务列表响应。 */
+        MediaDownloadTaskListResponse: {
+            items: components["schemas"]["MediaDownloadTaskRecord"][];
+        };
+        /** @description 持久化媒体下载任务记录（供下载中心实时轮询展示）。 */
+        MediaDownloadTaskRecord: {
+            album?: string | null;
+            artist?: string | null;
+            cover_url?: string | null;
+            created_at: string;
+            error_message?: string | null;
+            id: string;
+            jobloom_job_id?: string | null;
+            jobloom_run_id?: string | null;
+            mode: components["schemas"]["MediaDownloadMode"];
+            output_audio_path?: string | null;
+            output_danmaku_path?: string | null;
+            output_lyrics_path?: string | null;
+            output_mv_path?: string | null;
+            phase?: string | null;
+            /** Format: int64 */
+            progress_percent: number;
+            /** Format: int64 */
+            song_id?: number | null;
+            source_id?: string | null;
+            source_platform: string;
+            status: string;
+            target_dir: string;
+            title: string;
+            updated_at: string;
+            uploader?: string | null;
+            url: string;
+        };
         /** @description 合并同义标签请求（将 `source_tag_id` 下全部曲目无损迁入 `target_tag_id` 并删除源标签）。 */
         MergeTagsRequest: {
             /**
@@ -11683,6 +12743,39 @@ export interface components {
             skipped_read_only: number;
             /** @description 成功回写并释放覆盖层的曲目数（`dry_run` 时为计划可写回的曲目数）。 */
             written_songs: number;
+        };
+        /** @description 单条超大封面摘要条目。 */
+        OversizedCoverItem: {
+            /** @description 音频格式（如 `flac` / `mp3` / `m4a`）。 */
+            audio_format?: string | null;
+            /**
+             * Format: int64
+             * @description 封面字节大小。
+             */
+            byte_size: number;
+            /**
+             * Format: int32
+             * @description 封面高度（像素）。
+             */
+            height?: number | null;
+            /** @description 图片 MIME。 */
+            mime?: string | null;
+            /** @description 音频文件路径。 */
+            path: string;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 封面来源类型。 */
+            source_kind: string;
+            /** @description 歌曲标题。 */
+            title: string;
+            /**
+             * Format: int32
+             * @description 封面宽度（像素）。
+             */
+            width?: number | null;
         };
         /** @description 单首歌曲的打包执行明细。 */
         PackSidecarItemResult: {
@@ -12572,6 +13665,11 @@ export interface components {
             song_id: number;
             /** @description 预热调度状态。 */
             status: components["schemas"]["PrewarmStatus"];
+        };
+        /** @description 链接预解析请求体。 */
+        ProbeDownloadApiRequest: {
+            /** @description 待解析的视频或合集 URL（YouTube / Bilibili 等）。 */
+            url: string;
         };
         /** @description 队列批量追加请求。 */
         QueueAddRequest: {
@@ -13486,6 +14584,22 @@ export interface components {
              */
             song_id: number;
         };
+        /** @description 曲目伴随弹幕与 MV 状态响应。 */
+        SongDanmakuResponse: {
+            /** @description 是否存在 `.danmaku.xml` 伴随弹幕文件。 */
+            has_danmaku: boolean;
+            /** @description 是否存在 `.mv.mp4` 等伴随 MV 视频文件。 */
+            has_mv: boolean;
+            /** @description 弹幕条目列表。 */
+            items: components["schemas"]["DanmakuItem"][];
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 解析后的弹幕总数（按时间升序，上限 5000 条）。 */
+            total: number;
+        };
         /** @description 一首存在本地覆盖层（基础元数据、封面和/或歌词）的曲目摘要。 */
         SongOverlayItem: {
             /** @description 艺人名。 */
@@ -13777,6 +14891,66 @@ export interface components {
             /** @description 实际进入批次的待刮削曲目数。 */
             total_items: number;
         };
+        /** @description 前端提交的单条下载条目覆盖信息（支持单视频或分 P/合集批量提交）。 */
+        SubmitDownloadEntryInput: {
+            /** @description 可选专辑/合集名。 */
+            album?: string | null;
+            /** @description 可选艺人（默认使用 UP 主名，搬运场景可手动改为原唱）。 */
+            artist?: string | null;
+            /** @description 可选缩略图 URL（仅用于任务卡片展示）。 */
+            cover_url?: string | null;
+            /** @description 可选平台视频 ID。 */
+            source_id?: string | null;
+            /** @description 曲目标题。 */
+            title: string;
+            /** @description 可选原始 UP 主/频道名（记入自定义字段 `uploader`）。 */
+            uploader?: string | null;
+            /** @description 目标视频 URL。 */
+            url: string;
+        };
+        /** @description 提交下载任务请求体。 */
+        SubmitDownloadRequest: {
+            /**
+             * Format: double
+             * @description 可选截取视频第 N 秒静帧作为封面（留空则使用视频原缩略图）。
+             */
+            cover_frame_seconds?: number | null;
+            /** @description 附加自定义字段（如 `vtuber=鹿乃`）。 */
+            custom_fields?: {
+                [key: string]: string;
+            };
+            /** @description 待下载条目列表（单视频 1 条；分 P/合集可多条，自动建 JobLoom Batch Run）。 */
+            entries: components["schemas"]["SubmitDownloadEntryInput"][];
+            /** @description 入库后是否置 `scrape_locked = 1` 防止自动刮削覆盖封面/艺人（默认 true）。 */
+            lock_auto_scrape?: boolean;
+            /** @description 下载形态：`audio_only`（纯最高音质原轨）或 `audio_with_mv`（原轨 + 伴随 MV 视频）。 */
+            mode?: components["schemas"]["MediaDownloadMode"];
+            /**
+             * Format: int64
+             * @description 落盘目标的已注册 `library_roots` ID（留空或 0 时自动使用独立隔离的 `{data_dir}/downloads`「下载收歌」曲库根）。
+             */
+            root_id?: number | null;
+            /** @description 是否为 B 站视频保存 `.danmaku.xml` 弹幕 sidecar（默认 true）。 */
+            save_danmaku?: boolean;
+            /** @description 来源平台（`bilibili` / `youtube` / `web`）。 */
+            source_platform: string;
+            /** @description 可选目标根目录下的相对子目录（例如 `Vtuber/鹿乃`，禁止 `..` 穿越）。 */
+            sub_dir?: string | null;
+            /** @description 可选将指定语言字幕转为 `.lrc` 歌词。 */
+            subtitle_lang?: string | null;
+        };
+        /** @description 提交下载任务响应。 */
+        SubmitDownloadResponse: {
+            /** @description 若提交多条（分 P/合集），返回对应的 JobLoom Batch Run ID。 */
+            run_id?: string | null;
+            /** @description 本次创建的下载任务记录列表。 */
+            tasks: components["schemas"]["MediaDownloadTaskRecord"][];
+        };
+        /** @description 系统外部工具链状态快照。 */
+        SystemToolsResponse: {
+            ffmpeg: components["schemas"]["ExternalToolStatus"];
+            ytdlp: components["schemas"]["ExternalToolStatus"];
+        };
         /** @description 标签词典列表响应。 */
         TagListResponse: {
             /** @description 按曲目引用数倒序排列的标签词典项。 */
@@ -13819,6 +14993,11 @@ export interface components {
              */
             timestamp_seconds: number;
         };
+        /**
+         * @description 外部工具解析来源。
+         * @enum {string}
+         */
+        ToolSource: "configured" | "managed" | "system_path" | "missing";
         /** @description 曲目内容查询参数。 */
         TrackContentQuery: {
             /**
@@ -14088,6 +15267,13 @@ export interface components {
             sort_by: components["schemas"]["TrackSortBy"];
             /** @description 排序方向。 */
             sort_order: components["schemas"]["SortOrder"];
+        };
+        /** @description `yt-dlp` 托管版安装/更新结果。 */
+        UpdateYtdlpResponse: {
+            path: string;
+            sha256: string;
+            source: components["schemas"]["ToolSource"];
+            version: string;
         };
         /** @description 上传歌单自定义封面请求。 */
         UploadPlaylistCoverRequest: {
@@ -14404,6 +15590,120 @@ export interface operations {
             };
         };
     };
+    probe_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeDownloadApiRequest"];
+            };
+        };
+        responses: {
+            /** @description 预解析结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DownloadProbeResponse"];
+                };
+            };
+        };
+    };
+    downloader_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 下载工具链与默认下载根状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DownloaderStatusResponse"];
+                };
+            };
+        };
+    };
+    submit_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitDownloadRequest"];
+            };
+        };
+        responses: {
+            /** @description 已受理的下载任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SubmitDownloadResponse"];
+                };
+            };
+        };
+    };
+    list_tasks: {
+        parameters: {
+            query?: {
+                /** @description 返回条数上限（默认 50，最大 200）。 */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 下载任务列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MediaDownloadTaskListResponse"];
+                };
+            };
+        };
+    };
+    retry_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 下载任务 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已重新入队的下载任务 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_MediaDownloadTaskRecord"];
+                };
+            };
+        };
+    };
     fonts_list: {
         parameters: {
             query?: never;
@@ -14686,6 +15986,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_LibraryArtworkResponse"];
+                };
+            };
+        };
+    };
+    library_compress_covers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompressCoversInput"];
+            };
+        };
+        responses: {
+            /** @description 内嵌封面压缩预览或执行结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CompressCoversResult"];
+                };
+            };
+        };
+    };
+    library_covers_stats: {
+        parameters: {
+            query?: {
+                /** @description 判定为「超大封面」的最低字节门槛（默认 `1_048_576` 即 1 MiB）。 */
+                min_bytes?: number | null;
+                /** @description 可选曲库根目录 ID 过滤。 */
+                root_id?: number | null;
+                /** @description 是否自动为存量缺失体积/分辨率的 `artwork_refs` 回填元数据（默认 `true`）。 */
+                backfill_metadata?: boolean | null;
+                /** @description Top 超大封面返回上限（默认 20，最大 200）。 */
+                top_limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 曲库封面格式与体积分布统计 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_CoverLibraryStatsResponse"];
                 };
             };
         };
@@ -16042,6 +17395,36 @@ export interface operations {
             };
         };
     };
+    get_song_danmaku: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 曲目弹幕与 MV 状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SongDanmakuResponse"];
+                };
+            };
+            /** @description 歌曲不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     embed_song_all_api: {
         parameters: {
             query?: never;
@@ -16112,6 +17495,41 @@ export interface operations {
                 content?: never;
             };
             /** @description 歌曲不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    stream_song_mv: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description MV 视频流 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MV 视频分段流 */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 歌曲或 MV 伴随文件不存在 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -19377,6 +20795,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_DaemonStatusResponse"];
+                };
+            };
+        };
+    };
+    get_system_tools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 外部工具链状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SystemToolsResponse"];
+                };
+            };
+        };
+    };
+    delete_managed_ytdlp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 移除后的工具链状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SystemToolsResponse"];
+                };
+            };
+        };
+    };
+    update_managed_ytdlp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 托管版 yt-dlp 更新结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_UpdateYtdlpResponse"];
                 };
             };
         };

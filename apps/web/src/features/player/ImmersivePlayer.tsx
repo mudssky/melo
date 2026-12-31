@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowLeftRight,
   BarChart3,
@@ -19,9 +20,14 @@ import {
   useRef,
   useState,
 } from 'react'
-import { type AudioEngineStatus, buildSongArtworkUrl } from '../../api/client'
+import {
+  type AudioEngineStatus,
+  buildSongArtworkUrl,
+  buildSongMvUrl,
+} from '../../api/client'
 import { MOTION_DURATION, MOTION_EASE } from '../../components/MotionPrimitives'
 import { parseRichLyrics } from '../../lib/lyrics'
+import { fetchSongDanmaku } from '../downloads/downloadApi'
 import {
   FavoriteButton,
   HalfStarRating,
@@ -38,6 +44,7 @@ import {
   extractCoverPalette,
   fallbackCoverPalette,
 } from './coverPalette'
+import { DanmakuOverlay } from './DanmakuOverlay'
 import { ImmersiveArtworkStage } from './ImmersiveArtworkStage'
 import { ImmersiveLyricsStage } from './ImmersiveLyricsStage'
 import { ImmersiveTransportBar } from './ImmersiveTransportBar'
@@ -51,11 +58,17 @@ import { useSongArtworkRevision } from './useSongArtworkRevision'
 import { useRichSongLyrics } from './useSongLyrics'
 
 const LYRICS_SHOW_TRANSLATION_KEY = 'melo.v2.lyricsShowTranslation'
+const DANMAKU_PREF_STORAGE_ID = 'melo.v2.danmakuEnabled'
 const MANUAL_SCROLL_RESUME_MS = 3500
 
 function readInitialShowTranslation(): boolean {
   if (typeof window === 'undefined') return true
   return window.localStorage.getItem(LYRICS_SHOW_TRANSLATION_KEY) !== '0'
+}
+
+function readInitialDanmakuEnabled(): boolean {
+  if (typeof window === 'undefined') return true
+  return window.localStorage.getItem(DANMAKU_PREF_STORAGE_ID) !== '0'
 }
 
 interface ImmersivePlayerProps {
@@ -146,6 +159,11 @@ export function ImmersivePlayer({
   const spectrumOpacity = usePlayerSkinStore((s) => s.spectrumOpacity)
 
   const [skinDrawerOpen, setSkinDrawerOpen] = useState(false)
+  const [danmakuEnabled, setDanmakuEnabled] = useState<boolean>(
+    readInitialDanmakuEnabled,
+  )
+  const [mvMode, setMvMode] = useState(false)
+  const mvVideoRef = useRef<HTMLVideoElement | null>(null)
   const [imgFailedKey, setImgFailedKey] = useState<string | null>(null)
   const [palette, setPalette] = useState<CoverPalette>(() =>
     fallbackCoverPalette('Melo'),
@@ -211,16 +229,68 @@ export function ImmersivePlayer({
     displayTrack?.title ||
     'Melo'
 
-  // 切歌时自动归零临时歌词时间偏移并恢复自动跟随
+  // 切歌时自动归零临时歌词时间偏移并恢复自动跟随；同时重置 MV 模式等待新曲目探测
   useEffect(() => {
     void currentId
     setLyricsOffsetSeconds(0)
     setUserScrolling(false)
+    setMvMode(false)
     if (manualScrollTimerRef.current != null) {
       window.clearTimeout(manualScrollTimerRef.current)
       manualScrollTimerRef.current = null
     }
   }, [currentId])
+
+  const { data: danmakuData } = useQuery({
+    queryKey: ['song-danmaku', currentId],
+    queryFn: () => fetchSongDanmaku(currentId as number),
+    enabled: open && currentId != null,
+    staleTime: 60_000,
+    retry: false,
+  })
+  const hasDanmaku = Boolean(danmakuData?.has_danmaku)
+  const hasMv = Boolean(danmakuData?.has_mv)
+  const mvUrl = useMemo(() => {
+    if (!hasMv || currentId == null) return null
+    return buildSongMvUrl(currentId)
+  }, [hasMv, currentId])
+
+  const handleToggleDanmaku = useCallback(() => {
+    setDanmakuEnabled((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(DANMAKU_PREF_STORAGE_ID, next ? '1' : '0')
+      }
+      return next
+    })
+  }, [])
+
+  const handleToggleMvMode = useCallback(() => {
+    setMvMode((prev) => !prev)
+  }, [])
+
+  // MV 画面与主音频时钟对齐：静音 <video> 仅做画面渲染，由主播放管线驱动起停与校时
+  useEffect(() => {
+    const video = mvVideoRef.current
+    if (!video || !mvMode || !open || !hasMv) return
+    if (
+      Number.isFinite(positionSeconds) &&
+      Math.abs(video.currentTime - positionSeconds) > 0.35
+    ) {
+      try {
+        video.currentTime = Math.max(0, positionSeconds)
+      } catch {
+        // 视频元数据尚未就绪时忽略，待 onLoadedMetadata 再对齐
+      }
+    }
+    if (isPlaying && video.paused) {
+      void video.play().catch(() => {
+        // 浏览器自动播放策略拦截时保持静默，用户交互后恢复
+      })
+    } else if (!isPlaying && !video.paused) {
+      video.pause()
+    }
+  }, [mvMode, open, hasMv, isPlaying, positionSeconds])
 
   // 卸载时清理手动滚动恢复定时器
   useEffect(() => {
@@ -804,72 +874,127 @@ export function ImmersivePlayer({
             )}
           </m.div>
 
-          {/* Main Stage（随皮肤形态切换双栏/单栏） */}
+          {/* 伴随弹幕覆盖层（仅在当前歌曲存在 .danmaku.xml 且开启弹幕时渲染，不阻塞鼠标交互） */}
+          {hasDanmaku && (
+            <DanmakuOverlay
+              items={danmakuData?.items ?? []}
+              positionSeconds={positionSeconds}
+              isPlaying={isPlaying}
+              enabled={danmakuEnabled}
+              regionPercent={mvMode && hasMv ? 65 : 35}
+            />
+          )}
+
+          {/* Main Stage（MV 模式或随皮肤形态切换双栏/单栏） */}
           <m.div
             initial={{ opacity: 0, y: 22 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.34, delay: 0.1, ease: MOTION_EASE }}
             className="relative z-10 flex min-h-0 items-center justify-center px-8"
           >
-            <div
-              className={`grid w-full items-center gap-10 ${
-                skinId === 'lyric-cinema'
-                  ? 'max-w-[740px] grid-cols-1'
-                  : 'max-w-[1040px] grid-cols-1 md:grid-cols-[392px_minmax(340px,1fr)] md:gap-16'
-              }`}
-            >
-              {/* Left Visual Stage（流动歌词皮肤隐藏左侧封面，给歌词全幅空间；切皮肤平滑交叉缩放） */}
-              {skinId !== 'lyric-cinema' && (
-                <ImmersiveArtworkStage
+            {mvMode && hasMv && mvUrl ? (
+              <div className="flex h-full max-h-[calc(100dvh-210px)] w-full max-w-[980px] flex-col items-center justify-center gap-3">
+                <div className="relative aspect-video max-h-full w-full overflow-hidden rounded-2xl bg-black/90 shadow-2xl ring-1 ring-white/15">
+                  <video
+                    ref={mvVideoRef}
+                    src={mvUrl}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget
+                      if (Number.isFinite(positionSeconds)) {
+                        v.currentTime = Math.max(0, positionSeconds)
+                      }
+                      if (isPlaying) {
+                        void v.play().catch(() => {})
+                      }
+                    }}
+                    className="h-full w-full object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMvMode(false)}
+                    className="melo-pressable absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white transition hover:bg-black/85"
+                  >
+                    切回歌词
+                  </button>
+                  {activeLyricIdx >= 0 && timedLines[activeLyricIdx] && (
+                    <div className="pointer-events-none absolute inset-x-4 bottom-3 flex flex-col items-center text-center">
+                      <span className="rounded-md bg-black/70 px-3 py-1 text-sm font-medium text-white">
+                        {timedLines[activeLyricIdx].text}
+                      </span>
+                      {showTranslation &&
+                        timedLines[activeLyricIdx].translatedText && (
+                          <span className="mt-1 rounded bg-black/60 px-2.5 py-0.5 text-xs text-white/90">
+                            {timedLines[activeLyricIdx].translatedText}
+                          </span>
+                        )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div
+                className={`grid w-full items-center gap-10 ${
+                  skinId === 'lyric-cinema'
+                    ? 'max-w-[740px] grid-cols-1'
+                    : 'max-w-[1040px] grid-cols-1 md:grid-cols-[392px_minmax(340px,1fr)] md:gap-16'
+                }`}
+              >
+                {/* Left Visual Stage（流动歌词皮肤隐藏左侧封面，给歌词全幅空间；切皮肤平滑交叉缩放） */}
+                {skinId !== 'lyric-cinema' && (
+                  <ImmersiveArtworkStage
+                    skinId={skinId}
+                    current={displayTrack}
+                    trackAnimKey={trackAnimKey}
+                    hasCoverImg={hasCoverImg}
+                    coverImgUrl={coverImgUrl}
+                    onCoverImgError={handleCoverImgError}
+                    isPlaying={isPlaying}
+                    animationsPaused={playlistDrawerOpen || skinDrawerOpen}
+                    tonearmEngaged={tonearmEngaged}
+                    tonearmAngle={tonearmAngle}
+                    palette={palette}
+                    theme={theme}
+                    preferenceControlsNode={preferenceControlsNode}
+                  />
+                )}
+
+                {/* Right / Full-width Lyrics Column */}
+                <ImmersiveLyricsStage
                   skinId={skinId}
                   current={displayTrack}
                   trackAnimKey={trackAnimKey}
-                  hasCoverImg={hasCoverImg}
-                  coverImgUrl={coverImgUrl}
-                  onCoverImgError={handleCoverImgError}
-                  isPlaying={isPlaying}
-                  animationsPaused={playlistDrawerOpen || skinDrawerOpen}
-                  tonearmEngaged={tonearmEngaged}
-                  tonearmAngle={tonearmAngle}
-                  palette={palette}
-                  theme={theme}
                   preferenceControlsNode={preferenceControlsNode}
+                  lyricsFontFamily={lyricsFontFamily}
+                  lyricsFontSize={lyricsFontSize}
+                  lyricsMotion={lyricsMotion}
+                  lyricsBlur={lyricsBlur}
+                  timedLines={timedLines}
+                  plainLyrics={effectivePlainLyrics}
+                  activeLyricIdx={activeLyricIdx}
+                  activeLineRef={activeLineRef}
+                  isPlaying={isPlaying}
+                  liveRafActive={stageVisualsActive}
+                  showTranslation={showTranslation}
+                  hasTranslations={hasTranslations}
+                  lyricsOffsetSeconds={lyricsOffsetSeconds}
+                  userScrolling={userScrolling}
+                  onUserScrollActivity={handleUserScrollActivity}
+                  onResumeAutoScroll={handleResumeAutoScroll}
+                  onToggleShowTranslation={handleToggleShowTranslation}
+                  onAdjustLyricsOffset={handleAdjustLyricsOffset}
+                  onResetLyricsOffset={handleResetLyricsOffset}
+                  onScrapeCurrent={
+                    onScrapeTrack ? handleScrapeCurrent : undefined
+                  }
+                  onEditCurrentTags={handleEditCurrentTags}
+                  onSeekTo={seekTo}
+                  theme={theme}
                 />
-              )}
-
-              {/* Right / Full-width Lyrics Column */}
-              <ImmersiveLyricsStage
-                skinId={skinId}
-                current={displayTrack}
-                trackAnimKey={trackAnimKey}
-                preferenceControlsNode={preferenceControlsNode}
-                lyricsFontFamily={lyricsFontFamily}
-                lyricsFontSize={lyricsFontSize}
-                lyricsMotion={lyricsMotion}
-                lyricsBlur={lyricsBlur}
-                timedLines={timedLines}
-                plainLyrics={effectivePlainLyrics}
-                activeLyricIdx={activeLyricIdx}
-                activeLineRef={activeLineRef}
-                isPlaying={isPlaying}
-                liveRafActive={stageVisualsActive}
-                showTranslation={showTranslation}
-                hasTranslations={hasTranslations}
-                lyricsOffsetSeconds={lyricsOffsetSeconds}
-                userScrolling={userScrolling}
-                onUserScrollActivity={handleUserScrollActivity}
-                onResumeAutoScroll={handleResumeAutoScroll}
-                onToggleShowTranslation={handleToggleShowTranslation}
-                onAdjustLyricsOffset={handleAdjustLyricsOffset}
-                onResetLyricsOffset={handleResetLyricsOffset}
-                onScrapeCurrent={
-                  onScrapeTrack ? handleScrapeCurrent : undefined
-                }
-                onEditCurrentTags={handleEditCurrentTags}
-                onSeekTo={seekTo}
-                theme={theme}
-              />
-            </div>
+              </div>
+            )}
           </m.div>
 
           {/* 44px 默认安全留白占位，使默认频谱与主舞台视觉分离；实际频谱独立渲染于 z-[5] 底层氛围槽，拉高时永不遮挡主舞台歌词与控件 */}
@@ -923,6 +1048,10 @@ export function ImmersivePlayer({
             skinDrawerOpen={skinDrawerOpen}
             floatingLyricsOpen={floatingLyricsOpen}
             playlistDrawerOpen={playlistDrawerOpen}
+            hasDanmaku={hasDanmaku}
+            danmakuEnabled={danmakuEnabled}
+            hasMv={hasMv}
+            mvMode={mvMode}
             palette={palette}
             theme={theme}
             onEditCurrentTags={handleEditCurrentTags}
@@ -939,6 +1068,8 @@ export function ImmersivePlayer({
             onToggleFloatingLyrics={() =>
               setFloatingLyricsOpen(!floatingLyricsOpen)
             }
+            onToggleDanmaku={handleToggleDanmaku}
+            onToggleMvMode={handleToggleMvMode}
             onTogglePlaylistDrawer={() =>
               setPlaylistDrawerOpen(!playlistDrawerOpen)
             }

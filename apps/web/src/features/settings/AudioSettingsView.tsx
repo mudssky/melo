@@ -26,6 +26,7 @@ import { usePlayerStore } from '../player/playerStore'
 import { DeviceManagementPanel } from '../stats/DeviceManagementPanel'
 import { DesktopRemotePanel } from './DesktopRemotePanel'
 import { DesktopSettingsPanel } from './DesktopSettingsPanel'
+import { ExternalToolsCard } from './ExternalToolsCard'
 import { ServerConfigPanel } from './ServerConfigPanel'
 import { SongEditPolicyPanel } from './SongEditPolicyPanel'
 import { StorageCachePanel } from './StorageCachePanel'
@@ -489,6 +490,9 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
               )}
             </div>
           </div>
+
+          {/* External CLI Toolchain (ffmpeg / yt-dlp) */}
+          <ExternalToolsCard onNotify={onNotify} />
 
           {/* Listening Device Management */}
           <DeviceManagementPanel onNotify={onNotify} />

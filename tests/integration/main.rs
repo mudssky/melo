@@ -21,6 +21,7 @@ mod client_session_api;
 mod config_loading;
 mod db_bootstrap;
 mod direct_open_background_scan;
+mod download_api;
 mod ephemeral_playlists;
 mod fonts_api;
 mod http_mcp_api;

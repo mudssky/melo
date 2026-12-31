@@ -833,6 +833,47 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::scrape::update_song_state),
         )
         .route(
+            "/api/system/tools",
+            axum::routing::get(crate::api::system::get_system_tools),
+        )
+        .route(
+            "/api/system/tools/yt-dlp/update",
+            axum::routing::post(crate::api::system::update_managed_ytdlp),
+        )
+        .route(
+            "/api/system/tools/yt-dlp/managed",
+            axum::routing::delete(crate::api::system::delete_managed_ytdlp),
+        )
+        .route(
+            "/api/downloads/status",
+            axum::routing::get(crate::api::download::downloader_status),
+        )
+        .route(
+            "/api/downloads/probe",
+            axum::routing::post(crate::api::download::probe_download),
+        )
+        .route(
+            "/api/downloads/submit",
+            axum::routing::post(crate::api::download::submit_download),
+        )
+        .route(
+            "/api/downloads/tasks",
+            axum::routing::get(crate::api::download::list_tasks),
+        )
+        .route(
+            "/api/downloads/tasks/{id}/retry",
+            axum::routing::post(crate::api::download::retry_task),
+        )
+        .route(
+            "/api/library/songs/{id}/danmaku",
+            axum::routing::get(crate::api::download::get_song_danmaku),
+        )
+        .route(
+            "/api/library/songs/{id}/mv",
+            axum::routing::get(crate::api::download::stream_song_mv)
+                .head(crate::api::download::stream_song_mv),
+        )
+        .route(
             "/api/library/artists",
             axum::routing::get(crate::api::library::list_artists),
         )

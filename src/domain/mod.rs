@@ -1,3 +1,4 @@
+pub mod download;
 pub mod events;
 pub mod fonts;
 
@@ -8,3 +9,4 @@ pub mod playlist;
 pub mod plugin;
 pub mod stats;
 pub mod storage;
+pub mod tools;

@@ -2,6 +2,7 @@ pub mod audio;
 pub mod auth;
 pub mod bootstrap;
 pub mod docs;
+pub mod download;
 pub mod error;
 pub mod fonts;
 pub mod library;

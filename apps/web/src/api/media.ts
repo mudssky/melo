@@ -307,6 +307,26 @@ export function buildPluginImageUrl(
 }
 
 /**
+ * 构造曲目伴随 MV 视频流 URL（支持 HTTP Range 拖拽与媒体票据鉴权）。
+ *
+ * # 参数
+ * - `songId`：歌曲 ID
+ *
+ * # 返回值
+ * - `string`：可直接赋值给 `<video src>` 的地址
+ */
+export function buildSongMvUrl(songId: number): string {
+  const base = getApiBaseUrl()
+  const token = getCurrentMediaTicket()
+  const params = new URLSearchParams()
+  if (token) {
+    params.set('token', token)
+  }
+  const qs = params.toString()
+  return `${base}/api/library/songs/${songId}/mv${qs ? `?${qs}` : ''}`
+}
+
+/**
  * 静默触发服务端低优先级后台预热指定曲目的转码缓存（切下一首时直接命中缓存毫秒起播）。
  *
  * # 参数

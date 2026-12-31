@@ -28,6 +28,7 @@ export {
   buildPlaylistCoverUrl,
   buildPluginImageUrl,
   buildSongArtworkUrl,
+  buildSongMvUrl,
   buildSongStreamUrl,
   bumpSongArtworkRevision,
   detectPreferredStreamFormat,

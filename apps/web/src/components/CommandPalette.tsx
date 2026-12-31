@@ -3,6 +3,7 @@ import {
   BarChart3,
   Compass,
   Disc3,
+  Download,
   Globe,
   Heart,
   ListMusic,
@@ -26,6 +27,7 @@ export type NavSection =
   | 'playlists'
   | 'stats'
   | 'discover'
+  | 'downloads'
   | 'plugins'
   | 'audio'
 
@@ -139,6 +141,13 @@ export function CommandPalette({
             >
               <Compass className="h-3.5 w-3.5" />
               <span>打开发现页（插件排行榜与推荐歌单）</span>
+            </Command.Item>
+            <Command.Item
+              onSelect={() => runAndClose(() => onNavigate('downloads'))}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>打开下载收歌（YouTube / Bilibili 原轨与 MV）</span>
             </Command.Item>
             <Command.Item
               onSelect={() => runAndClose(() => onNavigate('stats'))}

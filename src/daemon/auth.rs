@@ -427,7 +427,7 @@ fn media_query(request: &Request) -> Option<String> {
     let path = request.uri().path();
     let allowed = if let Some(rest) = path.strip_prefix("/api/library/songs/") {
         rest.split_once('/').is_some_and(|(id, kind)| {
-            matches!(kind, "stream" | "artwork") && id.parse::<i64>().is_ok()
+            matches!(kind, "stream" | "artwork" | "mv") && id.parse::<i64>().is_ok()
         })
     } else if let Some(rest) = path.strip_prefix("/api/playlists/") {
         rest.strip_suffix("/cover")

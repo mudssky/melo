@@ -557,6 +557,58 @@ pub async fn me(
     }))
 }
 
+/// 查询外部 CLI 工具链（`ffmpeg` / `yt-dlp`）可用状态、生效来源与解析路径。
+#[utoipa::path(
+    get,
+    path = "/api/system/tools",
+    responses(
+        (status = 200, description = "外部工具链状态", body = crate::api::response::ApiResponse<crate::domain::tools::SystemToolsResponse>)
+    )
+)]
+pub async fn get_system_tools(
+    State(state): State<AppState>,
+) -> Json<ApiResponse<crate::domain::tools::SystemToolsResponse>> {
+    let tools = crate::domain::tools::inspect_system_tools(state.library.settings()).await;
+    Json(ApiResponse::ok(tools))
+}
+
+/// 从官方 GitHub Release 下载最新独立 `yt-dlp` 二进制（校验 `SHA2-256SUMS` 与 `--version`），
+/// 原子写入 `{data_dir}/tools/yt-dlp` 立即生效。
+#[utoipa::path(
+    post,
+    path = "/api/system/tools/yt-dlp/update",
+    responses(
+        (status = 200, description = "托管版 yt-dlp 更新结果", body = crate::api::response::ApiResponse<crate::domain::tools::UpdateYtdlpResponse>)
+    )
+)]
+pub async fn update_managed_ytdlp(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<crate::domain::tools::UpdateYtdlpResponse>>, ApiError> {
+    let proxy = state.settings.plugins.proxy_url.as_deref();
+    let res =
+        crate::domain::tools::install_or_update_managed_ytdlp(state.library.settings(), proxy)
+            .await
+            .map_err(ApiError::from)?;
+    Ok(Json(ApiResponse::ok(res)))
+}
+
+/// 移除 `{data_dir}/tools/yt-dlp` 托管二进制，恢复复用宿主机系统 `PATH` 中的 `yt-dlp`。
+#[utoipa::path(
+    delete,
+    path = "/api/system/tools/yt-dlp/managed",
+    responses(
+        (status = 200, description = "移除后的工具链状态", body = crate::api::response::ApiResponse<crate::domain::tools::SystemToolsResponse>)
+    )
+)]
+pub async fn delete_managed_ytdlp(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<crate::domain::tools::SystemToolsResponse>>, ApiError> {
+    let res = crate::domain::tools::remove_managed_ytdlp(state.library.settings())
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(ApiResponse::ok(res)))
+}
+
 /// 将生效配置序列化为可对外暴露的 JSON 值。
 ///
 /// 严禁输出任何 token/password 明文字段。

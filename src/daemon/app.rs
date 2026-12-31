@@ -286,6 +286,7 @@ impl AppState {
         state.sync_library_scan_schedule(effective_interval).await?;
         crate::daemon::auto_scrape::register_auto_scrape_job(&state)?;
         crate::daemon::auto_scrape::register_auto_scrape_schedule(&state).await?;
+        crate::domain::download::register_media_download_job(&state)?;
         Ok(state)
     }
 
@@ -517,6 +518,8 @@ impl AppState {
         crate::daemon::auto_scrape::register_auto_scrape_schedule(&state)
             .await
             .expect("测试态 AppState 注册 auto_scrape_enqueue 调度失败");
+        crate::domain::download::register_media_download_job(&state)
+            .expect("测试态 AppState 注册 media_download_item 任务失败");
         state
     }
 

@@ -51,6 +51,10 @@ interface ImmersiveTransportBarProps {
   skinDrawerOpen: boolean
   floatingLyricsOpen: boolean
   playlistDrawerOpen: boolean
+  hasDanmaku?: boolean
+  danmakuEnabled?: boolean
+  hasMv?: boolean
+  mvMode?: boolean
   palette: CoverPalette
   theme: ImmersiveTheme
   onEditCurrentTags: () => void
@@ -65,6 +69,8 @@ interface ImmersiveTransportBarProps {
   onOpenSkinDrawer: () => void
   onToggleAudioPopover?: (anchor?: AudioPopoverAnchor) => void
   onToggleFloatingLyrics: () => void
+  onToggleDanmaku?: () => void
+  onToggleMvMode?: () => void
   onTogglePlaylistDrawer: () => void
 }
 
@@ -92,6 +98,10 @@ export function ImmersiveTransportBar({
   skinDrawerOpen,
   floatingLyricsOpen,
   playlistDrawerOpen,
+  hasDanmaku = false,
+  danmakuEnabled = false,
+  hasMv = false,
+  mvMode = false,
   palette,
   theme,
   onEditCurrentTags,
@@ -106,6 +116,8 @@ export function ImmersiveTransportBar({
   onOpenSkinDrawer,
   onToggleAudioPopover,
   onToggleFloatingLyrics,
+  onToggleDanmaku,
+  onToggleMvMode,
   onTogglePlaylistDrawer,
 }: ImmersiveTransportBarProps) {
   const [seekPreview, setSeekPreview] = useState<number | null>(null)
@@ -325,6 +337,42 @@ export function ImmersiveTransportBar({
               <Speaker className="h-4 w-4" />
             )}
           </button>
+          {hasMv && onToggleMvMode && (
+            <button
+              type="button"
+              onClick={onToggleMvMode}
+              aria-label={mvMode ? '退出 MV 画面' : '切换 MV 画面'}
+              aria-pressed={mvMode}
+              title={mvMode ? '切回封面与歌词' : '播放伴随 MV 画面'}
+              className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)] md:hidden"
+              style={{
+                color: mvMode ? accentColor : fgSecondary,
+                background: mvMode ? accentSoftColor : undefined,
+              }}
+            >
+              <span className="inline-flex h-[18px] items-center justify-center rounded-[4px] border-[1.35px] border-current px-0.5 text-[9px] font-semibold leading-none">
+                MV
+              </span>
+            </button>
+          )}
+          {hasDanmaku && onToggleDanmaku && (
+            <button
+              type="button"
+              onClick={onToggleDanmaku}
+              aria-label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'}
+              aria-pressed={danmakuEnabled}
+              title={danmakuEnabled ? '关闭弹幕' : '开启 B 站弹幕'}
+              className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)] md:hidden"
+              style={{
+                color: danmakuEnabled ? accentColor : fgSecondary,
+                background: danmakuEnabled ? accentSoftColor : undefined,
+              }}
+            >
+              <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border-[1.35px] border-current text-[11px] font-medium leading-none">
+                弹
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onTogglePlaylistDrawer}
@@ -415,6 +463,48 @@ export function ImmersiveTransportBar({
             <span>{daemonSpecShort}</span>
           )}
         </button>
+
+        {hasMv && onToggleMvMode && (
+          <button
+            type="button"
+            onClick={onToggleMvMode}
+            title={
+              mvMode
+                ? '切回封面与歌词视图'
+                : '切换为伴随 MV 画面（与原轨音画同步）'
+            }
+            aria-label={mvMode ? '退出 MV 画面' : '切换 MV 画面'}
+            aria-pressed={mvMode}
+            className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+            style={{
+              color: mvMode ? accentColor : fgSecondary,
+              background: mvMode ? accentSoftColor : undefined,
+            }}
+          >
+            <span className="inline-flex h-[18px] items-center justify-center rounded-[4px] border-[1.35px] border-current px-0.5 text-[9.5px] font-semibold leading-none">
+              MV
+            </span>
+          </button>
+        )}
+
+        {hasDanmaku && onToggleDanmaku && (
+          <button
+            type="button"
+            onClick={onToggleDanmaku}
+            title={danmakuEnabled ? '关闭弹幕' : '开启弹幕（顶部半透明滚动）'}
+            aria-label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'}
+            aria-pressed={danmakuEnabled}
+            className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+            style={{
+              color: danmakuEnabled ? accentColor : fgSecondary,
+              background: danmakuEnabled ? accentSoftColor : undefined,
+            }}
+          >
+            <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border-[1.35px] border-current text-[11px] font-medium leading-none">
+              弹
+            </span>
+          </button>
+        )}
 
         <button
           type="button"
