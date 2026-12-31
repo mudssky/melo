@@ -138,6 +138,44 @@ export function LibraryRootsPanel({
     },
   })
 
+  const updateAutoScrapeMutation = useMutation({
+    mutationFn: async (input: {
+      id: number
+      auto_scrape_enabled?: boolean
+      auto_scrape_only_new?: boolean
+    }) => {
+      const api = createApiClient()
+      const resp = await api.PATCH('/api/library/roots/{id}', {
+        params: { path: { id: input.id } },
+        body: {
+          auto_scrape_enabled: input.auto_scrape_enabled,
+          auto_scrape_only_new: input.auto_scrape_only_new,
+        },
+      })
+      return unwrapApiData(resp)
+    },
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({ queryKey: ['library-roots'] })
+      void queryClient.invalidateQueries({ queryKey: ['jobloom-summary'] })
+      if (!updated.auto_scrape_enabled) {
+        onNotify(`已关闭目录自动刮削：${updated.name ?? updated.path}`)
+      } else if (updated.auto_scrape_imported_after) {
+        onNotify(
+          `✓ 已开启自动刮削（仅对新入库曲目生效，不触碰老歌）：${updated.name ?? updated.path}`,
+        )
+      } else {
+        onNotify(
+          `✓ 已开启自动刮削（含该目录历史待补全曲目）：${updated.name ?? updated.path}`,
+        )
+      }
+    },
+    onError: (err) => {
+      onNotify(
+        `更新自动刮削策略失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
+
   const deleteRootMutation = useMutation({
     mutationFn: async ({
       id,
@@ -346,6 +384,19 @@ export function LibraryRootsPanel({
                       config.toml
                     </span>
                   )}
+                  {root.auto_scrape_enabled && (
+                    <span
+                      className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                      style={{
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent-primary)',
+                      }}
+                    >
+                      {root.auto_scrape_imported_after
+                        ? '自动刮削 · 仅新入库'
+                        : '自动刮削 · 全目录'}
+                    </span>
+                  )}
                 </div>
                 <div
                   className="mt-0.5 truncate font-mono text-[11px]"
@@ -385,6 +436,57 @@ export function LibraryRootsPanel({
                 >
                   扫描
                 </button>
+                <button
+                  type="button"
+                  disabled={updateAutoScrapeMutation.isPending}
+                  onClick={() =>
+                    updateAutoScrapeMutation.mutate({
+                      id: root.id,
+                      auto_scrape_enabled: !root.auto_scrape_enabled,
+                      // 首次开启默认「仅对新入库生效」，防止误动已整理历史老歌
+                      auto_scrape_only_new: !root.auto_scrape_enabled
+                        ? true
+                        : undefined,
+                    })
+                  }
+                  className="rounded border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                  style={{
+                    borderColor: root.auto_scrape_enabled
+                      ? 'var(--accent-primary)'
+                      : 'var(--border-subtle)',
+                    background: root.auto_scrape_enabled
+                      ? 'var(--accent-soft)'
+                      : undefined,
+                    color: root.auto_scrape_enabled
+                      ? 'var(--accent-primary)'
+                      : 'var(--text-secondary)',
+                  }}
+                  title="开启或关闭该目录的持续自动刮削（高置信度补缺、低置信度进待复核）"
+                >
+                  {root.auto_scrape_enabled ? '关闭自动刮削' : '自动刮削'}
+                </button>
+                {root.auto_scrape_enabled && (
+                  <button
+                    type="button"
+                    disabled={updateAutoScrapeMutation.isPending}
+                    onClick={() =>
+                      updateAutoScrapeMutation.mutate({
+                        id: root.id,
+                        auto_scrape_only_new: !root.auto_scrape_imported_after,
+                      })
+                    }
+                    className="rounded border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                    title="切换仅刮削开启后新入库曲目，或覆盖该目录全部历史缺字段曲目"
+                  >
+                    {root.auto_scrape_imported_after
+                      ? '含历史老歌'
+                      : '仅新入库'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => toggleReadOnlyMutation.mutate(root)}

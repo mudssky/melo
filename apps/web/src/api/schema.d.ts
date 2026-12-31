@@ -3323,6 +3323,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scrape/batch-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 为歌单、专辑、目录或多选歌曲提交一次 JobLoom 批量补全元数据批次（Batch Run）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `req`：批量刮削范围请求
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<SubmitAutoScrapeBatchResponse>>, ApiError>`：创建的 JobLoom Run ID 与跳过统计
+         */
+        post: operations["create_batch_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scrape/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询因置信度不足或版本冲突被自动刮削护栏拦截的待人工复核曲目列表。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `query`：分页上限参数
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<AutoScrapeReviewListResponse>>, ApiError>`：待复核曲目列表
+         */
+        get: operations["list_reviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scrape/songs/{id}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 更新单曲自动刮削状态（标记纯音乐 / 忽略并锁定 / 解锁 / 立即高优重刮）。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `song_id`：目标歌曲 ID
+         *     - `req`：状态更新动作
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<UpdateSongScrapeStateResponse>>, ApiError>`：更新后的状态摘要
+         */
+        post: operations["update_song_state"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sources": {
         parameters: {
             query?: never;
@@ -4264,6 +4340,34 @@ export interface components {
                 auth_enabled: boolean;
                 /** @description 当前请求是否已通过认证（含免登、Bearer 或 Cookie）。 */
                 authenticated: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_AutoScrapeReviewListResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 待人工复核列表响应。 */
+            data?: {
+                /** @description 本页条目列表。 */
+                items: components["schemas"]["AutoScrapeReviewItem"][];
+                /**
+                 * Format: int64
+                 * @description 待复核总数。
+                 */
+                total: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -5634,6 +5738,10 @@ export interface components {
             code: number;
             /** @description 曲库根目录注册记录（运行态真源位于 SQLite `library_roots` 表）。 */
             data?: {
+                /** @description 是否启用目录级持续自动刮削（默认关闭，保护已整理主曲库）。 */
+                auto_scrape_enabled?: boolean;
+                /** @description 可选仅对开启后新入库曲目生效的时间分界线（RFC3339，`None` 表示作用于该目录全部待补全曲目）。 */
+                auto_scrape_imported_after?: string | null;
                 /** @description 创建时间。 */
                 created_at: string;
                 /** @description 是否参与全库扫描。 */
@@ -7912,6 +8020,35 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_SubmitAutoScrapeBatchResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 提交一键批量刮削 JobLoom Batch Run 响应。 */
+            data?: {
+                /** @description JobLoom 创建的批次 Run ID（当全部曲目均已完整或锁定时为 `None`）。 */
+                run_id?: string | null;
+                /** @description 因元数据/封面/歌词均已完整（或纯音乐完整）跳过的曲目数。 */
+                skipped_complete: number;
+                /** @description 因人工锁定（`scrape_locked = 1`）跳过的曲目数。 */
+                skipped_locked: number;
+                /** @description 实际进入批次的待刮削曲目数。 */
+                total_items: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_TagListResponse: {
             /**
              * Format: int32
@@ -8099,6 +8236,40 @@ export interface components {
                 plugin_id: string;
                 /** @description 是否已完成移除与状态清理。 */
                 removed: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_UpdateSongScrapeStateResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 更新单曲自动刮削状态响应。 */
+            data?: {
+                /** @description 更新后的自动刮削状态。 */
+                auto_scrape_status: string;
+                /** @description 若触发了 `retry_now`，返回对应的 JobLoom 任务 ID。 */
+                enqueued_job_id?: string | null;
+                /** @description 是否标记为纯音乐。 */
+                is_instrumental: boolean;
+                /** @description 是否处于人工锁定保护态。 */
+                scrape_locked: boolean;
+                /**
+                 * Format: int64
+                 * @description 歌曲 ID。
+                 */
+                song_id: number;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -8668,6 +8839,73 @@ export interface components {
             /** @description 当前请求是否已通过认证（含免登、Bearer 或 Cookie）。 */
             authenticated: boolean;
         };
+        /** @description 缓存在 `songs.auto_scrape_review_json` 中的待复核候选摘要。 */
+        AutoScrapeReviewCandidate: {
+            /** @description 候选专辑。 */
+            album?: string | null;
+            /** @description 候选艺人。 */
+            artist?: string | null;
+            /** @description 候选封面链接。 */
+            cover_url?: string | null;
+            /** @description 候选外部曲目 ID。 */
+            external_id?: string | null;
+            /** @description 候选流派。 */
+            genre?: string | null;
+            /**
+             * Format: float
+             * @description 宿主机归一化综合匹配分（`0.0..=1.0`）。
+             */
+            match_score: number;
+            /** @description 来源插件 ID。 */
+            plugin_id: string;
+            /** @description 来源插件展示名称。 */
+            plugin_name: string;
+            /** @description 降级至待复核的原因代码（`version_conflict` / `insufficient_corroboration` / `medium_confidence`）。 */
+            reason: string;
+            /** @description 候选标题。 */
+            title?: string | null;
+            /**
+             * Format: int32
+             * @description 候选年份。
+             */
+            year?: number | null;
+        };
+        /** @description 待人工复核曲目条目。 */
+        AutoScrapeReviewItem: {
+            /** @description 本地专辑。 */
+            album?: string | null;
+            /** @description 本地艺人。 */
+            artist?: string | null;
+            /** @description 当前自动刮削状态（`needs_review`）。 */
+            auto_scrape_status: string;
+            candidate?: components["schemas"]["AutoScrapeReviewCandidate"] | null;
+            /**
+             * Format: double
+             * @description 曲目时长（秒）。
+             */
+            duration_seconds?: number | null;
+            /** @description 是否已标记为纯音乐。 */
+            is_instrumental: boolean;
+            /** @description 最近刮削时间（RFC3339）。 */
+            last_scraped_at?: string | null;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
+            /** @description 本地标题。 */
+            title: string;
+        };
+        /** @description 待人工复核列表响应。 */
+        AutoScrapeReviewListResponse: {
+            /** @description 本页条目列表。 */
+            items: components["schemas"]["AutoScrapeReviewItem"][];
+            /**
+             * Format: int64
+             * @description 待复核总数。
+             */
+            total: number;
+        };
         /** @description 批量给多首曲目增删标签请求。 */
         BatchAssignTagsRequest: {
             /** @description 要追加的标签名列表（不存在时自动创建入词典）。 */
@@ -9096,6 +9334,10 @@ export interface components {
         };
         /** @description 新增曲库根目录请求体。 */
         CreateLibraryRootRequest: {
+            /** @description 是否启用该目录持续自动刮削（默认 false）。 */
+            auto_scrape_enabled?: boolean;
+            /** @description 是否仅对开启后新入库曲目自动刮削（避免触碰历史老歌，默认 false）。 */
+            auto_scrape_only_new?: boolean;
             /** @description 是否参与全库扫描（默认 true）。 */
             enabled?: boolean;
             /** @description 可选展示名称。 */
@@ -10219,6 +10461,10 @@ export interface components {
         };
         /** @description 曲库根目录注册记录（运行态真源位于 SQLite `library_roots` 表）。 */
         LibraryRootRecord: {
+            /** @description 是否启用目录级持续自动刮削（默认关闭，保护已整理主曲库）。 */
+            auto_scrape_enabled?: boolean;
+            /** @description 可选仅对开启后新入库曲目生效的时间分界线（RFC3339，`None` 表示作用于该目录全部待补全曲目）。 */
+            auto_scrape_imported_after?: string | null;
             /** @description 创建时间。 */
             created_at: string;
             /** @description 是否参与全库扫描。 */
@@ -11685,6 +11931,8 @@ export interface components {
             format?: string | null;
             /** @description 候选标识。 */
             id?: string | null;
+            /** @description 插件显式标注该曲目为纯音乐/无歌词（如 LRCLIB `instrumental: true`）。 */
+            instrumental?: boolean | null;
             /** @description 纯文本歌词（无时间轴兜底）。 */
             plain_lyrics?: string | null;
             /** @description 来源插件 ID（由宿主机回填）。 */
@@ -12925,6 +13173,11 @@ export interface components {
             /** @description 标题。 */
             title: string;
         };
+        /**
+         * @description 单曲自动刮削状态操作动作。
+         * @enum {string}
+         */
+        SongScrapeAction: "mark_instrumental" | "unmark_instrumental" | "dismiss_review" | "unlock" | "retry_now";
         /** @description 单曲听歌足迹与完整统计响应。 */
         SongStatsResponse: {
             /** @description 加入曲库时间。 */
@@ -13085,6 +13338,36 @@ export interface components {
          * @enum {string}
          */
         StreamQuality: "original" | "high" | "balanced" | "saver";
+        /** @description 提交一键批量刮削 JobLoom Batch Run 请求体（支持歌单 / 专辑 / 目录 / 显式多选歌曲）。 */
+        SubmitAutoScrapeBatchRequest: {
+            /**
+             * Format: int64
+             * @description 专辑 ID。
+             */
+            album_id?: number | null;
+            /** @description 是否包含已被人工锁定的曲目（默认 false）。 */
+            include_locked?: boolean;
+            /** @description 歌单名称（支持静态/智能/文件夹歌单）。 */
+            playlist_name?: string | null;
+            /**
+             * Format: int64
+             * @description 曲库根目录 ID。
+             */
+            root_id?: number | null;
+            /** @description 显式多选歌曲 ID 列表。 */
+            song_ids?: number[];
+        };
+        /** @description 提交一键批量刮削 JobLoom Batch Run 响应。 */
+        SubmitAutoScrapeBatchResponse: {
+            /** @description JobLoom 创建的批次 Run ID（当全部曲目均已完整或锁定时为 `None`）。 */
+            run_id?: string | null;
+            /** @description 因元数据/封面/歌词均已完整（或纯音乐完整）跳过的曲目数。 */
+            skipped_complete: number;
+            /** @description 因人工锁定（`scrape_locked = 1`）跳过的曲目数。 */
+            skipped_locked: number;
+            /** @description 实际进入批次的待刮削曲目数。 */
+            total_items: number;
+        };
         /** @description 标签词典列表响应。 */
         TagListResponse: {
             /** @description 按曲目引用数倒序排列的标签词典项。 */
@@ -13218,6 +13501,10 @@ export interface components {
         };
         /** @description 更新曲库根目录请求体。 */
         UpdateLibraryRootRequest: {
+            /** @description 可选更新目录级持续自动刮削开关。 */
+            auto_scrape_enabled?: boolean | null;
+            /** @description 可选更新是否仅对开启后新入库曲目生效。 */
+            auto_scrape_only_new?: boolean | null;
             /** @description 可选更新启用开关。 */
             enabled?: boolean | null;
             /** @description 可选更新展示名称（空字符串清空）。 */
@@ -13267,6 +13554,27 @@ export interface components {
              * @description 可选设置半星评分（`0..=10`，`0` 表示清除评分，`1..=10` 对应 `0.5..=5.0` 星）。
              */
             rating?: number | null;
+        };
+        /** @description 更新单曲自动刮削状态请求体。 */
+        UpdateSongScrapeStateRequest: {
+            /** @description 待执行的状态动作。 */
+            action: components["schemas"]["SongScrapeAction"];
+        };
+        /** @description 更新单曲自动刮削状态响应。 */
+        UpdateSongScrapeStateResponse: {
+            /** @description 更新后的自动刮削状态。 */
+            auto_scrape_status: string;
+            /** @description 若触发了 `retry_now`，返回对应的 JobLoom 任务 ID。 */
+            enqueued_job_id?: string | null;
+            /** @description 是否标记为纯音乐。 */
+            is_instrumental: boolean;
+            /** @description 是否处于人工锁定保护态。 */
+            scrape_locked: boolean;
+            /**
+             * Format: int64
+             * @description 歌曲 ID。
+             */
+            song_id: number;
         };
         /** @description 歌曲基础元数据编辑请求（支持本地覆盖层 `overlay` 或原子写回音频本体 `embedded`，绝不修改磁盘路径）。 */
         UpdateSongTagsRequest: {
@@ -17939,6 +18247,87 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Value"];
                 };
+            };
+        };
+    };
+    create_batch_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitAutoScrapeBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量刮削批次受理结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SubmitAutoScrapeBatchResponse"];
+                };
+            };
+        };
+    };
+    list_reviews: {
+        parameters: {
+            query?: {
+                /** @description 返回条数上限（默认 50，最大 200）。 */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 待人工复核曲目列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_AutoScrapeReviewListResponse"];
+                };
+            };
+        };
+    };
+    update_song_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 目标歌曲 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSongScrapeStateRequest"];
+            };
+        };
+        responses: {
+            /** @description 单曲自动刮削状态已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_UpdateSongScrapeStateResponse"];
+                };
+            };
+            /** @description 歌曲不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -853,6 +853,40 @@ export function TrackScrapeModal({
             )}
           </div>
           <div className="flex items-center gap-2">
+            {current && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const api = createApiClient()
+                    const resp = await api.POST(
+                      '/api/scrape/songs/{id}/state',
+                      {
+                        params: { path: { id: current.songId } },
+                        body: { action: 'mark_instrumental' },
+                      },
+                    )
+                    unwrapApiData(resp)
+                    void queryClient.invalidateQueries({
+                      queryKey: ['scrape-reviews'],
+                    })
+                    onNotify('✓ 已标记为纯音乐，后续自动刮削将跳过歌词补全')
+                  } catch (err) {
+                    onNotify(
+                      `标记纯音乐失败：${err instanceof Error ? err.message : String(err)}`,
+                    )
+                  }
+                }}
+                title="标记为纯音乐/伴奏，后续自动刮削不再反复匹配人声歌词"
+                className="h-7 rounded-md border px-2 text-[11px] hover:bg-[var(--bg-hover)]"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                标记纯音乐
+              </button>
+            )}
             <label className="inline-flex items-center gap-1.5 text-[11px]">
               <span style={{ color: 'var(--text-secondary)' }}>详情预加载</span>
               <select

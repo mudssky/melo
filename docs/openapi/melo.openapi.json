@@ -6068,6 +6068,122 @@
         }
       }
     },
+    "/api/scrape/batch-run": {
+      "post": {
+        "tags": [
+          "crate::api::scrape"
+        ],
+        "summary": "为歌单、专辑、目录或多选歌曲提交一次 JobLoom 批量补全元数据批次（Batch Run）。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：批量刮削范围请求\n\n# 返回值\n- `Result<Json<ApiResponse<SubmitAutoScrapeBatchResponse>>, ApiError>`：创建的 JobLoom Run ID 与跳过统计",
+        "operationId": "create_batch_run",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitAutoScrapeBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "批量刮削批次受理结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SubmitAutoScrapeBatchResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scrape/reviews": {
+      "get": {
+        "tags": [
+          "crate::api::scrape"
+        ],
+        "summary": "查询因置信度不足或版本冲突被自动刮削护栏拦截的待人工复核曲目列表。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：分页上限参数\n\n# 返回值\n- `Result<Json<ApiResponse<AutoScrapeReviewListResponse>>, ApiError>`：待复核曲目列表",
+        "operationId": "list_reviews",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "返回条数上限（默认 50，最大 200）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "待人工复核曲目列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AutoScrapeReviewListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scrape/songs/{id}/state": {
+      "post": {
+        "tags": [
+          "crate::api::scrape"
+        ],
+        "summary": "更新单曲自动刮削状态（标记纯音乐 / 忽略并锁定 / 解锁 / 立即高优重刮）。",
+        "description": "# 参数\n- `state`：应用状态\n- `song_id`：目标歌曲 ID\n- `req`：状态更新动作\n\n# 返回值\n- `Result<Json<ApiResponse<UpdateSongScrapeStateResponse>>, ApiError>`：更新后的状态摘要",
+        "operationId": "update_song_state",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "目标歌曲 ID",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSongScrapeStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "单曲自动刮削状态已更新",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UpdateSongScrapeStateResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "歌曲不存在"
+          }
+        }
+      }
+    },
     "/api/sources": {
       "get": {
         "tags": [
@@ -7440,6 +7556,48 @@
               "authenticated": {
                 "type": "boolean",
                 "description": "当前请求是否已通过认证（含免登、Bearer 或 Cookie）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_AutoScrapeReviewListResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "待人工复核列表响应。",
+            "required": [
+              "total",
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AutoScrapeReviewItem"
+                },
+                "description": "本页条目列表。"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "description": "待复核总数。",
+                "minimum": 0
               }
             }
           },
@@ -9700,6 +9858,17 @@
               "updated_at"
             ],
             "properties": {
+              "auto_scrape_enabled": {
+                "type": "boolean",
+                "description": "是否启用目录级持续自动刮削（默认关闭，保护已整理主曲库）。"
+              },
+              "auto_scrape_imported_after": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选仅对开启后新入库曲目生效的时间分界线（RFC3339，`None` 表示作用于该目录全部待补全曲目）。"
+              },
               "created_at": {
                 "type": "string",
                 "description": "创建时间。"
@@ -13788,6 +13957,58 @@
           }
         }
       },
+      "ApiResponse_SubmitAutoScrapeBatchResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "提交一键批量刮削 JobLoom Batch Run 响应。",
+            "required": [
+              "total_items",
+              "skipped_locked",
+              "skipped_complete"
+            ],
+            "properties": {
+              "run_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "JobLoom 创建的批次 Run ID（当全部曲目均已完整或锁定时为 `None`）。"
+              },
+              "skipped_complete": {
+                "type": "integer",
+                "description": "因元数据/封面/歌词均已完整（或纯音乐完整）跳过的曲目数。",
+                "minimum": 0
+              },
+              "skipped_locked": {
+                "type": "integer",
+                "description": "因人工锁定（`scrape_locked = 1`）跳过的曲目数。",
+                "minimum": 0
+              },
+              "total_items": {
+                "type": "integer",
+                "description": "实际进入批次的待刮削曲目数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_TagListResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -14111,6 +14332,61 @@
               "removed": {
                 "type": "boolean",
                 "description": "是否已完成移除与状态清理。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_UpdateSongScrapeStateResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "更新单曲自动刮削状态响应。",
+            "required": [
+              "song_id",
+              "auto_scrape_status",
+              "scrape_locked",
+              "is_instrumental"
+            ],
+            "properties": {
+              "auto_scrape_status": {
+                "type": "string",
+                "description": "更新后的自动刮削状态。"
+              },
+              "enqueued_job_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "若触发了 `retry_now`，返回对应的 JobLoom 任务 ID。"
+              },
+              "is_instrumental": {
+                "type": "boolean",
+                "description": "是否标记为纯音乐。"
+              },
+              "scrape_locked": {
+                "type": "boolean",
+                "description": "是否处于人工锁定保护态。"
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "歌曲 ID。"
               }
             }
           },
@@ -15175,6 +15451,177 @@
           }
         }
       },
+      "AutoScrapeReviewCandidate": {
+        "type": "object",
+        "description": "缓存在 `songs.auto_scrape_review_json` 中的待复核候选摘要。",
+        "required": [
+          "plugin_id",
+          "plugin_name",
+          "match_score",
+          "reason"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "候选专辑。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "候选艺人。"
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "候选封面链接。"
+          },
+          "external_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "候选外部曲目 ID。"
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "候选流派。"
+          },
+          "match_score": {
+            "type": "number",
+            "format": "float",
+            "description": "宿主机归一化综合匹配分（`0.0..=1.0`）。"
+          },
+          "plugin_id": {
+            "type": "string",
+            "description": "来源插件 ID。"
+          },
+          "plugin_name": {
+            "type": "string",
+            "description": "来源插件展示名称。"
+          },
+          "reason": {
+            "type": "string",
+            "description": "降级至待复核的原因代码（`version_conflict` / `insufficient_corroboration` / `medium_confidence`）。"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "候选标题。"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "候选年份。"
+          }
+        }
+      },
+      "AutoScrapeReviewItem": {
+        "type": "object",
+        "description": "待人工复核曲目条目。",
+        "required": [
+          "song_id",
+          "title",
+          "auto_scrape_status",
+          "is_instrumental"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "本地专辑。"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "本地艺人。"
+          },
+          "auto_scrape_status": {
+            "type": "string",
+            "description": "当前自动刮削状态（`needs_review`）。"
+          },
+          "candidate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AutoScrapeReviewCandidate",
+                "description": "命中的最佳候选及降级原因。"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "曲目时长（秒）。"
+          },
+          "is_instrumental": {
+            "type": "boolean",
+            "description": "是否已标记为纯音乐。"
+          },
+          "last_scraped_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "最近刮削时间（RFC3339）。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "title": {
+            "type": "string",
+            "description": "本地标题。"
+          }
+        }
+      },
+      "AutoScrapeReviewListResponse": {
+        "type": "object",
+        "description": "待人工复核列表响应。",
+        "required": [
+          "total",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutoScrapeReviewItem"
+            },
+            "description": "本页条目列表。"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "待复核总数。",
+            "minimum": 0
+          }
+        }
+      },
       "BatchAssignTagsRequest": {
         "type": "object",
         "description": "批量给多首曲目增删标签请求。",
@@ -16160,6 +16607,14 @@
           "path"
         ],
         "properties": {
+          "auto_scrape_enabled": {
+            "type": "boolean",
+            "description": "是否启用该目录持续自动刮削（默认 false）。"
+          },
+          "auto_scrape_only_new": {
+            "type": "boolean",
+            "description": "是否仅对开启后新入库曲目自动刮削（避免触碰历史老歌，默认 false）。"
+          },
           "enabled": {
             "type": "boolean",
             "description": "是否参与全库扫描（默认 true）。"
@@ -18695,6 +19150,17 @@
           "updated_at"
         ],
         "properties": {
+          "auto_scrape_enabled": {
+            "type": "boolean",
+            "description": "是否启用目录级持续自动刮削（默认关闭，保护已整理主曲库）。"
+          },
+          "auto_scrape_imported_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选仅对开启后新入库曲目生效的时间分界线（RFC3339，`None` 表示作用于该目录全部待补全曲目）。"
+          },
           "created_at": {
             "type": "string",
             "description": "创建时间。"
@@ -22302,6 +22768,13 @@
             ],
             "description": "候选标识。"
           },
+          "instrumental": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "插件显式标注该曲目为纯音乐/无歌词（如 LRCLIB `instrumental: true`）。"
+          },
           "plain_lyrics": {
             "type": [
               "string",
@@ -25524,6 +25997,17 @@
           }
         }
       },
+      "SongScrapeAction": {
+        "type": "string",
+        "description": "单曲自动刮削状态操作动作。",
+        "enum": [
+          "mark_instrumental",
+          "unmark_instrumental",
+          "dismiss_review",
+          "unlock",
+          "retry_now"
+        ]
+      },
       "SongStatsResponse": {
         "type": "object",
         "description": "单曲听歌足迹与完整统计响应。",
@@ -25824,6 +26308,80 @@
           "balanced",
           "saver"
         ]
+      },
+      "SubmitAutoScrapeBatchRequest": {
+        "type": "object",
+        "description": "提交一键批量刮削 JobLoom Batch Run 请求体（支持歌单 / 专辑 / 目录 / 显式多选歌曲）。",
+        "properties": {
+          "album_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "专辑 ID。"
+          },
+          "include_locked": {
+            "type": "boolean",
+            "description": "是否包含已被人工锁定的曲目（默认 false）。"
+          },
+          "playlist_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "歌单名称（支持静态/智能/文件夹歌单）。"
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "曲库根目录 ID。"
+          },
+          "song_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "显式多选歌曲 ID 列表。"
+          }
+        }
+      },
+      "SubmitAutoScrapeBatchResponse": {
+        "type": "object",
+        "description": "提交一键批量刮削 JobLoom Batch Run 响应。",
+        "required": [
+          "total_items",
+          "skipped_locked",
+          "skipped_complete"
+        ],
+        "properties": {
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "JobLoom 创建的批次 Run ID（当全部曲目均已完整或锁定时为 `None`）。"
+          },
+          "skipped_complete": {
+            "type": "integer",
+            "description": "因元数据/封面/歌词均已完整（或纯音乐完整）跳过的曲目数。",
+            "minimum": 0
+          },
+          "skipped_locked": {
+            "type": "integer",
+            "description": "因人工锁定（`scrape_locked = 1`）跳过的曲目数。",
+            "minimum": 0
+          },
+          "total_items": {
+            "type": "integer",
+            "description": "实际进入批次的待刮削曲目数。",
+            "minimum": 0
+          }
+        }
       },
       "TagListResponse": {
         "type": "object",
@@ -26193,6 +26751,20 @@
         "type": "object",
         "description": "更新曲库根目录请求体。",
         "properties": {
+          "auto_scrape_enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "可选更新目录级持续自动刮削开关。"
+          },
+          "auto_scrape_only_new": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "可选更新是否仅对开启后新入库曲目生效。"
+          },
           "enabled": {
             "type": [
               "boolean",
@@ -26326,6 +26898,55 @@
             "format": "int32",
             "description": "可选设置半星评分（`0..=10`，`0` 表示清除评分，`1..=10` 对应 `0.5..=5.0` 星）。",
             "minimum": 0
+          }
+        }
+      },
+      "UpdateSongScrapeStateRequest": {
+        "type": "object",
+        "description": "更新单曲自动刮削状态请求体。",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/SongScrapeAction",
+            "description": "待执行的状态动作。"
+          }
+        }
+      },
+      "UpdateSongScrapeStateResponse": {
+        "type": "object",
+        "description": "更新单曲自动刮削状态响应。",
+        "required": [
+          "song_id",
+          "auto_scrape_status",
+          "scrape_locked",
+          "is_instrumental"
+        ],
+        "properties": {
+          "auto_scrape_status": {
+            "type": "string",
+            "description": "更新后的自动刮削状态。"
+          },
+          "enqueued_job_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "若触发了 `retry_now`，返回对应的 JobLoom 任务 ID。"
+          },
+          "is_instrumental": {
+            "type": "boolean",
+            "description": "是否标记为纯音乐。"
+          },
+          "scrape_locked": {
+            "type": "boolean",
+            "description": "是否处于人工锁定保护态。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
           }
         }
       },

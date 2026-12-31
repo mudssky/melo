@@ -427,6 +427,17 @@ pub async fn stream_song(
     let offset_seconds = parse_optional_offset(query.offset)?;
 
     let source = load_song_source(&state, song_id).await?;
+    // 播放开始时非阻塞尝试原地提权插队（未开启自动刮削的目录会在 <1ms 内严格跳过）。
+    if method != Method::HEAD && offset_seconds.is_none() {
+        let urgent_state = state.clone();
+        tokio::spawn(async move {
+            let _ = crate::daemon::auto_scrape::enqueue_urgent_on_play_if_eligible(
+                &urgent_state,
+                song_id,
+            )
+            .await;
+        });
+    }
     let db_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     let resolve_started = Instant::now();

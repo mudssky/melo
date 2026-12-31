@@ -789,6 +789,18 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::plugins::import_track_to_library),
         )
         .route(
+            "/api/scrape/batch-run",
+            axum::routing::post(crate::api::scrape::create_batch_run),
+        )
+        .route(
+            "/api/scrape/reviews",
+            axum::routing::get(crate::api::scrape::list_reviews),
+        )
+        .route(
+            "/api/scrape/songs/{id}/state",
+            axum::routing::post(crate::api::scrape::update_song_state),
+        )
+        .route(
             "/api/library/artists",
             axum::routing::get(crate::api::library::list_artists),
         )

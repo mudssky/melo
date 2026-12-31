@@ -15,6 +15,7 @@ pub mod playlist_io;
 pub mod plugins;
 pub mod queue;
 pub mod response;
+pub mod scrape;
 pub mod source;
 pub mod stats;
 pub mod storage;

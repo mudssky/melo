@@ -248,6 +248,35 @@ export function PlaylistDetailView({
     },
   })
 
+  const batchScrapeMutation = useMutation({
+    mutationFn: async () => {
+      const api = createApiClient()
+      const body =
+        target.type === 'stored'
+          ? { playlist_name: target.name }
+          : { song_ids: sortedSongs.map((s) => s.id) }
+      const resp = await api.POST('/api/scrape/batch-run', { body })
+      return unwrapApiData(resp)
+    },
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ['jobloom-summary'] })
+      if (!res.run_id || res.total_items === 0) {
+        onNotify(
+          `该歌单暂无需要补全的曲目（已完整 ${res.skipped_complete} 首，人工锁定 ${res.skipped_locked} 首）`,
+        )
+        return
+      }
+      onNotify(
+        `✓ 已提交后台批量刮削批次（共 ${res.total_items} 首，跳过完整 ${res.skipped_complete} / 锁定 ${res.skipped_locked}），可在「设置 → 任务中心」查看进度`,
+      )
+    },
+    onError: (err) => {
+      onNotify(
+        `提交批量刮削失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
+
   const snapshotMutation = useMutation({
     mutationFn: async (input: {
       sourceName?: string
@@ -775,6 +804,25 @@ export function PlaylistDetailView({
               <span>另存静态</span>
             </button>
           )}
+
+          {/* 一键提交 JobLoom 批量刮削批次 */}
+          <button
+            type="button"
+            disabled={batchScrapeMutation.isPending || sortedSongs.length === 0}
+            onClick={() => batchScrapeMutation.mutate()}
+            title="提交 JobLoom 后台批次，为当前歌单缺失封面/歌词/标签的曲目按高置信度自动补全（低置信度进待复核）"
+            className="melo-pressable inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>
+              {batchScrapeMutation.isPending ? '提交中…' : '批量补全'}
+            </span>
+          </button>
 
           {/* 5 格式导出 */}
           {exportablePlaylistName && (

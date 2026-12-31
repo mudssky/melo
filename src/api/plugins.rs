@@ -626,6 +626,11 @@ pub async fn scrape_apply(
     Json(req): Json<ScrapeApplyRequest>,
 ) -> Result<Json<ApiResponse<ScrapeApplyResponse>>, ApiError> {
     let resp = scrape::scrape_apply(&state.library, &state.plugins, &req).await?;
+    let _ = crate::daemon::auto_scrape::mark_song_manually_locked(
+        state.library.settings(),
+        req.song_id,
+    )
+    .await;
     Ok(Json(ApiResponse::ok(resp)))
 }
 

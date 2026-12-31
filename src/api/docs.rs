@@ -214,7 +214,10 @@ impl Modify for BearerSecurityAddon {
         crate::api::fonts::delete_font,
         crate::api::fonts::install_catalog_font,
         crate::api::fonts::get_user_preference,
-        crate::api::fonts::upsert_user_preference
+        crate::api::fonts::upsert_user_preference,
+        crate::api::scrape::create_batch_run,
+        crate::api::scrape::list_reviews,
+        crate::api::scrape::update_song_state
     ),
     components(
         schemas(
@@ -437,6 +440,17 @@ impl Modify for BearerSecurityAddon {
             crate::api::plugins::PluginSearchTracksApiRequest,
             crate::api::plugins::PluginSearchLyricsApiRequest,
             crate::api::plugins::PluginScrapeMetadataApiRequest,
+            crate::daemon::auto_scrape::AutoScrapeReviewCandidate,
+            crate::daemon::auto_scrape::AutoScrapeReviewItem,
+            crate::daemon::auto_scrape::AutoScrapeReviewListResponse,
+            crate::daemon::auto_scrape::SubmitAutoScrapeBatchRequest,
+            crate::daemon::auto_scrape::SubmitAutoScrapeBatchResponse,
+            crate::daemon::auto_scrape::SongScrapeAction,
+            crate::daemon::auto_scrape::UpdateSongScrapeStateRequest,
+            crate::daemon::auto_scrape::UpdateSongScrapeStateResponse,
+            crate::api::response::ApiResponse<crate::daemon::auto_scrape::AutoScrapeReviewListResponse>,
+            crate::api::response::ApiResponse<crate::daemon::auto_scrape::SubmitAutoScrapeBatchResponse>,
+            crate::api::response::ApiResponse<crate::daemon::auto_scrape::UpdateSongScrapeStateResponse>,
             crate::api::plugins::PluginImportPlaylistApiRequest,
             crate::api::plugins::PluginCacheStreamApiRequest,
             crate::api::response::ApiResponse<crate::api::plugins::PluginListResponse>,

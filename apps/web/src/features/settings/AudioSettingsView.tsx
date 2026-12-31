@@ -148,7 +148,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
         <DesktopSettingsPanel onNotify={onNotify} />
         <DesktopRemotePanel onNotify={onNotify} />
         <ServerConfigPanel onNotify={onNotify} />
-        <TaskCenterPanel />
+        <TaskCenterPanel onNotify={onNotify} />
         <LibraryRootsPanel onNotify={onNotify} />
         <DuplicatesSummaryCard
           onNotify={onNotify}

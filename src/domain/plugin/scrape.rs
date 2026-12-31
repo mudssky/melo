@@ -1555,11 +1555,203 @@ pub(crate) fn compute_match_score(
         0.5
     };
 
-    match cand.confidence {
+    let mut score = match cand.confidence {
         Some(plugin_conf) if plugin_conf.is_finite() => {
             (0.75 * heuristic + 0.25 * plugin_conf.clamp(0.0, 1.0)).clamp(0.0, 1.0)
         }
         _ => heuristic,
+    };
+
+    // 版本冲突护栏：原曲与 Live/Remix/翻唱/伴奏 等变体错配时施加显著扣分，降低误排首位风险。
+    if let Some(cand_title) = cand.title.as_deref()
+        && has_version_conflict(&req.title, cand_title)
+    {
+        score = (score - 0.25).clamp(0.0, 1.0);
+    }
+
+    score
+}
+
+/// 自动刮削置信度与安全护栏判定结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AutoScrapeVerdict {
+    /// 证据充分且无版本冲突，允许按 `only_empty` 自动落盘。
+    AutoApply,
+    /// 命中潜在候选但置信度不足、缺乏交叉印证或存在版本冲突，进入人工待复核队列。
+    NeedsReview {
+        /// 降级原因代码（如 `version_conflict` / `insufficient_corroboration` / `medium_confidence`）。
+        reason: String,
+    },
+    /// 无可靠匹配，写入负缓存并进入冷却期。
+    NoMatch {
+        /// 未命中原因代码。
+        reason: String,
+    },
+}
+
+/// 提取曲目标题中的版本变体标签集合（Live / Remix / Cover / Instrumental / Acoustic / Demo）。
+fn extract_version_tags(title: &str) -> std::collections::BTreeSet<&'static str> {
+    let lower = title.to_lowercase();
+    let mut tags = std::collections::BTreeSet::new();
+
+    let has_ascii_word = |haystack: &str, needle: &str| {
+        haystack
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|tok| tok == needle)
+    };
+
+    if has_ascii_word(&lower, "live")
+        || lower.contains("现场")
+        || lower.contains("演唱会")
+        || lower.contains("concert")
+    {
+        tags.insert("live");
+    }
+    if has_ascii_word(&lower, "remix")
+        || has_ascii_word(&lower, "dj")
+        || lower.contains("电音版")
+        || lower.contains("混音")
+    {
+        tags.insert("remix");
+    }
+    if has_ascii_word(&lower, "cover") || lower.contains("翻唱") {
+        tags.insert("cover");
+    }
+    if has_ascii_word(&lower, "instrumental")
+        || has_ascii_word(&lower, "karaoke")
+        || lower.contains("off vocal")
+        || lower.contains("伴奏")
+        || lower.contains("纯音乐")
+        || lower.contains("无人声")
+    {
+        tags.insert("instrumental");
+    }
+    if has_ascii_word(&lower, "acoustic") || lower.contains("不插电") {
+        tags.insert("acoustic");
+    }
+    if has_ascii_word(&lower, "demo") || lower.contains("小样") {
+        tags.insert("demo");
+    }
+    tags
+}
+
+/// 判断待刮削曲目与候选曲目之间是否存在版本变体冲突（例如原曲 vs Live/Remix/翻唱/伴奏）。
+///
+/// # 参数
+/// - `req_title`：本地曲目标题
+/// - `cand_title`：候选曲目标题
+///
+/// # 返回值
+/// - `bool`：存在版本冲突时返回 `true`
+pub fn has_version_conflict(req_title: &str, cand_title: &str) -> bool {
+    extract_version_tags(req_title) != extract_version_tags(cand_title)
+}
+
+/// L1 启发式纯音乐识别（配合插件 `instrumental: true` 信号与用户显式标记使用）。
+///
+/// # 参数
+/// - `title`：曲目标题
+/// - `genre`：可选流派
+///
+/// # 返回值
+/// - `bool`：疑似纯音乐/伴奏/器乐时返回 `true`
+pub fn is_instrumental_by_heuristic(title: &str, genre: Option<&str>) -> bool {
+    if extract_version_tags(title).contains("instrumental") {
+        return true;
+    }
+    let Some(genre_text) = genre.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let lower = genre_text.to_lowercase();
+    lower.contains("instrumental")
+        || lower.contains("纯音乐")
+        || lower.contains("伴奏")
+        || lower.contains("器乐")
+        || lower.contains("piano solo")
+        || lower.contains("bgm")
+}
+
+/// 根据证据充分性门槛与版本冲突护栏，判定单条候选是否允许自动落盘。
+///
+/// 规则：
+/// - 存在版本冲突（原曲 vs Live/Remix/翻唱/伴奏等）：绝不自动落盘；
+/// - 仅凭单一标题命中（无艺人印证且无时长 ≤ 3s 印证）：绝不自动落盘，降级至待复核；
+/// - `match_score >= 0.85` + 标题吻合 `>= 0.82` + 至少满足艺人或时长交叉印证：允许 `AutoApply`；
+/// - `0.55 <= match_score < 0.85` 或被护栏降级：进入 `NeedsReview`；
+/// - 其余情况：返回 `NoMatch`。
+///
+/// # 参数
+/// - `req`：待刮削曲目的查询信息
+/// - `item`：排名首位的聚合候选
+///
+/// # 返回值
+/// - `AutoScrapeVerdict`：自动刮削决策结果
+pub fn evaluate_auto_scrape_decision(
+    req: &ScrapeSearchRequest,
+    item: &ScrapeMetadataItem,
+) -> AutoScrapeVerdict {
+    let cand = &item.candidate;
+    let score = item.match_score;
+
+    let title_sim = cand
+        .title
+        .as_deref()
+        .map(|t| text_similarity(&req.title, t))
+        .unwrap_or(0.0);
+
+    let version_conflict = cand
+        .title
+        .as_deref()
+        .is_some_and(|t| has_version_conflict(&req.title, t));
+
+    if version_conflict {
+        if title_sim >= 0.65 && score >= 0.35 {
+            return AutoScrapeVerdict::NeedsReview {
+                reason: "version_conflict".to_string(),
+            };
+        }
+        return AutoScrapeVerdict::NoMatch {
+            reason: "version_conflict_low_score".to_string(),
+        };
+    }
+
+    if score < 0.55 || title_sim < 0.60 {
+        return AutoScrapeVerdict::NoMatch {
+            reason: "low_confidence".to_string(),
+        };
+    }
+
+    let artist_corroborated = match (
+        req.artist
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+        cand.artist
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    ) {
+        (Some(a), Some(b)) => text_similarity(a, b) >= 0.72,
+        _ => false,
+    };
+
+    let duration_corroborated = match (req.duration_seconds, cand.duration_seconds) {
+        (Some(a), Some(b)) if a > 0.0 && b > 0.0 => (a - b).abs() <= 3.0,
+        _ => false,
+    };
+
+    if !artist_corroborated && !duration_corroborated {
+        return AutoScrapeVerdict::NeedsReview {
+            reason: "insufficient_corroboration".to_string(),
+        };
+    }
+
+    if score >= 0.85 && title_sim >= 0.82 {
+        AutoScrapeVerdict::AutoApply
+    } else {
+        AutoScrapeVerdict::NeedsReview {
+            reason: "medium_confidence".to_string(),
+        }
     }
 }
 

@@ -165,6 +165,7 @@ pub async fn sync_library_scan_schedule(state: &AppState, interval_minutes: u64)
     let runtime_tasks = state.runtime_tasks_store();
     let default_concurrency = state.settings.library.scan_concurrency;
     let shutdown_rx = state.subscribe_shutdown();
+    let state_loom = state.jobloom.clone();
 
     state
         .jobloom
@@ -173,6 +174,7 @@ pub async fn sync_library_scan_schedule(state: &AppState, interval_minutes: u64)
             let scan_manager = scan_manager.clone();
             let runtime_tasks = Arc::clone(&runtime_tasks);
             let shutdown_rx = shutdown_rx.clone();
+            let state_loom = state_loom.clone();
             async move {
                 if *shutdown_rx.borrow() {
                     return Ok(Some("已跳过：服务正在关闭".to_string()));
@@ -205,19 +207,37 @@ pub async fn sync_library_scan_schedule(state: &AppState, interval_minutes: u64)
                     concurrency,
                 };
                 match scan_manager
-                    .run_scan_and_wait(library, Some(runtime_tasks), enabled_paths, options)
+                    .run_scan_and_wait(
+                        library.clone(),
+                        Some(runtime_tasks),
+                        enabled_paths,
+                        options,
+                    )
                     .await
                 {
                     Ok(snap) => match snap.status {
-                        ScanJobStatus::Completed => Ok(Some(format!(
-                            "roots={} added={} updated={} moved={} pruned={} skipped={}",
-                            snap.roots.len(),
-                            snap.added_count,
-                            snap.updated_count,
-                            snap.moved_count,
-                            snap.pruned_count,
-                            snap.skipped_count
-                        ))),
+                        ScanJobStatus::Completed => {
+                            if snap.added_count > 0 {
+                                let library_for_scrape = library.clone();
+                                let loom_for_scrape = state_loom.clone();
+                                tokio::spawn(async move {
+                                    let _ = crate::daemon::auto_scrape::enqueue_eligible_auto_scrape_songs(
+                                        &library_for_scrape,
+                                        &loom_for_scrape,
+                                    )
+                                    .await;
+                                });
+                            }
+                            Ok(Some(format!(
+                                "roots={} added={} updated={} moved={} pruned={} skipped={}",
+                                snap.roots.len(),
+                                snap.added_count,
+                                snap.updated_count,
+                                snap.moved_count,
+                                snap.pruned_count,
+                                snap.skipped_count
+                            )))
+                        }
                         ScanJobStatus::Cancelled => Ok(Some("扫描已取消".to_string())),
                         ScanJobStatus::Failed => Err(snap
                             .warnings
@@ -322,7 +342,10 @@ pub fn spawn_jobloom_runtime(state: AppState) -> (CancellationToken, tokio::task
 
         let options = RuntimeOptions {
             queue: JOBLOOM_DEFAULT_QUEUE.to_string(),
-            fair_queues: None,
+            fair_queues: Some(vec![
+                JOBLOOM_DEFAULT_QUEUE.to_string(),
+                crate::daemon::auto_scrape::AUTO_SCRAPE_QUEUE.to_string(),
+            ]),
             concurrency: 2,
             poll_interval: Duration::from_millis(500),
             scheduler_interval: Duration::from_secs(1),

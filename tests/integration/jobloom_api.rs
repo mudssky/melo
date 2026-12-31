@@ -306,3 +306,233 @@ async fn runtime_config_hot_syncs_library_scan_schedule_and_manual_run_now_succe
     let settled = settled.expect("manual library_scan run should complete");
     assert_eq!(settled["trigger_source"], "manual");
 }
+
+#[tokio::test]
+async fn auto_scrape_respects_root_boundary_bumps_urgent_on_play_and_supports_batch_and_reviews() {
+    let tmp = tempfile::tempdir().unwrap();
+    let disabled_dir = tmp.path().join("organized-archive");
+    let enabled_dir = tmp.path().join("new-inbox");
+    std::fs::create_dir_all(&disabled_dir).unwrap();
+    std::fs::create_dir_all(&enabled_dir).unwrap();
+    let disabled_track = disabled_dir.join("ArchiveTrack.mp3");
+    let enabled_track = enabled_dir.join("InboxTrack.mp3");
+    std::fs::write(&disabled_track, b"fake-audio-archive").unwrap();
+    std::fs::write(&enabled_track, b"fake-audio-inbox").unwrap();
+
+    let settings = Settings::for_test(tmp.path().join("melo.db"));
+    let state = melo::daemon::app::AppState::for_test_with_settings(settings).await;
+    let app = melo::daemon::server::router(state.clone());
+
+    // 1. 注册两个曲库根目录：一个默认关闭自动刮削，一个开启自动刮削
+    let r_disabled = state
+        .library
+        .repository()
+        .upsert_library_root(
+            &disabled_dir.to_string_lossy(),
+            Some("已整理"),
+            false,
+            true,
+            false,
+        )
+        .await
+        .unwrap();
+    assert!(!r_disabled.auto_scrape_enabled);
+
+    let r_enabled = state
+        .library
+        .repository()
+        .upsert_library_root(
+            &enabled_dir.to_string_lossy(),
+            Some("待整理"),
+            false,
+            true,
+            false,
+        )
+        .await
+        .unwrap();
+    let r_enabled = state
+        .library
+        .repository()
+        .update_library_root_auto_scrape(r_enabled.id, Some(true), Some(false))
+        .await
+        .unwrap();
+    assert!(r_enabled.auto_scrape_enabled);
+    assert!(r_enabled.auto_scrape_imported_after.is_none());
+
+    // 扫描导入两首测试曲目（缺封面、缺歌词、缺年份/流派）
+    state
+        .scan_manager
+        .run_scan_and_wait(
+            state.library.clone(),
+            None,
+            vec![disabled_dir.clone(), enabled_dir.clone()],
+            melo::domain::library::scanner::ScanOptions::default(),
+        )
+        .await
+        .unwrap();
+
+    let all_songs = state.library.repository().list_songs().await.unwrap();
+    assert_eq!(all_songs.len(), 2);
+    let disabled_song = all_songs
+        .iter()
+        .find(|s| s.title.contains("ArchiveTrack"))
+        .unwrap();
+    let enabled_song = all_songs
+        .iter()
+        .find(|s| s.title.contains("InboxTrack"))
+        .unwrap();
+
+    // 2. 严格边界：未开启自动刮削的目录，播放时绝不触发自动刮削
+    let triggered_disabled =
+        melo::daemon::auto_scrape::enqueue_urgent_on_play_if_eligible(&state, disabled_song.id)
+            .await
+            .unwrap();
+    assert!(!triggered_disabled);
+
+    // 3. 定时巡检入队：仅入队开启目录的歌曲，默认优先级 NORMAL (0)
+    let enqueued = melo::daemon::auto_scrape::enqueue_eligible_auto_scrape_songs(
+        &state.library,
+        &state.jobloom,
+    )
+    .await
+    .unwrap();
+    assert_eq!(enqueued, 1);
+
+    // 4. 播放已开启目录的歌曲 -> 去重原地提权至 URGENT (100)，不重复建第二条任务
+    let triggered_enabled =
+        melo::daemon::auto_scrape::enqueue_urgent_on_play_if_eligible(&state, enabled_song.id)
+            .await
+            .unwrap();
+    assert!(triggered_enabled);
+
+    let jobs_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/_jobloom/api/v1/jobs?queue=auto_scrape")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(jobs_resp.status(), StatusCode::OK);
+    let jobs_json: Value =
+        serde_json::from_slice(&to_bytes(jobs_resp.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    let jobs = jobs_json["jobs"].as_array().unwrap();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0]["priority"], 100);
+
+    // 5. 歌单一键发起 JobLoom Batch Run（先锁定 ArchiveTrack，再把两首都放进歌单验证 skipped_locked=1, total_items=1）
+    melo::daemon::auto_scrape::mark_song_manually_locked(
+        state.library.settings(),
+        disabled_song.id,
+    )
+    .await
+    .unwrap();
+    let create_pl = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/playlists")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "name": "待补全歌单" }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(create_pl.status(), StatusCode::OK);
+    state
+        .playlists
+        .add_songs("待补全歌单", &[disabled_song.id, enabled_song.id])
+        .await
+        .unwrap();
+
+    let batch_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/scrape/batch-run")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "playlist_name": "待补全歌单" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(batch_resp.status(), StatusCode::OK);
+    let batch_json: Value =
+        serde_json::from_slice(&to_bytes(batch_resp.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(batch_json["code"], 0);
+    assert_eq!(batch_json["data"]["total_items"], 1);
+    assert_eq!(batch_json["data"]["skipped_locked"], 1);
+    let run_id = batch_json["data"]["run_id"].as_str().unwrap();
+
+    let runs_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/_jobloom/api/v1/runs")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(runs_resp.status(), StatusCode::OK);
+    let runs_json: Value =
+        serde_json::from_slice(&to_bytes(runs_resp.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert!(
+        runs_json["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == run_id && r["total_items"] == 1)
+    );
+
+    // 6. 单曲状态控制：标记纯音乐 + 查询待复核列表
+    let inst_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/scrape/songs/{}/state", enabled_song.id))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({ "action": "mark_instrumental" }).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(inst_resp.status(), StatusCode::OK);
+    let inst_json: Value =
+        serde_json::from_slice(&to_bytes(inst_resp.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(inst_json["data"]["is_instrumental"], true);
+    assert_eq!(inst_json["data"]["auto_scrape_status"], "instrumental");
+
+    let reviews_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/scrape/reviews")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reviews_resp.status(), StatusCode::OK);
+    let reviews_json: Value = serde_json::from_slice(
+        &to_bytes(reviews_resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(reviews_json["code"], 0);
+    assert_eq!(reviews_json["data"]["total"], 0);
+}

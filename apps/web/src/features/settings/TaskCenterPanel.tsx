@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
   ChevronDown,
@@ -7,7 +7,13 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { getApiBaseUrl, getApiToken } from '../../api/client'
+import {
+  createApiClient,
+  getApiBaseUrl,
+  getApiToken,
+  unwrapApiData,
+} from '../../api/client'
+import type { components } from '../../api/schema'
 import { SKIN_PRESETS, type SkinId, useSkinStore } from '../theme/skinStore'
 
 interface JobloomHealthSnapshot {
@@ -26,6 +32,12 @@ interface JobloomScheduleItem {
   paused: boolean
   enabled: boolean
   last_status?: string | null
+}
+
+type SongScrapeAction = components['schemas']['SongScrapeAction']
+
+interface TaskCenterPanelProps {
+  onNotify?: (msg: string) => void
 }
 
 /**
@@ -96,22 +108,38 @@ function formatScheduleCadence(schedule: JobloomScheduleItem): string {
   return '已启用'
 }
 
+function formatReviewReason(reason: string): string {
+  switch (reason) {
+    case 'version_conflict':
+      return '版本冲突（Live / Remix / 翻唱）'
+    case 'insufficient_corroboration':
+      return '仅标题命中，缺少艺人/时长印证'
+    case 'medium_confidence':
+      return '匹配置信度偏低'
+    default:
+      return reason
+  }
+}
+
 /**
  * 设置页「后台任务与定时调度中心（JobLoom）」卡片：
  * - 展示 JobLoom SQLite 后端健康状态与定时任务摘要；
+ * - 展示被置信度/版本冲突护栏拦截的「待人工复核」曲目并支持一键标记纯音乐、重刮或忽略锁定；
  * - 支持一键展开同源内嵌控制台 iframe（`layout=embed`，自动同步 Melo 深浅主题）；
  * - 支持在新标签页打开完整独立控制台（`layout=standalone`）。
  *
  * # 参数
- * - 无
+ * - `onNotify`：可选通知回调
  *
  * # 返回值
  * - `JSX.Element`
  */
-export function TaskCenterPanel() {
+export function TaskCenterPanel({ onNotify }: TaskCenterPanelProps) {
+  const queryClient = useQueryClient()
   const skinId = useSkinStore((s) => s.skinId)
   const theme = resolveJobloomTheme(skinId)
   const [expanded, setExpanded] = useState(false)
+  const [reviewsOpen, setReviewsOpen] = useState(false)
   const [reloadNonce, setReloadNonce] = useState(0)
 
   const baseUrl = getApiBaseUrl()
@@ -147,10 +175,53 @@ export function TaskCenterPanel() {
     retry: false,
   })
 
+  const { data: reviewsData, refetch: refetchReviews } = useQuery({
+    queryKey: ['scrape-reviews', baseUrl],
+    queryFn: async () => {
+      const api = createApiClient()
+      const resp = await api.GET('/api/scrape/reviews', {
+        params: { query: { limit: 30 } },
+      })
+      return unwrapApiData(resp)
+    },
+    staleTime: 20_000,
+    retry: false,
+  })
+
+  const songStateMutation = useMutation({
+    mutationFn: async (input: { songId: number; action: SongScrapeAction }) => {
+      const api = createApiClient()
+      const resp = await api.POST('/api/scrape/songs/{id}/state', {
+        params: { path: { id: input.songId } },
+        body: { action: input.action },
+      })
+      return unwrapApiData(resp)
+    },
+    onSuccess: (_res, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ['scrape-reviews'] })
+      void queryClient.invalidateQueries({ queryKey: ['jobloom-summary'] })
+      const label =
+        vars.action === 'mark_instrumental'
+          ? '已标记为纯音乐，后续跳过歌词补全'
+          : vars.action === 'dismiss_review'
+            ? '已忽略并锁定，不再自动刮削'
+            : '已重新高优入队刮削'
+      onNotify?.(`✓ ${label}`)
+    },
+    onError: (err) => {
+      onNotify?.(
+        `操作失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
+
   const libraryScan = summary?.schedules.find((s) => s.id === 'library_scan')
+  const reviewCount = reviewsData?.total ?? 0
+  const reviewItems = reviewsData?.items ?? []
 
   const handleRefresh = () => {
     void refetch()
+    void refetchReviews()
     if (expanded) {
       setReloadNonce((n) => n + 1)
     }
@@ -245,43 +316,187 @@ export function TaskCenterPanel() {
       </div>
 
       <p className="mb-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
-        统一管理曲库定时增量扫描与后续批量/自动刮削任务；在上方「服务端配置与运行态」中修改定时扫描间隔会自动热同步至此处，也可随时在控制台内手动点击「立即运行」。
+        统一管理曲库定时增量扫描、自动刮削巡检与歌单一键批量补全批次；高置信度曲目按只补缺落盘，低置信度或版本冲突曲目将安全停留在待复核列表。
       </p>
 
       <div
-        className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-2 text-xs"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
         style={{
           borderColor: 'var(--border-subtle)',
           background: 'var(--bg-elevated)',
           color: 'var(--text-secondary)',
         }}
       >
-        {isLoading ? (
-          <span>正在加载 JobLoom 任务中心状态…</span>
-        ) : isError ? (
-          <span>
-            暂无法读取任务中心摘要（如当前为未登录状态，请先完成解锁登录）。
-          </span>
-        ) : (
-          <>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {isLoading ? (
+            <span>正在加载 JobLoom 任务中心状态…</span>
+          ) : isError ? (
             <span>
-              已注册调度：
-              <strong style={{ color: 'var(--text-primary)' }}>
-                {summary?.schedules.length ?? 0}
-              </strong>{' '}
-              项
+              暂无法读取任务中心摘要（如当前为未登录状态，请先完成解锁登录）。
             </span>
-            {libraryScan && (
+          ) : (
+            <>
               <span>
-                曲库定时增量扫描：
+                已注册调度：
                 <strong style={{ color: 'var(--text-primary)' }}>
-                  {formatScheduleCadence(libraryScan)}
-                </strong>
+                  {summary?.schedules.length ?? 0}
+                </strong>{' '}
+                项
               </span>
-            )}
-          </>
-        )}
+              {libraryScan && (
+                <span>
+                  曲库定时增量扫描：
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {formatScheduleCadence(libraryScan)}
+                  </strong>
+                </span>
+              )}
+            </>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setReviewsOpen((v) => !v)}
+          className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] hover:bg-[var(--bg-hover)]"
+          style={{
+            borderColor:
+              reviewCount > 0
+                ? 'var(--accent-primary)'
+                : 'var(--border-subtle)',
+            background: reviewCount > 0 ? 'var(--accent-soft)' : undefined,
+            color:
+              reviewCount > 0
+                ? 'var(--accent-primary)'
+                : 'var(--text-secondary)',
+          }}
+        >
+          <span>待人工复核（{reviewCount}）</span>
+          {reviewsOpen ? (
+            <ChevronUp className="h-3 w-3" />
+          ) : (
+            <ChevronDown className="h-3 w-3" />
+          )}
+        </button>
       </div>
+
+      {reviewsOpen && (
+        <div
+          className="mt-2.5 space-y-2 rounded-lg border p-3 text-xs"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            background: 'var(--bg-elevated)',
+          }}
+        >
+          {reviewItems.length === 0 ? (
+            <p style={{ color: 'var(--text-muted)' }}>
+              当前没有待人工复核的曲目。
+            </p>
+          ) : (
+            reviewItems.map((item) => (
+              <div
+                key={item.song_id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-2"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  background: 'var(--bg-surface)',
+                }}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate font-medium">{item.title}</span>
+                    {item.artist && (
+                      <span style={{ color: 'var(--text-secondary)' }}>
+                        · {item.artist}
+                      </span>
+                    )}
+                    {item.candidate && (
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[10px]"
+                        style={{
+                          background: 'rgba(245, 158, 11, 0.14)',
+                          color: '#d97706',
+                        }}
+                      >
+                        {formatReviewReason(item.candidate.reason)} ·{' '}
+                        {Math.round(item.candidate.match_score * 100)}%
+                      </span>
+                    )}
+                  </div>
+                  {item.candidate && (
+                    <div
+                      className="mt-0.5 truncate text-[11px]"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      候选：{item.candidate.title ?? '未知标题'}
+                      {item.candidate.artist
+                        ? ` - ${item.candidate.artist}`
+                        : ''}
+                      {item.candidate.album
+                        ? `《${item.candidate.album}》`
+                        : ''}
+                      （{item.candidate.plugin_name}）
+                    </div>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={songStateMutation.isPending}
+                    onClick={() =>
+                      songStateMutation.mutate({
+                        songId: item.song_id,
+                        action: 'mark_instrumental',
+                      })
+                    }
+                    className="rounded border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    纯音乐
+                  </button>
+                  <button
+                    type="button"
+                    disabled={songStateMutation.isPending}
+                    onClick={() =>
+                      songStateMutation.mutate({
+                        songId: item.song_id,
+                        action: 'retry_now',
+                      })
+                    }
+                    className="rounded border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    重刮
+                  </button>
+                  <button
+                    type="button"
+                    disabled={songStateMutation.isPending}
+                    onClick={() =>
+                      songStateMutation.mutate({
+                        songId: item.song_id,
+                        action: 'dismiss_review',
+                      })
+                    }
+                    className="rounded border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)]"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    忽略锁定
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
 
       {expanded && (
         <div className="mt-3 space-y-2">

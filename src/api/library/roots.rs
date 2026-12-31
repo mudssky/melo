@@ -32,6 +32,12 @@ pub struct CreateLibraryRootRequest {
     /// 是否参与全库扫描（默认 true）。
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// 是否启用该目录持续自动刮削（默认 false）。
+    #[serde(default)]
+    pub auto_scrape_enabled: bool,
+    /// 是否仅对开启后新入库曲目自动刮削（避免触碰历史老歌，默认 false）。
+    #[serde(default)]
+    pub auto_scrape_only_new: bool,
 }
 
 /// 更新曲库根目录请求体。
@@ -46,6 +52,12 @@ pub struct UpdateLibraryRootRequest {
     pub read_only: Option<bool>,
     /// 可选更新启用开关。
     pub enabled: Option<bool>,
+    /// 可选更新目录级持续自动刮削开关。
+    #[serde(default)]
+    pub auto_scrape_enabled: Option<bool>,
+    /// 可选更新是否仅对开启后新入库曲目生效。
+    #[serde(default)]
+    pub auto_scrape_only_new: Option<bool>,
 }
 
 /// 删除曲库根目录查询参数。
@@ -156,7 +168,7 @@ pub async fn create_root(
     if !path_obj.exists() || !path_obj.is_dir() {
         return Err(ApiError::invalid_request("library_root_path_not_directory"));
     }
-    let record = state
+    let mut record = state
         .library
         .repository()
         .upsert_library_root(
@@ -168,6 +180,18 @@ pub async fn create_root(
         )
         .await
         .map_err(ApiError::from)?;
+    if request.auto_scrape_enabled || request.auto_scrape_only_new {
+        record = state
+            .library
+            .repository()
+            .update_library_root_auto_scrape(
+                record.id,
+                Some(request.auto_scrape_enabled),
+                Some(request.auto_scrape_only_new),
+            )
+            .await
+            .map_err(ApiError::from)?;
+    }
     Ok(Json(ApiResponse::ok(record)))
 }
 
@@ -217,7 +241,7 @@ pub async fn update_root(
             Some(trimmed)
         }
     });
-    let record = state
+    let mut record = state
         .library
         .repository()
         .update_library_root(
@@ -228,6 +252,18 @@ pub async fn update_root(
             request.enabled,
         )
         .await?;
+    if request.auto_scrape_enabled.is_some() || request.auto_scrape_only_new.is_some() {
+        record = state
+            .library
+            .repository()
+            .update_library_root_auto_scrape(
+                root_id,
+                request.auto_scrape_enabled,
+                request.auto_scrape_only_new,
+            )
+            .await
+            .map_err(ApiError::from)?;
+    }
     Ok(Json(ApiResponse::ok(record)))
 }
 

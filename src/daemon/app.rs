@@ -284,6 +284,8 @@ impl AppState {
             .map(|c| c.scan_interval_minutes)
             .unwrap_or(settings.library.scan_interval_minutes);
         state.sync_library_scan_schedule(effective_interval).await?;
+        crate::daemon::auto_scrape::register_auto_scrape_job(&state)?;
+        crate::daemon::auto_scrape::register_auto_scrape_schedule(&state).await?;
         Ok(state)
     }
 
@@ -510,6 +512,11 @@ impl AppState {
             .sync_library_scan_schedule(effective_interval)
             .await
             .expect("测试态 AppState 注册 library_scan 调度失败");
+        crate::daemon::auto_scrape::register_auto_scrape_job(&state)
+            .expect("测试态 AppState 注册 auto_scrape_song 任务失败");
+        crate::daemon::auto_scrape::register_auto_scrape_schedule(&state)
+            .await
+            .expect("测试态 AppState 注册 auto_scrape_enqueue 调度失败");
         state
     }
 

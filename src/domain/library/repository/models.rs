@@ -239,6 +239,12 @@ pub struct LibraryRootRecord {
     pub enabled: bool,
     /// 是否由 `config.toml` 的 `[[library.roots]]` 声明式同步而来。
     pub from_config: bool,
+    /// 是否启用目录级持续自动刮削（默认关闭，保护已整理主曲库）。
+    #[serde(default)]
+    pub auto_scrape_enabled: bool,
+    /// 可选仅对开启后新入库曲目生效的时间分界线（RFC3339，`None` 表示作用于该目录全部待补全曲目）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_scrape_imported_after: Option<String>,
     /// 该目录下当前已索引歌曲数。
     pub song_count: u64,
     /// 最近一次扫描完成时间（RFC3339）。

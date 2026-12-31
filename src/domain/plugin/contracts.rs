@@ -164,6 +164,9 @@ pub struct PluginLyricsCandidate {
     /// 来源插件 ID（由宿主机回填）。
     #[serde(default)]
     pub plugin_id: Option<String>,
+    /// 插件显式标注该曲目为纯音乐/无歌词（如 LRCLIB `instrumental: true`）。
+    #[serde(default)]
+    pub instrumental: Option<bool>,
 }
 
 /// 扩展点 2：歌词搜索响应。

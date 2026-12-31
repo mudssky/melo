@@ -108,6 +108,9 @@ impl LibraryRepository {
         let from_config: i64 = row
             .try_get("from_config")
             .map_err(|err| MeloError::Message(err.to_string()))?;
+        let auto_scrape_enabled: i64 = row.try_get("auto_scrape_enabled").unwrap_or(0);
+        let auto_scrape_imported_after: Option<String> =
+            row.try_get("auto_scrape_imported_after").unwrap_or(None);
         let last_scan_added: i64 = row
             .try_get("last_scan_added")
             .map_err(|err| MeloError::Message(err.to_string()))?;
@@ -134,6 +137,8 @@ impl LibraryRepository {
             read_only: read_only != 0,
             enabled: enabled != 0,
             from_config: from_config != 0,
+            auto_scrape_enabled: auto_scrape_enabled != 0,
+            auto_scrape_imported_after,
             song_count,
             last_scanned_at: row
                 .try_get("last_scanned_at")
@@ -169,6 +174,7 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         let rows = sqlx::query(
             "SELECT id, path, name, read_only, enabled, from_config,
+                    auto_scrape_enabled, auto_scrape_imported_after,
                     (SELECT COUNT(*) FROM songs s WHERE s.path = library_roots.path
                       OR substr(s.path, 1, length(rtrim(library_roots.path, '/'))+1) = rtrim(library_roots.path, '/') || '/'
                       OR (? AND substr(s.path, 1, length(library_roots.path)+1) = library_roots.path || char(92))) AS song_count,
@@ -202,6 +208,7 @@ impl LibraryRepository {
         let pool = connect(&self.settings).await?;
         let row = sqlx::query(
             "SELECT id, path, name, read_only, enabled, from_config,
+                    auto_scrape_enabled, auto_scrape_imported_after,
                     (SELECT COUNT(*) FROM songs s WHERE s.path = library_roots.path
                       OR substr(s.path, 1, length(rtrim(library_roots.path, '/'))+1) = rtrim(library_roots.path, '/') || '/'
                       OR (? AND substr(s.path, 1, length(library_roots.path)+1) = library_roots.path || char(92))) AS song_count,
@@ -480,6 +487,53 @@ impl LibraryRepository {
 
         tx.commit().await.map_err(db_error)?;
 
+        self.get_library_root(id)
+            .await?
+            .ok_or_else(|| MeloError::Message(format!("library_root_not_found:{id}")))
+    }
+
+    /// 更新指定曲库根目录的自动刮削策略（开关与「仅对开启后新入库曲目生效」时间线）。
+    ///
+    /// # 参数
+    /// - `id`：根目录 ID
+    /// - `auto_scrape_enabled`：可选更新自动刮削总开关
+    /// - `auto_scrape_only_new`：可选更新是否仅针对新入库曲目（`Some(true)` 若尚无时间线则记录当前时刻；`Some(false)` 清空时间线）
+    ///
+    /// # 返回值
+    /// - `MeloResult<LibraryRootRecord>`：更新后的根目录记录
+    pub async fn update_library_root_auto_scrape(
+        &self,
+        id: i64,
+        auto_scrape_enabled: Option<bool>,
+        auto_scrape_only_new: Option<bool>,
+    ) -> MeloResult<LibraryRootRecord> {
+        let Some(current) = self.get_library_root(id).await? else {
+            return Err(MeloError::Message(format!("library_root_not_found:{id}")));
+        };
+        let next_enabled = auto_scrape_enabled.unwrap_or(current.auto_scrape_enabled);
+        let now = crate::core::db::now_text();
+        let next_imported_after = match auto_scrape_only_new {
+            Some(true) => current
+                .auto_scrape_imported_after
+                .or_else(|| Some(now.clone())),
+            Some(false) => None,
+            None => current.auto_scrape_imported_after,
+        };
+        let pool = connect(&self.settings).await?;
+        sqlx::query(
+            "UPDATE library_roots
+             SET auto_scrape_enabled = ?,
+                 auto_scrape_imported_after = ?,
+                 updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(if next_enabled { 1_i64 } else { 0_i64 })
+        .bind(next_imported_after)
+        .bind(&now)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .map_err(db_error)?;
         self.get_library_root(id)
             .await?
             .ok_or_else(|| MeloError::Message(format!("library_root_not_found:{id}")))
