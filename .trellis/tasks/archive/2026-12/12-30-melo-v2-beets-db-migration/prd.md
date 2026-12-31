@@ -19,7 +19,7 @@
 
 ## Acceptance Criteria
 
-- [ ] 实现 beets `musiclibrary.db` 只读解析与路径归一化匹配引擎（附临时目录单元测试）
-- [ ] 支持 `preview` / `--dry-run` 与 `apply` 幂等导入，支持映射规则配置
-- [ ] 提供 CLI 子命令（`melo library import-beets <db_path> --dry-run / --apply`）及可选 API 入口
-- [ ] 通过 `pnpm qa`
+- [x] 实现 beets `musiclibrary.db` 只读解析与路径归一化匹配引擎（附临时目录单元测试）
+- [x] 支持 `preview` / `--dry-run` 与 `--apply` 幂等导入，支持短 key 映射与跳过规则配置（默认跳过 `lyrics_language`，映射 `vtubername→vtuber`、`singername→singer`、`llgroupname/groupname→group`、`data_source→source`）
+- [x] 提供 CLI 子命令（`melo library import-beets <db_path> --dry-run / --apply`）
+- [x] 通过 `cargo clippy --tests -- -D warnings` 与单元测试，并完成真实曲库只读预览与幂等落库验收
