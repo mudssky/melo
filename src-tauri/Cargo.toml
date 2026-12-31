@@ -2,7 +2,7 @@
 
 [package]
 name = "melo-desktop"
-version = "2.3.0"
+version = "2.4.0"
 description = "Melo desktop shell (Tauri v2 + sidecar daemon)"
 authors = ["mudssky"]
 edition = "2024"
