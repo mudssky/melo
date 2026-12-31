@@ -1,0 +1,35 @@
+{
+  "id": "melo-v2-macos-desktop-adhoc-sign-and-quarantine-fix",
+  "name": "melo-v2-macos-desktop-adhoc-sign-and-quarantine-fix",
+  "title": "修复 macOS 桌面端打包裸签名损坏与 xattr 去隔离报错",
+  "description": "未配置 Apple 商业公证证书时为 macOS Tauri .app/.dmg 补齐深度 ad-hoc 签名并在 CI 增加 codesign --verify 校验，同时将 Release Notes、README 与 Homebrew Cask 提示从 xattr -cr 升级为 xattr -rd com.apple.quarantine（兼容 macOS com.apple.provenance 保护，不使用已移除的 --no-quarantine）。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": "2027-01-01",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
