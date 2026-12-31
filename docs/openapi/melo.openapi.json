@@ -732,6 +732,124 @@
         }
       }
     },
+    "/api/library/covers/compress": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "批量预览或原子压缩曲库超大内嵌封面（默认 `dry_run = true`，受只读保护约束）。",
+        "description": "# 参数\n- `state`：应用状态\n- `req`：压缩阈值、尺寸、质量、目标格式与演练开关\n\n# 返回值\n- `Result<Json<ApiResponse<CompressCoversResult>>, ApiError>`：汇总统计与逐曲目明细",
+        "operationId": "library_compress_covers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompressCoversInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "内嵌封面压缩预览或执行结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CompressCoversResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/library/covers/stats": {
+      "get": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "查询曲库封面格式分布、体积分档与 Top 超大封面列表（可选自动回填存量元数据）。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：筛选阈值、根目录与回填开关\n\n# 返回值\n- `Result<Json<ApiResponse<CoverLibraryStatsResponse>>, ApiError>`：封面统计报告",
+        "operationId": "library_covers_stats",
+        "parameters": [
+          {
+            "name": "min_bytes",
+            "in": "query",
+            "description": "判定为「超大封面」的最低字节门槛（默认 `1_048_576` 即 1 MiB）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "root_id",
+            "in": "query",
+            "description": "可选曲库根目录 ID 过滤。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "backfill_metadata",
+            "in": "query",
+            "description": "是否自动为存量缺失体积/分辨率的 `artwork_refs` 回填元数据（默认 `true`）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "top_limit",
+            "in": "query",
+            "description": "Top 超大封面返回上限（默认 20，最大 200）。",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "曲库封面格式与体积分布统计",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_CoverLibraryStatsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/library/custom-fields/keys": {
       "get": {
         "tags": [
@@ -8336,6 +8454,109 @@
           }
         }
       },
+      "ApiResponse_CompressCoversResult": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "批量压缩内嵌封面的汇总响应。",
+            "required": [
+              "dry_run",
+              "scanned_songs",
+              "candidate_songs",
+              "compressed_songs",
+              "skipped_read_only",
+              "skipped_not_smaller",
+              "skipped_unsupported",
+              "error_count",
+              "original_total_bytes",
+              "compressed_total_bytes",
+              "saved_bytes",
+              "items"
+            ],
+            "properties": {
+              "candidate_songs": {
+                "type": "integer",
+                "description": "达到 `min_bytes` 阈值的候选曲目数。",
+                "minimum": 0
+              },
+              "compressed_songs": {
+                "type": "integer",
+                "description": "成功压缩（或预览计划压缩）的曲目数。",
+                "minimum": 0
+              },
+              "compressed_total_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "命中压缩曲目的压缩后封面总字节数。",
+                "minimum": 0
+              },
+              "dry_run": {
+                "type": "boolean",
+                "description": "本次是否为只读预览模式。"
+              },
+              "error_count": {
+                "type": "integer",
+                "description": "执行出错的曲目数。",
+                "minimum": 0
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CompressCoverItemResult"
+                },
+                "description": "逐曲目执行明细。"
+              },
+              "original_total_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "命中压缩曲目的原始封面总字节数。",
+                "minimum": 0
+              },
+              "saved_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "预计或实际节省的总字节数。",
+                "minimum": 0
+              },
+              "scanned_songs": {
+                "type": "integer",
+                "description": "实际检查的内嵌封面曲目总数。",
+                "minimum": 0
+              },
+              "skipped_not_smaller": {
+                "type": "integer",
+                "description": "因压缩后未变小而跳过的曲目数。",
+                "minimum": 0
+              },
+              "skipped_read_only": {
+                "type": "integer",
+                "description": "因只读保护跳过的曲目数。",
+                "minimum": 0
+              },
+              "skipped_unsupported": {
+                "type": "integer",
+                "description": "因音频容器或图片格式不受支持（含动图 GIF）而跳过的曲目数。",
+                "minimum": 0
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
       "ApiResponse_ContextStatsResponse": {
         "type": "object",
         "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
@@ -8415,6 +8636,103 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "当前列表内曲目总数。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_CoverLibraryStatsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "曲库封面元数据统计响应。",
+            "required": [
+              "total_songs",
+              "songs_with_artwork",
+              "songs_without_artwork",
+              "backfilled_count",
+              "min_bytes",
+              "oversized_count",
+              "oversized_total_bytes",
+              "by_format",
+              "size_buckets",
+              "top_oversized"
+            ],
+            "properties": {
+              "backfilled_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "本次查询顺带回填了体积/分辨率元数据的 `artwork_refs` 条数。",
+                "minimum": 0
+              },
+              "by_format": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CoverFormatBucket"
+                },
+                "description": "按 `(source_kind, mime)` 分组的汇总统计。"
+              },
+              "min_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "超大封面统计门槛（字节）。",
+                "minimum": 0
+              },
+              "oversized_count": {
+                "type": "integer",
+                "format": "int64",
+                "description": "超过阈值的封面曲目数。",
+                "minimum": 0
+              },
+              "oversized_total_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "超过阈值的封面总字节数。",
+                "minimum": 0
+              },
+              "size_buckets": {
+                "$ref": "#/components/schemas/CoverSizeBuckets",
+                "description": "按体积分档的封面分布。"
+              },
+              "songs_with_artwork": {
+                "type": "integer",
+                "format": "int64",
+                "description": "已关联封面的曲目数。",
+                "minimum": 0
+              },
+              "songs_without_artwork": {
+                "type": "integer",
+                "format": "int64",
+                "description": "尚无单曲封面的曲目数。",
+                "minimum": 0
+              },
+              "top_oversized": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OversizedCoverItem"
+                },
+                "description": "体积最大的前 N 张超大封面列表。"
+              },
+              "total_songs": {
+                "type": "integer",
+                "format": "int64",
+                "description": "曲库（或指定根目录）总曲目数。",
+                "minimum": 0
               }
             }
           },
@@ -16874,6 +17192,251 @@
           }
         }
       },
+      "CompressCoverItemResult": {
+        "type": "object",
+        "description": "单首歌曲的封面压缩执行结果明细。",
+        "required": [
+          "song_id",
+          "title",
+          "status",
+          "original_bytes",
+          "new_bytes"
+        ],
+        "properties": {
+          "audio_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "音频格式（如 `mp3` / `flac` / `m4a`）。"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "附加说明或错误信息。"
+          },
+          "new_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "压缩后封面字节数（跳过或失败时等于原始字节数）。",
+            "minimum": 0
+          },
+          "new_height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "压缩后高度。",
+            "minimum": 0
+          },
+          "new_mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "压缩后图片 MIME。"
+          },
+          "new_width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "压缩后宽度。",
+            "minimum": 0
+          },
+          "original_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "原始封面字节数。",
+            "minimum": 0
+          },
+          "original_height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "原始高度。",
+            "minimum": 0
+          },
+          "original_mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "原始图片 MIME。"
+          },
+          "original_width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "原始宽度。",
+            "minimum": 0
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "status": {
+            "type": "string",
+            "description": "执行状态：`compressed` / `would_compress` / `skipped_read_only` /\n`skipped_not_smaller` / `skipped_unsupported` / `skipped_animated_gif` / `error`。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          }
+        }
+      },
+      "CompressCoversInput": {
+        "type": "object",
+        "description": "内嵌封面批量压缩请求参数。",
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "description": "是否仅预览不写盘（默认 `true`，确保未经显式确认绝不修改原音频）。"
+          },
+          "format": {
+            "$ref": "#/components/schemas/CoverCompressFormat",
+            "description": "目标图片格式策略：`auto`（默认，无真透明转 JPEG）/ `jpeg` / `png`。"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "最多处理的候选曲目数量（可选）。",
+            "minimum": 0
+          },
+          "max_dim": {
+            "type": "integer",
+            "format": "int32",
+            "description": "最大边长像素上限（默认 1200，合法范围 `256..=4096`，绝不放大原图）。",
+            "minimum": 0
+          },
+          "min_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "仅压缩内嵌封面字节数 `>= min_bytes` 的曲目（默认 1 MiB）。",
+            "minimum": 0
+          },
+          "quality": {
+            "type": "integer",
+            "format": "int32",
+            "description": "JPEG 压缩质量（默认 88，合法范围 `50..=98`）。",
+            "minimum": 0
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选曲库根目录 ID 过滤。"
+          },
+          "song_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "可选指定歌曲 ID 列表；留空扫描全部符合阈值的曲目。"
+          }
+        }
+      },
+      "CompressCoversResult": {
+        "type": "object",
+        "description": "批量压缩内嵌封面的汇总响应。",
+        "required": [
+          "dry_run",
+          "scanned_songs",
+          "candidate_songs",
+          "compressed_songs",
+          "skipped_read_only",
+          "skipped_not_smaller",
+          "skipped_unsupported",
+          "error_count",
+          "original_total_bytes",
+          "compressed_total_bytes",
+          "saved_bytes",
+          "items"
+        ],
+        "properties": {
+          "candidate_songs": {
+            "type": "integer",
+            "description": "达到 `min_bytes` 阈值的候选曲目数。",
+            "minimum": 0
+          },
+          "compressed_songs": {
+            "type": "integer",
+            "description": "成功压缩（或预览计划压缩）的曲目数。",
+            "minimum": 0
+          },
+          "compressed_total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "命中压缩曲目的压缩后封面总字节数。",
+            "minimum": 0
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "本次是否为只读预览模式。"
+          },
+          "error_count": {
+            "type": "integer",
+            "description": "执行出错的曲目数。",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompressCoverItemResult"
+            },
+            "description": "逐曲目执行明细。"
+          },
+          "original_total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "命中压缩曲目的原始封面总字节数。",
+            "minimum": 0
+          },
+          "saved_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "预计或实际节省的总字节数。",
+            "minimum": 0
+          },
+          "scanned_songs": {
+            "type": "integer",
+            "description": "实际检查的内嵌封面曲目总数。",
+            "minimum": 0
+          },
+          "skipped_not_smaller": {
+            "type": "integer",
+            "description": "因压缩后未变小而跳过的曲目数。",
+            "minimum": 0
+          },
+          "skipped_read_only": {
+            "type": "integer",
+            "description": "因只读保护跳过的曲目数。",
+            "minimum": 0
+          },
+          "skipped_unsupported": {
+            "type": "integer",
+            "description": "因音频容器或图片格式不受支持（含动图 GIF）而跳过的曲目数。",
+            "minimum": 0
+          }
+        }
+      },
       "ConfigLocationSource": {
         "type": "string",
         "description": "配置文件路径的解析来源标识（供 `/api/system/config`、Web 设置页与 CLI 透明展示）。",
@@ -16985,6 +17548,242 @@
             "type": "integer",
             "format": "int64",
             "description": "当前列表内曲目总数。"
+          }
+        }
+      },
+      "CoverCompressFormat": {
+        "type": "string",
+        "description": "封面压缩目标图片格式策略。",
+        "enum": [
+          "auto",
+          "jpeg",
+          "png"
+        ]
+      },
+      "CoverFormatBucket": {
+        "type": "object",
+        "description": "按来源与图片格式分组的封面统计桶。",
+        "required": [
+          "source_kind",
+          "mime",
+          "count",
+          "total_bytes",
+          "avg_bytes"
+        ],
+        "properties": {
+          "avg_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "单曲平均封面字节数。",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "曲目数量。",
+            "minimum": 0
+          },
+          "mime": {
+            "type": "string",
+            "description": "图片 MIME（如 `image/jpeg`、`image/png`）。"
+          },
+          "source_kind": {
+            "type": "string",
+            "description": "封面来源类型（`embedded` / `sidecar` / `overlay`）。"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "累计封面字节数。",
+            "minimum": 0
+          }
+        }
+      },
+      "CoverLibraryStatsOptions": {
+        "type": "object",
+        "description": "封面统计查询参数。",
+        "properties": {
+          "backfill_metadata": {
+            "type": "boolean",
+            "description": "是否自动为存量缺失 `byte_size / width / height` 的 `artwork_refs` 回填元数据（默认 `true`）。"
+          },
+          "min_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "判定为「超大封面」的最低字节门槛（默认 `1_048_576` 即 1 MiB）。",
+            "minimum": 0
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选曲库根目录 ID 过滤。"
+          },
+          "top_limit": {
+            "type": "integer",
+            "description": "返回 Top 超大封面的最大条数（默认 20，最大 200）。",
+            "minimum": 0
+          }
+        }
+      },
+      "CoverLibraryStatsResponse": {
+        "type": "object",
+        "description": "曲库封面元数据统计响应。",
+        "required": [
+          "total_songs",
+          "songs_with_artwork",
+          "songs_without_artwork",
+          "backfilled_count",
+          "min_bytes",
+          "oversized_count",
+          "oversized_total_bytes",
+          "by_format",
+          "size_buckets",
+          "top_oversized"
+        ],
+        "properties": {
+          "backfilled_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本次查询顺带回填了体积/分辨率元数据的 `artwork_refs` 条数。",
+            "minimum": 0
+          },
+          "by_format": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CoverFormatBucket"
+            },
+            "description": "按 `(source_kind, mime)` 分组的汇总统计。"
+          },
+          "min_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "超大封面统计门槛（字节）。",
+            "minimum": 0
+          },
+          "oversized_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "超过阈值的封面曲目数。",
+            "minimum": 0
+          },
+          "oversized_total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "超过阈值的封面总字节数。",
+            "minimum": 0
+          },
+          "size_buckets": {
+            "$ref": "#/components/schemas/CoverSizeBuckets",
+            "description": "按体积分档的封面分布。"
+          },
+          "songs_with_artwork": {
+            "type": "integer",
+            "format": "int64",
+            "description": "已关联封面的曲目数。",
+            "minimum": 0
+          },
+          "songs_without_artwork": {
+            "type": "integer",
+            "format": "int64",
+            "description": "尚无单曲封面的曲目数。",
+            "minimum": 0
+          },
+          "top_oversized": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OversizedCoverItem"
+            },
+            "description": "体积最大的前 N 张超大封面列表。"
+          },
+          "total_songs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "曲库（或指定根目录）总曲目数。",
+            "minimum": 0
+          }
+        }
+      },
+      "CoverSizeBuckets": {
+        "type": "object",
+        "description": "封面体积分档统计。",
+        "required": [
+          "under_200kb",
+          "kb_200_to_500",
+          "kb_500_to_1mb",
+          "mb_1_to_2",
+          "over_2mb"
+        ],
+        "properties": {
+          "kb_200_to_500": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`200 KB .. 500 KB`",
+            "minimum": 0
+          },
+          "kb_500_to_1mb": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`500 KB .. 1 MB`",
+            "minimum": 0
+          },
+          "mb_1_to_2": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`1 MB .. 2 MB`",
+            "minimum": 0
+          },
+          "over_2mb": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`>= 2 MB`",
+            "minimum": 0
+          },
+          "under_200kb": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`< 200 KB`",
+            "minimum": 0
+          }
+        }
+      },
+      "CoverStatsQuery": {
+        "type": "object",
+        "description": "曲库封面元数据统计查询参数。",
+        "properties": {
+          "backfill_metadata": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "是否自动为存量缺失体积/分辨率的 `artwork_refs` 回填元数据（默认 `true`）。"
+          },
+          "min_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "判定为「超大封面」的最低字节门槛（默认 `1_048_576` 即 1 MiB）。",
+            "minimum": 0
+          },
+          "root_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选曲库根目录 ID 过滤。"
+          },
+          "top_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Top 超大封面返回上限（默认 20，最大 200）。",
+            "minimum": 0
           }
         }
       },
@@ -19431,6 +20230,29 @@
           "source_kind"
         ],
         "properties": {
+          "byte_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "原始封面字节大小。"
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "封面像素高度。"
+          },
+          "mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "图片 MIME（如 `image/jpeg`、`image/png`）。"
+          },
           "owner_id": {
             "type": "integer",
             "format": "int64",
@@ -19450,6 +20272,14 @@
               "null"
             ],
             "description": "封面路径（sidecar 时有值）。"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "封面像素宽度。"
           }
         }
       },
@@ -21917,6 +22747,74 @@
           "written_songs": {
             "type": "integer",
             "description": "成功回写并释放覆盖层的曲目数（`dry_run` 时为计划可写回的曲目数）。",
+            "minimum": 0
+          }
+        }
+      },
+      "OversizedCoverItem": {
+        "type": "object",
+        "description": "单条超大封面摘要条目。",
+        "required": [
+          "song_id",
+          "title",
+          "source_kind",
+          "byte_size",
+          "path"
+        ],
+        "properties": {
+          "audio_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "音频格式（如 `flac` / `mp3` / `m4a`）。"
+          },
+          "byte_size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "封面字节大小。",
+            "minimum": 0
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "封面高度（像素）。",
+            "minimum": 0
+          },
+          "mime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "图片 MIME。"
+          },
+          "path": {
+            "type": "string",
+            "description": "音频文件路径。"
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "歌曲 ID。"
+          },
+          "source_kind": {
+            "type": "string",
+            "description": "封面来源类型。"
+          },
+          "title": {
+            "type": "string",
+            "description": "歌曲标题。"
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "封面宽度（像素）。",
             "minimum": 0
           }
         }

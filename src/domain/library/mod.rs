@@ -3,6 +3,7 @@ pub mod audio_capture;
 pub mod audio_hash;
 pub mod beets_import;
 pub mod cover_cache;
+pub mod cover_compress;
 pub mod fingerprint;
 pub mod landmark;
 pub mod lofty_reader;

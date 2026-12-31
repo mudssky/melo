@@ -303,6 +303,69 @@ pub enum SidecarAfterPackArg {
     Trash,
 }
 
+/// 封面压缩目标图片格式 CLI 参数。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum CoverFormatArg {
+    /// 自动选择（默认）：存在真实透明像素保留 PNG，否则转为高画质 JPEG。
+    #[default]
+    Auto,
+    /// 统一转为 JPEG（透明像素白底合成）。
+    Jpeg,
+    /// 仅缩尺寸并保持 PNG 无损编码。
+    Png,
+}
+
+/// `melo library covers` 子命令。
+#[derive(Debug, Subcommand)]
+pub enum LibraryCoversCommand {
+    /// 统计曲库封面格式、体积分档与超大封面 Top 列表（默认自动回填存量体积/分辨率元数据）。
+    #[command(about = "Inspect cover format, byte size, and resolution stats across the library")]
+    Stats {
+        /// 判定为超大封面的最低体积门槛（如 `1M`、`2MB`、`500K`，默认 `1M`）。
+        #[arg(long = "min-bytes", default_value = "1M")]
+        min_bytes: String,
+        /// 可选曲库根目录 ID 过滤。
+        #[arg(long = "root-id")]
+        root_id: Option<i64>,
+        /// 跳过为存量缺失记录自动回填体积与分辨率。
+        #[arg(long = "no-backfill", default_value_t = false)]
+        no_backfill: bool,
+        /// Top 超大封面返回上限（默认 20）。
+        #[arg(long = "top-limit", default_value_t = 20)]
+        top_limit: usize,
+    },
+    /// 预览或批量原子压缩音频内嵌超大封面（默认仅预览，加 `--apply` 才会写回音频）。
+    #[command(
+        about = "Preview or atomically compress oversized embedded album covers (dry-run by default)"
+    )]
+    Compress {
+        /// 仅压缩内嵌封面不小于该体积的曲目（如 `1M`、`2MB`、`500K`，默认 `1M`）。
+        #[arg(long = "min-bytes", default_value = "1M")]
+        min_bytes: String,
+        /// 封面最长边像素上限（默认 1200，等比缩小且绝不放大）。
+        #[arg(long = "max-dim", default_value_t = 1200)]
+        max_dim: u32,
+        /// JPEG 编码质量（50..=98，默认 88）。
+        #[arg(long, default_value_t = 88)]
+        quality: u8,
+        /// 目标图片格式：auto（默认，无真透明转 JPEG）/ jpeg / png。
+        #[arg(long = "image-format", value_enum, default_value_t = CoverFormatArg::Auto)]
+        image_format: CoverFormatArg,
+        /// 可选曲库根目录 ID 过滤。
+        #[arg(long = "root-id")]
+        root_id: Option<i64>,
+        /// 可选指定歌曲 ID（可重复传递或逗号分隔）。
+        #[arg(long = "song-id", value_delimiter = ',')]
+        song_id: Vec<i64>,
+        /// 最多处理的候选曲目数量（可选）。
+        #[arg(long)]
+        limit: Option<usize>,
+        /// 正式执行原子写回（不传此开关时默认只做只读预览）。
+        #[arg(long, default_value_t = false)]
+        apply: bool,
+    },
+}
+
 /// `melo library sidecars` 子命令。
 #[derive(Debug, Subcommand)]
 pub enum LibrarySidecarsCommand {
@@ -403,6 +466,12 @@ pub enum LibraryCommand {
     Sidecars {
         #[command(subcommand)]
         command: LibrarySidecarsCommand,
+    },
+    /// 统计曲库封面格式/体积分布与批量原子压缩超大内嵌封面。
+    #[command(about = "Inspect cover stats and compress oversized embedded covers")]
+    Covers {
+        #[command(subcommand)]
+        command: LibraryCoversCommand,
     },
     /// 预览与批量原子写回 SQLite 本地覆盖层（元数据/封面/歌词）。
     #[command(about = "Inspect and write back SQLite local overlays")]

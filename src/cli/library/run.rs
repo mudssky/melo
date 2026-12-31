@@ -7,14 +7,18 @@ use crate::api::library::{
     SetSongCustomFieldsRequest, SongCustomFieldsResponse, TagListResponse,
 };
 use crate::cli::args::{
-    LibraryCommand, LibraryFieldsCommand, LibraryFingerprintCommand, LibraryOverlaysCommand,
-    LibraryRecognizeCommand, LibrarySidecarsCommand, OrganizeConflictArg, SidecarAfterPackArg,
-    TagsCommand,
+    CoverFormatArg, LibraryCommand, LibraryCoversCommand, LibraryFieldsCommand,
+    LibraryFingerprintCommand, LibraryOverlaysCommand, LibraryRecognizeCommand,
+    LibrarySidecarsCommand, OrganizeConflictArg, SidecarAfterPackArg, TagsCommand,
 };
 use crate::cli::client::ApiClient;
 use crate::cli::output::emit_success;
 use crate::core::error::{MeloError, MeloResult};
 use crate::domain::library::audio_capture::CaptureDevicesResponse;
+use crate::domain::library::cover_compress::{
+    CompressCoversInput, CompressCoversResult, CoverCompressFormat, CoverLibraryStatsResponse,
+    parse_byte_size_spec,
+};
 use crate::domain::library::fingerprint::{
     DuplicatesReport, FingerprintComputeOptions, FingerprintJobSnapshot,
 };
@@ -83,6 +87,57 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
             let response: LibraryStatsResponse = client.get_json("/api/library/stats").await?;
             emit_success(&response)?;
         }
+        LibraryCommand::Covers { command } => match command {
+            LibraryCoversCommand::Stats {
+                min_bytes,
+                root_id,
+                no_backfill,
+                top_limit,
+            } => {
+                let parsed_min = parse_byte_size_spec(&min_bytes).map_err(MeloError::Message)?;
+                let mut pairs = vec![
+                    format!("min_bytes={parsed_min}"),
+                    format!("backfill_metadata={}", !no_backfill),
+                    format!("top_limit={top_limit}"),
+                ];
+                if let Some(rid) = root_id {
+                    pairs.push(format!("root_id={rid}"));
+                }
+                let path = format!("/api/library/covers/stats?{}", pairs.join("&"));
+                let response: CoverLibraryStatsResponse = client.get_json(&path).await?;
+                emit_success(&response)?;
+            }
+            LibraryCoversCommand::Compress {
+                min_bytes,
+                max_dim,
+                quality,
+                image_format,
+                root_id,
+                song_id,
+                limit,
+                apply,
+            } => {
+                let parsed_min = parse_byte_size_spec(&min_bytes).map_err(MeloError::Message)?;
+                let input = CompressCoversInput {
+                    min_bytes: parsed_min,
+                    max_dim,
+                    quality,
+                    format: match image_format {
+                        CoverFormatArg::Auto => CoverCompressFormat::Auto,
+                        CoverFormatArg::Jpeg => CoverCompressFormat::Jpeg,
+                        CoverFormatArg::Png => CoverCompressFormat::Png,
+                    },
+                    root_id,
+                    song_ids: (!song_id.is_empty()).then_some(song_id),
+                    limit,
+                    dry_run: !apply,
+                };
+                let response: CompressCoversResult = client
+                    .post_json_data("/api/library/covers/compress", serde_json::json!(input))
+                    .await?;
+                emit_success(&response)?;
+            }
+        },
         LibraryCommand::Sidecars { command } => match command {
             LibrarySidecarsCommand::Scan { root_id, limit } => {
                 let mut path = "/api/library/sidecars/scan".to_string();

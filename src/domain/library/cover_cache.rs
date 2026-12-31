@@ -45,6 +45,27 @@ pub struct StoredCover {
     pub relative_path: String,
     /// 推断 MIME。
     pub mime: String,
+    /// 原始封面字节大小。
+    pub byte_size: u64,
+    /// 封面像素宽度（若图片头可解析）。
+    pub width: Option<u32>,
+    /// 封面像素高度（若图片头可解析）。
+    pub height: Option<u32>,
+}
+
+/// 仅解析图片文件头以获取像素尺寸（不做完整像素解码，适用于批量扫描与元数据回填）。
+///
+/// # 参数
+/// - `bytes`：图片原始字节
+///
+/// # 返回值
+/// - `(Option<u32>, Option<u32>)`：`(width, height)`；非受支持图片或头部损坏返回 `(None, None)`
+pub fn probe_image_dimensions(bytes: &[u8]) -> (Option<u32>, Option<u32>) {
+    image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok())
+        .map_or((None, None), |(w, h)| (Some(w), Some(h)))
 }
 
 /// 封面缓存目录统计。
@@ -247,10 +268,14 @@ impl CoverCache {
         let ext = extension_for_mime(&mime);
         let relative_path = format!("{hash}.{ext}");
         self.persist(&relative_path, bytes)?;
+        let (width, height) = probe_image_dimensions(bytes);
         Ok(StoredCover {
             hash,
             relative_path,
             mime,
+            byte_size: bytes.len() as u64,
+            width,
+            height,
         })
     }
 

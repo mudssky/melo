@@ -444,6 +444,11 @@ async fn run_clap(
                 | LibraryCommand::Sidecars {
                     command: crate::cli::args::LibrarySidecarsCommand::Scan { .. },
                 }
+                | LibraryCommand::Covers {
+                    command:
+                        crate::cli::args::LibraryCoversCommand::Stats { .. }
+                        | crate::cli::args::LibraryCoversCommand::Compress { apply: false, .. },
+                }
                 | LibraryCommand::Overlays {
                     command: crate::cli::args::LibraryOverlaysCommand::List,
                 }
@@ -473,6 +478,9 @@ async fn run_clap(
                 LibraryCommand::Scan { .. }
                 | LibraryCommand::Sidecars {
                     command: crate::cli::args::LibrarySidecarsCommand::Pack { .. },
+                }
+                | LibraryCommand::Covers {
+                    command: crate::cli::args::LibraryCoversCommand::Compress { apply: true, .. },
                 }
                 | LibraryCommand::Overlays {
                     command: crate::cli::args::LibraryOverlaysCommand::Writeback { .. },

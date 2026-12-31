@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   Fingerprint,
   RefreshCw,
@@ -189,6 +190,11 @@ export function FingerprintCoverageCard({
                   className="h-3.5 w-3.5 shrink-0 animate-spin"
                   style={{ color: 'var(--accent-primary)' }}
                 />
+              ) : job.failed > 0 && job.status !== 'failed' ? (
+                <AlertTriangle
+                  className="h-3.5 w-3.5 shrink-0"
+                  style={{ color: '#d97706' }}
+                />
               ) : (
                 <CheckCircle2
                   className="h-3.5 w-3.5 shrink-0"
@@ -217,6 +223,18 @@ export function FingerprintCoverageCard({
               {(job.elapsed_ms / 1000).toFixed(1)}s
             </span>
           </div>
+          {job.failed > 0 && job.last_error && job.status !== 'failed' && (
+            <div
+              className="mt-1.5 flex items-start gap-1.5 break-all text-[11px]"
+              style={{ color: '#dc2626' }}
+              title={job.last_error}
+            >
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+              <span className="line-clamp-2">
+                最近失败原因：{job.last_error}
+              </span>
+            </div>
+          )}
           {isRunning && job.total > 0 && (
             <div
               className="mt-2 h-1 w-full overflow-hidden rounded-full"

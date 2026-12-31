@@ -89,16 +89,22 @@ impl LibraryRepository {
             .await
             .map_err(db_error)?;
         let source_path = format!("blob://{blob_sha256}");
+        let byte_size = stored.byte_size as i64;
+        let width = stored.width.map(i64::from);
+        let height = stored.height.map(i64::from);
         sqlx::query(
             "INSERT INTO artwork_refs
-             (owner_kind, owner_id, source_kind, source_path, embedded_song_id, mime, cache_path, hash, updated_at)
-             VALUES ('song', ?, 'overlay', ?, NULL, ?, ?, ?, ?)",
+             (owner_kind, owner_id, source_kind, source_path, embedded_song_id, mime, cache_path, hash, byte_size, width, height, updated_at)
+             VALUES ('song', ?, 'overlay', ?, NULL, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(song_id)
         .bind(&source_path)
         .bind(&stored.mime)
         .bind(&stored.relative_path)
         .bind(&stored.hash)
+        .bind(byte_size)
+        .bind(width)
+        .bind(height)
         .bind(crate::core::db::now_text())
         .execute(&mut *tx)
         .await
@@ -110,6 +116,9 @@ impl LibraryRepository {
             cache_path: Some(stored.relative_path),
             hash: Some(stored.hash),
             mime: Some(stored.mime),
+            byte_size: Some(byte_size),
+            width,
+            height,
         })
     }
 
@@ -152,13 +161,18 @@ impl LibraryRepository {
         if let Some(stored) = stored {
             sqlx::query(
                 "INSERT INTO artwork_refs
-                 (owner_kind, owner_id, source_kind, source_path, embedded_song_id, mime, cache_path, hash, updated_at)
-                 VALUES ('song', ?, ?, ?, ?, ?, ?, ?, ?)")
+                 (owner_kind, owner_id, source_kind, source_path, embedded_song_id, mime, cache_path, hash, byte_size, width, height, updated_at)
+                 VALUES ('song', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 .bind(song_id)
                 .bind(if cover_path.is_some() { "sidecar" } else { "embedded" })
                 .bind(cover_path.map(|path| path.to_string_lossy().into_owned()))
                 .bind(cover_path.is_none().then_some(song_id))
-                .bind(stored.mime).bind(stored.relative_path).bind(stored.hash)
+                .bind(stored.mime)
+                .bind(stored.relative_path)
+                .bind(stored.hash)
+                .bind(stored.byte_size as i64)
+                .bind(stored.width.map(i64::from))
+                .bind(stored.height.map(i64::from))
                 .bind(crate::core::db::now_text())
                 .execute(conn).await.map_err(db_error)?;
         }
@@ -173,7 +187,7 @@ impl LibraryRepository {
     ) -> MeloResult<Option<ArtworkRefRecord>> {
         let pool = connect(&self.settings).await?;
         let row = sqlx::query(
-            "SELECT source_kind, source_path, cache_path, hash, mime
+            "SELECT source_kind, source_path, cache_path, hash, mime, byte_size, width, height
              FROM artwork_refs
              WHERE owner_kind = ? AND owner_id = ?
              LIMIT 1",
@@ -191,6 +205,9 @@ impl LibraryRepository {
                 cache_path: row.try_get("cache_path")?,
                 hash: row.try_get("hash")?,
                 mime: row.try_get("mime")?,
+                byte_size: row.try_get("byte_size")?,
+                width: row.try_get("width")?,
+                height: row.try_get("height")?,
             })
         })
         .transpose()
@@ -313,12 +330,16 @@ impl LibraryRepository {
         };
         // 并发重扫更新引用后，不得由旧请求覆盖新封面。
         sqlx::query(
-            "UPDATE artwork_refs SET cache_path = ?, hash = ?, mime = ?, updated_at = ?
+            "UPDATE artwork_refs
+             SET cache_path = ?, hash = ?, mime = ?, byte_size = ?, width = ?, height = ?, updated_at = ?
              WHERE owner_kind = 'song' AND owner_id = ? AND hash IS ?",
         )
         .bind(&stored.relative_path)
         .bind(&stored.hash)
         .bind(&stored.mime)
+        .bind(stored.byte_size as i64)
+        .bind(stored.width.map(i64::from))
+        .bind(stored.height.map(i64::from))
         .bind(crate::core::db::now_text())
         .bind(song_id)
         .bind(old_hash)

@@ -222,6 +222,12 @@ pub struct ArtworkRefRecord {
     pub hash: Option<String>,
     /// MIME。
     pub mime: Option<String>,
+    /// 原始封面字节大小。
+    pub byte_size: Option<i64>,
+    /// 封面像素宽度。
+    pub width: Option<i64>,
+    /// 封面像素高度。
+    pub height: Option<i64>,
 }
 
 /// 曲库根目录注册记录（运行态真源位于 SQLite `library_roots` 表）。

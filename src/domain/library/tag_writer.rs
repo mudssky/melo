@@ -208,6 +208,128 @@ pub fn write_embedded_tags_atomic(
     Ok(verified)
 }
 
+/// 判断给定 `lofty::file::FileType` 是否属于支持安全原子替换内嵌封面的主力音频格式。
+pub fn is_supported_cover_write_file_type(file_type: FileType) -> bool {
+    matches!(
+        file_type,
+        FileType::Mpeg | FileType::Flac | FileType::Mp4 | FileType::Vorbis | FileType::Opus
+    )
+}
+
+/// 仅原子替换音频文件主标签中的第一张内嵌封面（不触碰音频流、文本标签或其他副封面）。
+///
+/// 设计约束：
+/// - 支持 MP3 / FLAC / M4A(MP4) / OGG Vorbis / Opus 五种主力容器；
+/// - 针对部分工具写入为 `PictureType::Other` 的主封面，使用 `set_picture(0, ...)` 原位替换，
+///   避免常规 `remove_picture_type(CoverFront)` 漏删旧大图导致文件不减反增；
+/// - 替换前通过 `LoftyMetadataReader` 回读确认新封面已生效，并发变更时拒绝覆盖原文件。
+///
+/// # 参数
+/// - `path`：目标音频文件路径
+/// - `bytes`：压缩后的新封面字节
+/// - `mime`：新封面 MIME（`image/jpeg` 或 `image/png`）
+/// - `read_only`：目标路径是否处于只读保护
+///
+/// # 返回值
+/// - `MeloResult<SongMetadata>`：回读验证通过后的最新元数据
+pub fn replace_primary_embedded_cover_atomic(
+    path: &Path,
+    bytes: Vec<u8>,
+    mime: &str,
+    read_only: bool,
+) -> MeloResult<SongMetadata> {
+    if read_only {
+        return Err(MeloError::LibraryReadOnly);
+    }
+    if !path.is_file() {
+        return Err(MeloError::Message(format!(
+            "audio_file_not_found: {}",
+            path.display()
+        )));
+    }
+
+    let mut source = super::assets::safe_file(path)?;
+    let before = super::repository::LibraryRepository::file_stats(path)?;
+    let tmp_path = build_sibling_temp_path(path);
+    let mut temp = std::fs::File::create_new(&tmp_path)
+        .map_err(|e| MeloError::Message(format!("create_temp_failed: {e}")))?;
+    let mut guard = TempFileGuard::new(tmp_path.clone());
+    std::io::copy(&mut source, &mut temp)
+        .map_err(|e| MeloError::Message(format!("copy_to_temp_failed: {e}")))?;
+    temp.set_permissions(
+        source
+            .metadata()
+            .map_err(|e| MeloError::Message(e.to_string()))?
+            .permissions(),
+    )
+    .map_err(|e| MeloError::Message(e.to_string()))?;
+    drop(temp);
+    drop(source);
+
+    let mut tagged_file = Probe::open(&tmp_path)
+        .map_err(|err| MeloError::Message(format!("probe_open_failed: {err}")))?
+        .read()
+        .map_err(|err| MeloError::Message(format!("probe_read_failed: {err}")))?;
+    let file_type = tagged_file.file_type();
+    if !is_supported_cover_write_file_type(file_type) {
+        return Err(MeloError::Message(format!(
+            "unsupported_audio_format_for_cover_compress:{file_type:?}"
+        )));
+    }
+
+    let expected_len = bytes.len();
+    let parsed_mime = parse_mime_type(Some(mime), &bytes);
+    let has_primary = tagged_file.primary_tag().is_some();
+    let tag = if has_primary {
+        tagged_file.primary_tag_mut()
+    } else {
+        tagged_file.first_tag_mut()
+    }
+    .ok_or_else(|| MeloError::Message("audio_tag_unavailable".to_string()))?;
+    if tag.pictures().is_empty() {
+        return Err(MeloError::Message("no_embedded_cover".to_string()));
+    }
+    let orig_pic_type = tag.pictures()[0].pic_type();
+    let target_pic_type = if orig_pic_type == PictureType::Other {
+        PictureType::CoverFront
+    } else {
+        orig_pic_type
+    };
+    let picture = Picture::unchecked(bytes)
+        .pic_type(target_pic_type)
+        .mime_type(parsed_mime)
+        .description("Front Cover")
+        .build();
+    tag.set_picture(0, picture);
+
+    tagged_file
+        .save_to_path(&tmp_path, WriteOptions::default())
+        .map_err(|err| MeloError::Message(format!("tag_save_failed: {err}")))?;
+
+    let verified = LoftyMetadataReader
+        .read(&tmp_path)
+        .map_err(|err| MeloError::Message(format!("post_write_verify_failed: {err}")))?;
+    let verified_len = verified
+        .embedded_artwork
+        .as_ref()
+        .map(|art| art.bytes.len())
+        .unwrap_or(0);
+    if verified_len != expected_len {
+        return Err(MeloError::Message(format!(
+            "post_write_verify_failed: cover_size_mismatch({verified_len} != {expected_len})"
+        )));
+    }
+
+    if super::repository::LibraryRepository::file_stats(path)? != before {
+        return Err(MeloError::Message("audio_changed_during_write".into()));
+    }
+    std::fs::rename(&tmp_path, path)
+        .map_err(|err| MeloError::Message(format!("atomic_replace_failed: {err}")))?;
+    guard.disarm();
+
+    Ok(verified)
+}
+
 /// 辅助函数：写入或清空单个可选文本 `ItemKey`（空字符串时移除该键）。
 fn set_or_remove_text(tag: &mut Tag, key: ItemKey, value: &str) {
     let trimmed = value.trim();

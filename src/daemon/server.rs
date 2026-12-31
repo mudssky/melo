@@ -618,6 +618,14 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::library::pack_sidecars),
         )
         .route(
+            "/api/library/covers/stats",
+            axum::routing::get(crate::api::library::library_covers_stats),
+        )
+        .route(
+            "/api/library/covers/compress",
+            axum::routing::post(crate::api::library::library_compress_covers),
+        )
+        .route(
             "/api/library/edit-policy",
             axum::routing::get(crate::api::library::get_edit_policy)
                 .put(crate::api::library::update_edit_policy),

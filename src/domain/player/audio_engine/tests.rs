@@ -37,6 +37,56 @@ fn symphonia_decoder_decodes_mp3_fixture_and_seeks() {
 }
 
 #[test]
+fn symphonia_decoder_skips_oversized_id3v2_tag_over_1mb() {
+    let original = std::fs::read(fixture_mp3()).unwrap();
+    let payload_len: usize = 1_250_000;
+    let mut payload = vec![0x41u8; payload_len];
+    // 在超大标签中混入伪造 MP3 帧同步字节，验证启用 id3v2 后会完整跳过标签而非误命中封面数据
+    for pos in [64usize, 4096, 512 * 1024, 900 * 1024] {
+        payload[pos..pos + 4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+    }
+
+    let encode_syncsafe = |value: usize| -> [u8; 4] {
+        [
+            ((value >> 21) & 0x7F) as u8,
+            ((value >> 14) & 0x7F) as u8,
+            ((value >> 7) & 0x7F) as u8,
+            (value & 0x7F) as u8,
+        ]
+    };
+
+    // 构造合规的 ID3v2.4 PRIV 帧（10 字节帧头 + owner\0 + 大体积载荷）
+    let mut frame = Vec::with_capacity(10 + 5 + payload_len);
+    frame.extend_from_slice(b"PRIV");
+    frame.extend_from_slice(&encode_syncsafe(5 + payload_len));
+    frame.extend_from_slice(&[0x00, 0x00]);
+    frame.extend_from_slice(b"melo\0");
+    frame.extend_from_slice(&payload);
+
+    let mut wrapped = Vec::with_capacity(10 + frame.len() + original.len());
+    wrapped.extend_from_slice(b"ID3");
+    wrapped.extend_from_slice(&[4, 0, 0]);
+    wrapped.extend_from_slice(&encode_syncsafe(frame.len()));
+    wrapped.extend_from_slice(&frame);
+    wrapped.extend_from_slice(&original);
+
+    let dir = tempfile::tempdir().unwrap();
+    let mp3_path = dir.path().join("oversized_id3v2_cover.mp3");
+    std::fs::write(&mp3_path, wrapped).unwrap();
+
+    let mut decoder = SymphoniaTrackDecoder::open(&mp3_path).unwrap();
+    assert!(decoder.spec().sample_rate > 0);
+    let mut total_samples = 0usize;
+    while let Some(pcm) = decoder.next_pcm_packet().unwrap() {
+        total_samples += pcm.len();
+        if total_samples > 0 {
+            break;
+        }
+    }
+    assert!(total_samples > 0);
+}
+
+#[test]
 fn resampler_passthrough_and_fft_conversion_work_cleanly() {
     // 1. 同采样率零拷贝透传
     let mut passthrough = PcmResampler::new(48_000, 48_000, 2).unwrap();
