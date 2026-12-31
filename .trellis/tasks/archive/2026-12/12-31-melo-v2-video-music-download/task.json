@@ -3,7 +3,7 @@
   "name": "melo-v2-video-music-download",
   "title": "YouTube / Bilibili 音乐与视频下载入库",
   "description": "支持从 YouTube / Bilibili（单视频、分 P、合集/播放列表）基于统一后台任务队列异步下载音频/音乐视频并自动提取缩略图封面、UP主/频道与原始链接元数据入库，支持音轨提取、翻唱/二创来源标记与自动刮削防误覆盖联动",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "fernflow",
   "assignee": "fernflow",
   "createdAt": "2026-12-31",
-  "completedAt": null,
+  "completedAt": "2026-12-31",
   "branch": null,
   "base_branch": null,
   "worktree_path": null,
@@ -25,7 +25,13 @@
   "meta": {
     "fernflow": {
       "roadmap": "v2-architecture-rewrite",
-      "milestone": "v2-4-post-mvp-intelligence"
+      "milestone": "v2-4-post-mvp-intelligence",
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
     }
   }
 }
