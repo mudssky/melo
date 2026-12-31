@@ -7,6 +7,7 @@ pub mod dispatch;
 pub mod global_flags;
 pub mod help;
 pub mod human;
+pub mod human_core;
 pub mod import_beets;
 pub mod launch;
 pub mod library;
