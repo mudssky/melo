@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-player-ux-polish",
+  "name": "melo-v2-player-ux-polish",
+  "title": "播放器页面交互与刮削闭环体验优化",
+  "description": "优化沉浸播放页、歌词舞台、播放栏与播放列表抽屉的 4 项高频交互：播放页直达在线刮削与封面即时刷新、歌词手翻暂停自动跟随及译文/时间微调、播放器快捷键与 Esc 分层关闭修复、播放列表防误触清空与队列筛选定位",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence",
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}

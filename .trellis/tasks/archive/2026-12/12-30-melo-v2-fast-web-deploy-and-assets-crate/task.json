@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-fast-web-deploy-and-assets-crate",
+  "name": "melo-v2-fast-web-deploy-and-assets-crate",
+  "title": "Web 静态资源择新热加载与独立 melo-web-assets 内嵌拆包提速",
+  "description": "将 rust-embed 拆出为独立轻量 crate（crates/melo-web-assets）以消除前端变更触发主 crate 全量重编；同时在 web_ui 服务层支持内嵌产物与外置 web-dist 按构建时间戳自动择新加载，并提供秒级原子热推前端脚本。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": "feat/fast-web-deploy-and-assets-crate",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}

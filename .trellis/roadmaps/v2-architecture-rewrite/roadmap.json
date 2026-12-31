@@ -105,7 +105,17 @@
         "12-30-melo-v2-server-config-layering",
         "12-30-melo-v2-web-motion-polish",
         "12-30-melo-v2-spectrum-bounds-and-tuning",
-        "12-30-melo-v2-spectrum-adaptive-height"
+        "12-30-melo-v2-spectrum-adaptive-height",
+        "12-30-melo-v2-plugin-sources-and-metadata-workbench",
+        "12-30-melo-v2-web-player-perf-audio-crackling-fix",
+        "12-30-melo-v2-plugin-discover-hub",
+        "12-30-melo-v2-fast-web-deploy-and-assets-crate",
+        "12-30-melo-v2-player-compositor-and-storage-perf-fix",
+        "12-30-melo-v2-player-ux-polish",
+        "12-31-melo-v2-scrape-live-preview",
+        "12-31-melo-v2-auto-scrape-metadata",
+        "12-31-melo-v2-video-music-download",
+        "12-31-melo-v2-vocal-instrumental-detection"
       ]
     }
   ]

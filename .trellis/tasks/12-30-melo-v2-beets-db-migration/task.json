@@ -1,0 +1,35 @@
+{
+  "id": "melo-v2-beets-db-migration",
+  "name": "melo-v2-beets-db-migration",
+  "title": "beets musiclibrary.db 一次性只读迁移导入工具",
+  "description": "只读解析 beets 的 musiclibrary.db（items 与 item_attributes），按路径或 audio_hash 匹配 Melo 曲库曲目，一键将既有 playlist、vtubername、singername、llgroupname、lyrics_language、data_source 等历史属性迁移为 Melo 歌单、自定义标签或灵活字段。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P3",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}

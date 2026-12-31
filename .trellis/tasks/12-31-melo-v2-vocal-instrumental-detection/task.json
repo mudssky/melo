@@ -1,0 +1,31 @@
+{
+  "id": "melo-v2-vocal-instrumental-detection",
+  "name": "melo-v2-vocal-instrumental-detection",
+  "title": "纯音乐本地人声检测（轻量 ONNX 可选增强）",
+  "description": "远期备选（非必需）：对缺失歌词曲目通过后台任务队列按需抽样运行轻量本地 ONNX voice_instrumental 模型自动判别纯音乐与人声，与自动刮削护栏联动",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P3",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-31",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-scrape-live-preview",
+  "name": "melo-v2-scrape-live-preview",
+  "title": "刮削弹窗封面歌词预览与播放页无损实景预览",
+  "description": "为单曲刮削弹窗增加封面高清灯箱对比、可读歌词解析与点击对轴、以及复用沉浸播放页的无损实景预览模式（自动单曲循环、原/新一键切换、候选取步、直接保存与退出恢复原现场）",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-31",
+  "completedAt": "2026-12-31",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence",
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}

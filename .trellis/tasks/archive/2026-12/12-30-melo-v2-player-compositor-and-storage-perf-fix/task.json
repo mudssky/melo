@@ -1,0 +1,37 @@
+{
+  "id": "melo-v2-player-compositor-and-storage-perf-fix",
+  "name": "melo-v2-player-compositor-and-storage-perf-fix",
+  "title": "播放页合成层 60fps 重排、572KB 写盘与播放列表滚动 GPU 尖峰修复",
+  "description": "基于 MacBook Chrome CDP 实测根治 4 类播放页与播放列表性能缺陷：消除 SVG 唱针 60fps 主线程 Layerize/Paint、移除全屏遮挡下的 backdrop-blur 与后台 eq-bar 动画、拆分 572KB playerSession 与 60B 进度写盘、消除 PlaylistDrawer 417ms Metal/Dawn 滚动尖峰与闪白，并排查 RangeSlider 高频属性变更。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2026-12-30",
+  "completedAt": "2026-12-30",
+  "branch": "fix/player-compositor-and-storage-perf",
+  "base_branch": "master",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-4-post-mvp-intelligence"
+    }
+  }
+}
