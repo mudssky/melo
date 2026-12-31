@@ -300,9 +300,11 @@ struct ProcessObservation {
 }
 
 async fn probe_http_status(registration: &DaemonRegistration) -> Option<DaemonStatusResponse> {
+    let token = crate::cli::client::api_token_from_env().or_else(|| registration.api_token.clone());
     tokio::time::timeout(
         Duration::from_millis(500),
-        crate::cli::client::ApiClient::new_probe(registration.base_url.clone()).daemon_status(),
+        crate::cli::client::ApiClient::new_probe_with_token(registration.base_url.clone(), token)
+            .daemon_status(),
     )
     .await
     .ok()

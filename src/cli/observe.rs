@@ -23,19 +23,30 @@ pub enum ObservedDaemon {
 /// # 返回值
 /// - `MeloResult<ObservedDaemon>`：观察结果
 pub async fn observe_read_only_daemon() -> MeloResult<ObservedDaemon> {
-    let client = if let Ok(base_url) = std::env::var("MELO_BASE_URL") {
-        ApiClient::new_probe(base_url)
+    let (raw_base_url, token) = if let Ok(base_url) = std::env::var("MELO_BASE_URL") {
+        let trimmed = base_url.trim().to_string();
+        if trimmed.is_empty() {
+            return Ok(unavailable_daemon());
+        }
+        let token = crate::cli::client::api_token_from_env()
+            .or_else(|| crate::daemon::registry::resolve_registered_token_for_base_url(&trimmed));
+        (trimmed, token)
     } else if let Some(registration) = crate::daemon::registry::load_registration().await? {
-        ApiClient::new_probe(registration.base_url)
+        let token = crate::cli::client::api_token_from_env().or(registration.api_token);
+        (registration.base_url, token)
     } else {
         return Ok(unavailable_daemon());
     };
 
-    if client.health().await.is_err() {
+    // 探活阶段使用 500ms 短超时客户端，避免挂死的监听端口卡死 CLI；
+    // 探活通过后必须切换为常规无短超时客户端，避免大曲库回填/统计等只读重请求被 500ms 误杀。
+    let probe_client = ApiClient::new_probe_with_token(raw_base_url.clone(), token.clone());
+    if probe_client.health().await.is_err() {
         return Ok(unavailable_daemon());
     }
 
-    let base_url = client.base_url().trim_end_matches('/').to_string();
+    let base_url = raw_base_url.trim_end_matches('/').to_string();
+    let client = ApiClient::new_with_token(base_url.clone(), token);
     Ok(ObservedDaemon::Running {
         docs_url: format!("{base_url}/api/docs/"),
         openapi_url: format!("{base_url}/api/openapi.json"),

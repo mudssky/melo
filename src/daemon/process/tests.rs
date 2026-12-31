@@ -174,6 +174,8 @@ async fn resolve_base_url_clears_registration_when_health_probe_times_out() {
             host: "127.0.0.1".to_string(),
             port: 65535,
             log_path: paths.log_file.to_string_lossy().to_string(),
+            data_dir: None,
+            api_token: None,
         },
     )
     .await

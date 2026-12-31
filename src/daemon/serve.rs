@@ -7,7 +7,7 @@ use crate::daemon::app::AppState;
 use crate::daemon::auth::assert_auth_for_bind;
 use crate::daemon::job_center::spawn_jobloom_runtime;
 use crate::daemon::process::{daemon_bind_addr, next_bind_addr};
-use crate::daemon::registry::{clear_registration, store_registration};
+use crate::daemon::registry::{clear_registration_for_pid, store_registration};
 use crate::daemon::server::{resolve_cors_mode, router};
 
 /// 以前台模式运行 daemon 服务端，包含自动扫描调度、优雅停机与 WAL 收口。
@@ -91,7 +91,7 @@ pub async fn run_daemon_server() -> MeloResult<()> {
             );
         }
     }
-    let clear_result = clear_registration().await;
+    let clear_result = clear_registration_for_pid(std::process::id()).await;
     serve_result?;
     clear_result?;
     Ok(())

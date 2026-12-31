@@ -118,12 +118,18 @@ pub async fn next_bind_addr(
 /// # 返回值
 /// - `MeloResult<String>`：可用于访问 daemon 的基础地址
 pub async fn resolve_base_url(settings: &Settings) -> MeloResult<String> {
-    if let Ok(explicit) = std::env::var("MELO_BASE_URL") {
-        return Ok(explicit);
+    if let Ok(explicit) = std::env::var("MELO_BASE_URL")
+        && !explicit.trim().is_empty()
+    {
+        return Ok(explicit.trim().to_string());
     }
 
     if let Some(registration) = crate::daemon::registry::load_registration().await? {
-        let client = crate::cli::client::ApiClient::new_probe(registration.base_url.clone());
+        let token = crate::cli::client::api_token_from_env().or(registration.api_token);
+        let client = crate::cli::client::ApiClient::new_probe_with_token(
+            registration.base_url.clone(),
+            token,
+        );
         if client.health().await.is_ok() {
             return Ok(registration.base_url);
         }

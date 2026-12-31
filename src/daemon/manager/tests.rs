@@ -129,6 +129,8 @@ async fn stop_with_paths_clears_stale_registration_when_server_is_unreachable() 
             host: "127.0.0.1".to_string(),
             port: 65530,
             log_path: paths.log_file.to_string_lossy().to_string(),
+            data_dir: None,
+            api_token: None,
         },
     )
     .await

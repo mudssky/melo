@@ -875,9 +875,33 @@ impl AppState {
         &self,
         listener_addr: SocketAddr,
     ) -> crate::daemon::registry::DaemonRegistration {
+        let base_url = if listener_addr.ip().is_unspecified() {
+            if listener_addr.is_ipv6() {
+                format!("http://[::1]:{}", listener_addr.port())
+            } else {
+                format!("http://127.0.0.1:{}", listener_addr.port())
+            }
+        } else {
+            format!("http://{listener_addr}")
+        };
+        let api_token = if self.settings.auth.enabled {
+            let trimmed = self.settings.auth.token.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        } else {
+            None
+        };
+        let data_dir = Some(
+            crate::domain::tools::derive_data_dir(&self.settings)
+                .to_string_lossy()
+                .into_owned(),
+        );
         crate::daemon::registry::DaemonRegistration {
             instance_id: self.runtime.instance_id.clone(),
-            base_url: format!("http://{listener_addr}"),
+            base_url,
             pid: self.runtime.pid,
             started_at: self.runtime.started_at.clone(),
             version: self.runtime.version.clone(),
@@ -885,6 +909,8 @@ impl AppState {
             host: listener_addr.ip().to_string(),
             port: listener_addr.port(),
             log_path: self.runtime.log_path.clone(),
+            data_dir,
+            api_token,
         }
     }
 

@@ -25,7 +25,7 @@ pub struct ApiClient {
 }
 
 impl ApiClient {
-    /// 创建新的 API 客户端。
+    /// 创建新的 API 客户端（未显式设置 `MELO_API_TOKEN` 时，仅当 `base_url` 与本机已注册 daemon 一致时自动复用 `0600` 凭据）。
     ///
     /// # 参数
     /// - `base_url`：daemon 基础地址
@@ -33,15 +33,21 @@ impl ApiClient {
     /// # 返回
     /// - `Self`：客户端实例
     pub fn new(base_url: String) -> Self {
+        let token = resolve_client_token(&base_url);
+        Self::new_with_token(base_url, token)
+    }
+
+    /// 使用显式凭据创建新的 API 客户端（无短探测超时，适合常规读写与长耗时维护命令）。
+    pub fn new_with_token(base_url: String, api_token: Option<String>) -> Self {
         Self {
             client: build_client(None),
             base_url,
-            api_token: api_token_from_env(),
+            api_token,
             in_process_router: None,
         }
     }
 
-    /// 创建用于 daemon 探测的短超时客户端。
+    /// 创建用于 daemon 探测的短超时客户端（500ms 超时，仅用于 `/api/health` 与状态探活）。
     ///
     /// # 参数
     /// - `base_url`：daemon 基础地址
@@ -49,12 +55,18 @@ impl ApiClient {
     /// # 返回
     /// - `Self`：带短超时保护的客户端实例
     pub fn new_probe(base_url: String) -> Self {
+        let token = resolve_client_token(&base_url);
+        Self::new_probe_with_token(base_url, token)
+    }
+
+    /// 使用显式凭据创建用于 daemon 探活的短超时客户端（500ms）。
+    pub fn new_probe_with_token(base_url: String, api_token: Option<String>) -> Self {
         Self {
             client: build_client(Some(std::time::Duration::from_millis(
                 DAEMON_PROBE_TIMEOUT_MS,
             ))),
             base_url,
-            api_token: api_token_from_env(),
+            api_token,
             in_process_router: None,
         }
     }
@@ -267,15 +279,12 @@ impl ApiClient {
     }
 
     /// 从原始响应字节解包统一 `ApiResponse` envelope。
-    fn decode_api_bytes<T>(status: u16, bytes: &[u8]) -> MeloResult<T>
+    fn decode_api_bytes_for<T>(target: Option<&str>, status: u16, bytes: &[u8]) -> MeloResult<T>
     where
         T: serde::de::DeserializeOwned,
     {
-        let envelope: ApiResponse<T> = serde_json::from_slice(bytes).map_err(|err| {
-            MeloError::Message(format!(
-                "error decoding response body (HTTP {status}): {err}"
-            ))
-        })?;
+        let envelope: ApiResponse<T> = serde_json::from_slice(bytes)
+            .map_err(|err| format_decode_error(target, status, bytes, &err))?;
 
         if envelope.code != 0 {
             return Err(MeloError::Message(format!(
@@ -289,14 +298,21 @@ impl ApiClient {
             .ok_or_else(|| MeloError::Message(format!("api_error:missing_data:status={status}")))
     }
 
+    fn decode_api_bytes<T>(status: u16, bytes: &[u8]) -> MeloResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        Self::decode_api_bytes_for(None, status, bytes)
+    }
+
     /// 从原始响应字节验证空数据成功响应。
-    fn decode_api_empty_bytes(status: u16, bytes: &[u8]) -> MeloResult<()> {
-        let envelope: ApiResponse<serde_json::Value> =
-            serde_json::from_slice(bytes).map_err(|err| {
-                MeloError::Message(format!(
-                    "error decoding response body (HTTP {status}): {err}"
-                ))
-            })?;
+    fn decode_api_empty_bytes_for(
+        target: Option<&str>,
+        status: u16,
+        bytes: &[u8],
+    ) -> MeloResult<()> {
+        let envelope: ApiResponse<serde_json::Value> = serde_json::from_slice(bytes)
+            .map_err(|err| format_decode_error(target, status, bytes, &err))?;
 
         if envelope.code != 0 {
             return Err(MeloError::Message(format!(
@@ -306,6 +322,10 @@ impl ApiClient {
         }
 
         Ok(())
+    }
+
+    fn decode_api_empty_bytes(status: u16, bytes: &[u8]) -> MeloResult<()> {
+        Self::decode_api_empty_bytes_for(None, status, bytes)
     }
 
     /// 发送请求并统一解包 API 响应壳。
@@ -338,13 +358,14 @@ impl ApiClient {
     where
         T: serde::de::DeserializeOwned,
     {
+        let url = response.url().to_string();
         let status = response.status().as_u16();
         let bytes = response.bytes().await.map_err(|err| {
             MeloError::Message(format!(
-                "error decoding response body (HTTP {status}): {err}"
+                "error decoding response body from {url} (HTTP {status}): {err}"
             ))
         })?;
-        Self::decode_api_bytes(status, &bytes)
+        Self::decode_api_bytes_for(Some(&url), status, &bytes)
     }
 
     /// 发送请求并验证空数据成功响应。
@@ -360,13 +381,14 @@ impl ApiClient {
             .send()
             .await
             .map_err(|err| MeloError::Message(format!("error sending request: {err}")))?;
+        let url = response.url().to_string();
         let status = response.status().as_u16();
         let bytes = response.bytes().await.map_err(|err| {
             MeloError::Message(format!(
-                "error decoding response body (HTTP {status}): {err}"
+                "error decoding response body from {url} (HTTP {status}): {err}"
             ))
         })?;
-        Self::decode_api_empty_bytes(status, &bytes)
+        Self::decode_api_empty_bytes_for(Some(&url), status, &bytes)
     }
 
     /// GET 相对路径并解包为任意业务类型。
@@ -855,6 +877,34 @@ fn build_client(timeout: Option<std::time::Duration>) -> reqwest::Client {
     }
 
     builder.build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+/// 解析客户端应使用的 Bearer token：优先 `MELO_API_TOKEN`，否则仅在 `base_url` 命中本机已注册 daemon 时复用 `0600` 凭据。
+fn resolve_client_token(base_url: &str) -> Option<String> {
+    api_token_from_env()
+        .or_else(|| crate::daemon::registry::resolve_registered_token_for_base_url(base_url))
+}
+
+fn format_decode_error(
+    target: Option<&str>,
+    status: u16,
+    bytes: &[u8],
+    err: &serde_json::Error,
+) -> MeloError {
+    let target_label = target.map(|url| format!(" at {url}")).unwrap_or_default();
+    if status == 404 && bytes.trim_ascii().is_empty() {
+        return MeloError::Message(format!(
+            "endpoint not found (HTTP 404){target_label}; target daemon may be an older version or another instance (run `melo daemon status` or check `MELO_BASE_URL`)"
+        ));
+    }
+    if status == 401 {
+        return MeloError::Message(format!(
+            "unauthorized (HTTP 401){target_label}; check `MELO_API_TOKEN` or restart the local daemon to refresh its 0600 registration"
+        ));
+    }
+    MeloError::Message(format!(
+        "error decoding response body{target_label} (HTTP {status}): {err}"
+    ))
 }
 
 /// 从环境变量读取可选 API token。
