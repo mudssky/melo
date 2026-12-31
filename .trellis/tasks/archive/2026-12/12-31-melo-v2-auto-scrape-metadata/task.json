@@ -3,7 +3,7 @@
   "name": "melo-v2-auto-scrape-metadata",
   "title": "自动刮削元数据策略与后台补全（按需懒刮削与全库门控）",
   "description": "讨论并设计 Melo v2 类似 Jellyfin 的自动刮削机制：播放时按需懒刮削、新曲库后台低速全量自动补全、置信度阈值门控、只补缺不覆盖与人工确认锁定机制",
-  "status": "planning",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "fernflow",
   "assignee": "fernflow",
   "createdAt": "2026-12-31",
-  "completedAt": null,
+  "completedAt": "2026-12-31",
   "branch": null,
   "base_branch": null,
   "worktree_path": null,
@@ -25,7 +25,13 @@
   "meta": {
     "fernflow": {
       "roadmap": "v2-architecture-rewrite",
-      "milestone": "v2-4-post-mvp-intelligence"
+      "milestone": "v2-4-post-mvp-intelligence",
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
     }
   }
 }

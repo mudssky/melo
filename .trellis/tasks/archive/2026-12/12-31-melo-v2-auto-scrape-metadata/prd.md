@@ -1,6 +1,6 @@
 # 自动刮削元数据策略与统一后台队列/定时任务中心（基于 JobLoom）
 
-> 状态：Phase 1 已完成并验证，待进入 Phase 2
+> 状态：Phase 1 与 Phase 2 全部完成并验证通过
 
 ## Goal
 
@@ -36,7 +36,7 @@
 
 ### Phase 2：自动刮削闭环与歌单批量刮削
 
-- [ ] SQLite 迁移：`library_roots` 增加 `auto_scrape_enabled` / `auto_scrape_imported_after`，`songs` 增加 `auto_scrape_status` / `scrape_locked` / `is_instrumental` / `last_scraped_at` 等字段及待复核记录表。
-- [ ] 加固 `src/domain/plugin/scrape.rs::compute_match_score`（证据充分性门槛 + Live/Remix/翻唱版本冲突惩罚）。
-- [ ] 注册 `auto_scrape_song` 队列与 `auto_scrape_enqueue` 调度任务；实现歌单/专辑/多选一键发起 JobLoom Batch Run 接口与前端入口。
-- [ ] 播放触发 `Priority::URGENT` + `dedup_key` 原地提权插队（严格遵守目录开启边界）与「待复核」列表 + 纯音乐 L1 标记。
+- [x] SQLite 迁移：`library_roots` 增加 `auto_scrape_enabled` / `auto_scrape_imported_after`，`songs` 增加 `auto_scrape_status` / `scrape_locked` / `is_instrumental` / `last_scraped_at` 等字段及待复核记录缓存。
+- [x] 加固 `src/domain/plugin/scrape.rs::compute_match_score`（证据充分性门槛 + Live/Remix/翻唱版本冲突惩罚）。
+- [x] 注册 `auto_scrape_song` 队列与 `auto_scrape_enqueue` 调度任务；实现歌单/专辑/多选一键发起 JobLoom Batch Run 接口与前端入口。
+- [x] 播放触发 `Priority::URGENT` + `dedup_key` 原地提权插队（严格遵守目录开启边界）与「待复核」列表 + 纯音乐 L1 标记。
