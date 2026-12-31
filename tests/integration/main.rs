@@ -1,4 +1,4 @@
-//! 统一集成测试入口：将原本 43 个独立集成测试二进制合并为单一测试 crate，大幅降低增量链接开销。
+//! 统一集成测试入口：将全部集成测试合并为单一测试 crate，大幅降低增量链接开销与 target 体积。
 
 mod api_seek;
 mod api_server;
@@ -38,6 +38,7 @@ mod player_session_recovery;
 mod playlist_api;
 mod playlist_service;
 mod plugins_scrape_api;
+mod real_library_smoke;
 mod sidecar_api;
 mod sqlx_repository;
 mod stats_api;

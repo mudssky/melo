@@ -1,3 +1,5 @@
+[workspace]
+
 [package]
 name = "melo-desktop"
 version = "2.3.0"
@@ -36,6 +38,21 @@ uuid = { version = "1.24.0", features = ["v4"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[profile.dev]
+# 保留完整 panic 行号与栈帧，同时大幅减小 DWARF 体积以加快增量链接
+debug = "line-tables-only"
+incremental = true
+codegen-units = 256
+
+[profile.dev.package."*"]
+# 第三方依赖启用轻度优化且不生成调试符号，避免 Tauri 依赖树拖大 target 体积
+opt-level = 1
+debug = false
+
+[profile.test]
+debug = "line-tables-only"
+codegen-units = 64
 
 [profile.release]
 # 桌面壳发布二进制开启符号剥离与 Thin LTO，减小跨平台安装包体积
