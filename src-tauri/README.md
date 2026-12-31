@@ -52,7 +52,7 @@ pnpm desktop:build
 ## 自动更新与分发说明
 
 - **Tauri Updater 验签**：Ed25519 公钥配置在 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`，GitHub Actions 发版时使用 `TAURI_SIGNING_PRIVATE_KEY` 对安装包签名并生成 `latest.json`。
-- **macOS Gatekeeper**：未配置 Apple 商业公证证书时，首次打开安装包若提示已损坏，可执行 `xattr -cr /Applications/Melo.app`。
+- **macOS Gatekeeper**：未配置 Apple 商业公证证书时，构建脚本会自动启用深度 ad-hoc 签名；首次打开若被 Gatekeeper 拦截，可执行 `xattr -rd com.apple.quarantine /Applications/Melo.app`（仅移除隔离属性，避免 `xattr -cr` 触碰受系统保护的 `com.apple.provenance`）。
 - **Windows SmartScreen**：未配置 EV 商业代码签名证书时，首次运行安装包可能需要点击“更多信息 → 仍要运行”。
 
 ## Sidecar 二进制命名

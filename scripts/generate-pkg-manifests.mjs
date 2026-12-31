@@ -62,7 +62,7 @@ export function renderHomebrewCask({ version, repo, sums }) {
     sums,
     caveats: [
       'If macOS blocks the unsigned app on first launch, run:',
-      '  xattr -cr /Applications/Melo.app',
+      '  xattr -rd com.apple.quarantine /Applications/Melo.app',
     ].join('\n'),
   })
 }

@@ -154,6 +154,16 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: node scripts/run-tauri-build.mjs ${{ matrix.args }}
+      - name: Verify macOS app bundle signature
+        if: runner.os == 'macOS'
+        run: |
+          APP_BUNDLE="$(find src-tauri/target -path '*/release/bundle/macos/*.app' -maxdepth 5 -type d | head -n 1)"
+          if [ -z "$APP_BUNDLE" ]; then
+            echo "macOS .app bundle not found" >&2
+            exit 1
+          fi
+          echo "Verifying signature for $APP_BUNDLE"
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
       - name: Package Windows desktop portable zip (no-install)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -219,7 +229,7 @@ jobs:
           - **Linux / macOS 一键脚本**: `curl -fsSL https://raw.githubusercontent.com/mudssky/melo/master/scripts/install.sh | bash`
           - **Windows 一键脚本**: `irm https://raw.githubusercontent.com/mudssky/melo/master/scripts/install.ps1 | iex`
 
-          > **macOS 首次打开提示**：若未配置 Apple 公证证书而提示应用已损坏，请执行 `xattr -cr /Applications/Melo.app`。
+          > **macOS 首次打开提示**：若未配置 Apple 公证证书而被 Gatekeeper 拦截，请执行 `xattr -rd com.apple.quarantine /Applications/Melo.app`（仅移除隔离属性，避免触碰受系统保护的 `com.apple.provenance`）。
           EOF
           gh release create "$TAG" dist-release/* \
             --title "Melo $TAG" \

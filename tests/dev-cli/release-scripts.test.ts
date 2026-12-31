@@ -107,7 +107,11 @@ describe('release version-sync & package manifest scripts', () => {
         'utf8',
       )
       expect(cask).toContain('app "Melo.app"')
-      expect(cask).toContain('xattr -cr /Applications/Melo.app')
+      expect(cask).toContain(
+        'xattr -rd com.apple.quarantine /Applications/Melo.app',
+      )
+      expect(cask).not.toContain('xattr -cr')
+      expect(cask).not.toContain('--no-quarantine')
 
       const scoop = JSON.parse(
         fs.readFileSync(
@@ -250,17 +254,20 @@ describe('release version-sync & package manifest scripts', () => {
   })
 
   it('strips blank optional Apple and updater password env vars before tauri build', () => {
-    const sanitized = sanitizeTauriSigningEnv({
-      TAURI_SIGNING_PRIVATE_KEY: 'non-empty-key',
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '',
-      APPLE_CERTIFICATE: '   ',
-      APPLE_CERTIFICATE_PASSWORD: '',
-      APPLE_SIGNING_IDENTITY: '',
-      APPLE_ID: '',
-      APPLE_PASSWORD: '',
-      APPLE_TEAM_ID: '',
-      PATH: '/usr/bin',
-    })
+    const sanitized = sanitizeTauriSigningEnv(
+      {
+        TAURI_SIGNING_PRIVATE_KEY: 'non-empty-key',
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '',
+        APPLE_CERTIFICATE: '   ',
+        APPLE_CERTIFICATE_PASSWORD: '',
+        APPLE_SIGNING_IDENTITY: '',
+        APPLE_ID: '',
+        APPLE_PASSWORD: '',
+        APPLE_TEAM_ID: '',
+        PATH: '/usr/bin',
+      },
+      'linux',
+    )
 
     expect(sanitized.TAURI_SIGNING_PRIVATE_KEY).toBe('non-empty-key')
     expect(sanitized.PATH).toBe('/usr/bin')
@@ -269,12 +276,57 @@ describe('release version-sync & package manifest scripts', () => {
     expect('APPLE_SIGNING_IDENTITY' in sanitized).toBe(false)
     expect('APPLE_TEAM_ID' in sanitized).toBe(false)
 
-    const kept = sanitizeTauriSigningEnv({
-      APPLE_CERTIFICATE: 'base64-p12',
-      APPLE_TEAM_ID: 'TEAM123',
-    })
+    const kept = sanitizeTauriSigningEnv(
+      {
+        APPLE_CERTIFICATE: 'base64-p12',
+        APPLE_TEAM_ID: 'TEAM123',
+      },
+      'darwin',
+    )
     expect(kept.APPLE_CERTIFICATE).toBe('base64-p12')
     expect(kept.APPLE_TEAM_ID).toBe('TEAM123')
+    expect('APPLE_SIGNING_IDENTITY' in kept).toBe(false)
+  })
+
+  it('falls back to ad-hoc APPLE_SIGNING_IDENTITY on macOS when no commercial cert is configured', () => {
+    const darwinAdHoc = sanitizeTauriSigningEnv(
+      {
+        APPLE_CERTIFICATE: '  ',
+        APPLE_SIGNING_IDENTITY: '',
+        PATH: '/usr/bin',
+      },
+      'darwin',
+    )
+    expect(darwinAdHoc.APPLE_SIGNING_IDENTITY).toBe('-')
+    expect('APPLE_CERTIFICATE' in darwinAdHoc).toBe(false)
+
+    const darwinExplicit = sanitizeTauriSigningEnv(
+      {
+        APPLE_SIGNING_IDENTITY: 'Developer ID Application: Example (TEAMID)',
+      },
+      'darwin',
+    )
+    expect(darwinExplicit.APPLE_SIGNING_IDENTITY).toBe(
+      'Developer ID Application: Example (TEAMID)',
+    )
+
+    const winNoAdHoc = sanitizeTauriSigningEnv({}, 'win32')
+    expect('APPLE_SIGNING_IDENTITY' in winNoAdHoc).toBe(false)
+  })
+
+  it('verifies macOS app bundle signature and uses quarantine-only xattr tip in release workflow', () => {
+    const releaseYml = fs.readFileSync(
+      path.join(repoRoot, '.github', 'workflows', 'release.yml'),
+      'utf8',
+    )
+    expect(releaseYml).toContain(
+      'codesign --verify --deep --strict --verbose=2',
+    )
+    expect(releaseYml).toContain(
+      'xattr -rd com.apple.quarantine /Applications/Melo.app',
+    )
+    expect(releaseYml).not.toContain('xattr -cr /Applications/Melo.app')
+    expect(releaseYml).not.toContain('--no-quarantine')
   })
 
   it('packages Windows desktop dual-track artifacts (setup.exe + portable.zip) in release workflow', () => {

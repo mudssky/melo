@@ -55,7 +55,7 @@ Melo 是一个面向个人曲库的 **Hi-Fi 本地音乐库、自托管音乐服
 brew install --cask mudssky/tap/melo
 ```
 
-> **macOS 首次打开提示**：当前桌面端未配置 Apple 商业公证证书，若 Gatekeeper 提示“应用已损坏/无法验证开发者”，可执行 `xattr -cr /Applications/Melo.app` 后再打开。
+> **macOS 首次打开提示**：当前桌面端未配置 Apple 商业公证证书，若 Gatekeeper 拦截启动，可执行 `xattr -rd com.apple.quarantine /Applications/Melo.app`（仅移除隔离属性，避免触碰受系统保护的 `com.apple.provenance`）后再打开。
 
 ### CLI 与自托管服务端（单二进制 `melo`）
 

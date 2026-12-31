@@ -22,12 +22,15 @@ export const OPTIONAL_TAURI_SIGNING_ENV_KEYS = [
 ]
 
 /**
- * 过滤掉为空或纯空白的可选签名环境变量，保留非空值及其他无关变量。
+ * 过滤掉为空或纯空白的可选签名环境变量，保留非空值及其他无关变量；
+ * 在 macOS 上若未配置商业证书与签名身份，则自动回退到 ad-hoc 签名（`APPLE_SIGNING_IDENTITY="-"`），
+ * 避免产出的 `.app` / `.dmg` / updater 包仅含 linker 级裸签名而触发 `codesign --verify` 失败。
  *
  * @param {NodeJS.ProcessEnv} rawEnv
+ * @param {NodeJS.Platform} [platform=process.platform]
  * @returns {NodeJS.ProcessEnv}
  */
-export function sanitizeTauriSigningEnv(rawEnv) {
+export function sanitizeTauriSigningEnv(rawEnv, platform = process.platform) {
   /** @type {NodeJS.ProcessEnv} */
   const env = { ...rawEnv }
   for (const key of OPTIONAL_TAURI_SIGNING_ENV_KEYS) {
@@ -35,6 +38,13 @@ export function sanitizeTauriSigningEnv(rawEnv) {
     if (typeof val === 'string' && val.trim().length === 0) {
       delete env[key]
     }
+  }
+  if (
+    platform === 'darwin' &&
+    !env.APPLE_CERTIFICATE &&
+    !env.APPLE_SIGNING_IDENTITY
+  ) {
+    env.APPLE_SIGNING_IDENTITY = '-'
   }
   return env
 }
