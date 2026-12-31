@@ -1,0 +1,35 @@
+{
+  "id": "cli-终端人类可读输出与智能单位换算",
+  "name": "cli-终端人类可读输出与智能单位换算",
+  "title": "CLI 终端人类可读输出与智能单位换算",
+  "description": "TTY 自动默认 Human 人类可读模式（非 TTY / 管道 / --format json 保持 JSON 零破坏）；统一字节/时长/耗时/百分比与 CJK 对齐表格格式化；高频命令专属排版，其余命令智能键值兜底",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": "2027-01-01",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
