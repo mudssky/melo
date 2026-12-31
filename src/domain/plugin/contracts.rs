@@ -346,3 +346,175 @@ pub struct PlaylistImportResponse {
     #[serde(default)]
     pub plugin_id: Option<String>,
 }
+
+/// 扩展点 6：发现页榜单条目。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverTopListItem {
+    /// 平台榜单 ID。
+    pub id: String,
+    /// 榜单名称。
+    pub title: String,
+    /// 可选简介。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// 可选封面 URL（前端通过 `/api/plugins/{id}/image` 代理加载）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
+    /// 可选更新频次提示（如 `"每天更新"`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_frequency: Option<String>,
+    /// 可选播放量文本或计数。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_count: Option<u64>,
+}
+
+/// 扩展点 6：发现页榜单分组（如「官方榜」「全球榜」）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverTopListGroup {
+    /// 分组标题。
+    pub title: String,
+    /// 该分组下的榜单条目列表。
+    #[serde(default)]
+    pub items: Vec<DiscoverTopListItem>,
+}
+
+/// 扩展点 6A：排行榜分组响应。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverTopListsResponse {
+    /// 榜单分组列表。
+    #[serde(default)]
+    pub groups: Vec<DiscoverTopListGroup>,
+    /// 来源插件 ID（由宿主机回填）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_id: Option<String>,
+}
+
+/// 扩展点 6B/6E：榜单或推荐歌单详情分页请求。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverDetailRequest {
+    /// 榜单 ID 或歌单 ID。
+    pub id: String,
+    /// 页码（从 1 开始，可选）。
+    #[serde(default)]
+    pub page: Option<u32>,
+    /// 每页条数（可选）。
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// 扩展点 6B/6E：榜单或推荐歌单详情响应。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverDetailResponse {
+    /// 榜单或歌单 ID。
+    #[serde(default)]
+    pub id: String,
+    /// 标题。
+    #[serde(default)]
+    pub title: String,
+    /// 可选简介。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// 可选创建者/作者名（歌单场景）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    /// 可选封面 URL。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
+    /// 可选播放量。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_count: Option<u64>,
+    /// 本页曲目列表。
+    #[serde(default)]
+    pub tracks: Vec<PluginTrack>,
+    /// 是否还有下一页。
+    #[serde(default)]
+    pub has_more: bool,
+    /// 来源插件 ID（由宿主机回填）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_id: Option<String>,
+}
+
+/// 扩展点 6C：推荐歌单分类标签条目。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverTagItem {
+    /// 标签标识（传回 `getRecommendSheets` 的 `tag` 参数）。
+    pub id: String,
+    /// 展示名称。
+    pub name: String,
+}
+
+/// 扩展点 6C：推荐歌单分类标签分组。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverTagGroup {
+    /// 分组标题（如「语种」「风格」「场景」）。
+    pub title: String,
+    /// 分组下的标签列表。
+    #[serde(default)]
+    pub tags: Vec<DiscoverTagItem>,
+}
+
+/// 扩展点 6C：推荐歌单分类标签响应。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverSheetTagsResponse {
+    /// 置顶热门标签列表。
+    #[serde(default)]
+    pub pinned: Vec<DiscoverTagItem>,
+    /// 全部分类分组。
+    #[serde(default)]
+    pub groups: Vec<DiscoverTagGroup>,
+    /// 来源插件 ID（由宿主机回填）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_id: Option<String>,
+}
+
+/// 扩展点 6D：推荐歌单分页请求。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverSheetsRequest {
+    /// 可选分类标签（留空或 `"全部"` 表示综合推荐）。
+    #[serde(default)]
+    pub tag: Option<String>,
+    /// 页码（从 1 开始，可选）。
+    #[serde(default)]
+    pub page: Option<u32>,
+    /// 每页条数（可选）。
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// 扩展点 6D：推荐歌单卡片摘要。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverSheetSummary {
+    /// 平台歌单 ID。
+    pub id: String,
+    /// 歌单名称。
+    pub title: String,
+    /// 可选简介。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// 可选作者/创建者名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    /// 可选封面 URL。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_url: Option<String>,
+    /// 可选播放量。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_count: Option<u64>,
+    /// 可选曲目数。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_count: Option<u64>,
+}
+
+/// 扩展点 6D：推荐歌单分页响应。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct DiscoverSheetsResponse {
+    /// 歌单摘要列表。
+    #[serde(default)]
+    pub sheets: Vec<DiscoverSheetSummary>,
+    /// 是否还有下一页。
+    #[serde(default)]
+    pub has_more: bool,
+    /// 来源插件 ID（由宿主机回填）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_id: Option<String>,
+}

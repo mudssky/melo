@@ -1,6 +1,7 @@
 import { Command } from 'cmdk'
 import {
   BarChart3,
+  Compass,
   Disc3,
   Globe,
   Heart,
@@ -24,6 +25,7 @@ export type NavSection =
   | 'albums'
   | 'playlists'
   | 'stats'
+  | 'discover'
   | 'plugins'
   | 'audio'
 
@@ -130,6 +132,13 @@ export function CommandPalette({
             >
               <Heart className="h-3.5 w-3.5 text-[#e5486d]" />
               <span>打开我喜欢的音乐</span>
+            </Command.Item>
+            <Command.Item
+              onSelect={() => runAndClose(() => onNavigate('discover'))}
+              className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              <span>打开发现页（插件排行榜与推荐歌单）</span>
             </Command.Item>
             <Command.Item
               onSelect={() => runAndClose(() => onNavigate('stats'))}

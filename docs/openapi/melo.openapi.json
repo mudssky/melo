@@ -5230,6 +5230,161 @@
         }
       }
     },
+    "/api/plugins/discover/sheets": {
+      "post": {
+        "tags": [
+          "crate::api::plugin_discover"
+        ],
+        "summary": "按分类分页获取指定插件的推荐歌单列表（`getRecommendSheets`）。",
+        "operationId": "discover_sheets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginDiscoverSheetsApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "推荐歌单分页列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DiscoverSheetsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/discover/sheets/detail": {
+      "post": {
+        "tags": [
+          "crate::api::plugin_discover"
+        ],
+        "summary": "获取指定插件的推荐歌单详情与曲目列表（`getSheetDetail`）。",
+        "operationId": "discover_sheet_detail",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginDiscoverDetailApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "推荐歌单详情与曲目列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DiscoverDetailResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/discover/sheets/tags": {
+      "post": {
+        "tags": [
+          "crate::api::plugin_discover"
+        ],
+        "summary": "获取指定插件的推荐歌单分类标签（`getRecommendSheetTags`）。",
+        "operationId": "discover_sheet_tags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginDiscoverBaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "推荐歌单分类标签",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DiscoverSheetTagsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/discover/top-lists": {
+      "post": {
+        "tags": [
+          "crate::api::plugin_discover"
+        ],
+        "summary": "获取指定插件的排行榜分组列表（`getTopLists`）。",
+        "operationId": "discover_top_lists",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginDiscoverBaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "排行榜分组列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DiscoverTopListsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/discover/top-lists/detail": {
+      "post": {
+        "tags": [
+          "crate::api::plugin_discover"
+        ],
+        "summary": "获取指定插件的单个排行榜详情与曲目列表（`getTopListDetail`）。",
+        "operationId": "discover_top_list_detail",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginDiscoverDetailApiRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "排行榜详情与曲目列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DiscoverDetailResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/plugins/import": {
       "post": {
         "tags": [
@@ -5671,6 +5826,43 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/plugins/{id}/image": {
+      "get": {
+        "tags": [
+          "crate::api::plugin_discover"
+        ],
+        "summary": "受插件 `permissions.domains` 白名单约束的发现页封面图片安全代理（防防盗链与 SSRF）。",
+        "operationId": "proxy_plugin_image",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "插件 ID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "url",
+            "in": "query",
+            "description": "待代理抓取的外部图片 URL（必须命中该插件 `permissions.domains` 白名单）。",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "代理获取的图片二进制内容"
+          },
+          "403": {
+            "description": "目标图片 URL 不在插件声明的域名白名单内"
           }
         }
       }
@@ -8595,6 +8787,215 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "被删除的标签 ID。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_DiscoverDetailResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扩展点 6B/6E：榜单或推荐歌单详情响应。",
+            "properties": {
+              "artist": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选创建者/作者名（歌单场景）。"
+              },
+              "cover_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选封面 URL。"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "可选简介。"
+              },
+              "has_more": {
+                "type": "boolean",
+                "description": "是否还有下一页。"
+              },
+              "id": {
+                "type": "string",
+                "description": "榜单或歌单 ID。"
+              },
+              "play_count": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "可选播放量。",
+                "minimum": 0
+              },
+              "plugin_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "来源插件 ID（由宿主机回填）。"
+              },
+              "title": {
+                "type": "string",
+                "description": "标题。"
+              },
+              "tracks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginTrack"
+                },
+                "description": "本页曲目列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_DiscoverSheetTagsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扩展点 6C：推荐歌单分类标签响应。",
+            "properties": {
+              "groups": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DiscoverTagGroup"
+                },
+                "description": "全部分类分组。"
+              },
+              "pinned": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DiscoverTagItem"
+                },
+                "description": "置顶热门标签列表。"
+              },
+              "plugin_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "来源插件 ID（由宿主机回填）。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_DiscoverSheetsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扩展点 6D：推荐歌单分页响应。",
+            "properties": {
+              "has_more": {
+                "type": "boolean",
+                "description": "是否还有下一页。"
+              },
+              "plugin_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "来源插件 ID（由宿主机回填）。"
+              },
+              "sheets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DiscoverSheetSummary"
+                },
+                "description": "歌单摘要列表。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_DiscoverTopListsResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "扩展点 6A：排行榜分组响应。",
+            "properties": {
+              "groups": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DiscoverTopListGroup"
+                },
+                "description": "榜单分组列表。"
+              },
+              "plugin_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "来源插件 ID（由宿主机回填）。"
               }
             }
           },
@@ -17030,6 +17431,364 @@
           }
         }
       },
+      "DiscoverDetailRequest": {
+        "type": "object",
+        "description": "扩展点 6B/6E：榜单或推荐歌单详情分页请求。",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "榜单 ID 或歌单 ID。"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "每页条数（可选）。",
+            "minimum": 0
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "页码（从 1 开始，可选）。",
+            "minimum": 0
+          }
+        }
+      },
+      "DiscoverDetailResponse": {
+        "type": "object",
+        "description": "扩展点 6B/6E：榜单或推荐歌单详情响应。",
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选创建者/作者名（歌单场景）。"
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选封面 URL。"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选简介。"
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "是否还有下一页。"
+          },
+          "id": {
+            "type": "string",
+            "description": "榜单或歌单 ID。"
+          },
+          "play_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选播放量。",
+            "minimum": 0
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "来源插件 ID（由宿主机回填）。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题。"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginTrack"
+            },
+            "description": "本页曲目列表。"
+          }
+        }
+      },
+      "DiscoverSheetSummary": {
+        "type": "object",
+        "description": "扩展点 6D：推荐歌单卡片摘要。",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选作者/创建者名。"
+          },
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选封面 URL。"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选简介。"
+          },
+          "id": {
+            "type": "string",
+            "description": "平台歌单 ID。"
+          },
+          "play_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选播放量。",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "歌单名称。"
+          },
+          "track_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选曲目数。",
+            "minimum": 0
+          }
+        }
+      },
+      "DiscoverSheetTagsResponse": {
+        "type": "object",
+        "description": "扩展点 6C：推荐歌单分类标签响应。",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverTagGroup"
+            },
+            "description": "全部分类分组。"
+          },
+          "pinned": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverTagItem"
+            },
+            "description": "置顶热门标签列表。"
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "来源插件 ID（由宿主机回填）。"
+          }
+        }
+      },
+      "DiscoverSheetsRequest": {
+        "type": "object",
+        "description": "扩展点 6D：推荐歌单分页请求。",
+        "properties": {
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "每页条数（可选）。",
+            "minimum": 0
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "页码（从 1 开始，可选）。",
+            "minimum": 0
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选分类标签（留空或 `\"全部\"` 表示综合推荐）。"
+          }
+        }
+      },
+      "DiscoverSheetsResponse": {
+        "type": "object",
+        "description": "扩展点 6D：推荐歌单分页响应。",
+        "properties": {
+          "has_more": {
+            "type": "boolean",
+            "description": "是否还有下一页。"
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "来源插件 ID（由宿主机回填）。"
+          },
+          "sheets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverSheetSummary"
+            },
+            "description": "歌单摘要列表。"
+          }
+        }
+      },
+      "DiscoverTagGroup": {
+        "type": "object",
+        "description": "扩展点 6C：推荐歌单分类标签分组。",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverTagItem"
+            },
+            "description": "分组下的标签列表。"
+          },
+          "title": {
+            "type": "string",
+            "description": "分组标题（如「语种」「风格」「场景」）。"
+          }
+        }
+      },
+      "DiscoverTagItem": {
+        "type": "object",
+        "description": "扩展点 6C：推荐歌单分类标签条目。",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "标签标识（传回 `getRecommendSheets` 的 `tag` 参数）。"
+          },
+          "name": {
+            "type": "string",
+            "description": "展示名称。"
+          }
+        }
+      },
+      "DiscoverTopListGroup": {
+        "type": "object",
+        "description": "扩展点 6：发现页榜单分组（如「官方榜」「全球榜」）。",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverTopListItem"
+            },
+            "description": "该分组下的榜单条目列表。"
+          },
+          "title": {
+            "type": "string",
+            "description": "分组标题。"
+          }
+        }
+      },
+      "DiscoverTopListItem": {
+        "type": "object",
+        "description": "扩展点 6：发现页榜单条目。",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "cover_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选封面 URL（前端通过 `/api/plugins/{id}/image` 代理加载）。"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选简介。"
+          },
+          "id": {
+            "type": "string",
+            "description": "平台榜单 ID。"
+          },
+          "play_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "可选播放量文本或计数。",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "榜单名称。"
+          },
+          "update_frequency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选更新频次提示（如 `\"每天更新\"`）。"
+          }
+        }
+      },
+      "DiscoverTopListsResponse": {
+        "type": "object",
+        "description": "扩展点 6A：排行榜分组响应。",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverTopListGroup"
+            },
+            "description": "榜单分组列表。"
+          },
+          "plugin_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "来源插件 ID（由宿主机回填）。"
+          }
+        }
+      },
       "DismissDuplicateRequest": {
         "type": "object",
         "description": "标记重复分组为「忽略 / 非重复」请求体。",
@@ -22591,13 +23350,14 @@
       },
       "PluginCapability": {
         "type": "string",
-        "description": "插件支持声明的 5 类核心扩展点能力。",
+        "description": "插件支持声明的 6 类核心扩展点能力。",
         "enum": [
           "source",
           "lyrics",
           "metadata",
           "scrobbler",
-          "playlist_import"
+          "playlist_import",
+          "discover"
         ]
       },
       "PluginConfigField": {
@@ -22670,6 +23430,105 @@
           }
         },
         "additionalProperties": false
+      },
+      "PluginDiscoverBaseRequest": {
+        "type": "object",
+        "description": "发现页无参查询请求（榜单分组 / 推荐歌单标签）。",
+        "required": [
+          "plugin_id"
+        ],
+        "properties": {
+          "force_refresh": {
+            "type": "boolean",
+            "description": "是否跳过宿主缓存强制向插件重新拉取（默认 `false`）。"
+          },
+          "plugin_id": {
+            "type": "string",
+            "description": "目标 `discover` 插件 ID。"
+          }
+        }
+      },
+      "PluginDiscoverDetailApiRequest": {
+        "type": "object",
+        "description": "发现页榜单/歌单详情请求。",
+        "required": [
+          "plugin_id",
+          "id"
+        ],
+        "properties": {
+          "force_refresh": {
+            "type": "boolean",
+            "description": "是否跳过宿主缓存强制重新拉取（默认 `false`）。"
+          },
+          "id": {
+            "type": "string",
+            "description": "榜单 ID 或歌单 ID。"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选每页条数。",
+            "minimum": 0
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选页码（从 1 开始）。",
+            "minimum": 0
+          },
+          "plugin_id": {
+            "type": "string",
+            "description": "目标 `discover` 插件 ID。"
+          }
+        }
+      },
+      "PluginDiscoverSheetsApiRequest": {
+        "type": "object",
+        "description": "发现页推荐歌单分页请求。",
+        "required": [
+          "plugin_id"
+        ],
+        "properties": {
+          "force_refresh": {
+            "type": "boolean",
+            "description": "是否跳过宿主缓存强制重新拉取（默认 `false`）。"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选每页条数。",
+            "minimum": 0
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "可选页码（从 1 开始）。",
+            "minimum": 0
+          },
+          "plugin_id": {
+            "type": "string",
+            "description": "目标 `discover` 插件 ID。"
+          },
+          "tag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "可选分类标签。"
+          }
+        }
       },
       "PluginImportPlaylistApiRequest": {
         "type": "object",

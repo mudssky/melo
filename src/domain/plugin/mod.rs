@@ -21,9 +21,12 @@ pub mod scrape;
 pub mod store;
 
 pub use contracts::{
-    LyricsSearchRequest, LyricsSearchResponse, MetadataScrapeRequest, MetadataScrapeResponse,
-    PlaylistImportRequest, PlaylistImportResponse, PluginLyricsCandidate, PluginMetadataCandidate,
-    PluginTrack, ScrobbleEventKind, ScrobbleRequest, ScrobbleResponse, StreamResolveRequest,
+    DiscoverDetailRequest, DiscoverDetailResponse, DiscoverSheetSummary, DiscoverSheetTagsResponse,
+    DiscoverSheetsRequest, DiscoverSheetsResponse, DiscoverTagGroup, DiscoverTagItem,
+    DiscoverTopListGroup, DiscoverTopListItem, DiscoverTopListsResponse, LyricsSearchRequest,
+    LyricsSearchResponse, MetadataScrapeRequest, MetadataScrapeResponse, PlaylistImportRequest,
+    PlaylistImportResponse, PluginLyricsCandidate, PluginMetadataCandidate, PluginTrack,
+    ScrobbleEventKind, ScrobbleRequest, ScrobbleResponse, StreamResolveRequest,
     StreamResolveResponse, TrackSearchRequest, TrackSearchResponse,
 };
 pub use error::{PluginError, PluginResult};
@@ -34,8 +37,8 @@ pub use importer::{
     CachedPluginStream, ImportPluginTrackRequest, ImportPluginTrackResponse, PluginMediaManager,
 };
 pub use manifest::{
-    PluginCapability, PluginConfigField, PluginConfigFieldType, PluginConfigSelectOption,
-    PluginManifest, PluginPermissions,
+    PluginCacheConfig, PluginCapability, PluginConfigField, PluginConfigFieldType,
+    PluginConfigSelectOption, PluginManifest, PluginPermissions,
 };
 pub use registry::{PluginLoadReport, PluginRegistry, PluginSummary};
 pub use runtime::{LoadedPlugin, PluginInvocationContext, SandboxBudget};

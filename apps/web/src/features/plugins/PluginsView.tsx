@@ -36,6 +36,7 @@ const CAPABILITY_LABELS: Record<PluginCapability, string> = {
   source: '音源',
   playlist_import: '歌单导入',
   scrobbler: 'Scrobbler',
+  discover: '发现页',
 }
 
 /**

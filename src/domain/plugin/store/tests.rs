@@ -70,6 +70,7 @@ fn sample_manifest() -> PluginManifest {
                 options: vec![],
             },
         ],
+        cache: Default::default(),
     }
 }
 

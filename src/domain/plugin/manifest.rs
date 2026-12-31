@@ -5,7 +5,7 @@ use utoipa::ToSchema;
 
 use super::error::{PluginError, PluginResult};
 
-/// 插件支持声明的 5 类核心扩展点能力。
+/// 插件支持声明的 6 类核心扩展点能力。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PluginCapability {
@@ -19,6 +19,8 @@ pub enum PluginCapability {
     Scrobbler,
     /// 外部歌单导入（`importPlaylist`）。
     PlaylistImport,
+    /// 发现页榜单与推荐歌单浏览（`getTopLists` / `getTopListDetail` / `getRecommendSheetTags` / `getRecommendSheets` / `getSheetDetail`）。
+    Discover,
 }
 
 impl PluginCapability {
@@ -36,6 +38,7 @@ impl PluginCapability {
             Self::Metadata => "metadata",
             Self::Scrobbler => "scrobbler",
             Self::PlaylistImport => "playlist_import",
+            Self::Discover => "discover",
         }
     }
 }
@@ -46,6 +49,20 @@ impl PluginCapability {
 pub struct PluginPermissions {
     /// 允许通过宿主机 `melo.http.fetch` 访问的域名白名单（支持精确域名与 `*.example.com`）。
     pub domains: Vec<String>,
+}
+
+/// 插件宿主托管响应缓存 TTL 配置（秒；未填走宿主默认值，`0` 表示关闭对应缓存）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PluginCacheConfig {
+    /// 发现页排行榜分组列表缓存时长（默认 1800 秒 / 30 分钟）。
+    pub top_lists_ttl_seconds: Option<u64>,
+    /// 发现页榜单/歌单详情曲目缓存时长（默认 900 秒 / 15 分钟）。
+    pub detail_ttl_seconds: Option<u64>,
+    /// 发现页推荐歌单分类标签缓存时长（默认 86400 秒 / 24 小时）。
+    pub sheet_tags_ttl_seconds: Option<u64>,
+    /// 发现页推荐歌单分页列表缓存时长（默认 900 秒 / 15 分钟）。
+    pub sheets_ttl_seconds: Option<u64>,
 }
 
 /// 插件配置表单字段类型。
@@ -135,6 +152,9 @@ pub struct PluginManifest {
     /// 可选声明式用户配置表单定义（宿主自动渲染并在 SQLite 中加密/脱敏管理）。
     #[serde(default)]
     pub config_schema: Vec<PluginConfigField>,
+    /// 可选宿主托管缓存 TTL 配置（秒；未填走宿主默认值，`0` 表示关闭对应缓存）。
+    #[serde(default)]
+    pub cache: PluginCacheConfig,
 }
 
 /// 默认插件版本号。

@@ -237,6 +237,7 @@ async fn sandbox_enforces_timeout_memory_limit_and_no_fs_access() {
         capabilities: vec![PluginCapability::Source],
         permissions: Default::default(),
         config_schema: Vec::new(),
+        cache: Default::default(),
     };
 
     // 1. 死循环超时中断

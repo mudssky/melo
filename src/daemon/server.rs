@@ -789,6 +789,30 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::plugins::import_track_to_library),
         )
         .route(
+            "/api/plugins/discover/top-lists",
+            axum::routing::post(crate::api::plugin_discover::discover_top_lists),
+        )
+        .route(
+            "/api/plugins/discover/top-lists/detail",
+            axum::routing::post(crate::api::plugin_discover::discover_top_list_detail),
+        )
+        .route(
+            "/api/plugins/discover/sheets/tags",
+            axum::routing::post(crate::api::plugin_discover::discover_sheet_tags),
+        )
+        .route(
+            "/api/plugins/discover/sheets",
+            axum::routing::post(crate::api::plugin_discover::discover_sheets),
+        )
+        .route(
+            "/api/plugins/discover/sheets/detail",
+            axum::routing::post(crate::api::plugin_discover::discover_sheet_detail),
+        )
+        .route(
+            "/api/plugins/{id}/image",
+            axum::routing::get(crate::api::plugin_discover::proxy_plugin_image),
+        )
+        .route(
             "/api/scrape/batch-run",
             axum::routing::post(crate::api::scrape::create_batch_run),
         )

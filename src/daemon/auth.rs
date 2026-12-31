@@ -432,6 +432,9 @@ fn media_query(request: &Request) -> Option<String> {
     } else if let Some(rest) = path.strip_prefix("/api/playlists/") {
         rest.strip_suffix("/cover")
             .is_some_and(|name| !name.is_empty() && !name.contains('/'))
+    } else if let Some(rest) = path.strip_prefix("/api/plugins/") {
+        rest.strip_suffix("/image")
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
     } else {
         false
     };

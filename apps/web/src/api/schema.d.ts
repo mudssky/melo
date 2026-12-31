@@ -2766,6 +2766,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/plugins/discover/sheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按分类分页获取指定插件的推荐歌单列表（`getRecommendSheets`）。 */
+        post: operations["discover_sheets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/discover/sheets/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 获取指定插件的推荐歌单详情与曲目列表（`getSheetDetail`）。 */
+        post: operations["discover_sheet_detail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/discover/sheets/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 获取指定插件的推荐歌单分类标签（`getRecommendSheetTags`）。 */
+        post: operations["discover_sheet_tags"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/discover/top-lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 获取指定插件的排行榜分组列表（`getTopLists`）。 */
+        post: operations["discover_top_lists"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/discover/top-lists/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 获取指定插件的单个排行榜详情与曲目列表（`getTopListDetail`）。 */
+        post: operations["discover_top_list_detail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/plugins/import": {
         parameters: {
             query?: never;
@@ -3111,6 +3196,23 @@ export interface paths {
          *     - `Result<Json<ApiResponse<UninstallPluginResponse>>, ApiError>`：卸载确认结果
          */
         delete: operations["uninstall_plugin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugins/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 受插件 `permissions.domains` 白名单约束的发现页封面图片安全代理（防防盗链与 SSRF）。 */
+        get: operations["proxy_plugin_image"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4999,6 +5101,127 @@ export interface components {
                  * @description 被删除的标签 ID。
                  */
                 deleted_id: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_DiscoverDetailResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 扩展点 6B/6E：榜单或推荐歌单详情响应。 */
+            data?: {
+                /** @description 可选创建者/作者名（歌单场景）。 */
+                artist?: string | null;
+                /** @description 可选封面 URL。 */
+                cover_url?: string | null;
+                /** @description 可选简介。 */
+                description?: string | null;
+                /** @description 是否还有下一页。 */
+                has_more?: boolean;
+                /** @description 榜单或歌单 ID。 */
+                id?: string;
+                /**
+                 * Format: int64
+                 * @description 可选播放量。
+                 */
+                play_count?: number | null;
+                /** @description 来源插件 ID（由宿主机回填）。 */
+                plugin_id?: string | null;
+                /** @description 标题。 */
+                title?: string;
+                /** @description 本页曲目列表。 */
+                tracks?: components["schemas"]["PluginTrack"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_DiscoverSheetTagsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 扩展点 6C：推荐歌单分类标签响应。 */
+            data?: {
+                /** @description 全部分类分组。 */
+                groups?: components["schemas"]["DiscoverTagGroup"][];
+                /** @description 置顶热门标签列表。 */
+                pinned?: components["schemas"]["DiscoverTagItem"][];
+                /** @description 来源插件 ID（由宿主机回填）。 */
+                plugin_id?: string | null;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_DiscoverSheetsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 扩展点 6D：推荐歌单分页响应。 */
+            data?: {
+                /** @description 是否还有下一页。 */
+                has_more?: boolean;
+                /** @description 来源插件 ID（由宿主机回填）。 */
+                plugin_id?: string | null;
+                /** @description 歌单摘要列表。 */
+                sheets?: components["schemas"]["DiscoverSheetSummary"][];
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_DiscoverTopListsResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 扩展点 6A：排行榜分组响应。 */
+            data?: {
+                /** @description 榜单分组列表。 */
+                groups?: components["schemas"]["DiscoverTopListGroup"][];
+                /** @description 来源插件 ID（由宿主机回填）。 */
+                plugin_id?: string | null;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -9517,6 +9740,147 @@ export interface components {
              */
             total_listened_seconds: number;
         };
+        /** @description 扩展点 6B/6E：榜单或推荐歌单详情分页请求。 */
+        DiscoverDetailRequest: {
+            /** @description 榜单 ID 或歌单 ID。 */
+            id: string;
+            /**
+             * Format: int32
+             * @description 每页条数（可选）。
+             */
+            limit?: number | null;
+            /**
+             * Format: int32
+             * @description 页码（从 1 开始，可选）。
+             */
+            page?: number | null;
+        };
+        /** @description 扩展点 6B/6E：榜单或推荐歌单详情响应。 */
+        DiscoverDetailResponse: {
+            /** @description 可选创建者/作者名（歌单场景）。 */
+            artist?: string | null;
+            /** @description 可选封面 URL。 */
+            cover_url?: string | null;
+            /** @description 可选简介。 */
+            description?: string | null;
+            /** @description 是否还有下一页。 */
+            has_more?: boolean;
+            /** @description 榜单或歌单 ID。 */
+            id?: string;
+            /**
+             * Format: int64
+             * @description 可选播放量。
+             */
+            play_count?: number | null;
+            /** @description 来源插件 ID（由宿主机回填）。 */
+            plugin_id?: string | null;
+            /** @description 标题。 */
+            title?: string;
+            /** @description 本页曲目列表。 */
+            tracks?: components["schemas"]["PluginTrack"][];
+        };
+        /** @description 扩展点 6D：推荐歌单卡片摘要。 */
+        DiscoverSheetSummary: {
+            /** @description 可选作者/创建者名。 */
+            artist?: string | null;
+            /** @description 可选封面 URL。 */
+            cover_url?: string | null;
+            /** @description 可选简介。 */
+            description?: string | null;
+            /** @description 平台歌单 ID。 */
+            id: string;
+            /**
+             * Format: int64
+             * @description 可选播放量。
+             */
+            play_count?: number | null;
+            /** @description 歌单名称。 */
+            title: string;
+            /**
+             * Format: int64
+             * @description 可选曲目数。
+             */
+            track_count?: number | null;
+        };
+        /** @description 扩展点 6C：推荐歌单分类标签响应。 */
+        DiscoverSheetTagsResponse: {
+            /** @description 全部分类分组。 */
+            groups?: components["schemas"]["DiscoverTagGroup"][];
+            /** @description 置顶热门标签列表。 */
+            pinned?: components["schemas"]["DiscoverTagItem"][];
+            /** @description 来源插件 ID（由宿主机回填）。 */
+            plugin_id?: string | null;
+        };
+        /** @description 扩展点 6D：推荐歌单分页请求。 */
+        DiscoverSheetsRequest: {
+            /**
+             * Format: int32
+             * @description 每页条数（可选）。
+             */
+            limit?: number | null;
+            /**
+             * Format: int32
+             * @description 页码（从 1 开始，可选）。
+             */
+            page?: number | null;
+            /** @description 可选分类标签（留空或 `"全部"` 表示综合推荐）。 */
+            tag?: string | null;
+        };
+        /** @description 扩展点 6D：推荐歌单分页响应。 */
+        DiscoverSheetsResponse: {
+            /** @description 是否还有下一页。 */
+            has_more?: boolean;
+            /** @description 来源插件 ID（由宿主机回填）。 */
+            plugin_id?: string | null;
+            /** @description 歌单摘要列表。 */
+            sheets?: components["schemas"]["DiscoverSheetSummary"][];
+        };
+        /** @description 扩展点 6C：推荐歌单分类标签分组。 */
+        DiscoverTagGroup: {
+            /** @description 分组下的标签列表。 */
+            tags?: components["schemas"]["DiscoverTagItem"][];
+            /** @description 分组标题（如「语种」「风格」「场景」）。 */
+            title: string;
+        };
+        /** @description 扩展点 6C：推荐歌单分类标签条目。 */
+        DiscoverTagItem: {
+            /** @description 标签标识（传回 `getRecommendSheets` 的 `tag` 参数）。 */
+            id: string;
+            /** @description 展示名称。 */
+            name: string;
+        };
+        /** @description 扩展点 6：发现页榜单分组（如「官方榜」「全球榜」）。 */
+        DiscoverTopListGroup: {
+            /** @description 该分组下的榜单条目列表。 */
+            items?: components["schemas"]["DiscoverTopListItem"][];
+            /** @description 分组标题。 */
+            title: string;
+        };
+        /** @description 扩展点 6：发现页榜单条目。 */
+        DiscoverTopListItem: {
+            /** @description 可选封面 URL（前端通过 `/api/plugins/{id}/image` 代理加载）。 */
+            cover_url?: string | null;
+            /** @description 可选简介。 */
+            description?: string | null;
+            /** @description 平台榜单 ID。 */
+            id: string;
+            /**
+             * Format: int64
+             * @description 可选播放量文本或计数。
+             */
+            play_count?: number | null;
+            /** @description 榜单名称。 */
+            title: string;
+            /** @description 可选更新频次提示（如 `"每天更新"`）。 */
+            update_frequency?: string | null;
+        };
+        /** @description 扩展点 6A：排行榜分组响应。 */
+        DiscoverTopListsResponse: {
+            /** @description 榜单分组列表。 */
+            groups?: components["schemas"]["DiscoverTopListGroup"][];
+            /** @description 来源插件 ID（由宿主机回填）。 */
+            plugin_id?: string | null;
+        };
         /** @description 标记重复分组为「忽略 / 非重复」请求体。 */
         DismissDuplicateRequest: {
             /** @description 可选忽略原因备注（如「Live 版与录音室版」）。 */
@@ -11866,10 +12230,10 @@ export interface components {
             track_id: string;
         };
         /**
-         * @description 插件支持声明的 5 类核心扩展点能力。
+         * @description 插件支持声明的 6 类核心扩展点能力。
          * @enum {string}
          */
-        PluginCapability: "source" | "lyrics" | "metadata" | "scrobbler" | "playlist_import";
+        PluginCapability: "source" | "lyrics" | "metadata" | "scrobbler" | "playlist_import" | "discover";
         /** @description 插件清单声明的单条配置表单字段。 */
         PluginConfigField: {
             /** @description 默认值（`boolean` 字段支持 `true`/`false`，其余字段为字符串）。 */
@@ -11898,6 +12262,51 @@ export interface components {
             label: string;
             /** @description 实际保存并传给插件的枚举值。 */
             value: string;
+        };
+        /** @description 发现页无参查询请求（榜单分组 / 推荐歌单标签）。 */
+        PluginDiscoverBaseRequest: {
+            /** @description 是否跳过宿主缓存强制向插件重新拉取（默认 `false`）。 */
+            force_refresh?: boolean;
+            /** @description 目标 `discover` 插件 ID。 */
+            plugin_id: string;
+        };
+        /** @description 发现页榜单/歌单详情请求。 */
+        PluginDiscoverDetailApiRequest: {
+            /** @description 是否跳过宿主缓存强制重新拉取（默认 `false`）。 */
+            force_refresh?: boolean;
+            /** @description 榜单 ID 或歌单 ID。 */
+            id: string;
+            /**
+             * Format: int32
+             * @description 可选每页条数。
+             */
+            limit?: number | null;
+            /**
+             * Format: int32
+             * @description 可选页码（从 1 开始）。
+             */
+            page?: number | null;
+            /** @description 目标 `discover` 插件 ID。 */
+            plugin_id: string;
+        };
+        /** @description 发现页推荐歌单分页请求。 */
+        PluginDiscoverSheetsApiRequest: {
+            /** @description 是否跳过宿主缓存强制重新拉取（默认 `false`）。 */
+            force_refresh?: boolean;
+            /**
+             * Format: int32
+             * @description 可选每页条数。
+             */
+            limit?: number | null;
+            /**
+             * Format: int32
+             * @description 可选页码（从 1 开始）。
+             */
+            page?: number | null;
+            /** @description 目标 `discover` 插件 ID。 */
+            plugin_id: string;
+            /** @description 可选分类标签。 */
+            tag?: string | null;
         };
         /** @description 插件歌单导入 HTTP 请求体。 */
         PluginImportPlaylistApiRequest: {
@@ -17625,6 +18034,126 @@ export interface operations {
             };
         };
     };
+    discover_sheets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginDiscoverSheetsApiRequest"];
+            };
+        };
+        responses: {
+            /** @description 推荐歌单分页列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DiscoverSheetsResponse"];
+                };
+            };
+        };
+    };
+    discover_sheet_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginDiscoverDetailApiRequest"];
+            };
+        };
+        responses: {
+            /** @description 推荐歌单详情与曲目列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DiscoverDetailResponse"];
+                };
+            };
+        };
+    };
+    discover_sheet_tags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginDiscoverBaseRequest"];
+            };
+        };
+        responses: {
+            /** @description 推荐歌单分类标签 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DiscoverSheetTagsResponse"];
+                };
+            };
+        };
+    };
+    discover_top_lists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginDiscoverBaseRequest"];
+            };
+        };
+        responses: {
+            /** @description 排行榜分组列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DiscoverTopListsResponse"];
+                };
+            };
+        };
+    };
+    discover_top_list_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginDiscoverDetailApiRequest"];
+            };
+        };
+        responses: {
+            /** @description 排行榜详情与曲目列表 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_DiscoverDetailResponse"];
+                };
+            };
+        };
+    };
     import_track_to_library: {
         parameters: {
             query?: never;
@@ -17954,6 +18483,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_UninstallPluginResponse"];
                 };
+            };
+        };
+    };
+    proxy_plugin_image: {
+        parameters: {
+            query: {
+                /** @description 待代理抓取的外部图片 URL（必须命中该插件 `permissions.domains` 白名单）。 */
+                url: string;
+            };
+            header?: never;
+            path: {
+                /** @description 插件 ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 代理获取的图片二进制内容 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 目标图片 URL 不在插件声明的域名白名单内 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -38,6 +38,7 @@ mod player_service;
 mod player_session_recovery;
 mod playlist_api;
 mod playlist_service;
+mod plugins_discover_api;
 mod plugins_scrape_api;
 mod real_library_smoke;
 mod sidecar_api;

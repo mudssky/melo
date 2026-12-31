@@ -26,6 +26,7 @@ export {
 } from './endpoints'
 export {
   buildPlaylistCoverUrl,
+  buildPluginImageUrl,
   buildSongArtworkUrl,
   buildSongStreamUrl,
   bumpSongArtworkRevision,

@@ -392,6 +392,56 @@ impl PluginStore {
         Ok(Some(value))
     }
 
+    /// 写入宿主机托管的插件响应缓存（例如发现页榜单/歌单结果，上限 512 KiB，随插件卸载一并清理）。
+    ///
+    /// # 参数
+    /// - `plugin_id`：插件 ID
+    /// - `key`：缓存键名（建议带 `__host:` 前缀避免与插件 JS 键冲突）
+    /// - `value`：序列化后的 JSON 响应
+    /// - `ttl_seconds`：过期秒数（`<= 0` 时等价删除）
+    ///
+    /// # 返回值
+    /// - `PluginResult<()>`：写入结果
+    pub async fn host_cache_set(
+        &self,
+        plugin_id: &str,
+        key: &str,
+        value: &str,
+        ttl_seconds: i64,
+    ) -> PluginResult<()> {
+        const MAX_HOST_CACHE_BYTES: usize = 512 * 1024;
+        validate_cache_key(key)?;
+        if ttl_seconds <= 0 {
+            return self.cache_delete(plugin_id, key).await;
+        }
+        if value.len() > MAX_HOST_CACHE_BYTES {
+            return Ok(());
+        }
+        let pool = connect(&self.settings)
+            .await
+            .map_err(|err| PluginError::Io(format!("plugin_cache_connect_failed: {err}")))?;
+        let now = now_unix_secs();
+        let expires_at = now.saturating_add(ttl_seconds);
+        let updated_at = now_rfc3339();
+        sqlx::query(
+            "INSERT INTO plugin_kv_cache (plugin_id, cache_key, cache_value, expires_at, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(plugin_id, cache_key) DO UPDATE SET
+               cache_value = excluded.cache_value,
+               expires_at = excluded.expires_at,
+               updated_at = excluded.updated_at",
+        )
+        .bind(plugin_id)
+        .bind(key)
+        .bind(value)
+        .bind(expires_at)
+        .bind(&updated_at)
+        .execute(&pool)
+        .await
+        .map_err(|err| PluginError::Io(format!("plugin_host_cache_set_failed: {err}")))?;
+        Ok(())
+    }
+
     /// 写入插件隔离 KV 缓存（强制单值 64 KiB 与单插件 256 键上限）。
     ///
     /// # 参数

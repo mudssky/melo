@@ -281,6 +281,32 @@ export function buildPlaylistCoverUrl(
 }
 
 /**
+ * 构造受插件域名白名单保护的封面图片代理 URL（规避外链防盗链与 CORS，兼容 Cookie 与短期媒体票据）。
+ *
+ * # 参数
+ * - `pluginId`：来源插件 ID
+ * - `rawUrl`：插件返回的原始封面 URL
+ *
+ * # 返回值
+ * - `string | null`：可赋值给 `<img src>` 的代理地址；`rawUrl` 为空时返回 `null`
+ */
+export function buildPluginImageUrl(
+  pluginId: string,
+  rawUrl?: string | null,
+): string | null {
+  const cleaned = rawUrl?.trim()
+  if (!cleaned) return null
+  const base = getApiBaseUrl()
+  const token = getCurrentMediaTicket()
+  const params = new URLSearchParams()
+  params.set('url', cleaned)
+  if (token) {
+    params.set('token', token)
+  }
+  return `${base}/api/plugins/${encodeURIComponent(pluginId)}/image?${params.toString()}`
+}
+
+/**
  * 静默触发服务端低优先级后台预热指定曲目的转码缓存（切下一首时直接命中缓存毫秒起播）。
  *
  * # 参数

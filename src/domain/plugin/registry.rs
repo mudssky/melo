@@ -7,9 +7,11 @@ use tracing::{info, warn};
 use utoipa::ToSchema;
 
 use super::contracts::{
-    LyricsSearchRequest, LyricsSearchResponse, MetadataScrapeRequest, MetadataScrapeResponse,
-    PlaylistImportRequest, PlaylistImportResponse, ScrobbleRequest, ScrobbleResponse,
-    StreamResolveRequest, StreamResolveResponse, TrackSearchRequest, TrackSearchResponse,
+    DiscoverDetailRequest, DiscoverDetailResponse, DiscoverSheetTagsResponse,
+    DiscoverSheetsRequest, DiscoverSheetsResponse, DiscoverTopListsResponse, LyricsSearchRequest,
+    LyricsSearchResponse, MetadataScrapeRequest, MetadataScrapeResponse, PlaylistImportRequest,
+    PlaylistImportResponse, ScrobbleRequest, ScrobbleResponse, StreamResolveRequest,
+    StreamResolveResponse, TrackSearchRequest, TrackSearchResponse,
 };
 use super::error::{PluginError, PluginResult};
 use super::http_bridge::{HttpBridgePolicy, PluginHttpBridge};
@@ -687,6 +689,210 @@ impl PluginRegistry {
             }
         }
         Ok(resp)
+    }
+
+    /// 宿主托管发现页缓存默认 TTL（秒）：榜单 30m、标签 24h、歌单/详情 15m，最大允许 7 天。
+    async fn invoke_discover_cached<Out, F, Fut>(
+        &self,
+        plugin: &LoadedPlugin,
+        cache_key: String,
+        ttl_seconds: u64,
+        force_refresh: bool,
+        fetch: F,
+    ) -> PluginResult<Out>
+    where
+        Out: serde::Serialize + serde::de::DeserializeOwned,
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = PluginResult<Out>>,
+    {
+        let effective_ttl = ttl_seconds.min(7 * 24 * 3600);
+        if effective_ttl > 0
+            && !force_refresh
+            && let Some(store) = &self.store
+            && let Ok(Some(raw)) = store.cache_get(&plugin.manifest.id, &cache_key).await
+            && let Ok(parsed) = serde_json::from_str::<Out>(&raw)
+        {
+            return Ok(parsed);
+        }
+
+        let value = fetch().await?;
+        if effective_ttl > 0
+            && let Some(store) = &self.store
+            && let Ok(serialized) = serde_json::to_string(&value)
+        {
+            let _ = store
+                .host_cache_set(
+                    &plugin.manifest.id,
+                    &cache_key,
+                    &serialized,
+                    i64::try_from(effective_ttl).unwrap_or(i64::MAX),
+                )
+                .await;
+        }
+        Ok(value)
+    }
+
+    /// 扩展点 6A：获取发现页排行榜分组列表（`getTopLists`，支持宿主 SQLite 缓存与 `manifest.cache` TTL）。
+    pub async fn discover_top_lists(
+        &self,
+        plugin_id: &str,
+        force_refresh: bool,
+    ) -> PluginResult<DiscoverTopListsResponse> {
+        let targets = self
+            .resolve_enabled_targets_ordered(Some(plugin_id), PluginCapability::Discover)
+            .await?;
+        let plugin = &targets[0];
+        let ttl = plugin.manifest.cache.top_lists_ttl_seconds.unwrap_or(1800);
+        self.invoke_discover_cached(
+            plugin,
+            "__host:discover:top_lists".to_string(),
+            ttl,
+            force_refresh,
+            || async {
+                let ctx = self.invocation_context_for(plugin).await;
+                let mut resp: DiscoverTopListsResponse = plugin
+                    .invoke_with_context("getTopLists", &serde_json::json!({}), self.budget, ctx)
+                    .await?;
+                resp.plugin_id = Some(plugin.manifest.id.clone());
+                Ok(resp)
+            },
+        )
+        .await
+    }
+
+    /// 扩展点 6B：获取指定排行榜的曲目详情（`getTopListDetail`，支持宿主 SQLite 缓存）。
+    pub async fn discover_top_list_detail(
+        &self,
+        plugin_id: &str,
+        req: &DiscoverDetailRequest,
+        force_refresh: bool,
+    ) -> PluginResult<DiscoverDetailResponse> {
+        let targets = self
+            .resolve_enabled_targets_ordered(Some(plugin_id), PluginCapability::Discover)
+            .await?;
+        let plugin = &targets[0];
+        let ttl = plugin.manifest.cache.detail_ttl_seconds.unwrap_or(900);
+        let cache_key = format!(
+            "__host:discover:tl:{}:{}:{}",
+            req.id,
+            req.page.unwrap_or(1),
+            req.limit.unwrap_or(50)
+        );
+        self.invoke_discover_cached(plugin, cache_key, ttl, force_refresh, || async {
+            let ctx = self.invocation_context_for(plugin).await;
+            let mut resp: DiscoverDetailResponse = plugin
+                .invoke_with_context("getTopListDetail", req, self.budget, ctx)
+                .await?;
+            resp.plugin_id = Some(plugin.manifest.id.clone());
+            for track in &mut resp.tracks {
+                if track.plugin_id.is_none() {
+                    track.plugin_id = Some(plugin.manifest.id.clone());
+                }
+            }
+            Ok(resp)
+        })
+        .await
+    }
+
+    /// 扩展点 6C：获取推荐歌单分类标签（`getRecommendSheetTags`，支持宿主 SQLite 缓存）。
+    pub async fn discover_sheet_tags(
+        &self,
+        plugin_id: &str,
+        force_refresh: bool,
+    ) -> PluginResult<DiscoverSheetTagsResponse> {
+        let targets = self
+            .resolve_enabled_targets_ordered(Some(plugin_id), PluginCapability::Discover)
+            .await?;
+        let plugin = &targets[0];
+        let ttl = plugin
+            .manifest
+            .cache
+            .sheet_tags_ttl_seconds
+            .unwrap_or(86_400);
+        self.invoke_discover_cached(
+            plugin,
+            "__host:discover:sheet_tags".to_string(),
+            ttl,
+            force_refresh,
+            || async {
+                let ctx = self.invocation_context_for(plugin).await;
+                let mut resp: DiscoverSheetTagsResponse = plugin
+                    .invoke_with_context(
+                        "getRecommendSheetTags",
+                        &serde_json::json!({}),
+                        self.budget,
+                        ctx,
+                    )
+                    .await?;
+                resp.plugin_id = Some(plugin.manifest.id.clone());
+                Ok(resp)
+            },
+        )
+        .await
+    }
+
+    /// 扩展点 6D：按分类分页获取推荐歌单列表（`getRecommendSheets`，支持宿主 SQLite 缓存）。
+    pub async fn discover_sheets(
+        &self,
+        plugin_id: &str,
+        req: &DiscoverSheetsRequest,
+        force_refresh: bool,
+    ) -> PluginResult<DiscoverSheetsResponse> {
+        let targets = self
+            .resolve_enabled_targets_ordered(Some(plugin_id), PluginCapability::Discover)
+            .await?;
+        let plugin = &targets[0];
+        let ttl = plugin.manifest.cache.sheets_ttl_seconds.unwrap_or(900);
+        let tag_key = req.tag.as_deref().unwrap_or("all");
+        let cache_key = format!(
+            "__host:discover:sheets:{}:{}:{}",
+            tag_key,
+            req.page.unwrap_or(1),
+            req.limit.unwrap_or(24)
+        );
+        self.invoke_discover_cached(plugin, cache_key, ttl, force_refresh, || async {
+            let ctx = self.invocation_context_for(plugin).await;
+            let mut resp: DiscoverSheetsResponse = plugin
+                .invoke_with_context("getRecommendSheets", req, self.budget, ctx)
+                .await?;
+            resp.plugin_id = Some(plugin.manifest.id.clone());
+            Ok(resp)
+        })
+        .await
+    }
+
+    /// 扩展点 6E：获取指定推荐歌单详情与曲目列表（`getSheetDetail`，支持宿主 SQLite 缓存）。
+    pub async fn discover_sheet_detail(
+        &self,
+        plugin_id: &str,
+        req: &DiscoverDetailRequest,
+        force_refresh: bool,
+    ) -> PluginResult<DiscoverDetailResponse> {
+        let targets = self
+            .resolve_enabled_targets_ordered(Some(plugin_id), PluginCapability::Discover)
+            .await?;
+        let plugin = &targets[0];
+        let ttl = plugin.manifest.cache.detail_ttl_seconds.unwrap_or(900);
+        let cache_key = format!(
+            "__host:discover:sheet:{}:{}:{}",
+            req.id,
+            req.page.unwrap_or(1),
+            req.limit.unwrap_or(50)
+        );
+        self.invoke_discover_cached(plugin, cache_key, ttl, force_refresh, || async {
+            let ctx = self.invocation_context_for(plugin).await;
+            let mut resp: DiscoverDetailResponse = plugin
+                .invoke_with_context("getSheetDetail", req, self.budget, ctx)
+                .await?;
+            resp.plugin_id = Some(plugin.manifest.id.clone());
+            for track in &mut resp.tracks {
+                if track.plugin_id.is_none() {
+                    track.plugin_id = Some(plugin.manifest.id.clone());
+                }
+            }
+            Ok(resp)
+        })
+        .await
     }
 
     async fn load_all_states_map(&self) -> PluginResult<HashMap<String, PluginPersistedState>> {

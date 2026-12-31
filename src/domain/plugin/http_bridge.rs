@@ -136,12 +136,23 @@ pub struct FetchedPluginImage {
     pub height: Option<u32>,
 }
 
+/// 封面代理内存缓存上限（单插件最多缓存 128 张缩略图，TTL 10 分钟，单张 ≤ 512 KiB）。
+const IMAGE_CACHE_MAX_ENTRIES: usize = 128;
+const IMAGE_CACHE_TTL_SECS: u64 = 600;
+const IMAGE_CACHE_MAX_ENTRY_BYTES: usize = 512 * 1024;
+
 /// 宿主机受控 HTTP 桥接器（绑定单个插件清单与滑动窗口限流器）。
+///
+/// - `rate_window`：用于插件 JS `melo.http.fetch` 与音频流下载（默认 60 req/min）；
+/// - `image_rate_window`：独立用于静态 CDN 封面代理（高配额，避免发现页批量加载封面图饿死业务 API）；
+/// - `image_cache`：短时内存缓存，减少往返切换发现页时的重复外链抓取。
 pub struct PluginHttpBridge {
     manifest: PluginManifest,
     policy: HttpBridgePolicy,
     client: Client,
     rate_window: Mutex<Vec<Instant>>,
+    image_rate_window: Mutex<Vec<Instant>>,
+    image_cache: Mutex<std::collections::HashMap<String, (Instant, FetchedPluginImage)>>,
 }
 
 impl PluginHttpBridge {
@@ -187,6 +198,8 @@ impl PluginHttpBridge {
             policy,
             client,
             rate_window: Mutex::new(Vec::new()),
+            image_rate_window: Mutex::new(Vec::new()),
+            image_cache: Mutex::new(std::collections::HashMap::new()),
         })
     }
 
@@ -327,7 +340,18 @@ impl PluginHttpBridge {
         max_bytes: usize,
     ) -> PluginResult<FetchedPluginImage> {
         let cap = max_bytes.clamp(1024, 10 * 1024 * 1024);
-        let resp = self.open_allowed_stream(raw_url, &BTreeMap::new()).await?;
+        // 缓存命中前也必须先校验域名白名单与 SSRF 策略
+        let url = self.validate_url(raw_url)?;
+        let cache_key = url.as_str().to_string();
+
+        if let Some(cached) = self.get_cached_image(&cache_key)
+            && cached.bytes.len() <= cap
+        {
+            return Ok(cached);
+        }
+
+        self.check_image_rate_limit()?;
+        let resp = self.open_validated_stream(url, &BTreeMap::new()).await?;
         let header_mime = resp
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -352,15 +376,17 @@ impl PluginHttpBridge {
             .and_then(|reader| reader.into_dimensions().ok())
             .map(|(w, h)| (Some(w), Some(h)))
             .unwrap_or((None, None));
-        Ok(FetchedPluginImage {
+        let fetched = FetchedPluginImage {
             bytes,
             mime,
             width,
             height,
-        })
+        };
+        self.put_cached_image(cache_key, &fetched);
+        Ok(fetched)
     }
 
-    /// 获取已校验通过 URL 的二进制响应流（供音频缓存下载与封面抓取使用）。
+    /// 获取已校验通过 URL 的二进制响应流（供音频缓存下载使用）。
     ///
     /// # 参数
     /// - `raw_url`：目标资源 URL（必须命中插件域名白名单）
@@ -375,6 +401,14 @@ impl PluginHttpBridge {
     ) -> PluginResult<reqwest::Response> {
         self.check_rate_limit()?;
         let url = self.validate_url(raw_url)?;
+        self.open_validated_stream(url, headers).await
+    }
+
+    async fn open_validated_stream(
+        &self,
+        url: Url,
+        headers: &BTreeMap<String, String>,
+    ) -> PluginResult<reqwest::Response> {
         let mut builder = self.client.get(url);
         validate_headers(headers)?;
         for (k, v) in headers {
@@ -390,6 +424,67 @@ impl PluginHttpBridge {
             )));
         }
         Ok(resp)
+    }
+
+    fn check_image_rate_limit(&self) -> PluginResult<()> {
+        let image_limit = self
+            .policy
+            .max_requests_per_minute
+            .saturating_mul(8)
+            .max(300);
+        let mut guard = self
+            .image_rate_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let now = Instant::now();
+        let cutoff = now.checked_sub(Duration::from_secs(60)).unwrap_or(now);
+        guard.retain(|ts| *ts >= cutoff);
+        if guard.len() >= image_limit {
+            return Err(PluginError::Permission(format!(
+                "plugin `{}` exceeded image proxy rate limit ({image_limit} req/min)",
+                self.manifest.id
+            )));
+        }
+        guard.push(now);
+        Ok(())
+    }
+
+    fn get_cached_image(&self, key: &str) -> Option<FetchedPluginImage> {
+        let now = Instant::now();
+        let ttl = Duration::from_secs(IMAGE_CACHE_TTL_SECS);
+        let mut guard = self
+            .image_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((inserted_at, img)) = guard.get(key) {
+            if now.duration_since(*inserted_at) <= ttl {
+                return Some(img.clone());
+            }
+            guard.remove(key);
+        }
+        None
+    }
+
+    fn put_cached_image(&self, key: String, img: &FetchedPluginImage) {
+        if img.bytes.len() > IMAGE_CACHE_MAX_ENTRY_BYTES {
+            return;
+        }
+        let now = Instant::now();
+        let ttl = Duration::from_secs(IMAGE_CACHE_TTL_SECS);
+        let mut guard = self
+            .image_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.retain(|_, (ts, _)| now.duration_since(*ts) <= ttl);
+        if guard.len() >= IMAGE_CACHE_MAX_ENTRIES
+            && let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, (ts, _))| *ts)
+                .map(|(k, _)| k.clone())
+        {
+            guard.remove(&oldest_key);
+        }
+        guard.insert(key, (now, img.clone()));
     }
 
     /// 检查并记录滑动 60 秒窗口内的请求频率限制。

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BarChart3,
   ChevronRight,
+  Compass,
   Disc,
   Folder,
   Heart,
@@ -116,6 +117,11 @@ const PluginsView = lazy(() =>
     default: m.PluginsView,
   })),
 )
+const DiscoverView = lazy(() =>
+  import('./features/plugins/DiscoverView').then((m) => ({
+    default: m.DiscoverView,
+  })),
+)
 const AudioSettingsView = lazy(() =>
   import('./features/settings/AudioSettingsView').then((m) => ({
     default: m.AudioSettingsView,
@@ -142,6 +148,7 @@ const VIEW_TITLES: Record<NavSection, string> = {
   albums: '专辑墙',
   playlists: '我的歌单',
   stats: '听歌足迹',
+  discover: '发现',
   plugins: '插件',
   audio: '设置',
 }
@@ -155,6 +162,7 @@ function readInitialSection(): NavSection {
     saved === 'albums' ||
     saved === 'playlists' ||
     saved === 'stats' ||
+    saved === 'discover' ||
     saved === 'plugins' ||
     saved === 'audio'
   ) {
@@ -754,6 +762,13 @@ export function App() {
                     )}
                     <div className="space-y-0.5">
                       <NavButton
+                        active={section === 'discover'}
+                        collapsed={sidebarCollapsed}
+                        icon={<Compass className="h-4 w-4 shrink-0" />}
+                        label="发现"
+                        onClick={() => navigateSection('discover')}
+                      />
+                      <NavButton
                         active={section === 'plugins'}
                         collapsed={sidebarCollapsed}
                         icon={<Puzzle className="h-4 w-4 shrink-0" />}
@@ -1053,6 +1068,12 @@ export function App() {
                         }}
                       />
                     )}
+                    {section === 'discover' && (
+                      <DiscoverView
+                        onOpenPlugins={() => navigateSection('plugins')}
+                        onNotify={notify}
+                      />
+                    )}
                     {section === 'plugins' && <PluginsView onNotify={notify} />}
                     {section === 'audio' && (
                       <AudioSettingsView onNotify={notify} />
@@ -1091,6 +1112,7 @@ export function App() {
                     ['albums', '专辑墙', Disc],
                     ['playlists', '我的歌单', ListMusic],
                     ['stats', '听歌足迹', BarChart3],
+                    ['discover', '发现', Compass],
                     ['plugins', '插件', Puzzle],
                     ['audio', '设置', Settings],
                   ] as const

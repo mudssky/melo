@@ -12,6 +12,7 @@ pub mod player;
 pub mod player_output;
 pub mod playlist;
 pub mod playlist_io;
+pub mod plugin_discover;
 pub mod plugins;
 pub mod queue;
 pub mod response;
