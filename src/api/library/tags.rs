@@ -21,7 +21,7 @@ use crate::domain::library::tags::{
 /// 标签词典查询参数。
 #[derive(Debug, Clone, Default, Deserialize, IntoParams)]
 pub struct TagListQuery {
-    /// 可选模糊搜索关键词（如 `Vtuber`、`日`）。
+    /// 可选模糊搜索关键词（如 `OST`、`日`）。
     pub q: Option<String>,
 }
 

@@ -55,7 +55,7 @@ export const STATIC_CONDITION_CATALOG: readonly ConditionCatalogEntry[] = [
     cat: '标准音乐属性',
     type: 'grouping',
     label: '主分类 Grouping',
-    hint: 'grouping:Vtuber',
+    hint: 'grouping:OST/Anime',
   },
   {
     cat: '标准音乐属性',
@@ -73,7 +73,7 @@ export const STATIC_CONDITION_CATALOG: readonly ConditionCatalogEntry[] = [
     cat: '标准音乐属性',
     type: 'artist',
     label: '艺人名',
-    hint: 'artist:AZKi',
+    hint: 'artist:周杰伦',
   },
   {
     cat: '标准音乐属性',
@@ -290,7 +290,7 @@ export function createRuleFromCatalogEntry(
       return {
         id,
         type: 'field',
-        fieldKey: entry.fieldKey ?? 'vtubername',
+        fieldKey: entry.fieldKey ?? 'series',
         value: entry.suggestions?.[0] ?? '',
       }
     default:

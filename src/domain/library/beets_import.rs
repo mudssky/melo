@@ -4,7 +4,7 @@
 //! - 严格以 SQLite `read_only(true)` 模式打开源 `musiclibrary.db`，绝不写入或改动原库；
 //! - 默认只写入 Melo SQLite（`song_custom_fields` 与可选静态歌单），绝不修改磁盘音频原文件；
 //! - 支持三层曲目匹配：归一化相对路径后缀（兼容 Windows `D:\...` 与 Linux 挂载根）→ 唯一文件名 → 标题+艺人+时长（±3s）；
-//! - 默认跳过 `lyrics_language`，并将常见 beets 长键名洗成简洁短 key（`vtubername→vtuber`、`singername→singer`、`llgroupname/groupname→group`、`data_source→source`），支持 `--map old=new` 自由定制；
+//! - 默认原样迁移全部灵活属性键，支持通过 `--map old=new` 自定义重命名与 `--exclude-key` 跳过指定键；
 //! - 默认 `--dry-run` 预览匹配率与写入统计，显式 `--apply` 才幂等落库。
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -19,19 +19,12 @@ use crate::core::db::connection::connect;
 use crate::core::error::{MeloError, MeloResult};
 use crate::domain::playlist::service::PlaylistService;
 
-/// beets 迁移默认跳过的属性键（用户确认 `lyrics_language` 不准确，默认不迁移）。
-pub const DEFAULT_EXCLUDED_BEETS_KEYS: &[&str] = &["lyrics_language"];
+/// beets 迁移默认跳过的属性键（默认为空，按需通过 `--exclude-key` 指定）。
+pub const DEFAULT_EXCLUDED_BEETS_KEYS: &[&str] = &[];
 
-/// beets 迁移默认短 key 映射表。
+/// beets 迁移默认键名映射表（默认为空，原样保留源键名；按需通过 `--map SRC=DST` 定制）。
 pub fn default_beets_key_map() -> BTreeMap<String, String> {
-    BTreeMap::from([
-        ("vtubername".to_string(), "vtuber".to_string()),
-        ("singername".to_string(), "singer".to_string()),
-        ("llgroupname".to_string(), "group".to_string()),
-        ("groupname".to_string(), "group".to_string()),
-        ("data_source".to_string(), "source".to_string()),
-        ("playlist".to_string(), "playlist".to_string()),
-    ])
+    BTreeMap::new()
 }
 
 /// beets 只读迁移执行参数。
@@ -41,22 +34,22 @@ pub struct BeetsImportOptions {
     pub db_path: PathBuf,
     /// `false` 为仅预览（默认），`true` 才执行幂等落库。
     pub apply: bool,
-    /// 源键名 → 目标自定义字段短 key 映射（键名均按小写匹配）。
+    /// 源键名 → 目标自定义字段键名映射（键名均按小写匹配）。
     pub key_map: BTreeMap<String, String>,
     /// 若非空，仅迁移白名单中的源键名。
     pub include_keys: BTreeSet<String>,
-    /// 跳过的源键名集合（默认含 `lyrics_language`）。
+    /// 跳过的源键名集合（默认为空）。
     pub exclude_keys: BTreeSet<String>,
     /// 是否将 beets `playlist` 属性同步创建/追加为 Melo 静态歌单（默认 `false`，避免与文件夹歌单重复）。
     pub create_playlists: bool,
     /// 若 Melo 中该歌曲已存在同名自定义字段，是否覆盖（默认 `false` 保留既有值）。
     pub overwrite_existing: bool,
-    /// 可选显式剥离的源路径前缀（如 `D:/BaiduSyncdisk/MusicLibrary`）。
+    /// 可选显式剥离的源路径前缀（如 `D:/Music`）。
     pub strip_prefix: Option<String>,
 }
 
 impl BeetsImportOptions {
-    /// 以安全默认值构造迁移选项（dry-run、跳过 `lyrics_language`、启用短 key 映射、不覆写既有字段）。
+    /// 以安全默认值构造迁移选项（dry-run、原样保留键名、不覆写既有字段）。
     pub fn new(db_path: PathBuf) -> Self {
         Self {
             db_path,
@@ -767,15 +760,15 @@ mod tests {
     use crate::domain::library::scanner::ScanOptions;
 
     #[tokio::test]
-    async fn beets_readonly_import_matches_windows_paths_maps_short_keys_and_is_idempotent() {
+    async fn beets_readonly_import_matches_windows_paths_maps_custom_keys_and_is_idempotent() {
         let tmp = tempfile::tempdir().unwrap();
         let lib_dir = tmp.path().join("MusicLibrary");
-        let vtb_dir = lib_dir.join("Vtuber");
+        let ost_dir = lib_dir.join("OST");
         let jp_dir = lib_dir.join("JapaneseSongs");
-        std::fs::create_dir_all(&vtb_dir).unwrap();
+        std::fs::create_dir_all(&ost_dir).unwrap();
         std::fs::create_dir_all(&jp_dir).unwrap();
-        std::fs::write(vtb_dir.join("KanoSong.flac"), b"fake-vtb").unwrap();
-        std::fs::write(jp_dir.join("AimerSong.mp3"), b"fake-jp").unwrap();
+        std::fs::write(ost_dir.join("TrackOne.flac"), b"fake-ost").unwrap();
+        std::fs::write(jp_dir.join("TrackTwo.mp3"), b"fake-jp").unwrap();
 
         let settings = Settings::for_test(tmp.path().join("melo.db"));
         let state = AppState::for_test_with_settings(settings.clone()).await;
@@ -796,7 +789,7 @@ mod tests {
             .await
             .unwrap();
 
-        // 构造临时只读 beets musiclibrary.db（模拟 Windows D:\BaiduSyncdisk\MusicLibrary\... 路径）
+        // 构造临时只读 beets musiclibrary.db（模拟 Windows D:\Music\MusicLibrary\... 路径）
         let beets_db = tmp.path().join("musiclibrary.db");
         let b_opts = SqliteConnectOptions::new()
             .filename(&beets_db)
@@ -821,8 +814,8 @@ mod tests {
 
         sqlx::query("INSERT INTO items (id, path, title, artist, length) VALUES (?, ?, ?, ?, ?)")
             .bind(1_i64)
-            .bind(r"D:\BaiduSyncdisk\MusicLibrary\Vtuber\KanoSong.flac".as_bytes())
-            .bind("KanoSong")
+            .bind(r"D:\Music\MusicLibrary\OST\TrackOne.flac".as_bytes())
+            .bind("TrackOne")
             .bind("Fixture Artist")
             .bind(180.0_f64)
             .execute(&b_pool)
@@ -830,8 +823,8 @@ mod tests {
             .unwrap();
         sqlx::query("INSERT INTO items (id, path, title, artist, length) VALUES (?, ?, ?, ?, ?)")
             .bind(2_i64)
-            .bind(r"D:\BaiduSyncdisk\MusicLibrary\JapaneseSongs\AimerSong.mp3")
-            .bind("AimerSong")
+            .bind(r"D:\Music\MusicLibrary\JapaneseSongs\TrackTwo.mp3")
+            .bind("TrackTwo")
             .bind("Fixture Artist")
             .bind(180.0_f64)
             .execute(&b_pool)
@@ -839,12 +832,12 @@ mod tests {
             .unwrap();
 
         for (eid, k, v) in [
-            (1_i64, "vtubername", "鹿乃"),
-            (1_i64, "llgroupname", "muse"),
-            (1_i64, "lyrics_language", "JA"),
-            (1_i64, "playlist", "Vtuber"),
+            (1_i64, "series_name", "Original"),
+            (1_i64, "group_name", "Quartet"),
+            (1_i64, "temp_note", "skip-me"),
+            (1_i64, "playlist", "OST"),
             (2_i64, "data_source", "MusicBrainz"),
-            (2_i64, "lyrics_language", "JA"),
+            (2_i64, "temp_note", "skip-me"),
         ] {
             sqlx::query("INSERT INTO item_attributes (entity_id, key, value) VALUES (?, ?, ?)")
                 .bind(eid)
@@ -856,18 +849,25 @@ mod tests {
         }
         b_pool.close().await;
 
-        // 1. Dry-run 预览：跳过 lyrics_language，短 key 映射生效，不写入数据库
+        // 1. Dry-run 预览：自定义排除键与键名映射生效，不写入数据库
         let mut opts = BeetsImportOptions::new(beets_db.clone());
+        opts.key_map
+            .insert("series_name".to_string(), "series".to_string());
+        opts.key_map
+            .insert("group_name".to_string(), "group".to_string());
+        opts.key_map
+            .insert("data_source".to_string(), "source".to_string());
+        opts.exclude_keys.insert("temp_note".to_string());
         opts.create_playlists = true;
         let dry = import_beets_database(&settings, &opts).await.unwrap();
         assert!(dry.dry_run);
         assert_eq!(dry.matched_by_relative_path, 2);
         assert_eq!(dry.unmatched_items, 0);
-        assert_eq!(dry.fields_written, 4); // vtuber, group, playlist, source (lyrics_language skipped)
-        assert_eq!(dry.field_counts_by_key.get("vtuber"), Some(&1));
+        assert_eq!(dry.fields_written, 4); // series, group, playlist, source (temp_note skipped)
+        assert_eq!(dry.field_counts_by_key.get("series"), Some(&1));
         assert_eq!(dry.field_counts_by_key.get("group"), Some(&1));
         assert_eq!(dry.field_counts_by_key.get("source"), Some(&1));
-        assert!(!dry.field_counts_by_key.contains_key("lyrics_language"));
+        assert!(!dry.field_counts_by_key.contains_key("temp_note"));
         assert_eq!(dry.playlists_applied, 0);
 
         // 2. Apply 正式落库

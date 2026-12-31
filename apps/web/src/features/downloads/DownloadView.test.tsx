@@ -14,6 +14,7 @@ vi.mock('./downloadApi', async (importOriginal) => {
     submitDownload: vi.fn(),
     listDownloadTasks: vi.fn(),
     retryDownloadTask: vi.fn(),
+    updateManagedFfmpeg: vi.fn(),
     updateManagedYtdlp: vi.fn(),
   }
 })
@@ -93,13 +94,13 @@ describe('DownloadView', () => {
           status: 'completed',
           phase: 'completed',
           progress_percent: 100,
-          title: '测试歌回',
-          artist: '鹿乃',
+          title: '测试演唱会',
+          artist: '示例艺人',
           uploader: '某搬运UP',
-          target_dir: '/music/Vtuber',
-          output_audio_path: '/music/Vtuber/测试歌回.m4a',
-          output_mv_path: '/music/Vtuber/测试歌回.mv.mp4',
-          output_danmaku_path: '/music/Vtuber/测试歌回.danmaku.xml',
+          target_dir: '/music/OST',
+          output_audio_path: '/music/OST/测试演唱会.m4a',
+          output_mv_path: '/music/OST/测试演唱会.mv.mp4',
+          output_danmaku_path: '/music/OST/测试演唱会.danmaku.xml',
           song_id: 42,
         }),
         makeTask({
@@ -145,12 +146,12 @@ describe('DownloadView', () => {
     } as never)
   })
 
-  it('probes URL, configures MV + frame + vtuber override, and submits download', async () => {
+  it('probes URL, configures MV + frame + custom fields override, and submits download', async () => {
     vi.mocked(downloadApi.probeDownloadUrl).mockResolvedValue({
       url: 'https://www.bilibili.com/video/BV1test',
       source_platform: 'bilibili',
-      title: '星街翻唱现场',
-      uploader: '烤肉搬运君',
+      title: '现场翻唱合集',
+      uploader: '搬运UP主',
       thumbnail_url: null,
       duration_seconds: 215,
       is_playlist: false,
@@ -161,8 +162,8 @@ describe('DownloadView', () => {
           index: 1,
           url: 'https://www.bilibili.com/video/BV1test',
           source_id: 'BV1test',
-          title: '星街翻唱现场',
-          uploader: '烤肉搬运君',
+          title: '现场翻唱合集',
+          uploader: '搬运UP主',
           duration_seconds: 215,
           thumbnail_url: null,
         },
@@ -177,10 +178,10 @@ describe('DownloadView', () => {
           url: 'https://www.bilibili.com/video/BV1test',
           source_id: 'BV1test',
           mode: 'audio_with_mv',
-          title: '星街翻唱现场',
-          artist: '星街彗星',
-          uploader: '烤肉搬运君',
-          target_dir: '/music/Vtuber',
+          title: '现场翻唱合集',
+          artist: '示例原唱',
+          uploader: '搬运UP主',
+          target_dir: '/music/OST',
         }),
       ],
     })
@@ -199,15 +200,15 @@ describe('DownloadView', () => {
     fireEvent.click(screen.getByRole('button', { name: '解析链接' }))
 
     await waitFor(() => {
-      expect(screen.getByText('星街翻唱现场')).toBeTruthy()
+      expect(screen.getByText('现场翻唱合集')).toBeTruthy()
     })
 
     fireEvent.click(screen.getByText('最高音质原轨 + 保留 MV 视频'))
     fireEvent.change(screen.getByPlaceholderText('留空使用 UP 主名'), {
-      target: { value: '星街彗星' },
+      target: { value: '示例原唱' },
     })
     fireEvent.change(screen.getByPlaceholderText('留空直接放根目录'), {
-      target: { value: 'Vtuber' },
+      target: { value: 'OST' },
     })
     fireEvent.change(
       screen.getByPlaceholderText('例如 15（截取第 15 秒静帧）'),
@@ -215,9 +216,12 @@ describe('DownloadView', () => {
         target: { value: '12.5' },
       },
     )
-    fireEvent.change(screen.getByPlaceholderText('例如 鹿乃'), {
-      target: { value: '星街彗星' },
-    })
+    fireEvent.change(
+      screen.getByPlaceholderText('例如 series=OST, source=YouTube'),
+      {
+        target: { value: 'series=OST, mood=Live' },
+      },
+    )
 
     fireEvent.click(screen.getByRole('button', { name: /加入后台下载/ }))
 
@@ -227,17 +231,17 @@ describe('DownloadView', () => {
           source_platform: 'bilibili',
           mode: 'audio_with_mv',
           root_id: 2,
-          sub_dir: 'Vtuber',
+          sub_dir: 'OST',
           cover_frame_seconds: 12.5,
           subtitle_lang: 'zh-CN',
           save_danmaku: true,
           lock_auto_scrape: true,
-          custom_fields: { vtuber: '星街彗星' },
+          custom_fields: { series: 'OST', mood: 'Live' },
           entries: [
             expect.objectContaining({
-              title: '星街翻唱现场',
-              artist: '星街彗星',
-              uploader: '烤肉搬运君',
+              title: '现场翻唱合集',
+              artist: '示例原唱',
+              uploader: '搬运UP主',
             }),
           ],
         }),
@@ -262,7 +266,7 @@ describe('DownloadView', () => {
     renderDownloadView()
 
     await waitFor(() => {
-      expect(screen.getByText('测试歌回')).toBeTruthy()
+      expect(screen.getByText('测试演唱会')).toBeTruthy()
       expect(screen.getByText('失败样例')).toBeTruthy()
     })
 
@@ -291,6 +295,42 @@ describe('DownloadView', () => {
 
     await waitFor(() => {
       expect(downloadApi.updateManagedYtdlp).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('shows one-click install ffmpeg button when ffmpeg is missing', async () => {
+    vi.mocked(downloadApi.fetchDownloaderStatus).mockResolvedValueOnce({
+      ytdlp_available: true,
+      ytdlp_version: '2026.08.19',
+      ytdlp_source: 'system_path',
+      ytdlp_path: '/usr/local/bin/yt-dlp',
+      ytdlp_managed_installed: false,
+      ffmpeg_available: false,
+      ffmpeg_version: null,
+      ffmpeg_source: 'missing',
+      ffmpeg_path: null,
+      default_download_dir: '/data/melo/downloads',
+      default_root_id: 2,
+    })
+    vi.mocked(downloadApi.updateManagedFfmpeg).mockResolvedValue({
+      version: 'ffmpeg version 6.1.1',
+      path: '/data/melo/tools/ffmpeg',
+      source: 'managed',
+      sha256: 'def',
+    })
+
+    const onNotify = vi.fn()
+    renderDownloadView(onNotify)
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: '一键安装 ffmpeg' }),
+      ).toBeTruthy()
+    })
+    fireEvent.click(screen.getByRole('button', { name: '一键安装 ffmpeg' }))
+
+    await waitFor(() => {
+      expect(downloadApi.updateManagedFfmpeg).toHaveBeenCalledTimes(1)
     })
   })
 })

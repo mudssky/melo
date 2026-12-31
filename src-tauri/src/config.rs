@@ -47,7 +47,7 @@ pub enum OfflineCacheFormat {
 pub struct RemoteServerProfile {
     /// 稳定 Profile ID（用作缓存子目录 `<cache>/profiles/<id>/`）。
     pub id: String,
-    /// 展示名称（如 `ser8 家庭曲库`）。
+    /// 展示名称（如 `家庭 NAS 曲库`）。
     pub name: String,
     /// 服务端基础地址（如 `http://melo.internal`）。
     pub base_url: String,

@@ -279,12 +279,12 @@ export function TagBasicAndExtendedForm({
                 className="text-[10.5px]"
                 style={{ color: 'var(--text-muted)' }}
               >
-                主分类 Grouping（物理目录归属锚点，支持多级如 Vtuber/AZKi）
+                主分类 Grouping（物理目录归属锚点，支持多级如 OST/Anime）
               </span>
               <input
                 value={grouping}
                 onChange={(e) => onGroupingChange(e.target.value)}
-                placeholder="如 Vtuber/AZKi 或 AnimeSongs"
+                placeholder="如 OST/Anime 或 Live"
                 className="rounded border px-2 py-1 text-xs outline-none focus:border-[var(--accent-primary)]"
                 style={{
                   background: 'var(--bg-elevated)',

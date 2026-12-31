@@ -845,6 +845,14 @@ pub fn router(state: AppState) -> Router {
             axum::routing::delete(crate::api::system::delete_managed_ytdlp),
         )
         .route(
+            "/api/system/tools/ffmpeg/update",
+            axum::routing::post(crate::api::system::update_managed_ffmpeg),
+        )
+        .route(
+            "/api/system/tools/ffmpeg/managed",
+            axum::routing::delete(crate::api::system::delete_managed_ffmpeg),
+        )
+        .route(
             "/api/downloads/status",
             axum::routing::get(crate::api::download::downloader_status),
         )

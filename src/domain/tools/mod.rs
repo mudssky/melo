@@ -5,10 +5,12 @@
 //! 2. Melo 数据目录托管二进制（`{data_dir}/tools/<name>`，仅在用户主动安装/更新后存在）；
 //! 3. 宿主机系统 `PATH`（宿主机已装则直接复用，绝不重复下载）。
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::process::Command;
@@ -20,6 +22,10 @@ use crate::core::config::settings::Settings;
 use crate::core::error::{MeloError, MeloResult};
 
 const YTDLP_RELEASE_BASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+const FFMPEG_STATIC_RELEASE_API: &str =
+    "https://api.github.com/repos/eugeneware/ffmpeg-static/releases/latest";
+/// 解压后 `ffmpeg` 单二进制的最大允许体积（256 MiB，防止异常压缩包撑爆内存）。
+const MAX_FFMPEG_UNCOMPRESSED_BYTES: usize = 256 * 1024 * 1024;
 
 /// 外部工具解析来源。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -78,6 +84,15 @@ pub struct UpdateYtdlpResponse {
     pub sha256: String,
 }
 
+/// `ffmpeg` 托管版安装/更新结果。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct UpdateFfmpegResponse {
+    pub version: String,
+    pub path: String,
+    pub source: ToolSource,
+    pub sha256: String,
+}
+
 /// 从 `Settings` 推导 Melo 运行数据目录（与 `melo.db` 同目录）。
 pub fn derive_data_dir(settings: &Settings) -> PathBuf {
     let db_path = settings.database.path.as_std_path();
@@ -108,7 +123,7 @@ pub fn managed_ytdlp_path(settings: &Settings) -> PathBuf {
     managed_tools_dir(settings).join(filename)
 }
 
-/// 返回托管版 `ffmpeg` 二进制目标路径（预留）。
+/// 返回托管版 `ffmpeg` 二进制目标路径。
 pub fn managed_ffmpeg_path(settings: &Settings) -> PathBuf {
     let filename = if cfg!(windows) {
         "ffmpeg.exe"
@@ -253,6 +268,7 @@ pub async fn inspect_system_tools(settings: &Settings) -> SystemToolsResponse {
         run_version_probe(&ytdlp_bin, &["--version"]),
     );
 
+    let ffmpeg_can_manage = official_ffmpeg_static_asset_name().is_some();
     let ffmpeg = ExternalToolStatus {
         name: "ffmpeg".to_string(),
         available: ffmpeg_ver.is_some(),
@@ -265,10 +281,14 @@ pub async fn inspect_system_tools(settings: &Settings) -> SystemToolsResponse {
             .as_ref()
             .map(|_| ffmpeg_bin.to_string_lossy().into_owned()),
         version: ffmpeg_ver,
-        managed_path: None,
+        managed_path: ffmpeg_can_manage.then(|| managed_ffmpeg.to_string_lossy().into_owned()),
         managed_installed: managed_ffmpeg.is_file(),
-        can_manage_update: false,
-        install_hint: Some("通过系统包管理器安装 ffmpeg（如 apt / brew / winget），或在 config.toml 设置 stream.ffmpeg_path".to_string()),
+        can_manage_update: ffmpeg_can_manage,
+        install_hint: Some(if ffmpeg_can_manage {
+            "可复用宿主机已装 ffmpeg（apt / brew / winget），也可点击「安装/切到托管最新版」直接拉取静态构建并校验 SHA256，或在 config.toml 设置 stream.ffmpeg_path".to_string()
+        } else {
+            "通过系统包管理器安装 ffmpeg（如 apt / brew / winget），或在 config.toml 设置 stream.ffmpeg_path".to_string()
+        }),
     };
 
     let ytdlp = ExternalToolStatus {
@@ -343,6 +363,145 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
+/// 返回当前平台对应的 `ffmpeg-static` GitHub Release 压缩资产文件名。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `Option<&'static str>`：当前受支持平台对应的 `.gz` 资产名；不支持的架构返回 `None`
+pub fn official_ffmpeg_static_asset_name() -> Option<&'static str> {
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some("ffmpeg-linux-x64.gz")
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Some("ffmpeg-linux-arm64.gz")
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("ffmpeg-darwin-arm64.gz")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some("ffmpeg-darwin-x64.gz")
+    } else if cfg!(all(
+        target_os = "windows",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )) {
+        Some("ffmpeg-win32-x64.gz")
+    } else {
+        None
+    }
+}
+
+/// 从 GitHub Release JSON 元数据中提取目标资产的 HTTPS 下载地址与 SHA-256 摘要。
+///
+/// # 参数
+/// - `release_json`：GitHub Releases API 返回的 JSON 文本
+/// - `asset_name`：目标资产文件名
+///
+/// # 返回值
+/// - `MeloResult<(String, String)>`：`(browser_download_url, sha256_hex_lowercase)`
+pub fn parse_github_release_asset(
+    release_json: &str,
+    asset_name: &str,
+) -> MeloResult<(String, String)> {
+    let root: serde_json::Value = serde_json::from_str(release_json)
+        .map_err(|err| MeloError::Message(format!("ffmpeg_release_meta_invalid_json: {err}")))?;
+    let assets = root
+        .get("assets")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| MeloError::Message("ffmpeg_release_assets_missing".to_string()))?;
+
+    for asset in assets {
+        let name = asset.get("name").and_then(serde_json::Value::as_str);
+        if name != Some(asset_name) {
+            continue;
+        }
+        let download_url = asset
+            .get("browser_download_url")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|url| url.starts_with("https://"))
+            .ok_or_else(|| {
+                MeloError::Message(format!("ffmpeg_asset_download_url_invalid:{asset_name}"))
+            })?;
+        let digest = asset
+            .get("digest")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .and_then(|raw| raw.strip_prefix("sha256:"))
+            .filter(|hash| hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+            .ok_or_else(|| {
+                MeloError::Message(format!("ffmpeg_asset_sha256_missing:{asset_name}"))
+            })?;
+        return Ok((download_url.to_string(), digest.to_ascii_lowercase()));
+    }
+
+    Err(MeloError::Message(format!(
+        "ffmpeg_release_asset_not_found:{asset_name}"
+    )))
+}
+
+/// 在体积上限约束内解压 gzip 字节流，防止异常归档耗尽内存。
+///
+/// # 参数
+/// - `gz_bytes`：经过 SHA-256 校验的 `.gz` 原始字节
+/// - `max_bytes`：允许的最大解压后字节数
+///
+/// # 返回值
+/// - `MeloResult<Vec<u8>>`：解压后的可执行文件字节
+pub fn decompress_gzip_bounded(gz_bytes: &[u8], max_bytes: usize) -> MeloResult<Vec<u8>> {
+    let decoder = GzDecoder::new(gz_bytes);
+    let mut limited = decoder.take((max_bytes as u64).saturating_add(1));
+    let mut out = Vec::new();
+    limited
+        .read_to_end(&mut out)
+        .map_err(|err| MeloError::Message(format!("ffmpeg_gzip_decompress_failed: {err}")))?;
+    if out.len() > max_bytes {
+        return Err(MeloError::Message(format!(
+            "ffmpeg_decompressed_size_exceeded: limit {max_bytes} bytes"
+        )));
+    }
+    if out.is_empty() {
+        return Err(MeloError::Message("ffmpeg_decompressed_empty".to_string()));
+    }
+    Ok(out)
+}
+
+fn build_toolchain_http_client(
+    proxy_url: Option<&str>,
+    timeout_secs: u64,
+) -> MeloResult<reqwest::Client> {
+    let mut client_builder = reqwest::Client::builder()
+        .user_agent("melo-toolchain/1.0")
+        .timeout(Duration::from_secs(timeout_secs));
+    if let Some(proxy) = proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+        let parsed = reqwest::Proxy::all(proxy)
+            .map_err(|err| MeloError::Message(format!("invalid_proxy_url: {err}")))?;
+        client_builder = client_builder.proxy(parsed);
+    }
+    client_builder
+        .build()
+        .map_err(|err| MeloError::Message(format!("http_client_init_failed: {err}")))
+}
+
+/// 将已校验通过的临时可执行文件原子替换到最终托管路径（兼容 Windows 覆盖已有文件语义）。
+async fn replace_managed_binary(
+    tmp_path: &Path,
+    final_path: &Path,
+    err_prefix: &str,
+) -> MeloResult<()> {
+    match tokio::fs::rename(tmp_path, final_path).await {
+        Ok(()) => Ok(()),
+        Err(first_err) => {
+            #[cfg(windows)]
+            if final_path.exists() && tokio::fs::remove_file(final_path).await.is_ok() {
+                if tokio::fs::rename(tmp_path, final_path).await.is_ok() {
+                    return Ok(());
+                }
+            }
+            let _ = tokio::fs::remove_file(tmp_path).await;
+            Err(MeloError::Message(format!("{err_prefix}: {first_err}")))
+        }
+    }
+}
+
 /// 从官方 GitHub Release 下载最新 `yt-dlp` 独立二进制，校验 `SHA2-256SUMS` 与 `--version` 后
 /// 原子写入 `{data_dir}/tools/yt-dlp`。
 pub async fn install_or_update_managed_ytdlp(
@@ -353,17 +512,7 @@ pub async fn install_or_update_managed_ytdlp(
     let sums_url = format!("{YTDLP_RELEASE_BASE}/SHA2-256SUMS");
     let bin_url = format!("{YTDLP_RELEASE_BASE}/{asset}");
 
-    let mut client_builder = reqwest::Client::builder()
-        .user_agent("melo-toolchain/1.0")
-        .timeout(Duration::from_secs(180));
-    if let Some(proxy) = proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
-        let parsed = reqwest::Proxy::all(proxy)
-            .map_err(|err| MeloError::Message(format!("invalid_proxy_url: {err}")))?;
-        client_builder = client_builder.proxy(parsed);
-    }
-    let client = client_builder
-        .build()
-        .map_err(|err| MeloError::Message(format!("http_client_init_failed: {err}")))?;
+    let client = build_toolchain_http_client(proxy_url, 180)?;
 
     let sums_resp = client
         .get(&sums_url)
@@ -436,10 +585,7 @@ pub async fn install_or_update_managed_ytdlp(
         ));
     };
 
-    if let Err(err) = tokio::fs::rename(&tmp_path, &final_path).await {
-        let _ = tokio::fs::remove_file(&tmp_path).await;
-        return Err(MeloError::Message(format!("yt_dlp_install_failed: {err}")));
-    }
+    replace_managed_binary(&tmp_path, &final_path, "yt_dlp_install_failed").await?;
 
     Ok(UpdateYtdlpResponse {
         version,
@@ -460,86 +606,136 @@ pub async fn remove_managed_ytdlp(settings: &Settings) -> MeloResult<SystemTools
     Ok(inspect_system_tools(settings).await)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use camino::Utf8PathBuf;
+/// 从 `ffmpeg-static` GitHub Release 拉取当前平台的静态 `ffmpeg` 压缩二进制，
+/// 校验 GitHub 资产 `sha256` 摘要、安全解压并执行 `-version` 验证后，
+/// 原子写入 `{data_dir}/tools/ffmpeg`（Windows 为 `ffmpeg.exe`）。
+///
+/// # 参数
+/// - `settings`：全局配置（用于定位 `{data_dir}/tools`）
+/// - `proxy_url`：可选 HTTP/SOCKS 代理地址
+///
+/// # 返回值
+/// - `MeloResult<UpdateFfmpegResponse>`：安装/更新后的托管版 `ffmpeg` 信息与压缩包 SHA-256
+pub async fn install_or_update_managed_ffmpeg(
+    settings: &Settings,
+    proxy_url: Option<&str>,
+) -> MeloResult<UpdateFfmpegResponse> {
+    let asset = official_ffmpeg_static_asset_name().ok_or_else(|| {
+        MeloError::Message(
+            "ffmpeg_managed_unsupported_platform: 请通过系统包管理器安装 ffmpeg".to_string(),
+        )
+    })?;
 
-    #[test]
-    fn parses_official_sha256_manifest_accurately() {
-        let sample = "\
-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  yt-dlp
-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  yt-dlp_linux
-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  *yt-dlp_macos
-";
-        assert_eq!(
-            parse_sha256_for_asset(sample, "yt-dlp_linux").as_deref(),
-            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-        );
-        assert_eq!(
-            parse_sha256_for_asset(sample, "yt-dlp_macos").as_deref(),
-            Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
-        );
-        assert_eq!(parse_sha256_for_asset(sample, "yt-dlp_missing"), None);
+    let client = build_toolchain_http_client(proxy_url, 300)?;
+
+    let meta_resp = client
+        .get(FFMPEG_STATIC_RELEASE_API)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|err| MeloError::Message(format!("ffmpeg_release_meta_fetch_failed: {err}")))?;
+    if !meta_resp.status().is_success() {
+        return Err(MeloError::Message(format!(
+            "ffmpeg_release_meta_http_{}",
+            meta_resp.status().as_u16()
+        )));
+    }
+    let meta_text = meta_resp
+        .text()
+        .await
+        .map_err(|err| MeloError::Message(format!("ffmpeg_release_meta_read_failed: {err}")))?;
+    let (download_url, expected_sha) = parse_github_release_asset(&meta_text, asset)?;
+
+    let bin_resp = client
+        .get(&download_url)
+        .send()
+        .await
+        .map_err(|err| MeloError::Message(format!("ffmpeg_binary_fetch_failed: {err}")))?;
+    if !bin_resp.status().is_success() {
+        return Err(MeloError::Message(format!(
+            "ffmpeg_binary_http_{}",
+            bin_resp.status().as_u16()
+        )));
+    }
+    let gz_bytes = bin_resp
+        .bytes()
+        .await
+        .map_err(|err| MeloError::Message(format!("ffmpeg_binary_read_failed: {err}")))?;
+    if gz_bytes.is_empty() {
+        return Err(MeloError::Message("ffmpeg_binary_empty".to_string()));
     }
 
-    #[test]
-    fn resolves_managed_ytdlp_before_system_path() {
-        let tmp = std::env::temp_dir().join(format!("melo-tools-test-{}", Uuid::new_v4()));
-        let tools_dir = tmp.join("tools");
-        std::fs::create_dir_all(&tools_dir).unwrap();
-
-        let mut settings = Settings::default();
-        settings.database.path = Utf8PathBuf::from_path_buf(tmp.join("melo.db")).unwrap();
-
-        let managed = managed_ytdlp_path(&settings);
-        std::fs::write(&managed, b"stub").unwrap();
-
-        let (resolved, source) = resolve_ytdlp_bin(&settings);
-        assert_eq!(source, ToolSource::Managed);
-        assert_eq!(resolved, managed);
-
-        let _ = std::fs::remove_dir_all(&tmp);
+    let actual_sha = sha256_hex(&gz_bytes);
+    if actual_sha != expected_sha {
+        return Err(MeloError::Message(format!(
+            "ffmpeg_sha256_mismatch: expected {expected_sha}, got {actual_sha}"
+        )));
     }
 
-    #[test]
-    fn missing_configured_ffmpeg_path_falls_back_to_managed_or_system_path() {
-        let tmp = std::env::temp_dir().join(format!("melo-ffmpeg-fallback-{}", Uuid::new_v4()));
-        let tools_dir = tmp.join("tools");
-        std::fs::create_dir_all(&tools_dir).unwrap();
+    let decompressed = tokio::task::spawn_blocking(move || {
+        decompress_gzip_bounded(&gz_bytes, MAX_FFMPEG_UNCOMPRESSED_BYTES)
+    })
+    .await
+    .map_err(|err| MeloError::Message(format!("ffmpeg_decompress_task_failed: {err}")))??;
 
-        let mut settings = Settings::default();
-        settings.database.path = Utf8PathBuf::from_path_buf(tmp.join("melo.db")).unwrap();
-        // 模拟跨机迁移过来的旧宿主机路径（当前机器磁盘不存在）
-        settings.stream.ffmpeg_path = Some(Utf8PathBuf::from("/nonexistent/other-os/bin/ffmpeg"));
+    let tools_dir = managed_tools_dir(settings);
+    tokio::fs::create_dir_all(&tools_dir)
+        .await
+        .map_err(|err| MeloError::Message(format!("tools_dir_create_failed: {err}")))?;
 
-        // 1. 托管目录存在时优先回退到托管目录
-        let managed = managed_ffmpeg_path(&settings);
-        std::fs::write(&managed, b"stub").unwrap();
-        let (resolved, source) = resolve_ffmpeg_bin_with_env(&settings, None);
-        assert_eq!(source, ToolSource::Managed);
-        assert_eq!(resolved, managed);
+    let final_path = managed_ffmpeg_path(settings);
+    let tmp_name = if cfg!(windows) {
+        format!(".ffmpeg.tmp.{}.exe", Uuid::new_v4())
+    } else {
+        format!(".ffmpeg.tmp.{}", Uuid::new_v4())
+    };
+    let tmp_path = tools_dir.join(tmp_name);
+    tokio::fs::write(&tmp_path, &decompressed)
+        .await
+        .map_err(|err| MeloError::Message(format!("ffmpeg_write_failed: {err}")))?;
 
-        // 2. 托管目录不存在时回退到系统 PATH
-        std::fs::remove_file(&managed).unwrap();
-        let (_resolved, source) = resolve_ffmpeg_bin_with_env(&settings, None);
-        assert_eq!(source, ToolSource::SystemPath);
-
-        // 3. 当 config.toml 配置的路径在本机真实存在时仍使用 Configured
-        let existing_custom = tmp.join("custom-ffmpeg");
-        std::fs::write(&existing_custom, b"stub").unwrap();
-        settings.stream.ffmpeg_path =
-            Some(Utf8PathBuf::from_path_buf(existing_custom.clone()).unwrap());
-        let (resolved, source) = resolve_ffmpeg_bin_with_env(&settings, None);
-        assert_eq!(source, ToolSource::Configured);
-        assert_eq!(resolved, existing_custom);
-
-        // 4. 显式环境变量 MELO_FFMPEG_BIN 保持最高优先级且不做静默回退
-        let (resolved, source) =
-            resolve_ffmpeg_bin_with_env(&settings, Some("/explicit/env/ffmpeg"));
-        assert_eq!(source, ToolSource::Configured);
-        assert_eq!(resolved, PathBuf::from("/explicit/env/ffmpeg"));
-
-        let _ = std::fs::remove_dir_all(&tmp);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = std::fs::Permissions::from_mode(0o755);
+        tokio::fs::set_permissions(&tmp_path, perms)
+            .await
+            .map_err(|err| MeloError::Message(format!("ffmpeg_chmod_failed: {err}")))?;
     }
+
+    let Some(version) = run_version_probe(&tmp_path, &["-version"]).await else {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        return Err(MeloError::Message(
+            "ffmpeg_binary_verification_failed".to_string(),
+        ));
+    };
+
+    replace_managed_binary(&tmp_path, &final_path, "ffmpeg_install_failed").await?;
+
+    Ok(UpdateFfmpegResponse {
+        version,
+        path: final_path.to_string_lossy().into_owned(),
+        source: ToolSource::Managed,
+        sha256: actual_sha,
+    })
 }
+
+/// 删除 `{data_dir}/tools/ffmpeg` 托管二进制，使 Melo 立即回退复用系统 `PATH` 中的 `ffmpeg`。
+///
+/// # 参数
+/// - `settings`：全局配置
+///
+/// # 返回值
+/// - `MeloResult<SystemToolsResponse>`：移除后的外部工具链状态快照
+pub async fn remove_managed_ffmpeg(settings: &Settings) -> MeloResult<SystemToolsResponse> {
+    let target = managed_ffmpeg_path(settings);
+    if target.exists() {
+        tokio::fs::remove_file(&target)
+            .await
+            .map_err(|err| MeloError::Message(format!("remove_managed_ffmpeg_failed: {err}")))?;
+    }
+    Ok(inspect_system_tools(settings).await)
+}
+
+#[cfg(test)]
+mod tests;

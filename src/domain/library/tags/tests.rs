@@ -17,13 +17,13 @@ fn fixture_mp3() -> PathBuf {
 #[test]
 fn normalize_tag_and_custom_field_key_handles_hierarchy_and_validation() {
     assert_eq!(
-        normalize_tag_name("  #Vtuber \\ AZKi  ").unwrap(),
-        ("Vtuber/AZKi".to_string(), "vtuber/azki".to_string())
+        normalize_tag_name("  #OST \\ Anime  ").unwrap(),
+        ("OST/Anime".to_string(), "ost/anime".to_string())
     );
     assert!(normalize_tag_name(" / / ").is_err());
     assert_eq!(
-        normalize_custom_field_key("  VtuberName_1 ").unwrap(),
-        "vtubername_1"
+        normalize_custom_field_key("  SeriesName_1 ").unwrap(),
+        "seriesname_1"
     );
     assert!(normalize_custom_field_key("bad key!").is_err());
 }
@@ -34,7 +34,7 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
     let music_dir = dir.path().join("music");
     std::fs::create_dir_all(&music_dir).unwrap();
 
-    let song1_path = music_dir.join("azki.mp3");
+    let song1_path = music_dir.join("ost_track.mp3");
     let song2_path = music_dir.join("inst.mp3");
     std::fs::copy(fixture_mp3(), &song1_path).unwrap();
     std::fs::copy(fixture_mp3(), &song2_path).unwrap();
@@ -57,15 +57,15 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
         .unwrap();
 
     let mut meta1 = LoftyMetadataReader.read(&song1_path).unwrap();
-    meta1.title = "ハートビート".to_string();
-    meta1.artist = Some("AZKi".to_string());
+    meta1.title = "Sample Track".to_string();
+    meta1.artist = Some("Sample Artist".to_string());
     meta1.bpm = Some(158);
     meta1.language = Some("jp".to_string());
-    meta1.grouping = Some("Vtuber/AZKi".to_string());
+    meta1.grouping = Some("OST/Anime".to_string());
 
     let mut meta2 = LoftyMetadataReader.read(&song2_path).unwrap();
-    meta2.title = "雨だれの歌 (Off Vocal)".to_string();
-    meta2.artist = Some("水瀬いのり".to_string());
+    meta2.title = "Sample Instrumental (Off Vocal)".to_string();
+    meta2.artist = Some("Sample Artist 2".to_string());
     meta2.bpm = Some(235);
     meta2.language = Some("inst".to_string());
     meta2.grouping = Some("Instrumental".to_string());
@@ -84,9 +84,9 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
         &settings,
         id1,
         &[
-            "Vtuber/AZKi".to_string(),
+            "OST/Anime".to_string(),
             "语言/日语".to_string(),
-            "vtb_alias".to_string(),
+            "ost_alias".to_string(),
         ],
     )
     .await
@@ -100,14 +100,14 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
     .unwrap();
 
     let mut f1 = BTreeMap::new();
-    f1.insert("vtubername".to_string(), "AZKi".to_string());
-    f1.insert("data_source".to_string(), "bilibili".to_string());
+    f1.insert("series".to_string(), "Original".to_string());
+    f1.insert("data_source".to_string(), "musicbrainz".to_string());
     set_song_custom_fields(&settings, id1, &f1).await.unwrap();
 
-    // 2. 层级前缀查询：tag:Vtuber 应命中 Vtuber/AZKi；-tag:形式/伴奏 应排除 song2
-    let q_vtuber = query_songs_enriched(
+    // 2. 层级前缀查询：tag:OST 应命中 OST/Anime；-tag:形式/伴奏 应排除 song2
+    let q_ost = query_songs_enriched(
         &settings,
-        "tag:Vtuber bpm>=140",
+        "tag:OST bpm>=140",
         TrackSortBy::Bpm,
         SortOrder::Desc,
         50,
@@ -115,9 +115,9 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
     )
     .await
     .unwrap();
-    assert_eq!(q_vtuber.total, 1);
-    assert_eq!(q_vtuber.items[0].id, id1);
-    assert_eq!(q_vtuber.average_bpm, Some(158));
+    assert_eq!(q_ost.total, 1);
+    assert_eq!(q_ost.items[0].id, id1);
+    assert_eq!(q_ost.average_bpm, Some(158));
 
     let q_jp_no_inst = query_songs_enriched(
         &settings,
@@ -134,7 +134,7 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
 
     let q_field = query_songs_enriched(
         &settings,
-        "field.vtubername:azki",
+        "field.series:original",
         TrackSortBy::Default,
         SortOrder::Asc,
         50,
@@ -146,14 +146,14 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
     assert_eq!(q_field.items[0].id, id1);
 
     // 3. 搜索与合并同义标签
-    let alias_id = find_tag_id_by_name(&settings, "vtb_alias")
+    let alias_id = find_tag_id_by_name(&settings, "ost_alias")
         .await
         .unwrap()
         .unwrap();
     let target_tag = create_tag(
         &settings,
         &CreateTagRequest {
-            name: "Vtuber/星街すいせい".to_string(),
+            name: "OST/Game".to_string(),
             color: Some("#2563eb".to_string()),
             description: None,
         },
@@ -171,7 +171,7 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
     .unwrap();
     assert_eq!(merged.affected_songs, 1);
     assert!(
-        find_tag_id_by_name(&settings, "vtb_alias")
+        find_tag_id_by_name(&settings, "ost_alias")
             .await
             .unwrap()
             .is_none()
@@ -181,7 +181,7 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
     let keys = list_custom_field_keys(&settings).await.unwrap();
     assert!(
         keys.iter()
-            .any(|k| k.key == "vtubername" && k.top_values == vec!["AZKi"])
+            .any(|k| k.key == "series" && k.top_values == vec!["Original"])
     );
 
     // 5. 只读保护下 embed 被拒；解锁后批量 modify (--apply --embed) 写回音频并用 LoftyMetadataReader 回读验证
@@ -193,7 +193,7 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
         .unwrap();
 
     let mut set_std = BTreeMap::new();
-    set_std.insert("composer".to_string(), "TAKU INOUE".to_string());
+    set_std.insert("composer".to_string(), "Sample Composer".to_string());
     let mut set_cf = BTreeMap::new();
     set_cf.insert("era".to_string(), "2020s".to_string());
 
@@ -201,11 +201,11 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
     let preview = modify_library_songs(
         &settings,
         &ModifySongsRequest {
-            query: Some("field.vtubername:AZKi".to_string()),
+            query: Some("field.series:Original".to_string()),
             song_ids: None,
             set_fields: set_std.clone(),
             add_tags: vec!["情绪/高燃".to_string()],
-            remove_tags: vec!["Vtuber/星街すいせい".to_string()],
+            remove_tags: vec!["OST/Game".to_string()],
             set_custom_fields: set_cf.clone(),
             unset_custom_fields: vec![],
             embed: true,
@@ -223,11 +223,11 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
     let applied = modify_library_songs(
         &settings,
         &ModifySongsRequest {
-            query: Some("field.vtubername:AZKi".to_string()),
+            query: Some("field.series:Original".to_string()),
             song_ids: None,
             set_fields: set_std,
             add_tags: vec!["情绪/高燃".to_string()],
-            remove_tags: vec!["Vtuber/星街すいせい".to_string()],
+            remove_tags: vec!["OST/Game".to_string()],
             set_custom_fields: set_cf,
             unset_custom_fields: vec![],
             embed: true,
@@ -243,17 +243,17 @@ async fn tag_dictionary_hierarchy_query_merge_custom_fields_modify_and_embed_rou
 
     // 回读磁盘音频本体，确认标准扩展字段 + 自定义标签 + 自定义 KV 字段全部成功嵌入！
     let reread = LoftyMetadataReader.read(&song1_path).unwrap();
-    assert_eq!(reread.composer.as_deref(), Some("TAKU INOUE"));
-    assert_eq!(reread.grouping.as_deref(), Some("Vtuber/AZKi"));
+    assert_eq!(reread.composer.as_deref(), Some("Sample Composer"));
+    assert_eq!(reread.grouping.as_deref(), Some("OST/Anime"));
     assert_eq!(reread.bpm, Some(158));
     assert!(reread.embedded_tags.contains(&"情绪/高燃".to_string()));
-    assert!(reread.embedded_tags.contains(&"Vtuber/AZKi".to_string()));
+    assert!(reread.embedded_tags.contains(&"OST/Anime".to_string()));
     assert_eq!(
         reread
             .embedded_custom_fields
-            .get("vtubername")
+            .get("series")
             .map(String::as_str),
-        Some("AZKi")
+        Some("Original")
     );
     assert_eq!(
         reread.embedded_custom_fields.get("era").map(String::as_str),

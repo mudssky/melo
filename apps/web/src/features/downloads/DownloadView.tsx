@@ -28,6 +28,7 @@ import {
   probeDownloadUrl,
   retryDownloadTask,
   submitDownload,
+  updateManagedFfmpeg,
   updateManagedYtdlp,
 } from './downloadApi'
 
@@ -65,6 +66,25 @@ function formatPhaseLabel(phase?: string | null, status?: string): string {
 }
 
 /**
+ * 将「key=value」格式的自定义字段文本解析为键值映射（支持逗号、分号或换行分隔）。
+ */
+function parseCustomFieldsInput(raw: string): Record<string, string> {
+  const result: Record<string, string> = {}
+  for (const part of raw.split(/[,，;；\n]+/)) {
+    const trimmed = part.trim()
+    if (!trimmed) continue
+    const eqIdx = trimmed.indexOf('=')
+    if (eqIdx <= 0) continue
+    const key = trimmed.slice(0, eqIdx).trim()
+    const val = trimmed.slice(eqIdx + 1).trim()
+    if (key && val) {
+      result[key] = val
+    }
+  }
+  return result
+}
+
+/**
  * 独立「下载收歌」工作台：
  * - 粘贴 YouTube / Bilibili（单曲、分 P、合集）链接预解析；
  * - 支持「纯最高音质原轨（可选指定第 N 秒截帧作封面）」与「原轨 + 保留 MV 视频」双形态；
@@ -83,7 +103,7 @@ export function DownloadView({ onNotify }: DownloadViewProps) {
   const [subDir, setSubDir] = useState('')
   const [artistOverride, setArtistOverride] = useState('')
   const [albumOverride, setAlbumOverride] = useState('')
-  const [vtuberField, setVtuberField] = useState('')
+  const [customFieldsInput, setCustomFieldsInput] = useState('')
   const [coverFrameSec, setCoverFrameSec] = useState('')
   const [subtitleLang, setSubtitleLang] = useState('')
   const [saveDanmaku, setSaveDanmaku] = useState(true)
@@ -137,6 +157,21 @@ export function DownloadView({ onNotify }: DownloadViewProps) {
     },
   })
 
+  const updateFfmpegMutation = useMutation({
+    mutationFn: () => updateManagedFfmpeg(),
+    onSuccess: (res) => {
+      void queryClient.invalidateQueries({ queryKey: ['downloader-status'] })
+      void queryClient.invalidateQueries({ queryKey: ['system-tools'] })
+      void queryClient.invalidateQueries({
+        queryKey: ['system-stream-capabilities'],
+      })
+      onNotify(`✓ 已安装/更新托管版 ${res.version}（SHA256 校验通过）`)
+    },
+    onError: (err) => {
+      onNotify(`安装 ffmpeg 失败：${getErrorMessage(err)}`)
+    },
+  })
+
   const { data: tasksResp, refetch: refetchTasks } = useQuery({
     queryKey: ['media-download-tasks'],
     queryFn: () => listDownloadTasks(40),
@@ -184,10 +219,7 @@ export function DownloadView({ onNotify }: DownloadViewProps) {
         throw new Error('封面截帧秒数必须为非负数字')
       }
 
-      const customFields: Record<string, string> = {}
-      if (vtuberField.trim()) {
-        customFields.vtuber = vtuberField.trim()
-      }
+      const customFields = parseCustomFieldsInput(customFieldsInput)
 
       return submitDownload({
         source_platform: probe.source_platform,
@@ -338,6 +370,30 @@ export function DownloadView({ onNotify }: DownloadViewProps) {
                 >
                   {toolStatus.ffmpeg_available ? 'ffmpeg 就绪' : '缺少 ffmpeg'}
                 </span>
+                {!toolStatus.ffmpeg_available && (
+                  <button
+                    type="button"
+                    disabled={updateFfmpegMutation.isPending}
+                    onClick={() => updateFfmpegMutation.mutate()}
+                    title="拉取托管静态版 ffmpeg 并校验 SHA256，落盘至 Melo 托管工具目录"
+                    className="melo-pressable inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] disabled:opacity-50"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {updateFfmpegMutation.isPending ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Download className="h-3 w-3" />
+                    )}
+                    <span>
+                      {updateFfmpegMutation.isPending
+                        ? '安装中…'
+                        : '一键安装 ffmpeg'}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -580,7 +636,7 @@ export function DownloadView({ onNotify }: DownloadViewProps) {
 
               <label className="flex flex-col gap-1">
                 <span style={{ color: 'var(--text-secondary)' }}>
-                  子目录（可选，如 Vtuber/鹿乃）
+                  子目录（可选，如 OST/Anime）
                 </span>
                 <div className="relative">
                   <FolderOpen
@@ -657,12 +713,12 @@ export function DownloadView({ onNotify }: DownloadViewProps) {
 
               <label className="flex flex-col gap-1">
                 <span style={{ color: 'var(--text-secondary)' }}>
-                  自定义字段 vtuber（可选）
+                  自定义字段（可选，key=value）
                 </span>
                 <input
-                  value={vtuberField}
-                  onChange={(e) => setVtuberField(e.target.value)}
-                  placeholder="例如 鹿乃"
+                  value={customFieldsInput}
+                  onChange={(e) => setCustomFieldsInput(e.target.value)}
+                  placeholder="例如 series=OST, source=YouTube"
                   className="h-8 rounded-md border px-2.5 text-xs outline-none"
                   style={{
                     background: 'var(--bg-elevated)',

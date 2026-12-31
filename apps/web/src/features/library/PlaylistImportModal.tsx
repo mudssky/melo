@@ -317,7 +317,7 @@ export function PlaylistImportModal({
           <input
             value={prefixFrom}
             onChange={(e) => setPrefixFrom(e.target.value)}
-            placeholder="可选：旧盘符前缀（如 D:\BaiduSyncdisk\MusicLibrary）"
+            placeholder="可选：旧盘符前缀（如 D:\Music）"
             className="h-8 rounded-md border px-2.5 text-xs outline-none"
             style={{
               background: 'var(--bg-elevated)',

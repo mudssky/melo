@@ -44,8 +44,8 @@ async fn matches_windows_m3u8_automatically_and_reports_ambiguous_and_missing() 
 
     let m3u8 = "\
 #EXTM3U\r\n\
-D:\\BaiduSyncdisk\\MusicLibrary\\VocaloidCN\\赤伶 - HITA.flac\r\n\
-D:\\BaiduSyncdisk\\MusicLibrary\\VocaloidCN\\大氿歌 - ilem_洛天依.mp3\r\n\
+D:\\Music\\MusicLibrary\\VocaloidCN\\赤伶 - HITA.flac\r\n\
+D:\\Music\\MusicLibrary\\VocaloidCN\\大氿歌 - ilem_洛天依.mp3\r\n\
 D:\\OldDrive\\Unknown\\重复歌.mp3\r\n\
 D:\\OldDrive\\Missing\\不存在的歌.flac\r\n";
 

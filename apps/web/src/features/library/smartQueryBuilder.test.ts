@@ -24,14 +24,14 @@ describe('smartQueryBuilder', () => {
           customRange: false,
         },
         { id: 2, type: 'rating', minStars: 4 },
-        { id: 3, type: 'field', fieldKey: 'vtubername', value: 'AZKi' },
-        { id: 4, type: 'grouping', value: 'Vtuber/AZKi' },
+        { id: 3, type: 'field', fieldKey: 'series', value: 'Original' },
+        { id: 4, type: 'grouping', value: 'OST/Anime' },
       ],
       freeText: '',
     })
 
     expect(dsl).toBe(
-      'tag:语言/日语 -tag:形式/伴奏 bpm>=156 rating>=4 field.vtubername:AZKi grouping:Vtuber/AZKi',
+      'tag:语言/日语 -tag:形式/伴奏 bpm>=156 rating>=4 field.series:Original grouping:OST/Anime',
     )
 
     const parsed = parseSmartQueryToBuilderState(dsl)
@@ -49,8 +49,8 @@ describe('smartQueryBuilder', () => {
     })
     expect(parsed.rules[2]).toMatchObject({
       type: 'field',
-      fieldKey: 'vtubername',
-      value: 'AZKi',
+      fieldKey: 'series',
+      value: 'Original',
     })
   })
 
@@ -58,8 +58,8 @@ describe('smartQueryBuilder', () => {
     const tags: TagSummary[] = [
       {
         id: 1,
-        name: 'Vtuber/AZKi',
-        normalized_name: 'vtuber/azki',
+        name: 'OST/Anime',
+        normalized_name: 'ost/anime',
         color: null,
         description: null,
         song_count: 64,
@@ -67,8 +67,8 @@ describe('smartQueryBuilder', () => {
       },
       {
         id: 2,
-        name: 'Vtuber/星街すいせい',
-        normalized_name: 'vtuber/星街すいせい',
+        name: 'OST/Game',
+        normalized_name: 'ost/game',
         color: null,
         description: null,
         song_count: 52,
@@ -95,14 +95,10 @@ describe('smartQueryBuilder', () => {
     ]
 
     const groups = groupTagsByHierarchy(tags)
-    expect(groups.map((g) => g.groupName)).toEqual([
-      '语言',
-      'Vtuber',
-      '常规标签',
-    ])
+    expect(groups.map((g) => g.groupName)).toEqual(['语言', 'OST', '常规标签'])
     expect(groups[1]?.tags.map((t) => t.name)).toEqual([
-      'Vtuber/AZKi',
-      'Vtuber/星街すいせい',
+      'OST/Anime',
+      'OST/Game',
     ])
   })
 

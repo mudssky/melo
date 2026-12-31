@@ -87,20 +87,20 @@ fn render_template_supports_top_dir_parent_dir_and_playlist() {
         title: "雨だれの歌".to_string(),
         original_stem: "old".to_string(),
         artist: Some("水瀬いのり".to_string()),
-        top_dir: Some("AnimeSongs".to_string()),
-        parent_dir: Some("Vtuber/AZKi/VirtuaREAL".to_string()),
-        playlist: Some("AnimeSongs".to_string()),
+        top_dir: Some("OST".to_string()),
+        parent_dir: Some("OST/Anime/Volume1".to_string()),
+        playlist: Some("OST".to_string()),
         ..Default::default()
     };
     assert_eq!(
         render_relative_path(&tpl_top, &ctx, "flac").to_relative_string(None),
-        "AnimeSongs/雨だれの歌 - 水瀬いのり.flac"
+        "OST/雨だれの歌 - 水瀬いのり.flac"
     );
 
     let tpl_parent = parse_organize_template("{{parent_dir}}/{{title}}").unwrap();
     assert_eq!(
         render_relative_path(&tpl_parent, &ctx, "flac").to_relative_string(None),
-        "Vtuber/AZKi/VirtuaREAL/雨だれの歌.flac"
+        "OST/Anime/Volume1/雨だれの歌.flac"
     );
 
     // 根目录直放时 top_dir 为空，不应产生前导空目录
@@ -544,29 +544,28 @@ async fn apply_prunes_empty_dirs_when_enabled_and_preserves_root_and_skip_policy
 #[tokio::test]
 async fn organize_supports_grouping_custom_fields_and_ordered_conditional_rules() {
     // 1. 纯模板渲染：支持多级 {{grouping}} 与 {{field.<key>}}
-    let tpl =
-        parse_organize_template("{{grouping}}/{{field.vtubername}}/{{title}} [{{bpm}}]").unwrap();
+    let tpl = parse_organize_template("{{grouping}}/{{field.series}}/{{title}} [{{bpm}}]").unwrap();
     let mut cf = BTreeMap::new();
-    cf.insert("vtubername".to_string(), "AZKi".to_string());
+    cf.insert("series".to_string(), "Original".to_string());
     let ctx = OrganizeTemplateContext {
-        title: "ハートビート".to_string(),
-        grouping: Some("Vtuber/Hololive".to_string()),
+        title: "Sample Track".to_string(),
+        grouping: Some("OST/Anime".to_string()),
         bpm: Some(158),
         custom_fields: cf,
         ..Default::default()
     };
     assert_eq!(
         render_relative_path(&tpl, &ctx, "flac").to_relative_string(None),
-        "Vtuber/Hololive/AZKi/ハートビート [158].flac"
+        "OST/Anime/Original/Sample Track [158].flac"
     );
 
-    // 2. 有序条件路径规则：同时命中 Vtuber 与 AnimeSongs 时，按首条命中规则决定物理目录
+    // 2. 有序条件路径规则：同时命中 OST 与 AnimeSongs 时，按首条命中规则决定物理目录
     let temp = tempdir().unwrap();
     let root_dir = temp.path().join("lib");
     fs::create_dir_all(&root_dir).unwrap();
-    let song_vtb = root_dir.join("vtb.flac");
+    let song_ost = root_dir.join("ost.flac");
     let song_anime = root_dir.join("anime.flac");
-    fs::write(&song_vtb, b"vtb-audio").unwrap();
+    fs::write(&song_ost, b"ost-audio").unwrap();
     fs::write(&song_anime, b"anime-audio").unwrap();
 
     let mut settings = Settings::for_test(temp.path().join("melo.db"));
@@ -584,11 +583,11 @@ async fn organize_supports_grouping_custom_fields_and_ordered_conditional_rules(
     let pool = connect(&settings).await.unwrap();
     let now = crate::core::db::now_text();
 
-    let id_vtb: i64 = sqlx::query_scalar(
+    let id_ost: i64 = sqlx::query_scalar(
         "INSERT INTO songs (path, relative_path, root_id, title, format, lyrics_source_kind, file_size, file_mtime, added_at, scanned_at, updated_at)
-         VALUES (?, 'vtb.flac', ?, 'ハートビート', 'flac', 'none', 9, 100, ?, ?, ?) RETURNING id",
+         VALUES (?, 'ost.flac', ?, 'Sample Track', 'flac', 'none', 9, 100, ?, ?, ?) RETURNING id",
     )
-    .bind(song_vtb.to_string_lossy().as_ref())
+    .bind(song_ost.to_string_lossy().as_ref())
     .bind(root_rec.id)
     .bind(&now)
     .bind(&now)
@@ -598,7 +597,7 @@ async fn organize_supports_grouping_custom_fields_and_ordered_conditional_rules(
     .unwrap();
     let id_anime: i64 = sqlx::query_scalar(
         "INSERT INTO songs (path, relative_path, root_id, title, format, lyrics_source_kind, file_size, file_mtime, added_at, scanned_at, updated_at)
-         VALUES (?, 'anime.flac', ?, '雨だれの歌', 'flac', 'none', 11, 100, ?, ?, ?) RETURNING id",
+         VALUES (?, 'anime.flac', ?, 'Second Track', 'flac', 'none', 11, 100, ?, ?, ?) RETURNING id",
     )
     .bind(song_anime.to_string_lossy().as_ref())
     .bind(root_rec.id)
@@ -609,17 +608,17 @@ async fn organize_supports_grouping_custom_fields_and_ordered_conditional_rules(
     .await
     .unwrap();
 
-    // vtb 同时拥有 Vtuber/AZKi 与 AnimeSongs 标签，验证规则 1 优先于规则 2
+    // ost 同时拥有 OST/Anime 与 AnimeSongs 标签，验证规则 1 优先于规则 2
     crate::domain::library::tags::set_song_tags(
         &settings,
-        id_vtb,
-        &["Vtuber/AZKi".to_string(), "AnimeSongs".to_string()],
+        id_ost,
+        &["OST/Anime".to_string(), "AnimeSongs".to_string()],
     )
     .await
     .unwrap();
-    let mut vtb_fields = BTreeMap::new();
-    vtb_fields.insert("vtubername".to_string(), "AZKi".to_string());
-    crate::domain::library::tags::set_song_custom_fields(&settings, id_vtb, &vtb_fields)
+    let mut ost_fields = BTreeMap::new();
+    ost_fields.insert("series".to_string(), "Original".to_string());
+    crate::domain::library::tags::set_song_custom_fields(&settings, id_ost, &ost_fields)
         .await
         .unwrap();
 
@@ -633,8 +632,8 @@ async fn organize_supports_grouping_custom_fields_and_ordered_conditional_rules(
             template: "Album/{{title}}".to_string(),
             rules: vec![
                 OrganizePathRule {
-                    query: "tag:Vtuber".to_string(),
-                    template: "Vtuber/{{field.vtubername}}/{{title}}".to_string(),
+                    query: "tag:OST".to_string(),
+                    template: "OST/{{field.series}}/{{title}}".to_string(),
                 },
                 OrganizePathRule {
                     query: "tag:AnimeSongs".to_string(),
@@ -653,21 +652,21 @@ async fn organize_supports_grouping_custom_fields_and_ordered_conditional_rules(
     .await
     .unwrap();
 
-    let item_vtb = preview.items.iter().find(|i| i.song_id == id_vtb).unwrap();
+    let item_ost = preview.items.iter().find(|i| i.song_id == id_ost).unwrap();
     let item_anime = preview
         .items
         .iter()
         .find(|i| i.song_id == id_anime)
         .unwrap();
-    assert_eq!(item_vtb.target_relative, "Vtuber/AZKi/ハートビート.flac");
+    assert_eq!(item_ost.target_relative, "OST/Original/Sample Track.flac");
     assert!(
-        item_vtb
+        item_ost
             .reason
             .as_deref()
             .unwrap_or("")
             .contains("命中条件规则 #1")
     );
-    assert_eq!(item_anime.target_relative, "AnimeSongs/雨だれの歌.flac");
+    assert_eq!(item_anime.target_relative, "AnimeSongs/Second Track.flac");
     assert!(
         item_anime
             .reason

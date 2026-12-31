@@ -38,8 +38,7 @@ pub fn list_organize_presets() -> OrganizePresetsResponse {
                 id: "keep_top_dir".to_string(),
                 label: "保留顶层分类目录".to_string(),
                 template: "{{top_dir}}/{{title}} - {{artist}}".to_string(),
-                description: "保留现有顶层目录（如 AnimeSongs/、Vtuber/），统一规整内部文件名。"
-                    .to_string(),
+                description: "保留现有顶层目录（如 OST/、Live/），统一规整内部文件名。".to_string(),
             },
             OrganizeTemplatePreset {
                 id: "artist_album".to_string(),
@@ -63,7 +62,7 @@ pub fn list_organize_presets() -> OrganizePresetsResponse {
                 id: "grouping_hierarchy".to_string(),
                 label: "按主分类 Grouping 归档".to_string(),
                 template: "{{grouping}}/{{title}} - {{artist}}".to_string(),
-                description: "按音频标准 Grouping 字段（支持多级如 Vtuber/AZKi）确定唯一物理目录。"
+                description: "按音频标准 Grouping 字段（支持多级如 OST/Anime）确定唯一物理目录。"
                     .to_string(),
             },
             OrganizeTemplatePreset {
@@ -86,7 +85,7 @@ pub fn list_organize_presets() -> OrganizePresetsResponse {
                 name: "artist".to_string(),
                 token: "{{artist}}".to_string(),
                 description: "曲目艺人（缺失时回退 Unknown Artist）".to_string(),
-                example: "AZKi".to_string(),
+                example: "周杰伦".to_string(),
             },
             OrganizeTemplateVariable {
                 name: "album".to_string(),
@@ -137,27 +136,26 @@ pub fn list_organize_presets() -> OrganizePresetsResponse {
                 name: "top_dir".to_string(),
                 token: "{{top_dir}}".to_string(),
                 description: "保留歌曲在所属根目录下的现有顶层目录（根目录直放时为空）".to_string(),
-                example: "AnimeSongs".to_string(),
+                example: "OST".to_string(),
             },
             OrganizeTemplateVariable {
                 name: "parent_dir".to_string(),
                 token: "{{parent_dir}}".to_string(),
                 description: "保留歌曲当前的父目录相对路径（支持多级目录）".to_string(),
-                example: "Vtuber/AZKi".to_string(),
+                example: "OST/Anime".to_string(),
             },
             OrganizeTemplateVariable {
                 name: "playlist".to_string(),
                 token: "{{playlist}}".to_string(),
                 description: "歌曲归属的主歌单名（多歌单取首个，无歌单回退 Unassigned）"
                     .to_string(),
-                example: "AnimeSongs".to_string(),
+                example: "OST".to_string(),
             },
             OrganizeTemplateVariable {
                 name: "grouping".to_string(),
                 token: "{{grouping}}".to_string(),
-                description: "主内容分组（标准 Grouping 帧，支持多级目录如 Vtuber/AZKi）"
-                    .to_string(),
-                example: "Vtuber/AZKi".to_string(),
+                description: "主内容分组（标准 Grouping 帧，支持多级目录如 OST/Anime）".to_string(),
+                example: "OST/Anime".to_string(),
             },
             OrganizeTemplateVariable {
                 name: "language".to_string(),
@@ -174,16 +172,14 @@ pub fn list_organize_presets() -> OrganizePresetsResponse {
             OrganizeTemplateVariable {
                 name: "tag".to_string(),
                 token: "{{tag}}".to_string(),
-                description: "歌曲首个自定义标签（支持多级如 Vtuber/AZKi，无标签时省略）"
-                    .to_string(),
-                example: "Vtuber/AZKi".to_string(),
+                description: "歌曲首个自定义标签（支持多级如 OST/Anime，无标签时省略）".to_string(),
+                example: "OST/Anime".to_string(),
             },
             OrganizeTemplateVariable {
                 name: "field.<key>".to_string(),
-                token: "{{field.vtubername}}".to_string(),
-                description: "引用任意自定义 KV 灵活字段（将 vtubername 替换为实际键名）"
-                    .to_string(),
-                example: "AZKi".to_string(),
+                token: "{{field.series}}".to_string(),
+                description: "引用任意自定义 KV 灵活字段（将 series 替换为实际键名）".to_string(),
+                example: "Original".to_string(),
             },
         ],
     }
@@ -310,7 +306,7 @@ pub struct OrganizeTemplateContext {
     pub parent_dir: Option<String>,
     /// 歌曲归属的主歌单名。
     pub playlist: Option<String>,
-    /// 主内容分组（支持多级 `/` 路径，如 `Vtuber/AZKi`）。
+    /// 主内容分组（支持多级 `/` 路径，如 `OST/Anime`）。
     pub grouping: Option<String>,
     /// 歌词/音频语言。
     pub language: Option<String>,

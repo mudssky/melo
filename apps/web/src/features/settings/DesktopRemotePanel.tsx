@@ -41,7 +41,7 @@ interface DesktopRemotePanelProps {
 
 /**
  * 桌面端远端服务端档案（Profile）与三件套离线缓存池管理面板（仅 Tauri 桌面端展示）：
- * - 在「本机独立模式」与多个远端服务端档案（如 `ser8`）之间一键切换；
+ * - 在「本机独立模式」与多个远端服务端档案（如家庭 NAS）之间一键切换；
  * - 按设备配置默认缓存音质与封装（Windows/Linux 推荐原音质无损，macOS 推荐 AAC 256k `.m4a`）及 Auto LRU 容量上限；
  * - 展示 Auto LRU 与 Pinned 固定离线池体积占用、清理自动缓存、补报离线听歌统计、导出可读副本与打开缓存目录。
  *
@@ -64,7 +64,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
 
   const [formOpen, setFormOpen] = useState(false)
   const [name, setName] = useState('')
-  const [baseUrl, setBaseUrl] = useState('http://melo.internal')
+  const [baseUrl, setBaseUrl] = useState('')
   const [token, setToken] = useState('')
   const [cacheQuality, setCacheQuality] =
     useState<OfflineCacheQuality>('original')
@@ -155,6 +155,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
     onSuccess: () => {
       setFormOpen(false)
       setName('')
+      setBaseUrl('')
       setToken('')
       void queryClient.invalidateQueries({ queryKey: ['desktop-prefs'] })
       onNotify('✓ 已保存远端服务端档案')
@@ -307,7 +308,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="档案名称（如 ser8 家庭曲库）"
+            placeholder="档案名称（如 家庭 NAS 曲库）"
             className="h-8 rounded-md border px-2.5 text-xs outline-none"
             style={{
               background: 'var(--bg-surface)',

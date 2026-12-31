@@ -34,7 +34,7 @@ fn sample_songs() -> Vec<ExportSongRecord> {
 
 #[test]
 fn parses_windows_crlf_m3u8_and_roundtrips_relative_m3u8() {
-    let raw = "\u{feff}#EXTM3U\r\n#PLAYLIST:国V精选\r\n#EXTINF:266,HITA - 赤伶\r\nD:\\BaiduSyncdisk\\MusicLibrary\\VocaloidCN\\赤伶 - HITA.flac\r\nD:\\BaiduSyncdisk\\MusicLibrary\\VocaloidCN\\大氿歌 - ilem_洛天依.flac\r\n";
+    let raw = "\u{feff}#EXTM3U\r\n#PLAYLIST:国V精选\r\n#EXTINF:266,HITA - 赤伶\r\nD:\\Music\\MusicLibrary\\VocaloidCN\\赤伶 - HITA.flac\r\nD:\\Music\\MusicLibrary\\VocaloidCN\\大氿歌 - ilem_洛天依.flac\r\n";
     let parsed = parse_playlist_content(raw, None, Some("VocaloidCN.m3u8")).unwrap();
     assert_eq!(parsed.format, PlaylistFileFormat::M3u8);
     assert_eq!(parsed.name.as_deref(), Some("国V精选"));
@@ -43,7 +43,7 @@ fn parses_windows_crlf_m3u8_and_roundtrips_relative_m3u8() {
     assert_eq!(parsed.entries[0].title.as_deref(), Some("赤伶"));
     assert_eq!(
         parsed.entries[0].raw_path.as_deref(),
-        Some(r"D:\BaiduSyncdisk\MusicLibrary\VocaloidCN\赤伶 - HITA.flac")
+        Some(r"D:\Music\MusicLibrary\VocaloidCN\赤伶 - HITA.flac")
     );
 
     let exported = export_playlist_content(

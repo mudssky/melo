@@ -453,7 +453,7 @@ async fn playlist_import_export_five_formats_and_server_dir_batch() {
     std::fs::write(music_root.join("VocaloidCN/大氿歌.mp3"), b"audio-da").unwrap();
 
     // 写入一个带 Windows 绝对路径的 .m3u8 供服务端目录批量导入测试
-    let win_m3u8 = "#EXTM3U\r\nD:\\BaiduSyncdisk\\MusicLibrary\\VocaloidCN\\赤伶 - HITA.mp3\r\nD:\\BaiduSyncdisk\\MusicLibrary\\VocaloidCN\\大氿歌.mp3\r\nD:\\BaiduSyncdisk\\MusicLibrary\\Missing\\找不到的歌.mp3\r\n";
+    let win_m3u8 = "#EXTM3U\r\nD:\\Music\\MusicLibrary\\VocaloidCN\\赤伶 - HITA.mp3\r\nD:\\Music\\MusicLibrary\\VocaloidCN\\大氿歌.mp3\r\nD:\\Music\\MusicLibrary\\Missing\\找不到的歌.mp3\r\n";
     std::fs::write(playlist_dir.join("VocaloidCN.m3u8"), win_m3u8).unwrap();
 
     let mut settings = harness.settings.clone();

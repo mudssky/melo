@@ -28,6 +28,13 @@ export interface UpdateYtdlpResponse {
   sha256: string
 }
 
+export interface UpdateFfmpegResponse {
+  version: string
+  path: string
+  source: ToolSource
+  sha256: string
+}
+
 export interface DownloaderStatusResponse {
   ytdlp_available: boolean
   ytdlp_version?: string | null
@@ -198,6 +205,18 @@ export function updateManagedYtdlp(): Promise<UpdateYtdlpResponse> {
 
 export function removeManagedYtdlp(): Promise<SystemToolsResponse> {
   return requestJson<SystemToolsResponse>('/api/system/tools/yt-dlp/managed', {
+    method: 'DELETE',
+  })
+}
+
+export function updateManagedFfmpeg(): Promise<UpdateFfmpegResponse> {
+  return requestJson<UpdateFfmpegResponse>('/api/system/tools/ffmpeg/update', {
+    method: 'POST',
+  })
+}
+
+export function removeManagedFfmpeg(): Promise<SystemToolsResponse> {
+  return requestJson<SystemToolsResponse>('/api/system/tools/ffmpeg/managed', {
     method: 'DELETE',
   })
 }

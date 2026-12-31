@@ -11,7 +11,7 @@ use crate::core::util::default_true;
 /// 规范化标签名称：去除首尾空白、统一斜杠层级并清理空段（保留原始大小写供展示）。
 ///
 /// # 参数
-/// - `raw`：原始标签名（如 `"  Vtuber / AZKi  "`）
+/// - `raw`：原始标签名（如 `"  OST / Anime  "`）
 ///
 /// # 返回值
 /// - `MeloResult<(String, String)>`：`(display_name, normalized_name)`
@@ -60,7 +60,7 @@ pub fn normalize_custom_field_key(raw: &str) -> MeloResult<String> {
 pub struct TagSummary {
     /// 标签 ID。
     pub id: i64,
-    /// 标签展示名称（支持层级路径，如 `Vtuber/AZKi`、`语言/日语`）。
+    /// 标签展示名称（支持层级路径，如 `OST/Anime`、`语言/日语`）。
     pub name: String,
     /// 归一化小写名称（用于去重与层级前缀查询）。
     pub normalized_name: String,
@@ -77,7 +77,7 @@ pub struct TagSummary {
 /// 创建标签请求。
 #[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
 pub struct CreateTagRequest {
-    /// 标签名（支持层级路径如 `Vtuber/AZKi`）。
+    /// 标签名（支持层级路径如 `OST/Anime`）。
     pub name: String,
     /// 可选颜色（如 `#0f8a64`）。
     #[serde(default)]
@@ -146,7 +146,7 @@ pub struct BatchAssignTagsResponse {
 /// 单首曲目的自定义 KV 字段条目。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct CustomFieldItem {
-    /// 字段键名（小写，如 `vtubername`）。
+    /// 字段键名（小写，如 `series`）。
     pub key: String,
     /// 字段值。
     pub value: String,
@@ -290,7 +290,7 @@ pub struct ModifySongDiffItem {
     pub title: String,
     /// 相对路径或绝对路径。
     pub path: String,
-    /// 变更项描述列表（如 `grouping: None -> "Vtuber/AZKi"`、`+tag:语言/日语`）。
+    /// 变更项描述列表（如 `grouping: None -> "OST/Anime"`、`+tag:语言/日语`）。
     pub changes: Vec<String>,
     /// 若请求 `embed=true` 时是否会因只读保护被阻断。
     pub read_only_blocked: bool,

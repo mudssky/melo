@@ -175,7 +175,7 @@ export function SmartTagPickerSection({
             onTagSearchChange(e.target.value)
             onTagSuggestOpenChange(true)
           }}
-          placeholder="搜索复用已有标签（如 Vtuber、日语、高燃）直接点 +包含 / −排除…"
+          placeholder="搜索复用已有标签（如 OST、日语、纯音乐）直接点 +包含 / −排除…"
           className="h-8 w-full rounded-lg border pr-3 pl-8 text-xs outline-none focus:border-[var(--accent-primary)]"
           style={{
             background: 'var(--bg-canvas)',

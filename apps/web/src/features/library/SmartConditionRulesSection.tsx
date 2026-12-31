@@ -482,7 +482,7 @@ export function SmartConditionRulesSection({
                 type="search"
                 value={condSearch}
                 onChange={(e) => onCondSearchChange(e.target.value)}
-                placeholder="搜索字段（如 bpm、语言、作曲、vtubername…）"
+                placeholder="搜索字段（如 bpm、语言、作曲、series…）"
                 className="h-7 w-full rounded border px-2.5 text-xs outline-none focus:border-[var(--accent-primary)]"
                 style={{
                   background: 'var(--bg-canvas)',

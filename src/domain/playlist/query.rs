@@ -39,7 +39,7 @@ pub struct SmartQuery {
     pub arranger: Option<String>,
     /// 备注筛选（`comment:`）。
     pub comment: Option<String>,
-    /// 必须包含的自定义标签列表（`tag:`，支持层级前缀匹配，如 `tag:Vtuber` 命中 `Vtuber` 及 `Vtuber/*`）。
+    /// 必须包含的自定义标签列表（`tag:`，支持层级前缀匹配，如 `tag:OST` 命中 `OST` 及 `OST/*`）。
     pub include_tags: Vec<String>,
     /// 必须排除的自定义标签列表（`-tag:`，支持层级前缀排除）。
     pub exclude_tags: Vec<String>,
@@ -86,7 +86,7 @@ impl SmartQuery {
     /// - `bpm>=130` / `bpm<=100` / `bpm:120..160` / `bpm:140`
     /// - `lang:` / `language:` / `grouping:` / `format:` / `dir:` / `path:`
     /// - `composer:` / `lyricist:` / `arranger:` / `comment:`
-    /// - `tag:Vtuber` / `-tag:伴奏`（层级前缀匹配）
+    /// - `tag:OST` / `-tag:伴奏`（层级前缀匹配）
     /// - `field.<key>:<value>`（自定义 KV 灵活字段筛选）
     /// - `lyrics:<关键词>` / `lrc:<关键词>`（仅检索歌词纯文本，支持多次叠加）
     ///

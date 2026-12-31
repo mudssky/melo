@@ -99,7 +99,7 @@ export function TagCustomFieldsSection({
               onAddSongTag(tagDraft)
             }
           }}
-          placeholder="输入标签名（如 语言/日语、Vtuber/AZKi）…"
+          placeholder="输入标签名（如 语言/日语、OST/Anime）…"
           className="h-7 flex-1 rounded border px-2 text-xs outline-none focus:border-[var(--accent-primary)]"
           style={{
             background: 'var(--bg-elevated)',
@@ -147,7 +147,7 @@ export function TagCustomFieldsSection({
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
-          自定义 KV 字段（如 vtubername / llgroupname / data_source）
+          自定义 KV 字段（如 series / mood / source）
         </div>
         {customFields.map((item) => (
           <div key={item.id} className="flex items-center gap-1.5">
@@ -188,7 +188,7 @@ export function TagCustomFieldsSection({
           <input
             value={newFieldKey}
             onChange={(e) => onNewFieldKeyChange(e.target.value)}
-            placeholder="键名 (如 vtubername)"
+            placeholder="键名 (如 series)"
             className="h-7 w-32 rounded border px-2 font-mono text-[11px]"
             style={{
               background: 'var(--bg-elevated)',
@@ -198,7 +198,7 @@ export function TagCustomFieldsSection({
           <input
             value={newFieldValue}
             onChange={(e) => onNewFieldValueChange(e.target.value)}
-            placeholder="属性值 (如 AZKi)"
+            placeholder="属性值 (如 OST)"
             className="h-7 flex-1 rounded border px-2 text-xs"
             style={{
               background: 'var(--bg-elevated)',

@@ -137,12 +137,12 @@ async fn download_submit_validates_target_enqueues_jobloom_and_serves_danmaku_an
                         "source_platform": "bilibili",
                         "mode": "audio_with_mv",
                         "root_id": root.id,
-                        "sub_dir": "Vtuber/Kano",
+                        "sub_dir": "OST/Anime",
                         "cover_frame_seconds": 12.5,
                         "save_danmaku": true,
                         "entries": [
-                            { "url": "https://www.bilibili.com/video/BV1xx411c7mD?p=1", "title": "P1 翻唱", "uploader": "鹿乃" },
-                            { "url": "https://www.bilibili.com/video/BV1xx411c7mD?p=2", "title": "P2 翻唱", "uploader": "鹿乃" }
+                            { "url": "https://www.bilibili.com/video/BV1xx411c7mD?p=1", "title": "P1 翻唱", "uploader": "示例UP主" },
+                            { "url": "https://www.bilibili.com/video/BV1xx411c7mD?p=2", "title": "P2 翻唱", "uploader": "示例UP主" }
                         ]
                     })
                     .to_string(),

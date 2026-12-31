@@ -36,8 +36,8 @@ describe('desktop offlineStore & read-only degradation guard', () => {
     const store = useDesktopOfflineStore.getState()
     store.setConnectionContext({
       connectionMode: 'remote',
-      activeProfileId: 'srv-ser8',
-      activeProfileName: 'ser8',
+      activeProfileId: 'srv-home-nas',
+      activeProfileName: '家庭 NAS',
     })
     store.setOfflineMode(true)
     expect(useDesktopOfflineStore.getState().offlineMode).toBe(true)

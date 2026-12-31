@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use tokio::sync::{Notify, Semaphore, watch};
@@ -26,7 +26,7 @@ use super::types::{
 
 pub(super) struct TranscoderInner {
     transcode_enabled: bool,
-    ffmpeg: Option<FfmpegBinary>,
+    ffmpeg: RwLock<Option<FfmpegBinary>>,
     pub(super) cache_dir: PathBuf,
     pub(super) max_bytes: u64,
     pub(super) timeout: Duration,
@@ -108,7 +108,7 @@ impl StreamTranscoder {
         Self {
             inner: Arc::new(TranscoderInner {
                 transcode_enabled: settings.stream.transcode_enabled,
-                ffmpeg,
+                ffmpeg: RwLock::new(ffmpeg),
                 cache_dir,
                 max_bytes: settings.stream.transcode_cache_max_bytes,
                 timeout: Duration::from_secs(timeout_secs),
@@ -148,7 +148,7 @@ impl StreamTranscoder {
         Self {
             inner: Arc::new(TranscoderInner {
                 transcode_enabled: true,
-                ffmpeg,
+                ffmpeg: RwLock::new(ffmpeg),
                 cache_dir,
                 max_bytes,
                 timeout,
@@ -161,6 +161,49 @@ impl StreamTranscoder {
         }
     }
 
+    fn current_ffmpeg(&self) -> Option<FfmpegBinary> {
+        if !self.inner.transcode_enabled {
+            return None;
+        }
+        self.inner
+            .ffmpeg
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// 重新探测当前宿主/托管目录中的 `ffmpeg` 并热更新到转码调度器，无需重启服务。
+    ///
+    /// # 参数
+    /// - `settings`：全局配置
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn refresh_ffmpeg(&self, settings: &Settings) {
+        let probed = if self.inner.transcode_enabled {
+            let (candidate, _source) = crate::domain::tools::resolve_ffmpeg_bin(settings);
+            probe_ffmpeg(&candidate)
+        } else {
+            None
+        };
+        if let Some(bin) = &probed {
+            tracing::info!(
+                target: "melo::stream",
+                ffmpeg = %bin.path.display(),
+                version = %bin.version_line,
+                has_libopus = bin.has_libopus,
+                has_libmp3lame = bin.has_libmp3lame,
+                "stream_transcoder_ffmpeg_refreshed"
+            );
+        } else if self.inner.transcode_enabled {
+            tracing::info!(
+                target: "melo::stream",
+                "stream_transcoder_ffmpeg_cleared_after_refresh"
+            );
+        }
+        *self.inner.ffmpeg.write().unwrap_or_else(|e| e.into_inner()) = probed;
+    }
+
     /// 返回当前服务端是否具备可用的按需转码能力。
     ///
     /// # 参数
@@ -169,7 +212,7 @@ impl StreamTranscoder {
     /// # 返回值
     /// - `bool`：`transcode_enabled && ffmpeg 可执行`
     pub fn is_available(&self) -> bool {
-        self.inner.transcode_enabled && self.inner.ffmpeg.is_some()
+        self.current_ffmpeg().is_some()
     }
 
     /// 返回探测到的 `ffmpeg` 版本首行摘要（仅用于系统状态/设置页展示）。
@@ -178,12 +221,14 @@ impl StreamTranscoder {
     /// - 无
     ///
     /// # 返回值
-    /// - `Option<&str>`：版本摘要
-    pub fn ffmpeg_version(&self) -> Option<&str> {
+    /// - `Option<String>`：版本摘要
+    pub fn ffmpeg_version(&self) -> Option<String> {
         self.inner
             .ffmpeg
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .map(|bin| bin.version_line.as_str())
+            .map(|bin| bin.version_line.clone())
     }
 
     /// 返回当前宿主机 `ffmpeg` 实际支持的输出流式格式列表（按推荐优先级排序）。
@@ -194,12 +239,7 @@ impl StreamTranscoder {
     /// # 返回值
     /// - `Vec<&'static str>`：受支持格式列表
     pub fn supported_formats(&self) -> Vec<&'static str> {
-        let Some(bin) = self
-            .inner
-            .ffmpeg
-            .as_ref()
-            .filter(|_| self.inner.transcode_enabled)
-        else {
+        let Some(bin) = self.current_ffmpeg() else {
             return Vec::new();
         };
         let mut formats = Vec::with_capacity(3);
@@ -221,7 +261,7 @@ impl StreamTranscoder {
     /// # 返回值
     /// - `StreamFormat`：最终生效的格式
     pub fn select_format(&self, requested: Option<StreamFormat>) -> StreamFormat {
-        let Some(bin) = self.inner.ffmpeg.as_ref() else {
+        let Some(bin) = self.current_ffmpeg() else {
             return requested.unwrap_or(StreamFormat::Opus);
         };
         match requested {
@@ -268,12 +308,7 @@ impl StreamTranscoder {
             });
         }
 
-        let Some(ffmpeg_bin) = self
-            .inner
-            .ffmpeg
-            .as_ref()
-            .filter(|_| self.inner.transcode_enabled)
-        else {
+        let Some(ffmpeg_bin) = self.current_ffmpeg() else {
             return Ok(StreamResolution::Original {
                 mode: StreamDeliveryMode::FallbackOriginal,
             });
@@ -319,7 +354,7 @@ impl StreamTranscoder {
             } else {
                 // 极端环境仅支持 AAC 时回退整曲落盘文件由客户端本地 Seek。
                 return self
-                    .resolve_blocking_file_transcode(ffmpeg_bin, &req, key, final_path)
+                    .resolve_blocking_file_transcode(&ffmpeg_bin, &req, key, final_path)
                     .await;
             };
             let stream = open_seek_pipe_stream(
@@ -351,12 +386,12 @@ impl StreamTranscoder {
                 });
             }
             return self
-                .resolve_live_tee_stream(ffmpeg_bin, &req, key, final_path)
+                .resolve_live_tee_stream(&ffmpeg_bin, &req, key, final_path)
                 .await;
         }
 
         // 4. M4A（+faststart 需要整曲重写 moov 原子）：保留 singleflight 整曲落盘路径。
-        self.resolve_blocking_file_transcode(ffmpeg_bin, &req, key, final_path)
+        self.resolve_blocking_file_transcode(&ffmpeg_bin, &req, key, final_path)
             .await
     }
 
@@ -385,12 +420,7 @@ impl StreamTranscoder {
             return Ok((PrewarmStatus::Passthrough, StreamQuality::Original, None));
         }
 
-        let Some(ffmpeg_bin) = self
-            .inner
-            .ffmpeg
-            .as_ref()
-            .filter(|_| self.inner.transcode_enabled)
-        else {
+        let Some(ffmpeg_bin) = self.current_ffmpeg() else {
             return Ok((PrewarmStatus::Skipped, req.quality, None));
         };
 

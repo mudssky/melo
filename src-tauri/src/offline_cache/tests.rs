@@ -6,7 +6,7 @@ use super::{CacheTrackRequest, OfflineCacheManager, OfflinePlayEvent, build_cach
 
 fn sample_req(song_id: i64, hash: &str, title: &str, pinned: bool) -> CacheTrackRequest {
     CacheTrackRequest {
-        profile_id: "ser8".to_string(),
+        profile_id: "home-nas".to_string(),
         song_id,
         audio_hash: Some(hash.to_string()),
         title: title.to_string(),
@@ -27,7 +27,7 @@ fn three_piece_cache_deduplicates_artwork_and_protects_pinned_from_auto_lru() {
     // 1. 存入一首固定离线曲目（100 字节），再存两首自动缓存曲目（各 80 字节），上限设为 100 字节
     let pinned_entry = mgr
         .store_cached_track(
-            "ser8",
+            "home-nas",
             100,
             &sample_req(1, "hash-pinned", "晴天", true),
             OfflineCacheQuality::Original,
@@ -42,7 +42,7 @@ fn three_piece_cache_deduplicates_artwork_and_protects_pinned_from_auto_lru() {
 
     let auto1 = mgr
         .store_cached_track(
-            "ser8",
+            "home-nas",
             100,
             &sample_req(2, "hash-auto-1", "东风破", false),
             OfflineCacheQuality::High,
@@ -56,7 +56,7 @@ fn three_piece_cache_deduplicates_artwork_and_protects_pinned_from_auto_lru() {
     std::thread::sleep(std::time::Duration::from_millis(5));
     let auto2 = mgr
         .store_cached_track(
-            "ser8",
+            "home-nas",
             100,
             &sample_req(3, "hash-auto-2", "以父之名", false),
             OfflineCacheQuality::High,
@@ -69,14 +69,14 @@ fn three_piece_cache_deduplicates_artwork_and_protects_pinned_from_auto_lru() {
         .expect("store auto2");
 
     // Auto LRU 上限 100 字节：auto1（旧，80B）被淘汰，auto2（新，80B）与 pinned（受保护，100B）均保留
-    let tracks = mgr.list_tracks("ser8");
+    let tracks = mgr.list_tracks("home-nas");
     let keys: Vec<&str> = tracks.iter().map(|t| t.cache_key.as_str()).collect();
     assert!(keys.contains(&pinned_entry.cache_key.as_str()));
     assert!(keys.contains(&auto2.cache_key.as_str()));
     assert!(!keys.contains(&auto1.cache_key.as_str()));
 
     // 封面按内容哈希去重，目录里仅存 1 份
-    let art_files: Vec<_> = std::fs::read_dir(mgr.profile_dir("ser8").join("artwork"))
+    let art_files: Vec<_> = std::fs::read_dir(mgr.profile_dir("home-nas").join("artwork"))
         .expect("read artwork dir")
         .flatten()
         .collect();
@@ -85,15 +85,15 @@ fn three_piece_cache_deduplicates_artwork_and_protects_pinned_from_auto_lru() {
     // 2. 导出可读副本到指定目录，不污染内部缓存池
     let export_dir = tmp.path().join("exported");
     let exported_audio = mgr
-        .export_readable_copy("ser8", &pinned_entry.cache_key, &export_dir)
+        .export_readable_copy("home-nas", &pinned_entry.cache_key, &export_dir)
         .expect("export readable copy");
     assert!(exported_audio.ends_with("周杰伦 - 晴天.flac"));
     assert!(export_dir.join("周杰伦 - 晴天.ttml").is_file());
 
     // 3. 清理自动缓存：auto2 被清除，pinned 仍然安然无恙
-    let removed = mgr.clear_auto_cache("ser8").expect("clear auto");
+    let removed = mgr.clear_auto_cache("home-nas").expect("clear auto");
     assert_eq!(removed, 1);
-    let summary = mgr.summary("ser8", 100);
+    let summary = mgr.summary("home-nas", 100);
     assert_eq!(summary.pinned_tracks, 1);
     assert_eq!(summary.auto_tracks, 0);
     assert_eq!(summary.pinned_bytes, 100);
@@ -126,7 +126,7 @@ fn cache_key_and_offline_play_event_queue_deduplicate_cleanly() {
         naturally_ended: false,
     };
 
-    assert_eq!(mgr.enqueue_play_event("ser8", evt.clone()).unwrap(), 1);
+    assert_eq!(mgr.enqueue_play_event("home-nas", evt.clone()).unwrap(), 1);
     // 重复相同 client_event_id 不重复入队
-    assert_eq!(mgr.enqueue_play_event("ser8", evt).unwrap(), 1);
+    assert_eq!(mgr.enqueue_play_event("home-nas", evt).unwrap(), 1);
 }

@@ -92,7 +92,7 @@ pub struct PlaylistImportPreviewResult {
 /// 跨平台路径重映射选项（供 Windows/macOS 旧路径歌单迁移）。
 #[derive(Debug, Clone, Default)]
 pub struct ImportMatchOptions {
-    /// 可选旧前缀（如 `D:\BaiduSyncdisk\MusicLibrary`），匹配前优先剥离。
+    /// 可选旧前缀（如 `D:\Music`），匹配前优先剥离。
     pub path_prefix_from: Option<String>,
     /// 可选替换前缀（留空表示剥离为相对路径）。
     pub path_prefix_to: Option<String>,
@@ -365,7 +365,7 @@ impl TrackMatchIndex {
         }
 
         // Tier 2: 自动剥离旧盘符/同步盘前缀，按 ≥2 段后缀匹配曲库 relative_path
-        // 例如 `d:/baidusyncdisk/musiclibrary/vocaloidcn/赤伶.flac` 自动命中 `vocaloidcn/赤伶.flac`
+        // 例如 `d:/music/ost/track.flac` 自动命中 `ost/track.flac`
         if let Some(path_str) = remapped_path.as_deref().or(normalized_raw.as_deref()) {
             let trimmed = path_str.trim_start_matches('/');
             let segments: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();

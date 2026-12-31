@@ -36,19 +36,19 @@ fn parses_sort_enums_and_produces_deterministic_sql() {
 #[test]
 fn smart_query_parses_extended_tags_bpm_custom_fields_and_builds_sql() {
     let q = SmartQuery::parse(
-        "tag:Vtuber tag:语言/日语 -tag:形式/伴奏 bpm:130..200 lang:jp grouping:Vtuber format:FLAC field.vtubername:AZKi year:2019",
+        "tag:OST tag:语言/日语 -tag:形式/伴奏 bpm:130..200 lang:jp grouping:OST format:FLAC field.series:Original year:2019",
     )
     .unwrap();
-    assert_eq!(q.include_tags, vec!["Vtuber", "语言/日语"]);
+    assert_eq!(q.include_tags, vec!["OST", "语言/日语"]);
     assert_eq!(q.exclude_tags, vec!["形式/伴奏"]);
     assert_eq!(q.min_bpm, Some(130));
     assert_eq!(q.max_bpm, Some(200));
     assert_eq!(q.language.as_deref(), Some("jp"));
-    assert_eq!(q.grouping.as_deref(), Some("Vtuber"));
+    assert_eq!(q.grouping.as_deref(), Some("OST"));
     assert_eq!(q.format.as_deref(), Some("flac"));
     assert_eq!(
         q.custom_fields,
-        vec![("vtubername".to_string(), "AZKi".to_string())]
+        vec![("series".to_string(), "Original".to_string())]
     );
     assert_eq!(q.year_start, Some(2019));
     assert_eq!(q.year_end, Some(2019));
@@ -60,8 +60,8 @@ fn smart_query_parses_extended_tags_bpm_custom_fields_and_builds_sql() {
     assert!(where_sql.contains("EXISTS (SELECT 1 FROM song_tags"));
     assert!(where_sql.contains("NOT EXISTS (SELECT 1 FROM song_tags"));
     assert!(where_sql.contains("song_custom_fields"));
-    assert!(params.contains(&"vtuber/%".to_string()));
-    assert!(params.contains(&"vtubername".to_string()));
+    assert!(params.contains(&"ost/%".to_string()));
+    assert!(params.contains(&"series".to_string()));
 }
 
 #[test]

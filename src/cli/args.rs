@@ -572,7 +572,7 @@ pub enum LibraryCommand {
         /// 可选指定歌曲 ID 列表（可重复传入或逗号分隔）。
         #[arg(long = "song-id", value_delimiter = ',')]
         song_id: Vec<i64>,
-        /// 设置标准字段（KEY=VALUE，可重复传入，如 --set grouping=Vtuber/AZKi --set bpm=158）。
+        /// 设置标准字段（KEY=VALUE，可重复传入，如 --set grouping=OST/Anime --set bpm=158）。
         #[arg(long = "set")]
         set: Vec<String>,
         /// 追加自定义标签（可重复传入，如 --add-tag 语言/日语）。
@@ -581,7 +581,7 @@ pub enum LibraryCommand {
         /// 移除自定义标签（可重复传入）。
         #[arg(long = "remove-tag")]
         remove_tag: Vec<String>,
-        /// 设置自定义 KV 字段（KEY=VALUE，可重复传入，如 --set-field vtubername=AZKi）。
+        /// 设置自定义 KV 字段（KEY=VALUE，可重复传入，如 --set-field series=OST）。
         #[arg(long = "set-field")]
         set_field: Vec<String>,
         /// 移除自定义 KV 字段键（可重复传入）。
@@ -628,13 +628,13 @@ pub enum LibraryCommand {
         /// 显式确认执行幂等落库（仅写入 Melo SQLite，不修改磁盘音频文件）。
         #[arg(long, default_value_t = false, conflicts_with = "dry_run")]
         apply: bool,
-        /// 自定义键名映射（SRC=DST，可重复传入；默认 vtubername=vtuber, singername=singer, llgroupname=group, groupname=group, data_source=source）。
+        /// 自定义键名映射（SRC=DST，可重复传入；默认原样保留源键名）。
         #[arg(long = "map")]
         map: Vec<String>,
         /// 仅迁移指定源键名（可重复传入或逗号分隔）。
         #[arg(long = "include-key", value_delimiter = ',')]
         include_key: Vec<String>,
-        /// 额外跳过的源键名（可重复传入或逗号分隔；默认已跳过 lyrics_language）。
+        /// 跳过的源键名（可重复传入或逗号分隔）。
         #[arg(long = "exclude-key", value_delimiter = ',')]
         exclude_key: Vec<String>,
         /// 同步将 `playlist` 属性创建/追加为 Melo 静态歌单（默认关闭）。
@@ -643,7 +643,7 @@ pub enum LibraryCommand {
         /// 覆盖 Melo 中已存在的同名自定义字段（默认保留既有值）。
         #[arg(long, default_value_t = false)]
         overwrite: bool,
-        /// 可选显式剥离的源路径前缀（如 `D:/BaiduSyncdisk/MusicLibrary`）。
+        /// 可选显式剥离的源路径前缀（如 `D:/Music`）。
         #[arg(long = "strip-prefix")]
         strip_prefix: Option<String>,
     },
@@ -692,7 +692,7 @@ pub enum TagsCommand {
     /// 创建标签词典条目。
     #[command(about = "Create a reusable tag")]
     Create {
-        /// 标签名（支持层级写法如 Vtuber/AZKi）。
+        /// 标签名（支持层级写法如 OST/Anime）。
         name: String,
         /// 可选颜色（如 #b57420）。
         #[arg(long)]
@@ -868,7 +868,7 @@ pub enum Command {
     },
     #[command(
         about = "Manage reusable custom tags (search, create, rename, merge, assign)",
-        after_help = "Examples:\n  melo tags list --q Vtuber\n  melo tags add 1 2 --tag 语言/日语 --tag 情绪/高燃\n  melo tags merge vtb Vtuber"
+        after_help = "Examples:\n  melo tags list --q OST\n  melo tags add 1 2 --tag 语言/日语 --tag 情绪/舒缓\n  melo tags merge soundtrack OST"
     )]
     Tags {
         #[command(subcommand)]

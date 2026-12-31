@@ -81,7 +81,7 @@ pub struct SubmitDownloadRequest {
     /// 落盘目标的已注册 `library_roots` ID（留空或 0 时自动使用独立隔离的 `{data_dir}/downloads`「下载收歌」曲库根）。
     #[serde(default)]
     pub root_id: Option<i64>,
-    /// 可选目标根目录下的相对子目录（例如 `Vtuber/鹿乃`，禁止 `..` 穿越）。
+    /// 可选目标根目录下的相对子目录（例如 `OST/Anime`，禁止 `..` 穿越）。
     #[serde(default)]
     pub sub_dir: Option<String>,
     /// 可选截取视频第 N 秒静帧作为封面（留空则使用视频原缩略图）。
@@ -96,7 +96,7 @@ pub struct SubmitDownloadRequest {
     /// 入库后是否置 `scrape_locked = 1` 防止自动刮削覆盖封面/艺人（默认 true）。
     #[serde(default = "default_true")]
     pub lock_auto_scrape: bool,
-    /// 附加自定义字段（如 `vtuber=鹿乃`）。
+    /// 附加自定义字段（如 `series=OST`）。
     #[serde(default)]
     pub custom_fields: BTreeMap<String, String>,
     /// 待下载条目列表（单视频 1 条；分 P/合集可多条，自动建 JobLoom Batch Run）。

@@ -41,8 +41,8 @@ fn remote_profile_crud_and_delete_resets_active_mode() {
 
     let after_add = state
         .upsert_remote_profile(RemoteServerProfile {
-            id: "ser8-home".to_string(),
-            name: "ser8 家庭曲库".to_string(),
+            id: "home-nas".to_string(),
+            name: "家庭 NAS 曲库".to_string(),
             base_url: "http://melo.internal/".to_string(),
             token: "test-token".to_string(),
             cache_quality: OfflineCacheQuality::High,
@@ -57,14 +57,14 @@ fn remote_profile_crud_and_delete_resets_active_mode() {
     );
 
     let after_switch = state
-        .set_connection_mode(ConnectionMode::Remote, Some("ser8-home".to_string()))
+        .set_connection_mode(ConnectionMode::Remote, Some("home-nas".to_string()))
         .expect("switch to remote");
     assert_eq!(after_switch.connection_mode, ConnectionMode::Remote);
-    assert_eq!(after_switch.active_profile_id.as_deref(), Some("ser8-home"));
+    assert_eq!(after_switch.active_profile_id.as_deref(), Some("home-nas"));
 
     // 删除当前激活 Profile 后应自动回退本机独立模式
     let after_del = state
-        .delete_remote_profile("ser8-home")
+        .delete_remote_profile("home-nas")
         .expect("delete profile");
     assert_eq!(after_del.connection_mode, ConnectionMode::Local);
     assert!(after_del.active_profile_id.is_none());

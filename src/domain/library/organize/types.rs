@@ -126,9 +126,9 @@ pub struct OrganizePresetsResponse {
 /// 按条件匹配优先级的路径整理规则（类似升级版 beets `paths:`，自上而下按首条命中生效）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct OrganizePathRule {
-    /// 命中条件（`SmartQuery` 表达式，如 `tag:Vtuber`、`grouping:AnimeSongs`）。
+    /// 命中条件（`SmartQuery` 表达式，如 `tag:OST`、`grouping:OST/Anime`）。
     pub query: String,
-    /// 命中该条件时采用的路径模板（如 `Vtuber/{{field.vtubername}}/{{album}}/{{title}}`）。
+    /// 命中该条件时采用的路径模板（如 `OST/{{field.series}}/{{album}}/{{title}}`）。
     pub template: String,
 }
 

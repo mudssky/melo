@@ -13,7 +13,9 @@ import {
   type ExternalToolStatus,
   fetchSystemTools,
   formatToolSourceLabel,
+  removeManagedFfmpeg,
   removeManagedYtdlp,
+  updateManagedFfmpeg,
   updateManagedYtdlp,
 } from '../downloads/downloadApi'
 
@@ -100,11 +102,75 @@ function ToolRow({
   )
 }
 
+function ManagedToolActions({
+  tool,
+  isUpdating,
+  isRemoving,
+  onUpdate,
+  onRemove,
+  removeTitle,
+}: {
+  tool: ExternalToolStatus
+  isUpdating: boolean
+  isRemoving: boolean
+  onUpdate: () => void
+  onRemove: () => void
+  removeTitle: string
+}) {
+  if (!tool.can_manage_update && !tool.managed_installed) {
+    return null
+  }
+  return (
+    <>
+      {tool.can_manage_update && (
+        <button
+          type="button"
+          disabled={isUpdating}
+          onClick={onUpdate}
+          className="melo-pressable inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-50"
+          style={{
+            background: 'var(--text-primary)',
+            color: 'var(--bg-surface)',
+          }}
+        >
+          {isUpdating ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            <Download className="h-3 w-3" />
+          )}
+          <span>
+            {isUpdating
+              ? '拉取校验中…'
+              : tool.managed_installed
+                ? '更新托管版'
+                : '安装/切到托管最新版'}
+          </span>
+        </button>
+      )}
+      {tool.managed_installed && (
+        <button
+          type="button"
+          disabled={isRemoving}
+          onClick={onRemove}
+          title={removeTitle}
+          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] hover:border-red-400/50 hover:text-red-500 disabled:opacity-50"
+          style={{
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <Trash2 className="h-3 w-3" />
+          <span>切回系统版</span>
+        </button>
+      )}
+    </>
+  )
+}
+
 /**
  * 外部 CLI 工具链统一管理卡片（`ffmpeg` 与 `yt-dlp`）：
  * - 统一遵循「显式配置 / 环境变量 > Melo 托管目录 > 系统 PATH」查找优先级；
- * - `ffmpeg` 优先复用宿主机安装（转码与下载共用同一路径）；
- * - `yt-dlp` 支持在 WebUI 一键拉取官方独立版并校验 SHA256，也支持一键移除托管版回退系统 PATH。
+ * - `ffmpeg` 与 `yt-dlp` 均优先复用宿主机安装，同时支持在 WebUI 一键拉取托管静态二进制并校验 SHA256，以及一键移除托管版回退系统 PATH。
  */
 export function ExternalToolsCard({ onNotify }: ExternalToolsCardProps) {
   const queryClient = useQueryClient()
@@ -118,11 +184,40 @@ export function ExternalToolsCard({ onNotify }: ExternalToolsCardProps) {
     staleTime: 60_000,
   })
 
+  const invalidateToolchainQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: ['system-tools'] })
+    void queryClient.invalidateQueries({ queryKey: ['downloader-status'] })
+    void queryClient.invalidateQueries({
+      queryKey: ['system-stream-capabilities'],
+    })
+  }
+
+  const updateFfmpegMutation = useMutation({
+    mutationFn: () => updateManagedFfmpeg(),
+    onSuccess: (res) => {
+      invalidateToolchainQueries()
+      onNotify(`✓ 已安装/更新托管版 ${res.version}（SHA256 校验通过）`)
+    },
+    onError: (err) => {
+      onNotify(`安装/更新 ffmpeg 失败：${getErrorMessage(err)}`)
+    },
+  })
+
+  const removeFfmpegMutation = useMutation({
+    mutationFn: () => removeManagedFfmpeg(),
+    onSuccess: () => {
+      invalidateToolchainQueries()
+      onNotify('✓ 已移除托管版 ffmpeg，恢复优先复用系统 PATH')
+    },
+    onError: (err) => {
+      onNotify(`移除托管版 ffmpeg 失败：${getErrorMessage(err)}`)
+    },
+  })
+
   const updateYtdlpMutation = useMutation({
     mutationFn: () => updateManagedYtdlp(),
     onSuccess: (res) => {
-      void queryClient.invalidateQueries({ queryKey: ['system-tools'] })
-      void queryClient.invalidateQueries({ queryKey: ['downloader-status'] })
+      invalidateToolchainQueries()
       onNotify(`✓ 已更新托管版 yt-dlp ${res.version}（SHA256 校验通过）`)
     },
     onError: (err) => {
@@ -133,8 +228,7 @@ export function ExternalToolsCard({ onNotify }: ExternalToolsCardProps) {
   const removeYtdlpMutation = useMutation({
     mutationFn: () => removeManagedYtdlp(),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['system-tools'] })
-      void queryClient.invalidateQueries({ queryKey: ['downloader-status'] })
+      invalidateToolchainQueries()
       onNotify('✓ 已移除托管版 yt-dlp，恢复优先复用系统 PATH')
     },
     onError: (err) => {
@@ -161,7 +255,16 @@ export function ExternalToolsCard({ onNotify }: ExternalToolsCardProps) {
         <button
           type="button"
           disabled={isFetching}
-          onClick={() => void refetch()}
+          onClick={() => {
+            void refetch().then(() => {
+              void queryClient.invalidateQueries({
+                queryKey: ['system-stream-capabilities'],
+              })
+              void queryClient.invalidateQueries({
+                queryKey: ['downloader-status'],
+              })
+            })
+          }}
           className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
           style={{
             borderColor: 'var(--border-subtle)',
@@ -185,52 +288,29 @@ export function ExternalToolsCard({ onNotify }: ExternalToolsCardProps) {
           <ToolRow
             tool={tools.ffmpeg}
             description="用于浏览器按需流式转码、无损音轨封装（webm→opus）、MV 音视频合并与指定秒数封面截帧。"
+            actions={
+              <ManagedToolActions
+                tool={tools.ffmpeg}
+                isUpdating={updateFfmpegMutation.isPending}
+                isRemoving={removeFfmpegMutation.isPending}
+                onUpdate={() => updateFfmpegMutation.mutate()}
+                onRemove={() => removeFfmpegMutation.mutate()}
+                removeTitle="移除 Melo 托管版，切回使用宿主机系统 PATH 中的 ffmpeg"
+              />
+            }
           />
           <ToolRow
             tool={tools.ytdlp}
             description="用于「下载收歌」解析与拉取 YouTube / Bilibili 原轨、MV、字幕与弹幕（站点规则高频更新，支持独立热升级）。"
             actions={
-              <>
-                <button
-                  type="button"
-                  disabled={updateYtdlpMutation.isPending}
-                  onClick={() => updateYtdlpMutation.mutate()}
-                  className="melo-pressable inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-50"
-                  style={{
-                    background: 'var(--text-primary)',
-                    color: 'var(--bg-surface)',
-                  }}
-                >
-                  {updateYtdlpMutation.isPending ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <Download className="h-3 w-3" />
-                  )}
-                  <span>
-                    {updateYtdlpMutation.isPending
-                      ? '拉取校验中…'
-                      : tools.ytdlp.managed_installed
-                        ? '更新托管版'
-                        : '安装/切到托管最新版'}
-                  </span>
-                </button>
-                {tools.ytdlp.managed_installed && (
-                  <button
-                    type="button"
-                    disabled={removeYtdlpMutation.isPending}
-                    onClick={() => removeYtdlpMutation.mutate()}
-                    title="移除 Melo 托管版，切回使用宿主机系统 PATH 中的 yt-dlp"
-                    className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] hover:border-red-400/50 hover:text-red-500 disabled:opacity-50"
-                    style={{
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    <span>切回系统版</span>
-                  </button>
-                )}
-              </>
+              <ManagedToolActions
+                tool={tools.ytdlp}
+                isUpdating={updateYtdlpMutation.isPending}
+                isRemoving={removeYtdlpMutation.isPending}
+                onUpdate={() => updateYtdlpMutation.mutate()}
+                onRemove={() => removeYtdlpMutation.mutate()}
+                removeTitle="移除 Melo 托管版，切回使用宿主机系统 PATH 中的 yt-dlp"
+              />
             }
           />
         </div>

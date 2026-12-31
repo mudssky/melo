@@ -4143,6 +4143,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/tools/ffmpeg/managed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 移除 `{data_dir}/tools/ffmpeg` 托管二进制，恢复复用宿主机系统 `PATH` 中的 `ffmpeg` 并热刷新转码调度器。 */
+        delete: operations["delete_managed_ffmpeg"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/tools/ffmpeg/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 从 `ffmpeg-static` GitHub Release 下载当前平台静态 `ffmpeg`（校验 `sha256` 与 `-version`），
+         *     原子写入 `{data_dir}/tools/ffmpeg` 并热刷新转码调度器立即生效。
+         */
+        post: operations["update_managed_ffmpeg"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/tools/yt-dlp/managed": {
         parameters: {
             query?: never;
@@ -8911,7 +8948,7 @@ export interface components {
                  * @description 标签 ID。
                  */
                 id: number;
-                /** @description 标签展示名称（支持层级路径，如 `Vtuber/AZKi`、`语言/日语`）。 */
+                /** @description 标签展示名称（支持层级路径，如 `OST/Anime`、`语言/日语`）。 */
                 name: string;
                 /** @description 归一化小写名称（用于去重与层级前缀查询）。 */
                 normalized_name: string;
@@ -9058,6 +9095,31 @@ export interface components {
                 plugin_id: string;
                 /** @description 是否已完成移除与状态清理。 */
                 removed: boolean;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
+        ApiResponse_UpdateFfmpegResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description `ffmpeg` 托管版安装/更新结果。 */
+            data?: {
+                path: string;
+                sha256: string;
+                source: components["schemas"]["ToolSource"];
+                version: string;
             };
             /** @description 对调用方稳定的文本消息。 */
             msg: string;
@@ -10453,7 +10515,7 @@ export interface components {
             color?: string | null;
             /** @description 可选描述。 */
             description?: string | null;
-            /** @description 标签名（支持层级路径如 `Vtuber/AZKi`）。 */
+            /** @description 标签名（支持层级路径如 `OST/Anime`）。 */
             name: string;
         };
         /** @description 当前播放曲目的聚合详情快照。 */
@@ -10473,7 +10535,7 @@ export interface components {
         };
         /** @description 单首曲目的自定义 KV 字段条目。 */
         CustomFieldItem: {
-            /** @description 字段键名（小写，如 `vtubername`）。 */
+            /** @description 字段键名（小写，如 `series`）。 */
             key: string;
             /** @description 来源（`manual` / `embedded` / `beets_import`）。 */
             source: string;
@@ -12364,7 +12426,7 @@ export interface components {
         };
         /** @description 单首曲目在批量修改中的变更预览/结果条目。 */
         ModifySongDiffItem: {
-            /** @description 变更项描述列表（如 `grouping: None -> "Vtuber/AZKi"`、`+tag:语言/日语`）。 */
+            /** @description 变更项描述列表（如 `grouping: None -> "OST/Anime"`、`+tag:语言/日语`）。 */
             changes: string[];
             /** @description 实际执行后的嵌入状态（仅 `dry_run=false` 且 `embed=true` 时有值）。 */
             embedded: boolean;
@@ -12529,9 +12591,9 @@ export interface components {
         OrganizeItemStatus: "move" | "conflict_renamed" | "unchanged" | "skipped_read_only" | "skipped_conflict" | "skipped_missing" | "skipped_no_root";
         /** @description 按条件匹配优先级的路径整理规则（类似升级版 beets `paths:`，自上而下按首条命中生效）。 */
         OrganizePathRule: {
-            /** @description 命中条件（`SmartQuery` 表达式，如 `tag:Vtuber`、`grouping:AnimeSongs`）。 */
+            /** @description 命中条件（`SmartQuery` 表达式，如 `tag:OST`、`grouping:OST/Anime`）。 */
             query: string;
-            /** @description 命中该条件时采用的路径模板（如 `Vtuber/{{field.vtubername}}/{{album}}/{{title}}`）。 */
+            /** @description 命中该条件时采用的路径模板（如 `OST/{{field.series}}/{{album}}/{{title}}`）。 */
             template: string;
         };
         /** @description 预设模板与变量目录响应。 */
@@ -13099,7 +13161,7 @@ export interface components {
             /** @description 可选原始文件名（用于扩展名识别与默认歌单名推导）。 */
             file_name?: string | null;
             format?: components["schemas"]["PlaylistFileFormat"] | null;
-            /** @description 可选旧路径前缀（如 `D:\BaiduSyncdisk\MusicLibrary`）。 */
+            /** @description 可选旧路径前缀（如 `D:\Music`）。 */
             path_prefix_from?: string | null;
             /** @description 可选替换路径前缀。 */
             path_prefix_to?: string | null;
@@ -14915,7 +14977,7 @@ export interface components {
              * @description 可选截取视频第 N 秒静帧作为封面（留空则使用视频原缩略图）。
              */
             cover_frame_seconds?: number | null;
-            /** @description 附加自定义字段（如 `vtuber=鹿乃`）。 */
+            /** @description 附加自定义字段（如 `series=OST`）。 */
             custom_fields?: {
                 [key: string]: string;
             };
@@ -14934,7 +14996,7 @@ export interface components {
             save_danmaku?: boolean;
             /** @description 来源平台（`bilibili` / `youtube` / `web`）。 */
             source_platform: string;
-            /** @description 可选目标根目录下的相对子目录（例如 `Vtuber/鹿乃`，禁止 `..` 穿越）。 */
+            /** @description 可选目标根目录下的相对子目录（例如 `OST/Anime`，禁止 `..` 穿越）。 */
             sub_dir?: string | null;
             /** @description 可选将指定语言字幕转为 `.lrc` 歌词。 */
             subtitle_lang?: string | null;
@@ -14967,7 +15029,7 @@ export interface components {
              * @description 标签 ID。
              */
             id: number;
-            /** @description 标签展示名称（支持层级路径，如 `Vtuber/AZKi`、`语言/日语`）。 */
+            /** @description 标签展示名称（支持层级路径，如 `OST/Anime`、`语言/日语`）。 */
             name: string;
             /** @description 归一化小写名称（用于去重与层级前缀查询）。 */
             normalized_name: string;
@@ -15075,6 +15137,13 @@ export interface components {
             platform?: string | null;
             /** @description User-Agent。 */
             user_agent?: string | null;
+        };
+        /** @description `ffmpeg` 托管版安装/更新结果。 */
+        UpdateFfmpegResponse: {
+            path: string;
+            sha256: string;
+            source: components["schemas"]["ToolSource"];
+            version: string;
         };
         /** @description 更新已有文件夹动态歌单配置请求。 */
         UpdateFolderPlaylistRequest: {
@@ -17773,7 +17842,7 @@ export interface operations {
     list_library_tags: {
         parameters: {
             query?: {
-                /** @description 可选模糊搜索关键词（如 `Vtuber`、`日`）。 */
+                /** @description 可选模糊搜索关键词（如 `OST`、`日`）。 */
                 q?: string | null;
             };
             header?: never;
@@ -20815,6 +20884,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse_SystemToolsResponse"];
+                };
+            };
+        };
+    };
+    delete_managed_ffmpeg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 移除后的工具链状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_SystemToolsResponse"];
+                };
+            };
+        };
+    };
+    update_managed_ffmpeg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 托管版 ffmpeg 更新结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_UpdateFfmpegResponse"];
                 };
             };
         };

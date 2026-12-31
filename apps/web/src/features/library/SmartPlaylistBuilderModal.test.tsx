@@ -77,8 +77,8 @@ describe('SmartPlaylistBuilderModal', () => {
                 },
                 {
                   id: 2,
-                  name: 'Vtuber/AZKi',
-                  normalized_name: 'vtuber/azki',
+                  name: 'OST/Anime',
+                  normalized_name: 'ost/anime',
                   color: null,
                   description: null,
                   song_count: 42,
@@ -96,9 +96,9 @@ describe('SmartPlaylistBuilderModal', () => {
             data: {
               items: [
                 {
-                  key: 'vtubername',
+                  key: 'series',
                   song_count: 42,
-                  top_values: ['AZKi', '星街すいせい'],
+                  top_values: ['Original', 'Live'],
                 },
               ],
             },
@@ -118,15 +118,15 @@ describe('SmartPlaylistBuilderModal', () => {
               items: [
                 {
                   id: 101,
-                  title: 'ハートビート',
-                  artist: 'AZKi',
-                  album: 'VirtuaREAL.00',
+                  title: 'Sample Track',
+                  artist: 'Sample Artist',
+                  album: 'Sample Album',
                   year: 2019,
                   genre: 'Electronic',
                   bpm: 158,
                   language: 'jp',
-                  grouping: 'Vtuber/AZKi',
-                  composer: 'AZKi',
+                  grouping: 'OST/Anime',
+                  composer: 'Sample Composer',
                   lyricist: null,
                   arranger: null,
                   comment: null,
@@ -135,10 +135,10 @@ describe('SmartPlaylistBuilderModal', () => {
                   lyrics_source_kind: 'embedded',
                   is_favorite: true,
                   rating: 9,
-                  path: '/music/Vtuber/AZKi/ハートビート.flac',
-                  relative_path: 'Vtuber/AZKi/ハートビート.flac',
-                  tags: ['语言/日语', 'Vtuber/AZKi'],
-                  custom_fields: { vtubername: 'AZKi' },
+                  path: '/music/OST/Anime/Sample Track.flac',
+                  relative_path: 'OST/Anime/Sample Track.flac',
+                  tags: ['语言/日语', 'OST/Anime'],
+                  custom_fields: { series: 'Original' },
                 },
               ],
             },
@@ -176,7 +176,7 @@ describe('SmartPlaylistBuilderModal', () => {
 
     // 等待右侧实时命中渲染
     await waitFor(() => {
-      expect(screen.getByText('ハートビート')).toBeTruthy()
+      expect(screen.getByText('Sample Track')).toBeTruthy()
     })
 
     // 填写歌单名并保存为智能歌单

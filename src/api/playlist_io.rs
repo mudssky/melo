@@ -134,7 +134,7 @@ pub struct PlaylistImportPreviewRequest {
     /// 可选显式指定格式（缺省自动识别）。
     #[serde(default)]
     pub format: Option<PlaylistFileFormat>,
-    /// 可选旧路径前缀（如 `D:\BaiduSyncdisk\MusicLibrary`）。
+    /// 可选旧路径前缀（如 `D:\Music`）。
     #[serde(default)]
     pub path_prefix_from: Option<String>,
     /// 可选替换路径前缀。

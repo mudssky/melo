@@ -878,7 +878,7 @@ export type RemoteServerProfile = RemoteServerProfile_Serialize | RemoteServerPr
 export type RemoteServerProfile_Deserialize = {
 	/**  稳定 Profile ID（用作缓存子目录 `<cache>/profiles/<id>/`）。 */
 	id?: string,
-	/**  展示名称（如 `ser8 家庭曲库`）。 */
+	/**  展示名称（如 `家庭 NAS 曲库`）。 */
 	name?: string,
 	/**  服务端基础地址（如 `http://melo.internal`）。 */
 	base_url?: string,
@@ -896,7 +896,7 @@ export type RemoteServerProfile_Deserialize = {
 export type RemoteServerProfile_Serialize = {
 	/**  稳定 Profile ID（用作缓存子目录 `<cache>/profiles/<id>/`）。 */
 	id: string,
-	/**  展示名称（如 `ser8 家庭曲库`）。 */
+	/**  展示名称（如 `家庭 NAS 曲库`）。 */
 	name: string,
 	/**  服务端基础地址（如 `http://melo.internal`）。 */
 	base_url: string,

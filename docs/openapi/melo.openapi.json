@@ -3489,7 +3489,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "可选模糊搜索关键词（如 `Vtuber`、`日`）。",
+            "description": "可选模糊搜索关键词（如 `OST`、`日`）。",
             "required": false,
             "schema": {
               "type": [
@@ -7380,6 +7380,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_SystemToolsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/tools/ffmpeg/managed": {
+      "delete": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "移除 `{data_dir}/tools/ffmpeg` 托管二进制，恢复复用宿主机系统 `PATH` 中的 `ffmpeg` 并热刷新转码调度器。",
+        "operationId": "delete_managed_ffmpeg",
+        "responses": {
+          "200": {
+            "description": "移除后的工具链状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SystemToolsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/tools/ffmpeg/update": {
+      "post": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "summary": "从 `ffmpeg-static` GitHub Release 下载当前平台静态 `ffmpeg`（校验 `sha256` 与 `-version`），\n原子写入 `{data_dir}/tools/ffmpeg` 并热刷新转码调度器立即生效。",
+        "operationId": "update_managed_ffmpeg",
+        "responses": {
+          "200": {
+            "description": "托管版 ffmpeg 更新结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UpdateFfmpegResponse"
                 }
               }
             }
@@ -15632,7 +15674,7 @@
               },
               "name": {
                 "type": "string",
-                "description": "标签展示名称（支持层级路径，如 `Vtuber/AZKi`、`语言/日语`）。"
+                "description": "标签展示名称（支持层级路径，如 `OST/Anime`、`语言/日语`）。"
               },
               "normalized_name": {
                 "type": "string",
@@ -15875,6 +15917,49 @@
               "removed": {
                 "type": "boolean",
                 "description": "是否已完成移除与状态清理。"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_UpdateFfmpegResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "`ffmpeg` 托管版安装/更新结果。",
+            "required": [
+              "version",
+              "path",
+              "source",
+              "sha256"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/components/schemas/ToolSource"
+              },
+              "version": {
+                "type": "string"
               }
             }
           },
@@ -18726,7 +18811,7 @@
           },
           "name": {
             "type": "string",
-            "description": "标签名（支持层级路径如 `Vtuber/AZKi`）。"
+            "description": "标签名（支持层级路径如 `OST/Anime`）。"
           }
         }
       },
@@ -18788,7 +18873,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "description": "字段键名（小写，如 `vtubername`）。"
+            "description": "字段键名（小写，如 `series`）。"
           },
           "source": {
             "type": "string",
@@ -23150,7 +23235,7 @@
             "items": {
               "type": "string"
             },
-            "description": "变更项描述列表（如 `grouping: None -> \"Vtuber/AZKi\"`、`+tag:语言/日语`）。"
+            "description": "变更项描述列表（如 `grouping: None -> \"OST/Anime\"`、`+tag:语言/日语`）。"
           },
           "embedded": {
             "type": "boolean",
@@ -23565,11 +23650,11 @@
         "properties": {
           "query": {
             "type": "string",
-            "description": "命中条件（`SmartQuery` 表达式，如 `tag:Vtuber`、`grouping:AnimeSongs`）。"
+            "description": "命中条件（`SmartQuery` 表达式，如 `tag:OST`、`grouping:OST/Anime`）。"
           },
           "template": {
             "type": "string",
-            "description": "命中该条件时采用的路径模板（如 `Vtuber/{{field.vtubername}}/{{album}}/{{title}}`）。"
+            "description": "命中该条件时采用的路径模板（如 `OST/{{field.series}}/{{album}}/{{title}}`）。"
           }
         }
       },
@@ -25014,7 +25099,7 @@
               "string",
               "null"
             ],
-            "description": "可选旧路径前缀（如 `D:\\BaiduSyncdisk\\MusicLibrary`）。"
+            "description": "可选旧路径前缀（如 `D:\\Music`）。"
           },
           "path_prefix_to": {
             "type": [
@@ -29613,7 +29698,7 @@
           },
           "custom_fields": {
             "type": "object",
-            "description": "附加自定义字段（如 `vtuber=鹿乃`）。",
+            "description": "附加自定义字段（如 `series=OST`）。",
             "additionalProperties": {
               "type": "string"
             },
@@ -29657,7 +29742,7 @@
               "string",
               "null"
             ],
-            "description": "可选目标根目录下的相对子目录（例如 `Vtuber/鹿乃`，禁止 `..` 穿越）。"
+            "description": "可选目标根目录下的相对子目录（例如 `OST/Anime`，禁止 `..` 穿越）。"
           },
           "subtitle_lang": {
             "type": [
@@ -29755,7 +29840,7 @@
           },
           "name": {
             "type": "string",
-            "description": "标签展示名称（支持层级路径，如 `Vtuber/AZKi`、`语言/日语`）。"
+            "description": "标签展示名称（支持层级路径，如 `OST/Anime`、`语言/日语`）。"
           },
           "normalized_name": {
             "type": "string",
@@ -30026,6 +30111,30 @@
               "null"
             ],
             "description": "User-Agent。"
+          }
+        }
+      },
+      "UpdateFfmpegResponse": {
+        "type": "object",
+        "description": "`ffmpeg` 托管版安装/更新结果。",
+        "required": [
+          "version",
+          "path",
+          "source",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ToolSource"
+          },
+          "version": {
+            "type": "string"
           }
         }
       },

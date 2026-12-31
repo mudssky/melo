@@ -15,8 +15,8 @@
 This plan starts from the current repository state after the first implementation sweep:
 
 - phase-1 skeleton code already exists
-- the original plan is preserved in [2026-04-09-melo-phase-1.md](c:/home/Projects/rust/melo/docs/superpowers/plans/2026-04-09-melo-phase-1.md)
-- the updated dependency requirements live in [2026-04-09-melo-design.md](c:/home/Projects/rust/melo/docs/superpowers/specs/2026-04-09-melo-design.md)
+- the original plan is preserved in [2026-04-09-melo-phase-1.md](./2026-04-09-melo-phase-1.md)
+- the updated dependency requirements live in [2026-04-09-melo-design.md](../specs/2026-04-09-melo-design.md)
 
 This rebaseline plan only covers the remaining convergence work.
 

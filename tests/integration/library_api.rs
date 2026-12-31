@@ -1840,7 +1840,7 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
     std::fs::create_dir_all(&music_dir).unwrap();
     let fixture =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/full_test.mp3");
-    let song_path = music_dir.join("azki_track.mp3");
+    let song_path = music_dir.join("ost_track.mp3");
     std::fs::copy(&fixture, &song_path).unwrap();
 
     let mut settings = harness.settings.clone();
@@ -1859,13 +1859,13 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
     .unwrap();
 
     let mut meta = melo::domain::library::metadata::SongMetadata {
-        title: "ハートビート".to_string(),
-        artist: Some("AZKi".to_string()),
-        album: Some("VirtuaREAL.00".to_string()),
+        title: "Sample Track".to_string(),
+        artist: Some("Sample Artist".to_string()),
+        album: Some("Sample Album".to_string()),
         year: Some(2019),
         bpm: Some(158),
         language: Some("jp".to_string()),
-        grouping: Some("Vtuber/AZKi".to_string()),
+        grouping: Some("OST/Anime".to_string()),
         format: Some("mp3".to_string()),
         duration_seconds: Some(256.0),
         ..Default::default()
@@ -1894,7 +1894,7 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
                 .body(Body::from(
                     serde_json::json!({
                         "song_ids": [song_id],
-                        "add_tags": ["Vtuber/AZKi", "语言/日语", "情绪/高燃"]
+                        "add_tags": ["OST/Anime", "语言/日语", "情绪/高燃"]
                     })
                     .to_string(),
                 ))
@@ -1933,7 +1933,7 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({
-                        "fields": { "vtubername": "AZKi", "data_source": "bilibili" }
+                        "fields": { "series": "Original", "data_source": "musicbrainz" }
                     })
                     .to_string(),
                 ))
@@ -1948,7 +1948,7 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/api/library/query?query=tag:Vtuber%20-tag:%E5%BD%A2%E5%BC%8F/%E4%BC%B4%E5%A5%8F%20bpm%3E%3D140%20field.vtubername:AZKi")
+                .uri("/api/library/query?query=tag:OST%20-tag:%E5%BD%A2%E5%BC%8F/%E4%BC%B4%E5%A5%8F%20bpm%3E%3D140%20field.series:Original")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -1970,9 +1970,9 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({
-                        "name": "高燃Vtuber",
-                        "query": "tag:Vtuber bpm>=140",
-                        "description": "自动汇总高燃 Vtuber 曲目"
+                        "name": "高燃OST",
+                        "query": "tag:OST bpm>=140",
+                        "description": "自动汇总高燃 OST 曲目"
                     })
                     .to_string(),
                 ))
@@ -1988,7 +1988,7 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/api/playlists/%E9%AB%98%E7%87%83Vtuber")
+                .uri("/api/playlists/%E9%AB%98%E7%87%83OST")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -1997,7 +1997,7 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
     assert_eq!(show_smart.status(), StatusCode::OK);
     let detail = data_from_body(&to_bytes(show_smart.into_body(), usize::MAX).await.unwrap());
     assert_eq!(detail["kind"], "smart");
-    assert_eq!(detail["smart_query"], "tag:Vtuber bpm>=140");
+    assert_eq!(detail["smart_query"], "tag:OST bpm>=140");
     assert_eq!(detail["count"], 1);
 
     // 4. POST /api/library/modify 批量改字段 + POST /api/library/songs/{id}/embed-all 原子嵌入音频并回读验证
@@ -2010,8 +2010,8 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({
-                        "query": "tag:Vtuber",
-                        "set_fields": { "composer": "TAKU INOUE" },
+                        "query": "tag:OST",
+                        "set_fields": { "composer": "Sample Composer" },
                         "dry_run": false,
                         "embed": true
                     })
@@ -2031,13 +2031,13 @@ async fn tags_custom_fields_enriched_query_smart_playlist_modify_and_embed_api_e
         &song_path,
     )
     .unwrap();
-    assert_eq!(reread.composer.as_deref(), Some("TAKU INOUE"));
-    assert!(reread.embedded_tags.contains(&"Vtuber/AZKi".to_string()));
+    assert_eq!(reread.composer.as_deref(), Some("Sample Composer"));
+    assert!(reread.embedded_tags.contains(&"OST/Anime".to_string()));
     assert_eq!(
         reread
             .embedded_custom_fields
-            .get("vtubername")
+            .get("series")
             .map(String::as_str),
-        Some("AZKi")
+        Some("Original")
     );
 }

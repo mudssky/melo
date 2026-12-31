@@ -568,7 +568,13 @@ pub async fn me(
 pub async fn get_system_tools(
     State(state): State<AppState>,
 ) -> Json<ApiResponse<crate::domain::tools::SystemToolsResponse>> {
-    let tools = crate::domain::tools::inspect_system_tools(state.library.settings()).await;
+    let settings = state.library.settings().clone();
+    let transcoder = state.transcoder.clone();
+    let refresh_settings = settings.clone();
+    let (tools, _) = tokio::join!(
+        crate::domain::tools::inspect_system_tools(&settings),
+        tokio::task::spawn_blocking(move || transcoder.refresh_ffmpeg(&refresh_settings)),
+    );
     Json(ApiResponse::ok(tools))
 }
 
@@ -606,6 +612,48 @@ pub async fn delete_managed_ytdlp(
     let res = crate::domain::tools::remove_managed_ytdlp(state.library.settings())
         .await
         .map_err(ApiError::from)?;
+    Ok(Json(ApiResponse::ok(res)))
+}
+
+/// 从 `ffmpeg-static` GitHub Release 下载当前平台静态 `ffmpeg`（校验 `sha256` 与 `-version`），
+/// 原子写入 `{data_dir}/tools/ffmpeg` 并热刷新转码调度器立即生效。
+#[utoipa::path(
+    post,
+    path = "/api/system/tools/ffmpeg/update",
+    responses(
+        (status = 200, description = "托管版 ffmpeg 更新结果", body = crate::api::response::ApiResponse<crate::domain::tools::UpdateFfmpegResponse>)
+    )
+)]
+pub async fn update_managed_ffmpeg(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<crate::domain::tools::UpdateFfmpegResponse>>, ApiError> {
+    let proxy = state.settings.plugins.proxy_url.as_deref();
+    let settings = state.library.settings().clone();
+    let res = crate::domain::tools::install_or_update_managed_ffmpeg(&settings, proxy)
+        .await
+        .map_err(ApiError::from)?;
+    let transcoder = state.transcoder.clone();
+    let _ = tokio::task::spawn_blocking(move || transcoder.refresh_ffmpeg(&settings)).await;
+    Ok(Json(ApiResponse::ok(res)))
+}
+
+/// 移除 `{data_dir}/tools/ffmpeg` 托管二进制，恢复复用宿主机系统 `PATH` 中的 `ffmpeg` 并热刷新转码调度器。
+#[utoipa::path(
+    delete,
+    path = "/api/system/tools/ffmpeg/managed",
+    responses(
+        (status = 200, description = "移除后的工具链状态", body = crate::api::response::ApiResponse<crate::domain::tools::SystemToolsResponse>)
+    )
+)]
+pub async fn delete_managed_ffmpeg(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<crate::domain::tools::SystemToolsResponse>>, ApiError> {
+    let settings = state.library.settings().clone();
+    let res = crate::domain::tools::remove_managed_ffmpeg(&settings)
+        .await
+        .map_err(ApiError::from)?;
+    let transcoder = state.transcoder.clone();
+    let _ = tokio::task::spawn_blocking(move || transcoder.refresh_ffmpeg(&settings)).await;
     Ok(Json(ApiResponse::ok(res)))
 }
 

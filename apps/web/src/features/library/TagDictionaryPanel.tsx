@@ -30,7 +30,7 @@ const PRESET_COLORS = [
 
 /**
  * 曲库可搜索复用标签词典管理面板：
- * - 查看全部自定义标签（含层级标签如 `Vtuber/AZKi`）及曲目引用计数；
+ * - 查看全部自定义标签（含层级标签如 `OST/Anime`）及曲目引用计数；
  * - 支持新建、改色、重命名、无损合并同义标签（迁入全部曲目并移除源标签）与删除。
  *
  * # 参数
@@ -176,7 +176,7 @@ export function TagDictionaryPanel({ onNotify }: TagDictionaryPanelProps) {
                 createMutation.mutate()
               }
             }}
-            placeholder="新建标签（支持层级如 Vtuber/AZKi、语言/日语）…"
+            placeholder="新建标签（支持层级如 OST/Anime、语言/日语）…"
             className="h-8 min-w-[220px] flex-1 rounded-lg border px-3 text-xs outline-none focus:border-[var(--accent-primary)]"
             style={{
               background: 'var(--bg-canvas)',

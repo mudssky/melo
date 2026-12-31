@@ -163,7 +163,7 @@ pub struct DownloadExecutionSpec {
     /// 入库后是否置 `scrape_locked = 1` 防止自动刮削覆盖封面/艺人。
     #[serde(default = "default_true")]
     pub lock_auto_scrape: bool,
-    /// 附加自定义字段（如 `vtuber=鹿乃`）。
+    /// 附加自定义字段（如 `series=OST`）。
     #[serde(default)]
     pub custom_fields: BTreeMap<String, String>,
     /// 可选显式代理 URL（留空走环境默认）。

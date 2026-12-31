@@ -239,7 +239,7 @@ pub fn build_song_search_sql(query: &SmartQuery) -> (String, Vec<String>) {
         params.push(format!("%{comment}%"));
     }
 
-    // 自定义标签包含（支持层级前缀：tag:Vtuber 匹配 Vtuber 与 Vtuber/*）
+    // 自定义标签包含（支持层级前缀：tag:OST 匹配 OST 与 OST/*）
     for tag in &query.include_tags {
         let norm = tag.trim().to_lowercase();
         if norm.is_empty() {
