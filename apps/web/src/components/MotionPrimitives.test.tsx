@@ -101,6 +101,52 @@ describe('MotionPrimitives 交互行为', () => {
     expect(closeModal).toHaveBeenCalledTimes(2)
   })
 
+  it('顶层 Esc 消费栈按打开先后逐层关闭，不穿透底层 window 监听', () => {
+    const closeDrawer = vi.fn()
+    const closeModal = vi.fn()
+    const lowerWindowEsc = vi.fn()
+    const onWindowKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') lowerWindowEsc()
+    }
+    window.addEventListener('keydown', onWindowKey)
+
+    try {
+      const { rerender } = render(
+        <AppMotionProvider>
+          <DrawerShell open onClose={closeDrawer} ariaLabel="播放页外观">
+            <div>drawer</div>
+          </DrawerShell>
+          <ModalShell open onClose={closeModal} ariaLabel="刮削弹窗">
+            <div>modal</div>
+          </ModalShell>
+        </AppMotionProvider>,
+      )
+
+      // 首次 Esc 仅关闭栈顶 Modal，不穿透到 Drawer 和底层 window
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(closeModal).toHaveBeenCalledTimes(1)
+      expect(closeDrawer).not.toHaveBeenCalled()
+      expect(lowerWindowEsc).not.toHaveBeenCalled()
+
+      // Modal 关闭后再次 Esc 仅关闭 Drawer，依然不穿透到底层 window
+      rerender(
+        <AppMotionProvider>
+          <DrawerShell open onClose={closeDrawer} ariaLabel="播放页外观">
+            <div>drawer</div>
+          </DrawerShell>
+          <ModalShell open={false} onClose={closeModal} ariaLabel="刮削弹窗">
+            <div>modal</div>
+          </ModalShell>
+        </AppMotionProvider>,
+      )
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(closeDrawer).toHaveBeenCalledTimes(1)
+      expect(lowerWindowEsc).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', onWindowKey)
+    }
+  })
+
   it('CollapsibleSection 按 open 状态展开或隐藏子内容', () => {
     const { rerender } = render(
       <AppMotionProvider>

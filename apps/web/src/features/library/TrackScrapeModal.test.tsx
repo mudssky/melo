@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { usePlayerStore } from '../player/playerStore'
+import { useScrapePreviewStore } from '../player/scrapePreviewStore'
 import { buildChosenLyricsPayload, TrackScrapeModal } from './TrackScrapeModal'
 
 const mockGet = vi.fn()
@@ -176,5 +178,116 @@ describe('TrackScrapeModal 单曲聚合刮削工作台', () => {
       )
       expect(onClose).toHaveBeenCalled()
     })
+  })
+
+  it('支持封面高清大图灯箱、可读/原始歌词切换，以及无损进入与退出播放页实景预览', async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    useScrapePreviewStore.getState().clearPreview()
+    usePlayerStore.setState({
+      tracks: [
+        {
+          id: 99,
+          title: '原播放歌曲',
+          artist: '原艺人',
+          album: '原专辑',
+          durationSeconds: 200,
+        },
+      ],
+      currentIndex: 0,
+      playlistLabel: '我的歌单',
+      positionSeconds: 68,
+      durationSeconds: 200,
+      isPlaying: false,
+      repeatMode: 'list',
+      immersiveOpen: false,
+      scrapePreviewActive: false,
+      scrapePreviewSuppressStats: false,
+    })
+
+    render(
+      <QueryClientProvider client={qc}>
+        <TrackScrapeModal
+          open
+          current={{
+            songId: 7,
+            title: '晴天',
+            artist: '周杰伦',
+            album: '',
+            genre: '',
+            year: '',
+            bpm: '',
+            language: '',
+            grouping: '',
+            composer: '',
+            lyricist: '',
+            arranger: '',
+            comment: '',
+            lyrics: '[00:12.00]旧歌词行',
+            durationSeconds: 269,
+            hasCover: false,
+          }}
+          onClose={vi.fn()}
+          onSavedDirectly={vi.fn()}
+          onNotify={vi.fn()}
+        />
+      </QueryClientProvider>,
+    )
+
+    // 1. 歌词默认进入可读预览（解析 YRC，无原始时间戳杂讯），并可切换原始文本与对比现有
+    expect(await screen.findByText('候选 1000×1000')).toBeInTheDocument()
+    expect(screen.getByText('晴天', { selector: 'div' })).toBeInTheDocument()
+    expect(screen.getByText('Sunny Day')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '原始文本' }))
+    expect(
+      screen.getByText(/\[12000,2000\]\(12000,500,0\)晴/),
+    ).toBeInTheDocument()
+
+    // 2. 点击「大图对比」可打开封面灯箱
+    fireEvent.click(screen.getByRole('button', { name: /大图对比/ }))
+    expect(
+      screen.getByRole('dialog', { name: '高清封面大图对比' }),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '关闭高清封面预览' }))
+
+    // 3. 点击「播放页实景预览」：自动开启临时单曲循环试播、隔离统计、推送预览草稿
+    fireEvent.click(screen.getByRole('button', { name: /播放页实景预览/ }))
+
+    const preview = useScrapePreviewStore.getState()
+    expect(preview.active).toBe(true)
+    expect(preview.compareMode).toBe('new')
+    expect(preview.draft?.songId).toBe(7)
+    expect(preview.draft?.album).toBe('叶惠美')
+    expect(preview.draft?.coverDataUrl).toBe('data:image/png;base64,AAAA')
+
+    const playerDuring = usePlayerStore.getState()
+    expect(playerDuring.scrapePreviewActive).toBe(true)
+    expect(playerDuring.scrapePreviewSuppressStats).toBe(true)
+    expect(playerDuring.immersiveOpen).toBe(true)
+    expect(playerDuring.repeatMode).toBe('one')
+    expect(playerDuring.isPlaying).toBe(true)
+    expect(playerDuring.tracks[0]?.id).toBe(7)
+
+    // 4. 切换原/新对比
+    act(() => {
+      useScrapePreviewStore.getState().toggleCompareMode()
+    })
+    expect(useScrapePreviewStore.getState().compareMode).toBe('original')
+
+    // 5. 返回微调：无损恢复原播放列表、曲目进度、循环模式与沉浸页开关
+    act(() => {
+      useScrapePreviewStore.getState().returnToModal()
+    })
+    expect(useScrapePreviewStore.getState().active).toBe(false)
+    const playerAfter = usePlayerStore.getState()
+    expect(playerAfter.scrapePreviewActive).toBe(false)
+    expect(playerAfter.scrapePreviewSuppressStats).toBe(false)
+    expect(playerAfter.tracks[0]?.id).toBe(99)
+    expect(playerAfter.playlistLabel).toBe('我的歌单')
+    expect(playerAfter.positionSeconds).toBe(68)
+    expect(playerAfter.repeatMode).toBe('list')
+    expect(playerAfter.immersiveOpen).toBe(false)
   })
 })

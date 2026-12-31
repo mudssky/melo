@@ -71,12 +71,77 @@ export function AppMotionProvider({ children }: { children: ReactNode }) {
   )
 }
 
+interface EscapeDismissEntry {
+  id: symbol
+  onClose: () => void
+}
+
+const escapeDismissStack: EscapeDismissEntry[] = []
+let escapeListenerAttached = false
+
+function handleGlobalEscapeCapture(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  const top = escapeDismissStack[escapeDismissStack.length - 1]
+  if (!top) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  top.onClose()
+}
+
+function syncGlobalEscapeListener(): void {
+  if (typeof window === 'undefined') return
+  if (escapeDismissStack.length > 0 && !escapeListenerAttached) {
+    window.addEventListener('keydown', handleGlobalEscapeCapture, {
+      capture: true,
+    })
+    escapeListenerAttached = true
+  } else if (escapeDismissStack.length === 0 && escapeListenerAttached) {
+    window.removeEventListener('keydown', handleGlobalEscapeCapture, {
+      capture: true,
+    })
+    escapeListenerAttached = false
+  }
+}
+
+/**
+ * 顶层浮层 `Escape` 唯一消费栈：
+ * 按打开先后维护全局栈，按下 `Esc` 时在 capture 阶段只关闭最顶层弹层并阻止穿透至底层沉浸页或主窗口监听器。
+ */
+export function useEscapeDismiss(
+  open: boolean,
+  onClose: () => void,
+  enabled = true,
+): void {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    if (!open || !enabled) return
+    const id = Symbol('escape-dismiss')
+    const entry: EscapeDismissEntry = {
+      id,
+      onClose: () => onCloseRef.current(),
+    }
+    escapeDismissStack.push(entry)
+    syncGlobalEscapeListener()
+    return () => {
+      const idx = escapeDismissStack.findIndex((item) => item.id === id)
+      if (idx >= 0) {
+        escapeDismissStack.splice(idx, 1)
+      }
+      syncGlobalEscapeListener()
+    }
+  }, [open, enabled])
+}
+
 interface DrawerShellProps {
   open: boolean
   onClose: () => void
   ariaLabel: string
   widthClassName?: string
   zIndexClassName?: string
+  /** 是否在抽屉打开时响应顶层 `Escape` 关闭（默认 `true`）。 */
+  closeOnEsc?: boolean
   children: ReactNode
 }
 
@@ -91,6 +156,7 @@ interface DrawerShellProps {
  * - `ariaLabel`：无障碍标题
  * - `widthClassName`：可选宽度类名（默认 `w-96 max-w-[94vw]`）
  * - `zIndexClassName`：可选层级类名（默认 `z-[60]`）
+ * - `closeOnEsc`：是否开启 Esc 关闭（默认 `true`）
  * - `children`：抽屉内容
  *
  * # 返回值
@@ -102,8 +168,10 @@ export function DrawerShell({
   ariaLabel,
   widthClassName = 'w-96 max-w-[94vw]',
   zIndexClassName = 'z-[60]',
+  closeOnEsc = true,
   children,
 }: DrawerShellProps) {
+  useEscapeDismiss(open, onClose, closeOnEsc)
   return (
     <AnimatePresence>
       {open && (
@@ -192,17 +260,7 @@ export function ModalShell({
   closeOnEsc = true,
   children,
 }: ModalShellProps) {
-  useEffect(() => {
-    if (!open || !closeOnEsc) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [open, closeOnEsc, onClose])
+  useEscapeDismiss(open, onClose, closeOnEsc)
 
   const initialY = align === 'top' ? -16 : 18
 

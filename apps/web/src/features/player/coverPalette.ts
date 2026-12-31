@@ -346,8 +346,11 @@ export async function extractCoverPalette(
   url: string,
   fallbackSeed: string,
 ): Promise<CoverPalette> {
-  const cached = paletteCache.get(url)
-  if (cached) return cached
+  const isDataUrl = url.startsWith('data:')
+  if (!isDataUrl) {
+    const cached = paletteCache.get(url)
+    if (cached) return cached
+  }
 
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
     return fallbackCoverPalette(fallbackSeed)
@@ -355,7 +358,9 @@ export async function extractCoverPalette(
 
   return new Promise((resolve) => {
     const img = new Image()
-    img.crossOrigin = 'use-credentials'
+    if (!isDataUrl) {
+      img.crossOrigin = 'use-credentials'
+    }
     img.onload = () => {
       try {
         const size = 24
@@ -371,7 +376,9 @@ export async function extractCoverPalette(
         const data = ctx.getImageData(0, 0, size, size).data
         const [primary, secondary] = extractDominantColorsFromPixels(data)
         const palette = buildCoverPalette(primary, secondary)
-        paletteCache.set(url, palette)
+        if (!isDataUrl) {
+          paletteCache.set(url, palette)
+        }
         resolve(palette)
       } catch {
         resolve(fallbackCoverPalette(fallbackSeed))

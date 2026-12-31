@@ -375,6 +375,47 @@ function persistArtworkRevisions(): void {
   }
 }
 
+const artworkRevisionListeners = new Set<() => void>()
+
+function notifyArtworkRevisionListeners(): void {
+  for (const listener of artworkRevisionListeners) {
+    listener()
+  }
+}
+
+/**
+ * 读取指定歌曲当前的封面缓存版本号（与 `buildSongArtworkUrl` 一致，供 React 组件订阅封面即时刷新）。
+ *
+ * # 参数
+ * - `songId`：目标歌曲 ID（空值返回全局版本号）
+ *
+ * # 返回值
+ * - `number`：当前生效版本号
+ */
+export function getSongArtworkRevision(songId?: number | null): number {
+  ensureArtworkRevisionsLoaded()
+  if (songId == null || !Number.isInteger(songId) || songId <= 0) {
+    return globalArtworkRevision
+  }
+  return Math.max(globalArtworkRevision, songArtworkRevisions.get(songId) ?? 0)
+}
+
+/**
+ * 订阅歌曲封面版本号变更事件（供 `useSyncExternalStore` 消费，刮削或更换封面后无需切歌即刷新 `<img>` 与动态配色）。
+ *
+ * # 参数
+ * - `listener`：版本号更新时触发的回调
+ *
+ * # 返回值
+ * - `() => void`：取消订阅函数
+ */
+export function subscribeSongArtworkRevision(listener: () => void): () => void {
+  artworkRevisionListeners.add(listener)
+  return () => {
+    artworkRevisionListeners.delete(listener)
+  }
+}
+
 /**
  * 递增歌曲封面缓存版本戳，在更换封面或批量回写后立即穿透浏览器 24h 磁盘缓存。
  *
@@ -391,6 +432,7 @@ export function bumpSongArtworkRevision(songId?: number | null): number {
   if (songId == null || !Number.isInteger(songId) || songId <= 0) {
     globalArtworkRevision = next
     persistArtworkRevisions()
+    notifyArtworkRevisionListeners()
     return globalArtworkRevision
   }
   songArtworkRevisions.delete(songId)
@@ -402,11 +444,13 @@ export function bumpSongArtworkRevision(songId?: number | null): number {
     }
   }
   persistArtworkRevisions()
+  notifyArtworkRevisionListeners()
   return next
 }
 
 /** 仅用于单测重置封面版本戳状态。 */
 export function resetSongArtworkRevisions(): void {
+  artworkRevisionListeners.clear()
   artworkRevisionsLoaded = true
   globalArtworkRevision = 0
   latestArtworkRevision = 0

@@ -70,23 +70,31 @@ export function useActiveLyricIndex(
   isPlaying: boolean,
   timedLines: readonly TimedLyricLine[],
   fallbackSeconds: number,
+  timeOffsetSeconds = 0,
 ): number {
   const fallbackRef = useRef(fallbackSeconds)
   fallbackRef.current = fallbackSeconds
+  const offsetRef = useRef(timeOffsetSeconds)
+  offsetRef.current = timeOffsetSeconds
 
   const [activeIdx, setActiveIdx] = useState(() =>
-    findActiveLyricIndex(timedLines, fallbackSeconds),
+    findActiveLyricIndex(
+      timedLines,
+      Math.max(0, fallbackSeconds + timeOffsetSeconds),
+    ),
   )
 
   useEffect(() => {
-    const nextIdx = findActiveLyricIndex(
-      timedLines,
+    const baseNow =
       active && isPlaying
         ? getLivePlaybackSeconds(fallbackSeconds)
-        : fallbackSeconds,
+        : fallbackSeconds
+    const nextIdx = findActiveLyricIndex(
+      timedLines,
+      Math.max(0, baseNow + timeOffsetSeconds),
     )
     setActiveIdx((prev) => (prev === nextIdx ? prev : nextIdx))
-  }, [active, isPlaying, timedLines, fallbackSeconds])
+  }, [active, isPlaying, timedLines, fallbackSeconds, timeOffsetSeconds])
 
   useEffect(() => {
     if (
@@ -98,7 +106,10 @@ export function useActiveLyricIndex(
       return
     }
     const timer = window.setInterval(() => {
-      const now = getLivePlaybackSeconds(fallbackRef.current)
+      const now = Math.max(
+        0,
+        getLivePlaybackSeconds(fallbackRef.current) + offsetRef.current,
+      )
       const nextIdx = findActiveLyricIndex(timedLines, now)
       setActiveIdx((prev) => (prev === nextIdx ? prev : nextIdx))
     }, 100)
@@ -184,6 +195,7 @@ interface LiveWordSequenceProps {
   words: RichLyricLine['words']
   isPlaying: boolean
   liveRafActive: boolean
+  timeOffsetSeconds?: number
   motion: PlayerLyricsMotion
   accentColor: string
   unplayedColor: string
@@ -198,6 +210,7 @@ function LiveWordSequence({
   words,
   isPlaying,
   liveRafActive,
+  timeOffsetSeconds = 0,
   motion,
   accentColor,
   unplayedColor,
@@ -211,7 +224,7 @@ function LiveWordSequence({
   return (
     <WordSequence
       words={words}
-      liveTimeSeconds={liveTimeSeconds}
+      liveTimeSeconds={Math.max(0, liveTimeSeconds + timeOffsetSeconds)}
       motion={motion}
       accentColor={accentColor}
       unplayedColor={unplayedColor}
@@ -226,6 +239,8 @@ interface AnimatedLyricLineProps {
   active: boolean
   /** 可选外部传入的实时播放秒数（未启用局部 rAF 时使用）。 */
   liveTimeSeconds?: number
+  /** 可选歌词时间偏移微调（秒，正值提前、负值延后）。 */
+  timeOffsetSeconds?: number
   /** 是否在当前激活逐字行内部独立驱动 60fps rAF（避免顶层父组件每秒重渲染 60 次）。 */
   enableLiveRaf?: boolean
   /** 当前是否处于播放态（配合 `enableLiveRaf` 控制 rAF 启停）。 */
@@ -240,6 +255,8 @@ interface AnimatedLyricLineProps {
   inactiveColor: string
   /** 副行翻译文字颜色。 */
   translationColor?: string
+  /** 是否显示双语翻译副行（默认 `true`）。 */
+  showTranslation?: boolean
   /** 文本对齐方式。 */
   align?: 'left' | 'center'
 }
@@ -261,6 +278,7 @@ export const AnimatedLyricLine = memo(function AnimatedLyricLine({
   line,
   active,
   liveTimeSeconds,
+  timeOffsetSeconds = 0,
   enableLiveRaf = false,
   isPlaying = false,
   motion,
@@ -268,6 +286,7 @@ export const AnimatedLyricLine = memo(function AnimatedLyricLine({
   unplayedColor,
   inactiveColor,
   translationColor,
+  showTranslation = true,
   align = 'left',
 }: AnimatedLyricLineProps) {
   const isWordAnimated =
@@ -307,6 +326,7 @@ export const AnimatedLyricLine = memo(function AnimatedLyricLine({
               words={line.words}
               isPlaying={isPlaying}
               liveRafActive={enableLiveRaf}
+              timeOffsetSeconds={timeOffsetSeconds}
               motion={motion}
               accentColor={accentColor}
               unplayedColor={unplayedColor}
@@ -314,7 +334,10 @@ export const AnimatedLyricLine = memo(function AnimatedLyricLine({
           ) : (
             <WordSequence
               words={line.words}
-              liveTimeSeconds={liveTimeSeconds ?? 0}
+              liveTimeSeconds={Math.max(
+                0,
+                (liveTimeSeconds ?? 0) + timeOffsetSeconds,
+              )}
               motion={motion}
               accentColor={accentColor}
               unplayedColor={unplayedColor}
@@ -325,7 +348,7 @@ export const AnimatedLyricLine = memo(function AnimatedLyricLine({
         )}
       </span>
 
-      {line.translatedText && (
+      {showTranslation && line.translatedText && (
         <span
           className="mt-1 min-w-0 break-words text-[13px] font-normal leading-snug transition-opacity duration-300"
           style={{

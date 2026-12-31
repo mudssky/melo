@@ -42,6 +42,20 @@ export interface PlayableTrack {
   fileMtime?: number | null
 }
 
+/** 刮削实景预览前保存的播放现场快照，用于在退出预览时无损恢复原播放列表、进度与循环模式。 */
+export interface ScrapePreviewPlaybackSnapshot {
+  wasSameTrack: boolean
+  tracks: PlayableTrack[]
+  currentIndex: number
+  playlistLabel: string
+  playlistContext: PlayContextMeta
+  positionSeconds: number
+  durationSeconds: number
+  isPlaying: boolean
+  repeatMode: RepeatMode
+  immersiveOpen: boolean
+}
+
 interface PlayerStoreState {
   /** 出声通道：Web 浏览器默认 `browser` 前端本地播放，Tauri 桌面端默认 `daemon` 纯 Rust 音频引擎。 */
   outputTarget: OutputTarget
@@ -75,6 +89,10 @@ interface PlayerStoreState {
   playlistDrawerOpen: boolean
   /** 是否开启独立悬浮歌词条 / 独立置顶歌词窗。 */
   floatingLyricsOpen: boolean
+  /** 当前是否处于刮削实景预览态（预览期间禁止覆盖持久化播放列表）。 */
+  scrapePreviewActive: boolean
+  /** 预览非当前播放曲目时静默跳过听歌统计上报，防止污染用户收听足迹。 */
+  scrapePreviewSuppressStats: boolean
 
   setOutputTarget: (target: OutputTarget) => void
   setStreamQuality: (quality: StreamQuality) => void
@@ -105,6 +123,16 @@ interface PlayerStoreState {
     songId: number,
     patch: { isFavorite?: boolean; rating?: number },
   ) => void
+  patchTrackMetadata: (
+    songId: number,
+    patch: { title?: string; artist?: string; album?: string | null },
+  ) => void
+  /** 进入刮削实景预览：自动开启临时单曲循环并隔离持久化；非当前曲时自动试播目标曲并返回原快照。 */
+  enterScrapePreviewPlayback: (
+    previewTrack: PlayableTrack,
+  ) => ScrapePreviewPlaybackSnapshot
+  /** 退出刮削实景预览：按快照无损恢复原播放列表、循环模式与断点进度。 */
+  exitScrapePreviewPlayback: (snapshot: ScrapePreviewPlaybackSnapshot) => void
 }
 
 const OUTPUT_STORAGE_KEY = 'melo.v2.outputTarget'
@@ -507,7 +535,9 @@ function snapshotFromState(state: PlayerStoreState): PersistedPlayerSession {
 export const usePlayerStore = create<PlayerStoreState>((set, get) => {
   /** 曲目列表发生结构性变化时全量写盘（同时清理轻量化覆盖键）。 */
   const persistFullSessionNow = () => {
-    const snap = snapshotFromState(get())
+    const state = get()
+    if (state.scrapePreviewActive) return
+    const snap = snapshotFromState(state)
     lastClockPersistedAt = Date.now()
     lastClockPersistedPosition = snap.positionSeconds
     savePersistedPlayerSession(snap)
@@ -515,7 +545,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
 
   /** 仅标量播放状态变化时写入 ~120B 轻量化键，避免重序列化整个播放列表。 */
   const persistStateNow = () => {
-    const snap = snapshotFromState(get())
+    const state = get()
+    if (state.scrapePreviewActive) return
+    const snap = snapshotFromState(state)
     lastClockPersistedAt = Date.now()
     lastClockPersistedPosition = snap.positionSeconds
     savePersistedPlayerLightweightState(snap)
@@ -540,6 +572,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     immersiveOpen: initialSession.immersiveOpen,
     playlistDrawerOpen: false,
     floatingLyricsOpen: resolveInitialFloatingLyricsOpen(),
+    scrapePreviewActive: false,
+    scrapePreviewSuppressStats: false,
 
     setOutputTarget: (outputTarget) => {
       set({ outputTarget, isPlaying: false })
@@ -811,15 +845,117 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
       }))
       persistFullSessionNow()
     },
+    patchTrackMetadata: (songId, patch) => {
+      set((prev) => {
+        let changed = false
+        const nextTracks = prev.tracks.map((track) => {
+          if (track.id !== songId) return track
+          changed = true
+          return {
+            ...track,
+            ...(patch.title?.trim() ? { title: patch.title.trim() } : {}),
+            ...(patch.artist !== undefined
+              ? { artist: patch.artist.trim() }
+              : {}),
+            ...(patch.album !== undefined ? { album: patch.album } : {}),
+          }
+        })
+        return changed ? { tracks: nextTracks } : prev
+      })
+      persistFullSessionNow()
+    },
+    enterScrapePreviewPlayback: (previewTrack) => {
+      const state = get()
+      const current =
+        state.currentIndex >= 0 && state.currentIndex < state.tracks.length
+          ? state.tracks[state.currentIndex]
+          : null
+      const wasSameTrack = current?.id === previewTrack.id
+      const snapshot: ScrapePreviewPlaybackSnapshot = {
+        wasSameTrack,
+        tracks: state.tracks,
+        currentIndex: state.currentIndex,
+        playlistLabel: state.playlistLabel,
+        playlistContext: state.playlistContext,
+        positionSeconds: state.positionSeconds,
+        durationSeconds: state.durationSeconds,
+        isPlaying: state.isPlaying,
+        repeatMode: state.repeatMode,
+        immersiveOpen: state.immersiveOpen,
+      }
+
+      if (wasSameTrack) {
+        set({
+          scrapePreviewActive: true,
+          scrapePreviewSuppressStats: false,
+          repeatMode: 'one',
+          isPlaying: true,
+          immersiveOpen: true,
+          playlistDrawerOpen: false,
+        })
+      } else {
+        const nextSeq = (state.seekRequest?.seq ?? 0) + 1
+        set({
+          scrapePreviewActive: true,
+          scrapePreviewSuppressStats: true,
+          tracks: [previewTrack],
+          currentIndex: 0,
+          playlistLabel: '刮削预览试听',
+          playlistContext: { kind: 'library', key: 'scrape-preview' },
+          positionSeconds: 0,
+          durationSeconds: previewTrack.durationSeconds ?? 0,
+          isPlaying: true,
+          repeatMode: 'one',
+          seekRequest: { seq: nextSeq, seconds: 0 },
+          immersiveOpen: true,
+          playlistDrawerOpen: false,
+        })
+      }
+      return snapshot
+    },
+    exitScrapePreviewPlayback: (snapshot) => {
+      if (snapshot.wasSameTrack) {
+        set({
+          scrapePreviewActive: false,
+          scrapePreviewSuppressStats: false,
+          repeatMode: snapshot.repeatMode,
+          immersiveOpen: snapshot.immersiveOpen,
+        })
+        persistStateNow()
+        return
+      }
+      const hasRestoreTrack =
+        snapshot.currentIndex >= 0 &&
+        snapshot.currentIndex < snapshot.tracks.length
+      const nextSeq = (get().seekRequest?.seq ?? 0) + 1
+      set({
+        scrapePreviewActive: false,
+        scrapePreviewSuppressStats: false,
+        tracks: snapshot.tracks,
+        currentIndex: snapshot.currentIndex,
+        playlistLabel: snapshot.playlistLabel,
+        playlistContext: snapshot.playlistContext,
+        positionSeconds: snapshot.positionSeconds,
+        durationSeconds: snapshot.durationSeconds,
+        isPlaying: snapshot.isPlaying,
+        repeatMode: snapshot.repeatMode,
+        immersiveOpen: snapshot.immersiveOpen,
+        seekRequest:
+          hasRestoreTrack && snapshot.positionSeconds > 0
+            ? { seq: nextSeq, seconds: snapshot.positionSeconds }
+            : null,
+      })
+      persistFullSessionNow()
+    },
   }
 })
 
 // 页面刷新或标签页隐藏前强制刷盘一次精确播放进度（仅写百字节轻量化键）
 if (typeof window !== 'undefined') {
   const flushOnLeave = () => {
-    savePersistedPlayerLightweightState(
-      snapshotFromState(usePlayerStore.getState()),
-    )
+    const state = usePlayerStore.getState()
+    if (state.scrapePreviewActive) return
+    savePersistedPlayerLightweightState(snapshotFromState(state))
   }
   window.addEventListener('pagehide', flushOnLeave)
   window.addEventListener('beforeunload', flushOnLeave)

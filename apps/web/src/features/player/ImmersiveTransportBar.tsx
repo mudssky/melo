@@ -9,6 +9,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Sparkles,
   Speaker,
   Tag,
 } from 'lucide-react'
@@ -53,6 +54,7 @@ interface ImmersiveTransportBarProps {
   palette: CoverPalette
   theme: ImmersiveTheme
   onEditCurrentTags: () => void
+  onScrapeCurrent?: () => void
   onCycleRepeatMode: () => void
   onStepPrev: () => void
   onTogglePlay: () => void
@@ -93,6 +95,7 @@ export function ImmersiveTransportBar({
   palette,
   theme,
   onEditCurrentTags,
+  onScrapeCurrent,
   onCycleRepeatMode,
   onStepPrev,
   onTogglePlay,
@@ -139,7 +142,7 @@ export function ImmersiveTransportBar({
             ? `${current.title} - ${current.artist || '未知艺人'}`
             : 'Melo v2'}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {current && (
             <button
               type="button"
@@ -149,7 +152,19 @@ export function ImmersiveTransportBar({
               style={{ color: fgSecondary }}
             >
               <Tag className="h-3 w-3 shrink-0" />
-              <span>编辑歌曲信息</span>
+              <span>编辑信息</span>
+            </button>
+          )}
+          {current && onScrapeCurrent && (
+            <button
+              type="button"
+              onClick={onScrapeCurrent}
+              title="在线聚合刮削当前曲目的歌词、封面与标签"
+              className="melo-pressable inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+              style={{ color: fgSecondary }}
+            >
+              <Sparkles className="h-3 w-3 shrink-0" />
+              <span>在线刮削</span>
             </button>
           )}
           <span className="truncate text-[11px]" style={{ color: fgMuted }}>
@@ -261,7 +276,19 @@ export function ImmersiveTransportBar({
             iconColor={fgSecondary}
             tintRgb={palette.primary}
           />
-          {/* 窄屏沉浸页内联换肤、音质与播放列表入口 */}
+          {/* 窄屏沉浸页内联刮削、换肤、音质与播放列表入口 */}
+          {current && onScrapeCurrent && (
+            <button
+              type="button"
+              onClick={onScrapeCurrent}
+              aria-label="在线刮削当前曲目"
+              title="在线刮削歌词与封面"
+              className="melo-pressable inline-flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)] md:hidden"
+              style={{ color: fgSecondary }}
+            >
+              <Sparkles className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenSkinDrawer}

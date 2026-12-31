@@ -230,6 +230,9 @@ export function AudioPlaybackBridge() {
   const stepPrev = usePlayerStore((s) => s.stepPrev)
   const seekTo = usePlayerStore((s) => s.seekTo)
   const durationSeconds = usePlayerStore((s) => s.durationSeconds)
+  const scrapePreviewSuppressStats = usePlayerStore(
+    (s) => s.scrapePreviewSuppressStats,
+  )
 
   const currentTrack =
     currentIndex >= 0 && currentIndex < tracks.length
@@ -369,6 +372,10 @@ export function AudioPlaybackBridge() {
   // 0.5 实时累计当前曲目的真实收听秒数，暂停/切歌/清空时自动原地同步
   useEffect(() => {
     const existing = telemetryRef.current
+    if (scrapePreviewSuppressStats) {
+      if (existing) syncListeningSession('finalize', false)
+      return
+    }
     if (!currentTrack) {
       if (existing) syncListeningSession('finalize', false)
       return
@@ -422,12 +429,13 @@ export function AudioPlaybackBridge() {
     playlistLabel,
     outputTarget,
     streamQuality,
+    scrapePreviewSuppressStats,
     syncListeningSession,
   ])
 
   // 0.6 播放中周期心跳巡检（15s 首次落库拿回 event_id，之后每 30s 原地更新；同时兜底单曲循环新一轮会话）
   useEffect(() => {
-    if (!isPlaying || !currentTrack) return
+    if (!isPlaying || !currentTrack || scrapePreviewSuppressStats) return
     const timer = window.setInterval(() => {
       if (!telemetryRef.current) {
         telemetryRef.current = {
@@ -462,6 +470,7 @@ export function AudioPlaybackBridge() {
     playlistLabel,
     outputTarget,
     streamQuality,
+    scrapePreviewSuppressStats,
     syncListeningSession,
   ])
 

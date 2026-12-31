@@ -33,6 +33,7 @@ import {
 } from '../library/PreferenceControls'
 import type { AudioPopoverAnchor } from './AudioStatusPopover'
 import { usePlayerStore } from './playerStore'
+import { useSongArtworkRevision } from './useSongArtworkRevision'
 import { VolumePopoverButton } from './VolumePopoverButton'
 
 interface PlayerBarProps {
@@ -88,7 +89,7 @@ export function PlayerBar({
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
   const setFloatingLyricsOpen = usePlayerStore((s) => s.setFloatingLyricsOpen)
 
-  const [imgFailedId, setImgFailedId] = useState<number | null>(null)
+  const [imgFailedKey, setImgFailedKey] = useState<string | null>(null)
   const [seekPreview, setSeekPreview] = useState<number | null>(null)
   const preferenceMutation = useSongPreferenceMutation()
   const { data: streamCaps } = useQuery({
@@ -110,6 +111,9 @@ export function PlayerBar({
     currentIndex >= 0 && currentIndex < tracks.length
       ? tracks[currentIndex]
       : null
+  const artworkRev = useSongArtworkRevision(current?.id)
+  const artworkKey = current ? `${current.id}:${artworkRev}` : null
+  const thumbUrl = current ? buildSongArtworkUrl(current.id, 'thumb') : null
 
   const maxDuration = Math.max(
     1,
@@ -165,11 +169,13 @@ export function PlayerBar({
               transition={{ duration: MOTION_DURATION.base, ease: MOTION_EASE }}
               className="absolute inset-0 flex items-center justify-center"
             >
-              {current && imgFailedId !== current.id ? (
+              {current && thumbUrl && imgFailedKey !== artworkKey ? (
                 <img
-                  src={buildSongArtworkUrl(current.id, 'thumb')}
+                  src={thumbUrl}
                   alt={current.title}
-                  onError={() => setImgFailedId(current.id)}
+                  onError={() => {
+                    if (artworkKey) setImgFailedKey(artworkKey)
+                  }}
                   className="h-full w-full object-cover"
                 />
               ) : (

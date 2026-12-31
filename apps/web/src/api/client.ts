@@ -32,11 +32,13 @@ export {
   detectPreferredStreamFormat,
   fetchSystemStreamCapabilities,
   formatStreamQualityLabel,
+  getSongArtworkRevision,
   prewarmSongStream,
   probeSongStreamSignal,
   resetPreferredStreamFormatCache,
   resetSongArtworkRevisions,
   STREAM_QUALITY_OPTIONS,
+  subscribeSongArtworkRevision,
 } from './media'
 export type {
   AlbumItem,

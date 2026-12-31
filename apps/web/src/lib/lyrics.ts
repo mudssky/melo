@@ -139,12 +139,41 @@ function buildEstimatedWords(
   })
 }
 
+const LRC_TRANSLATION_LINE_PATTERN = /^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/
+
+/** 提取混排在逐字歌词（YRC / QRC / KRC）中的标准 `[mm:ss.xx]` LRC 行，供后续同时间戳双语合并。 */
+function extractAppendedLrcLines(raw: string): LyricLine[] {
+  const lines: LyricLine[] = []
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) continue
+    const lrcMatch = trimmed.match(LRC_TRANSLATION_LINE_PATTERN)
+    if (!lrcMatch?.[1] || !lrcMatch[2]) continue
+    const mins = Number(lrcMatch[1])
+    const secs = Number(lrcMatch[2])
+    const text = (lrcMatch[3] ?? '').trim()
+    if (!text) continue
+    const startTime = Math.round((mins * 60 + secs) * 1000)
+    lines.push({
+      words: [
+        { word: text, startTime, endTime: startTime + 1000, romanWord: '' },
+      ],
+      translatedLyric: '',
+      romanLyric: '',
+      startTime,
+      endTime: startTime + 1000,
+      isBG: false,
+      isDuet: false,
+    })
+  }
+  return lines
+}
+
 /** 解析 KRC / 汽水音乐逐字格式（`[lineStartMs,lineDurMs]<wordOffsetMs,wordDurMs,0>词`），并兼容混排的 `[mm:ss.xx]` 译文行。 */
 function parseKrcLike(raw: string): LyricLine[] {
   const lines: LyricLine[] = []
   const krcLinePattern = /^\[(\d+),(\d+)\](.+)$/
   const krcWordPattern = /<(\d+),(\d+)(?:,\d+)?>([^<]*)/g
-  const lrcLinePattern = /^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/
 
   for (const rawLine of raw.split(/\r?\n/)) {
     const trimmed = rawLine.trim()
@@ -189,7 +218,7 @@ function parseKrcLike(raw: string): LyricLine[] {
     }
 
     // 兼容同文本中附带的 [mm:ss.xx] 译文行，交由后续同时间戳合并器自动配对
-    const lrcMatch = trimmed.match(lrcLinePattern)
+    const lrcMatch = trimmed.match(LRC_TRANSLATION_LINE_PATTERN)
     if (lrcMatch?.[1] && lrcMatch[2]) {
       const mins = Number(lrcMatch[1])
       const secs = Number(lrcMatch[2])
@@ -228,11 +257,17 @@ function parseWithAmll(raw: string): LyricLine[] {
     }
     if (/^\[\d+,\d+\]\(\d+,\d+/m.test(trimmed)) {
       const yrc = parseYrc(trimmed)
-      if (yrc.length > 0) return yrc
+      if (yrc.length > 0) {
+        const appendedLrc = extractAppendedLrcLines(trimmed)
+        return appendedLrc.length > 0 ? [...yrc, ...appendedLrc] : yrc
+      }
     }
     if (/\[\d+,\d+\][^[\n]*\(\d+,\d+\)/m.test(trimmed)) {
       const qrc = parseQrc(trimmed)
-      if (qrc.length > 0) return qrc
+      if (qrc.length > 0) {
+        const appendedLrc = extractAppendedLrcLines(trimmed)
+        return appendedLrc.length > 0 ? [...qrc, ...appendedLrc] : qrc
+      }
     }
     const lrcRes = parseLrcLike(trimmed, { mode: 'spl' })
     if (lrcRes.lines.length > 0) return lrcRes.lines
@@ -270,7 +305,11 @@ export function parseRichLyrics(
         return { line, text }
       })
       .filter((entry) => entry.text.length > 0)
-      .sort((a, b) => a.line.startTime - b.line.startTime)
+      .sort(
+        (a, b) =>
+          a.line.startTime - b.line.startTime ||
+          b.line.words.length - a.line.words.length,
+      )
 
     // 合并同时间戳的双语翻译行（例如原词与中文翻译共享 [00:12.30]）
     const merged: { line: LyricLine; text: string; translatedText?: string }[] =
@@ -283,7 +322,13 @@ export function parseRichLyrics(
         !prev.translatedText &&
         entry.text !== prev.text
       ) {
-        prev.translatedText = entry.text
+        if (prev.line.words.length <= 1 && entry.line.words.length > 1) {
+          prev.translatedText = prev.text
+          prev.line = entry.line
+          prev.text = entry.text
+        } else {
+          prev.translatedText = entry.text
+        }
       } else {
         merged.push({
           line: entry.line,

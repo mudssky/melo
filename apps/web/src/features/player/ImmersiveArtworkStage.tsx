@@ -1,7 +1,6 @@
 import { Disc3 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
 import { memo, type ReactNode } from 'react'
-import { buildSongArtworkUrl } from '../../api/client'
 import {
   MOTION_EASE,
   MOTION_SPRING_GENTLE,
@@ -16,7 +15,8 @@ interface ImmersiveArtworkStageProps {
   current: PlayableTrack | null
   trackAnimKey: string
   hasCoverImg: boolean
-  onCoverImgError: (songId: number) => void
+  coverImgUrl: string | null
+  onCoverImgError: () => void
   isPlaying: boolean
   /** 抽屉等顶层弹层覆盖时暂停旋转动画，释放 GPU 合成资源给前台滚动交互。 */
   animationsPaused?: boolean
@@ -37,6 +37,7 @@ export const ImmersiveArtworkStage = memo(function ImmersiveArtworkStage({
   current,
   trackAnimKey,
   hasCoverImg,
+  coverImgUrl,
   onCoverImgError,
   isPlaying,
   animationsPaused = false,
@@ -121,11 +122,11 @@ export const ImmersiveArtworkStage = memo(function ImmersiveArtworkStage({
                         }}
                         className="absolute inset-0 flex items-center justify-center"
                       >
-                        {hasCoverImg && current ? (
+                        {hasCoverImg && current && coverImgUrl ? (
                           <img
-                            src={buildSongArtworkUrl(current.id, 'full')}
+                            src={coverImgUrl}
                             alt={current.title}
-                            onError={() => onCoverImgError(current.id)}
+                            onError={onCoverImgError}
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -357,11 +358,11 @@ export const ImmersiveArtworkStage = memo(function ImmersiveArtworkStage({
                 transition={{ duration: 0.28, ease: MOTION_EASE }}
                 className="absolute inset-0 flex items-center justify-center"
               >
-                {hasCoverImg && current ? (
+                {hasCoverImg && current && coverImgUrl ? (
                   <img
-                    src={buildSongArtworkUrl(current.id, 'full')}
+                    src={coverImgUrl}
                     alt={current.title}
-                    onError={() => onCoverImgError(current.id)}
+                    onError={onCoverImgError}
                     className="h-full w-full object-cover"
                   />
                 ) : (

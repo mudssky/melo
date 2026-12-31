@@ -1,8 +1,27 @@
-import { BarChart3, ChevronDown } from 'lucide-react'
+import {
+  ArrowLeftRight,
+  BarChart3,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { type AudioEngineStatus, buildSongArtworkUrl } from '../../api/client'
 import { MOTION_DURATION, MOTION_EASE } from '../../components/MotionPrimitives'
+import { parseRichLyrics } from '../../lib/lyrics'
 import {
   FavoriteButton,
   HalfStarRating,
@@ -27,13 +46,24 @@ import { PlayerSkinDrawer } from './PlayerSkinDrawer'
 import { usePlayerSkinStore } from './playerSkinStore'
 import { usePlayerStore } from './playerStore'
 import { resolveImmersiveTheme } from './resolveImmersiveTheme'
+import { useScrapePreviewStore } from './scrapePreviewStore'
+import { useSongArtworkRevision } from './useSongArtworkRevision'
 import { useRichSongLyrics } from './useSongLyrics'
+
+const LYRICS_SHOW_TRANSLATION_KEY = 'melo.v2.lyricsShowTranslation'
+const MANUAL_SCROLL_RESUME_MS = 3500
+
+function readInitialShowTranslation(): boolean {
+  if (typeof window === 'undefined') return true
+  return window.localStorage.getItem(LYRICS_SHOW_TRANSLATION_KEY) !== '0'
+}
 
 interface ImmersivePlayerProps {
   audioStatus?: AudioEngineStatus
   audioPopoverOpen?: boolean
   onToggleAudioPopover?: (anchor?: AudioPopoverAnchor) => void
   onEditTags: (target: TagEditTarget) => void
+  onScrapeTrack?: (target: TagEditTarget) => void
   onInspectSong: (target: SongFootprintTarget) => void
 }
 
@@ -57,6 +87,7 @@ export function ImmersivePlayer({
   audioPopoverOpen = false,
   onToggleAudioPopover,
   onEditTags,
+  onScrapeTrack,
   onInspectSong,
 }: ImmersivePlayerProps) {
   const open = usePlayerStore((s) => s.immersiveOpen)
@@ -87,6 +118,17 @@ export function ImmersivePlayer({
   const floatingLyricsOpen = usePlayerStore((s) => s.floatingLyricsOpen)
   const setFloatingLyricsOpen = usePlayerStore((s) => s.setFloatingLyricsOpen)
 
+  const previewActive = useScrapePreviewStore((s) => s.active)
+  const previewDraft = useScrapePreviewStore((s) => s.draft)
+  const previewCompareMode = useScrapePreviewStore((s) => s.compareMode)
+  const togglePreviewCompareMode = useScrapePreviewStore(
+    (s) => s.toggleCompareMode,
+  )
+  const stepPreviewCandidate = useScrapePreviewStore((s) => s.stepCandidate)
+  const returnToPreviewModal = useScrapePreviewStore((s) => s.returnToModal)
+  const saveFromPreview = useScrapePreviewStore((s) => s.saveFromPreview)
+  const exitPreview = useScrapePreviewStore((s) => s.exitPreview)
+
   const appSkinId = useSkinStore((s) => s.skinId)
   const skinId = usePlayerSkinStore((s) => s.skinId)
   const followAppTheme = usePlayerSkinStore((s) => s.followAppTheme)
@@ -104,12 +146,18 @@ export function ImmersivePlayer({
   const spectrumOpacity = usePlayerSkinStore((s) => s.spectrumOpacity)
 
   const [skinDrawerOpen, setSkinDrawerOpen] = useState(false)
-  const [imgFailedId, setImgFailedId] = useState<number | null>(null)
+  const [imgFailedKey, setImgFailedKey] = useState<string | null>(null)
   const [palette, setPalette] = useState<CoverPalette>(() =>
     fallbackCoverPalette('Melo'),
   )
   const activeLineRef = useRef<HTMLButtonElement | null>(null)
+  const manualScrollTimerRef = useRef<number | null>(null)
   const [stageReady, setStageReady] = useState(false)
+  const [userScrolling, setUserScrolling] = useState(false)
+  const [showTranslation, setShowTranslation] = useState<boolean>(
+    readInitialShowTranslation,
+  )
+  const [lyricsOffsetSeconds, setLyricsOffsetSeconds] = useState(0)
   const preferenceMutation = useSongPreferenceMutation()
 
   // 打开沉浸页后在页面滑升接近落位时标记舞台就绪，让经典唱机金属唱针在入场后优雅落盘
@@ -131,28 +179,75 @@ export function ImmersivePlayer({
       ? tracks[currentIndex]
       : null
   const currentId = current?.id ?? null
+  const isPreviewingCurrent =
+    previewActive && previewDraft != null && currentId === previewDraft.songId
+  const applyDraftVisuals = isPreviewingCurrent && previewCompareMode === 'new'
+
+  const displayTrack = useMemo(() => {
+    if (!current || !applyDraftVisuals || !previewDraft) return current
+    return {
+      ...current,
+      title: previewDraft.title || current.title,
+      artist: previewDraft.artist,
+      album: previewDraft.album,
+    }
+  }, [current, applyDraftVisuals, previewDraft])
+
+  const artworkRev = useSongArtworkRevision(currentId)
+  const artworkKey = currentId != null ? `${currentId}:${artworkRev}` : null
+  const originalCoverImgUrl = useMemo(() => {
+    if (currentId == null) return null
+    void artworkRev
+    return buildSongArtworkUrl(currentId, 'full')
+  }, [currentId, artworkRev])
+  const previewCoverOverride =
+    applyDraftVisuals && previewDraft?.applyCover && previewDraft.coverDataUrl
+      ? previewDraft.coverDataUrl
+      : null
+  const coverImgUrl = previewCoverOverride ?? originalCoverImgUrl
   const fallbackPaletteSeed =
-    current?.album?.trim() ||
-    current?.artist?.trim() ||
-    current?.title ||
+    displayTrack?.album?.trim() ||
+    displayTrack?.artist?.trim() ||
+    displayTrack?.title ||
     'Melo'
 
-  // 切歌时从封面毫秒级提取动态配色（带缓存，无图时稳定映射到 6 组精选柔和默认色板）
+  // 切歌时自动归零临时歌词时间偏移并恢复自动跟随
+  useEffect(() => {
+    void currentId
+    setLyricsOffsetSeconds(0)
+    setUserScrolling(false)
+    if (manualScrollTimerRef.current != null) {
+      window.clearTimeout(manualScrollTimerRef.current)
+      manualScrollTimerRef.current = null
+    }
+  }, [currentId])
+
+  // 卸载时清理手动滚动恢复定时器
+  useEffect(() => {
+    return () => {
+      if (manualScrollTimerRef.current != null) {
+        window.clearTimeout(manualScrollTimerRef.current)
+      }
+    }
+  }, [])
+
+  // 切歌、刮削替换新封面或实景预览切换原/新效果时从封面毫秒级提取动态配色
   useEffect(() => {
     if (!open) return
     if (currentId == null) {
       setPalette(fallbackCoverPalette('Melo'))
       return
     }
+    void artworkRev
     let cancelled = false
-    const url = buildSongArtworkUrl(currentId, 'thumb')
+    const url = previewCoverOverride ?? buildSongArtworkUrl(currentId, 'thumb')
     void extractCoverPalette(url, fallbackPaletteSeed).then((next) => {
       if (!cancelled) setPalette(next)
     })
     return () => {
       cancelled = true
     }
-  }, [open, currentId, fallbackPaletteSeed])
+  }, [open, currentId, artworkRev, previewCoverOverride, fallbackPaletteSeed])
 
   // 收起沉浸页时一并关闭播放页换肤抽屉
   useEffect(() => {
@@ -167,10 +262,42 @@ export function ImmersivePlayer({
     void ensureCustomLyricsFontLoaded(lyricsFontId, lyricsFontFamily, document)
   }, [open, lyricsFontId, lyricsFontFamily])
 
-  const { data: lyricsData, timedLines } = useRichSongLyrics(
-    current?.id,
-    open,
-    durationSeconds || current?.durationSeconds,
+  const { data: lyricsData, timedLines: originalTimedLines } =
+    useRichSongLyrics(
+      current?.id,
+      open,
+      durationSeconds || current?.durationSeconds,
+    )
+  const previewParsedLines = useMemo(() => {
+    if (
+      !applyDraftVisuals ||
+      !previewDraft?.applyLyrics ||
+      !previewDraft.lyricsText
+    ) {
+      return null
+    }
+    return parseRichLyrics(
+      previewDraft.lyricsText,
+      null,
+      durationSeconds || current?.durationSeconds,
+    )
+  }, [
+    applyDraftVisuals,
+    previewDraft?.applyLyrics,
+    previewDraft?.lyricsText,
+    durationSeconds,
+    current?.durationSeconds,
+  ])
+  const timedLines = previewParsedLines ?? originalTimedLines
+  const effectivePlainLyrics =
+    applyDraftVisuals && previewDraft?.applyLyrics && previewDraft.lyricsText
+      ? previewParsedLines && previewParsedLines.length > 0
+        ? null
+        : previewDraft.lyricsText
+      : lyricsData?.plain
+  const hasTranslations = useMemo(
+    () => timedLines.some((line) => Boolean(line.translatedText)),
+    [timedLines],
   )
 
   // 主渲染瓶颈消除后，打开播放列表与换肤抽屉时继续保持频谱与逐字歌词自然律动（兼顾换肤页实时调节预览）
@@ -181,15 +308,63 @@ export function ImmersivePlayer({
     isPlaying,
     timedLines,
     positionSeconds,
+    lyricsOffsetSeconds,
   )
 
-  useEffect(() => {
-    if (!open || activeLyricIdx < 0) return
+  const handleUserScrollActivity = useCallback(() => {
+    setUserScrolling(true)
+    if (manualScrollTimerRef.current != null) {
+      window.clearTimeout(manualScrollTimerRef.current)
+    }
+    manualScrollTimerRef.current = window.setTimeout(() => {
+      setUserScrolling(false)
+      manualScrollTimerRef.current = null
+    }, MANUAL_SCROLL_RESUME_MS)
+  }, [])
+
+  const handleResumeAutoScroll = useCallback(() => {
+    if (manualScrollTimerRef.current != null) {
+      window.clearTimeout(manualScrollTimerRef.current)
+      manualScrollTimerRef.current = null
+    }
+    setUserScrolling(false)
     activeLineRef.current?.scrollIntoView({
       behavior: 'smooth',
       block: 'center',
     })
-  }, [open, activeLyricIdx])
+  }, [])
+
+  const handleToggleShowTranslation = useCallback(() => {
+    setShowTranslation((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(
+          LYRICS_SHOW_TRANSLATION_KEY,
+          next ? '1' : '0',
+        )
+      }
+      return next
+    })
+  }, [])
+
+  const handleAdjustLyricsOffset = useCallback((deltaSeconds: number) => {
+    setLyricsOffsetSeconds((prev) => {
+      const next = Math.round((prev + deltaSeconds) * 10) / 10
+      return Math.max(-10, Math.min(10, next))
+    })
+  }, [])
+
+  const handleResetLyricsOffset = useCallback(() => {
+    setLyricsOffsetSeconds(0)
+  }, [])
+
+  useEffect(() => {
+    if (!open || activeLyricIdx < 0 || userScrolling) return
+    activeLineRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    })
+  }, [open, activeLyricIdx, userScrolling])
 
   const theme = useMemo(
     () =>
@@ -242,8 +417,38 @@ export function ImmersivePlayer({
     ? Math.round((8.2 + playbackProgress * 5.6) * 10) / 10
     : -6.5
 
-  const hasCoverImg = current != null && imgFailedId !== current.id
+  const hasCoverImg =
+    previewCoverOverride != null ||
+    (current != null && imgFailedKey !== artworkKey)
   const trackAnimKey = current?.id != null ? String(current.id) : 'empty'
+
+  const handleCoverImgError = useCallback(() => {
+    if (artworkKey) {
+      setImgFailedKey(artworkKey)
+    }
+  }, [artworkKey])
+
+  const handleEditCurrentTags = useCallback(() => {
+    if (!current) return
+    setPlaylistDrawerOpen(false)
+    onEditTags({
+      id: current.id,
+      title: current.title,
+      artist: current.artist,
+      album: current.album,
+    })
+  }, [current, onEditTags, setPlaylistDrawerOpen])
+
+  const handleScrapeCurrent = useCallback(() => {
+    if (!current || !onScrapeTrack) return
+    setPlaylistDrawerOpen(false)
+    onScrapeTrack({
+      id: current.id,
+      title: current.title,
+      artist: current.artist,
+      album: current.album,
+    })
+  }, [current, onScrapeTrack, setPlaylistDrawerOpen])
 
   const preferenceControlsNode = useMemo(
     () =>
@@ -424,23 +629,179 @@ export function ImmersivePlayer({
             )}
           </AnimatePresence>
 
-          {/* Top Minimal Header：仅保留极简透明向下收起箭头，其余交互统一归口底部控制区 */}
+          {/* Top Minimal Header：常规态仅保留向下收起箭头；刮削实景预览态渲染顶部预览控制条 */}
           <m.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.22, delay: 0.04, ease: MOTION_EASE }}
-            className="relative z-10 flex items-center justify-between px-7"
+            className="relative z-10 flex items-center justify-between gap-3 px-5 md:px-7"
           >
             <button
               type="button"
-              onClick={() => setImmersiveOpen(false)}
-              title="收起播放页 (Esc)"
-              aria-label="收起播放页"
-              className="melo-pressable inline-flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+              onClick={() => {
+                if (isPreviewingCurrent) {
+                  returnToPreviewModal()
+                } else {
+                  setImmersiveOpen(false)
+                }
+              }}
+              title={
+                isPreviewingCurrent ? '返回刮削弹窗 (Esc)' : '收起播放页 (Esc)'
+              }
+              aria-label={isPreviewingCurrent ? '返回刮削弹窗' : '收起播放页'}
+              className="melo-pressable inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
               style={{ color: fgSecondary }}
             >
               <ChevronDown className="h-5 w-5" />
             </button>
+
+            {isPreviewingCurrent && previewDraft && (
+              <section
+                aria-label="刮削实景预览控制条"
+                className="flex min-w-0 flex-1 items-center justify-between gap-2 overflow-x-auto rounded-full border px-3 py-1.5 text-xs shadow-md"
+                style={{
+                  background: isLightSurface
+                    ? 'rgba(255, 255, 255, 0.88)'
+                    : 'rgba(18, 22, 30, 0.86)',
+                  borderColor: isLightSurface
+                    ? 'rgba(24, 32, 44, 0.12)'
+                    : 'rgba(255, 255, 255, 0.16)',
+                  color: fgPrimary,
+                }}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                    style={{
+                      background: accentSoftColor,
+                      color: accentColor,
+                    }}
+                  >
+                    {previewDraft.busy ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3 w-3" />
+                    )}
+                    <span>
+                      {previewCompareMode === 'new'
+                        ? '实景预览 · 新效果'
+                        : '实景预览 · 原效果'}
+                    </span>
+                  </span>
+                  <span
+                    className="hidden truncate text-[11px] sm:inline"
+                    style={{ color: fgSecondary }}
+                  >
+                    {previewDraft.sourceLabel} · 单曲循环对轴中（未保存）
+                  </span>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {previewDraft.totalCandidates > 1 && (
+                    <div
+                      className="inline-flex items-center overflow-hidden rounded-full border text-[11px]"
+                      style={{
+                        borderColor: isLightSurface
+                          ? 'rgba(24, 32, 44, 0.14)'
+                          : 'rgba(255, 255, 255, 0.18)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => stepPreviewCandidate(-1)}
+                        disabled={previewDraft.busy}
+                        title="上一条候选"
+                        aria-label="上一条候选"
+                        className="inline-flex h-6 w-6 items-center justify-center transition hover:bg-[var(--accent-soft)] disabled:opacity-40"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <span
+                        className="font-mono-num px-1.5 text-[10.5px]"
+                        style={{ color: fgSecondary }}
+                      >
+                        {previewDraft.candidateIndex + 1}/
+                        {previewDraft.totalCandidates}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => stepPreviewCandidate(1)}
+                        disabled={previewDraft.busy}
+                        title="下一条候选"
+                        aria-label="下一条候选"
+                        className="inline-flex h-6 w-6 items-center justify-center transition hover:bg-[var(--accent-soft)] disabled:opacity-40"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={togglePreviewCompareMode}
+                    className="melo-pressable inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition hover:bg-[var(--accent-soft)]"
+                    style={{
+                      borderColor:
+                        previewCompareMode === 'original'
+                          ? accentColor
+                          : isLightSurface
+                            ? 'rgba(24, 32, 44, 0.14)'
+                            : 'rgba(255, 255, 255, 0.18)',
+                      color:
+                        previewCompareMode === 'original'
+                          ? accentColor
+                          : fgPrimary,
+                    }}
+                  >
+                    <ArrowLeftRight className="h-3 w-3" />
+                    <span>
+                      {previewCompareMode === 'new' ? '看原效果' : '看新效果'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={returnToPreviewModal}
+                    className="melo-pressable inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] transition hover:bg-[var(--accent-soft)]"
+                    style={{
+                      borderColor: isLightSurface
+                        ? 'rgba(24, 32, 44, 0.14)'
+                        : 'rgba(255, 255, 255, 0.18)',
+                      color: fgPrimary,
+                    }}
+                  >
+                    <SlidersHorizontal className="h-3 w-3" />
+                    <span>返回微调</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!previewDraft.canSave || previewDraft.busy}
+                    onClick={saveFromPreview}
+                    className="melo-pressable inline-flex h-7 items-center gap-1 rounded-full px-3 text-[11px] font-semibold text-white transition disabled:opacity-45"
+                    style={{ background: accentColor }}
+                  >
+                    {previewDraft.busy ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Check className="h-3 w-3" />
+                    )}
+                    <span>直接保存</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={exitPreview}
+                    title="退出预览并恢复原播放现场"
+                    aria-label="退出预览"
+                    className="melo-pressable inline-flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)]"
+                    style={{ color: fgSecondary }}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </section>
+            )}
           </m.div>
 
           {/* Main Stage（随皮肤形态切换双栏/单栏） */}
@@ -461,10 +822,11 @@ export function ImmersivePlayer({
               {skinId !== 'lyric-cinema' && (
                 <ImmersiveArtworkStage
                   skinId={skinId}
-                  current={current}
+                  current={displayTrack}
                   trackAnimKey={trackAnimKey}
                   hasCoverImg={hasCoverImg}
-                  onCoverImgError={setImgFailedId}
+                  coverImgUrl={coverImgUrl}
+                  onCoverImgError={handleCoverImgError}
                   isPlaying={isPlaying}
                   animationsPaused={playlistDrawerOpen || skinDrawerOpen}
                   tonearmEngaged={tonearmEngaged}
@@ -478,7 +840,7 @@ export function ImmersivePlayer({
               {/* Right / Full-width Lyrics Column */}
               <ImmersiveLyricsStage
                 skinId={skinId}
-                current={current}
+                current={displayTrack}
                 trackAnimKey={trackAnimKey}
                 preferenceControlsNode={preferenceControlsNode}
                 lyricsFontFamily={lyricsFontFamily}
@@ -486,11 +848,24 @@ export function ImmersivePlayer({
                 lyricsMotion={lyricsMotion}
                 lyricsBlur={lyricsBlur}
                 timedLines={timedLines}
-                plainLyrics={lyricsData?.plain}
+                plainLyrics={effectivePlainLyrics}
                 activeLyricIdx={activeLyricIdx}
                 activeLineRef={activeLineRef}
                 isPlaying={isPlaying}
                 liveRafActive={stageVisualsActive}
+                showTranslation={showTranslation}
+                hasTranslations={hasTranslations}
+                lyricsOffsetSeconds={lyricsOffsetSeconds}
+                userScrolling={userScrolling}
+                onUserScrollActivity={handleUserScrollActivity}
+                onResumeAutoScroll={handleResumeAutoScroll}
+                onToggleShowTranslation={handleToggleShowTranslation}
+                onAdjustLyricsOffset={handleAdjustLyricsOffset}
+                onResetLyricsOffset={handleResetLyricsOffset}
+                onScrapeCurrent={
+                  onScrapeTrack ? handleScrapeCurrent : undefined
+                }
+                onEditCurrentTags={handleEditCurrentTags}
                 onSeekTo={seekTo}
                 theme={theme}
               />
@@ -531,7 +906,7 @@ export function ImmersivePlayer({
 
           {/* Bottom Full Immersive Transport Bar */}
           <ImmersiveTransportBar
-            current={current}
+            current={displayTrack}
             playlistLabel={playlistLabel}
             tracksCount={tracks.length}
             isPlaying={isPlaying}
@@ -550,16 +925,8 @@ export function ImmersivePlayer({
             playlistDrawerOpen={playlistDrawerOpen}
             palette={palette}
             theme={theme}
-            onEditCurrentTags={() => {
-              if (!current) return
-              setPlaylistDrawerOpen(false)
-              onEditTags({
-                id: current.id,
-                title: current.title,
-                artist: current.artist,
-                album: current.album,
-              })
-            }}
+            onEditCurrentTags={handleEditCurrentTags}
+            onScrapeCurrent={onScrapeTrack ? handleScrapeCurrent : undefined}
             onCycleRepeatMode={cycleRepeatMode}
             onStepPrev={stepPrev}
             onTogglePlay={togglePlay}

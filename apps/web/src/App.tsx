@@ -64,6 +64,7 @@ import { PlayerBar } from './features/player/PlayerBar'
 import { PlaylistDrawer } from './features/player/PlaylistDrawer'
 import { usePlayerSkinStore } from './features/player/playerSkinStore'
 import { usePlayerStore } from './features/player/playerStore'
+import { useScrapePreviewStore } from './features/player/scrapePreviewStore'
 import type { SongFootprintTarget } from './features/stats/SongFootprintDrawer'
 import { SkinCenterPopover } from './features/theme/SkinCenterPopover'
 import { useSkinStore } from './features/theme/skinStore'
@@ -88,6 +89,11 @@ const AlbumsView = lazy(() =>
 const TagEditorDrawer = lazy(() =>
   import('./features/library/TagEditorDrawer').then((m) => ({
     default: m.TagEditorDrawer,
+  })),
+)
+const DirectTrackScrapeModal = lazy(() =>
+  import('./features/library/TrackScrapeModal').then((m) => ({
+    default: m.DirectTrackScrapeModal,
   })),
 )
 const FloatingLyrics = lazy(() =>
@@ -248,6 +254,7 @@ export function App() {
   }, [])
   const [cmdOpen, setCmdOpen] = useState(false)
   const [editingSong, setEditingSong] = useState<TagEditTarget | null>(null)
+  const [scrapingSong, setScrapingSong] = useState<TagEditTarget | null>(null)
   const [inspectingSong, setInspectingSong] =
     useState<SongFootprintTarget | null>(null)
   // 延迟挂载但首次打开后保持常驻，兼顾首屏减重与抽屉/沉浸页退场动效完整性
@@ -255,6 +262,7 @@ export function App() {
   const hasMountedFloatingLyrics = useHasMounted(floatingLyricsOpen)
   const hasMountedCmd = useHasMounted(cmdOpen)
   const hasMountedTagEditor = useHasMounted(editingSong != null)
+  const hasMountedDirectScrape = useHasMounted(scrapingSong != null)
   const hasMountedFootprint = useHasMounted(inspectingSong != null)
   const [toast, setToast] = useState<string | null>(null)
 
@@ -327,7 +335,7 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
-  // 全局快捷键绑定（Esc 分层逐级关闭：命令面板 → 顶栏浮层 → 右侧抽屉 → 沉浸歌词页）
+  // 全局快捷键绑定（Esc 分层逐级关闭；支持 Space 播停、L 沉浸页、M 静音、←/→ 进退 5s、Shift+←/→ 切歌、↑/↓ 调音量）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -336,12 +344,17 @@ export function App() {
         return
       }
       if (e.key === 'Escape') {
+        if (e.defaultPrevented) return
         if (cmdOpen) {
           setCmdOpen(false)
         } else if (audioPopoverOpen || skinOpen || mobileNavOpen) {
           setAudioPopoverOpen(false)
           setSkinOpen(false)
           setMobileNavOpen(false)
+        } else if (useScrapePreviewStore.getState().active) {
+          useScrapePreviewStore.getState().returnToModal()
+        } else if (scrapingSong != null) {
+          setScrapingSong(null)
         } else if (editingSong != null) {
           setEditingSong(null)
         } else if (inspectingSong != null) {
@@ -353,13 +366,61 @@ export function App() {
         }
         return
       }
-      const tag = (document.activeElement?.tagName ?? '').toUpperCase()
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
+      const activeEl = document.activeElement as HTMLElement | null
+      const tag = (activeEl?.tagName ?? '').toUpperCase()
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        activeEl?.isContentEditable
+      ) {
+        return
+      }
       if (e.key === ' ') {
         e.preventDefault()
         togglePlay()
       } else if (e.key.toLowerCase() === 'l') {
         setImmersiveOpen(!immersiveOpen)
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault()
+        usePlayerStore.getState().toggleMute()
+      } else if (
+        !cmdOpen &&
+        activeEl?.getAttribute('role') !== 'slider' &&
+        (e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight' ||
+          e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown')
+      ) {
+        const state = usePlayerStore.getState()
+        if (e.key === 'ArrowLeft') {
+          if (state.tracks.length === 0) return
+          e.preventDefault()
+          if (e.shiftKey) {
+            state.stepPrev()
+          } else {
+            state.seekTo(Math.max(0, state.positionSeconds - 5))
+          }
+        } else if (e.key === 'ArrowRight') {
+          if (state.tracks.length === 0) return
+          e.preventDefault()
+          if (e.shiftKey) {
+            state.stepNext(false)
+          } else {
+            const currentTrack = state.tracks[state.currentIndex]
+            const maxDur =
+              state.durationSeconds || currentTrack?.durationSeconds || 0
+            const nextPos = state.positionSeconds + 5
+            state.seekTo(maxDur > 0 ? Math.min(maxDur, nextPos) : nextPos)
+          }
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault()
+          state.setVolume(state.volume + 5)
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault()
+          state.setVolume(state.volume - 5)
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -369,6 +430,7 @@ export function App() {
     audioPopoverOpen,
     skinOpen,
     mobileNavOpen,
+    scrapingSong,
     editingSong,
     inspectingSong,
     playlistDrawerOpen,
@@ -1082,6 +1144,7 @@ export function App() {
                   audioPopoverOpen={audioPopoverOpen}
                   onToggleAudioPopover={toggleAudioPopover}
                   onEditTags={(target) => setEditingSong(target)}
+                  onScrapeTrack={(target) => setScrapingSong(target)}
                   onInspectSong={(target) => setInspectingSong(target)}
                 />
               </Suspense>
@@ -1092,6 +1155,19 @@ export function App() {
                 <TagEditorDrawer
                   target={editingSong}
                   onClose={() => setEditingSong(null)}
+                  onNotify={notify}
+                />
+              </Suspense>
+            )}
+            {hasMountedDirectScrape && (
+              <Suspense fallback={null}>
+                <DirectTrackScrapeModal
+                  target={scrapingSong}
+                  onClose={() => setScrapingSong(null)}
+                  onOpenTagEditor={(target) => {
+                    setScrapingSong(null)
+                    setEditingSong(target)
+                  }}
                   onNotify={notify}
                 />
               </Suspense>

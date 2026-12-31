@@ -82,4 +82,30 @@ describe('lyrics 时间轴解析与逐字进度计算', () => {
     expect(lines[1]?.text).toBe('从出生')
     expect(lines[1]?.isWordSynced).toBe(true)
   })
+
+  it('解析 YRC 逐字歌词并合并附带的 LRC 双语译文行', () => {
+    const yrcWithTrans = [
+      '[12010,2000](12010,500,0)晴(12510,500,0)天',
+      '[00:12.00]Sunny Day',
+      '[16000,1500](16000,700,0)刮(16700,800,0)风',
+    ].join('\n')
+    const lines = parseRichLyrics(yrcWithTrans)
+    expect(lines).toHaveLength(2)
+    expect(lines[0]?.isWordSynced).toBe(true)
+    expect(lines[0]?.text).toBe('晴天')
+    expect(lines[0]?.translatedText).toBe('Sunny Day')
+    expect(lines[1]?.text).toBe('刮风')
+  })
+
+  it('解析 QRC 逐字歌词并合并附带的 LRC 双语译文行', () => {
+    const qrcWithTrans = [
+      '[12000,2000]晴(12000,500)天(12500,500)',
+      '[00:12.00]Sunny Day',
+    ].join('\n')
+    const lines = parseRichLyrics(qrcWithTrans)
+    expect(lines).toHaveLength(1)
+    expect(lines[0]?.isWordSynced).toBe(true)
+    expect(lines[0]?.text).toBe('晴天')
+    expect(lines[0]?.translatedText).toBe('Sunny Day')
+  })
 })

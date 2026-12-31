@@ -2,12 +2,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   Check,
+  Eye,
   Image as ImageIcon,
   Loader2,
+  Maximize2,
   Music2,
   Save,
   Search,
   Sparkles,
+  Tag,
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -24,6 +27,28 @@ import {
 } from '../../api/client'
 import { ModalShell } from '../../components/MotionPrimitives'
 import { formatDuration, getErrorMessage } from '../../lib/format'
+import {
+  type ScrapePreviewPlaybackSnapshot,
+  usePlayerStore,
+} from '../player/playerStore'
+import {
+  type ScrapePreviewDraft,
+  useScrapePreviewStore,
+} from '../player/scrapePreviewStore'
+import { useSongArtworkRevision } from '../player/useSongArtworkRevision'
+import {
+  buildScrapeCandidateKey,
+  formatLyricsBadge,
+  loadScrapePreloadCount,
+  SCRAPE_PRELOAD_OPTIONS,
+  saveScrapePreloadCount,
+} from '../plugins/scrapePrefs'
+import {
+  type CoverLightboxFocus,
+  CoverLightboxModal,
+  ReadableLyricsPreview,
+} from './ScrapePreviewWidgets'
+import type { TagEditTarget } from './tagEditorPolicy'
 
 export interface TrackScrapeCurrentValues {
   songId: number
@@ -66,7 +91,8 @@ interface TrackScrapeModalProps {
   open: boolean
   current: TrackScrapeCurrentValues | null
   onClose: () => void
-  onFillForm: (fill: TrackScrapeFormFill) => void
+  onFillForm?: (fill: TrackScrapeFormFill) => void
+  onOpenTagEditor?: () => void
   onSavedDirectly: () => void
   onNotify: (msg: string) => void
 }
@@ -185,6 +211,7 @@ export function TrackScrapeModal({
   current,
   onClose,
   onFillForm,
+  onOpenTagEditor,
   onSavedDirectly,
   onNotify,
 }: TrackScrapeModalProps) {
@@ -197,14 +224,67 @@ export function TrackScrapeModal({
   const [searchErrors, setSearchErrors] = useState<ScrapePluginError[]>([])
   const [selectedIdx, setSelectedIdx] = useState<number>(0)
   const [resolved, setResolved] = useState<ScrapeResolveResponse | null>(null)
+  const [resolveCache, setResolveCache] = useState<
+    Record<string, ScrapeResolveResponse>
+  >({})
+  const [preloadingKeys, setPreloadingKeys] = useState<Record<string, boolean>>(
+    {},
+  )
+  const [preloadCount, setPreloadCount] = useState<number>(() =>
+    loadScrapePreloadCount(),
+  )
   const [lyricsOverridePlugin, setLyricsOverridePlugin] = useState<string>('')
   const [includeTranslation, setIncludeTranslation] = useState(true)
+
+  const searchEpochRef = useRef(0)
+  const resolveCacheRef = useRef(resolveCache)
+  resolveCacheRef.current = resolveCache
+  const preloadingKeysRef = useRef(preloadingKeys)
+  preloadingKeysRef.current = preloadingKeys
 
   const [checkedFields, setCheckedFields] = useState<Record<string, boolean>>(
     {},
   )
   const [applyCover, setApplyCover] = useState(false)
   const [applyLyrics, setApplyLyrics] = useState(false)
+
+  const [coverLightboxFocus, setCoverLightboxFocus] =
+    useState<CoverLightboxFocus | null>(null)
+  const [currentCoverFailed, setCurrentCoverFailed] = useState(false)
+  const [currentCoverDim, setCurrentCoverDim] = useState<{
+    width: number
+    height: number
+  } | null>(null)
+  const [isLivePreviewing, setIsLivePreviewing] = useState(false)
+  const previewSnapshotRef = useRef<ScrapePreviewPlaybackSnapshot | null>(null)
+
+  const playerTracks = usePlayerStore((s) => s.tracks)
+  const playerCurrentIndex = usePlayerStore((s) => s.currentIndex)
+  const playerCurrentTrack =
+    playerCurrentIndex >= 0 && playerCurrentIndex < playerTracks.length
+      ? playerTracks[playerCurrentIndex]
+      : null
+  const isScrapingCurrentPlayingTrack =
+    current != null && playerCurrentTrack?.id === current.songId
+  const livePositionSeconds = usePlayerStore((s) =>
+    open && !isLivePreviewing && isScrapingCurrentPlayingTrack
+      ? s.positionSeconds
+      : 0,
+  )
+  const seekTo = usePlayerStore((s) => s.seekTo)
+  const artworkRev = useSongArtworkRevision(current?.songId ?? null)
+  const currentCoverFullUrl = useMemo(() => {
+    if (!current) return null
+    void artworkRev
+    return buildSongArtworkUrl(current.songId, 'full')
+  }, [current, artworkRev])
+
+  useEffect(() => {
+    void current?.songId
+    void artworkRev
+    setCurrentCoverFailed(false)
+    setCurrentCoverDim(null)
+  }, [current?.songId, artworkRev])
 
   const { data: pluginList } = useQuery({
     queryKey: ['plugins-list'],
@@ -227,6 +307,7 @@ export function TrackScrapeModal({
   const resolveMutation = useMutation({
     mutationFn: async (params: {
       item: ScrapeMetadataItem
+      cacheKey?: string
       lyricsPluginId?: string
       fetchCover?: boolean
     }) => {
@@ -259,6 +340,10 @@ export function TrackScrapeModal({
             }
           : data,
       )
+      if (vars.cacheKey && vars.fetchCover !== false && !vars.lyricsPluginId) {
+        const key = vars.cacheKey
+        setResolveCache((prev) => ({ ...prev, [key]: data }))
+      }
       if (vars.fetchCover !== false) {
         const hasNewCover = Boolean(data.cover_preview_data_url)
         setApplyCover(hasNewCover && !current?.hasCover)
@@ -272,6 +357,18 @@ export function TrackScrapeModal({
       onNotify(`解析候选详情失败：${getErrorMessage(err)}`)
     },
   })
+
+  const applyResolvedChecks = useCallback(
+    (item: ScrapeMetadataItem, data: ScrapeResolveResponse) => {
+      const hasNewCover = Boolean(data.cover_preview_data_url)
+      setApplyCover(hasNewCover && !current?.hasCover)
+      const hasNewLyrics =
+        (data.lyrics_candidates?.length ?? 0) > 0 ||
+        Boolean(item.lyrics_lrc?.trim())
+      setApplyLyrics(hasNewLyrics && !current?.lyrics.trim())
+    },
+    [current],
+  )
 
   const initFieldChecksForCandidate = useCallback(
     (item: ScrapeMetadataItem, mode: 'missing' | 'all') => {
@@ -301,11 +398,74 @@ export function TrackScrapeModal({
         return
       }
       initFieldChecksForCandidate(item, 'missing')
+      const cacheKey = buildScrapeCandidateKey(item, idx)
+      const cached = resolveCacheRef.current[cacheKey]
+      if (cached) {
+        setResolved(cached)
+        applyResolvedChecks(item, cached)
+        return
+      }
       setResolved(null)
-      resolveMutation.mutate({ item, fetchCover: true })
+      resolveMutation.mutate({ item, cacheKey, fetchCover: true })
     },
-    [initFieldChecksForCandidate, resolveMutation],
+    [applyResolvedChecks, initFieldChecksForCandidate, resolveMutation],
   )
+
+  // 后台并发预加载排名靠前（idx = 1..preloadCount）的候选详情，点选秒切
+  useEffect(() => {
+    if (!open || candidates.length <= 1 || preloadCount <= 1) return
+    const epoch = searchEpochRef.current
+    const limit = Math.min(preloadCount, candidates.length)
+    for (let idx = 1; idx < limit; idx++) {
+      const item = candidates[idx]
+      if (!item) continue
+      const key = buildScrapeCandidateKey(item, idx)
+      if (resolveCacheRef.current[key] || preloadingKeysRef.current[key]) {
+        continue
+      }
+      setPreloadingKeys((prev) => ({ ...prev, [key]: true }))
+      const api = createApiClient()
+      void api
+        .POST('/api/plugins/scrape/resolve', {
+          body: {
+            plugin_id: item.plugin_id,
+            external_id: item.external_id ?? null,
+            title: item.title || queryTitle.trim() || current?.title || '',
+            artist: item.artist ?? (queryArtist.trim() || null),
+            album: item.album ?? (queryAlbum.trim() || null),
+            duration_seconds:
+              item.duration_seconds ?? current?.durationSeconds ?? null,
+            cover_url: item.cover_url ?? null,
+            fetch_cover: true,
+            prefer_verbatim: true,
+          },
+        })
+        .then((resp) => {
+          const data = unwrapApiData(resp)
+          if (searchEpochRef.current !== epoch) return
+          setResolveCache((prev) => ({ ...prev, [key]: data }))
+        })
+        .catch(() => {
+          // 后台预加载失败静默忽略，用户点选时会按需重试
+        })
+        .finally(() => {
+          setPreloadingKeys((prev) => {
+            if (!prev[key]) return prev
+            const next = { ...prev }
+            delete next[key]
+            return next
+          })
+        })
+    }
+  }, [
+    open,
+    candidates,
+    preloadCount,
+    queryTitle,
+    queryArtist,
+    queryAlbum,
+    current,
+  ])
 
   const searchMutation = useMutation({
     mutationFn: async (params: {
@@ -325,6 +485,9 @@ export function TrackScrapeModal({
       return unwrapApiData(resp)
     },
     onSuccess: (data) => {
+      searchEpochRef.current += 1
+      setResolveCache({})
+      setPreloadingKeys({})
       setCandidates(data.candidates ?? [])
       setSearchErrors(data.errors ?? [])
       if ((data.candidates?.length ?? 0) > 0) {
@@ -422,13 +585,30 @@ export function TrackScrapeModal({
           allow_overlay_fallback: true,
         },
       })
-      return unwrapApiData(resp)
+      return {
+        res: unwrapApiData(resp),
+        appliedMeta: {
+          title: fields.title ?? undefined,
+          artist: fields.artist ?? undefined,
+          album: fields.album,
+        },
+      }
     },
-    onSuccess: (res) => {
+    onSuccess: ({ res, appliedMeta }) => {
+      teardownLivePreview()
       if (res.cover_saved && current) {
         bumpSongArtworkRevision(current.songId)
       }
       if (current) {
+        if (
+          appliedMeta.title !== undefined ||
+          appliedMeta.artist !== undefined ||
+          appliedMeta.album !== undefined
+        ) {
+          usePlayerStore
+            .getState()
+            .patchTrackMetadata(current.songId, appliedMeta)
+        }
         void queryClient.invalidateQueries({ queryKey: ['library-songs'] })
         void queryClient.invalidateQueries({
           queryKey: ['song-detail', current.songId],
@@ -454,8 +634,172 @@ export function TrackScrapeModal({
     },
   })
 
+  const teardownLivePreview = useCallback(() => {
+    const snap = previewSnapshotRef.current
+    if (snap) {
+      previewSnapshotRef.current = null
+      usePlayerStore.getState().exitScrapePreviewPlayback(snap)
+    }
+    useScrapePreviewStore.getState().clearPreview()
+    setIsLivePreviewing(false)
+  }, [])
+
+  const hasAnyCheckedToSave = useMemo(() => {
+    const hasField = DIFF_FIELD_META.some(
+      ({ key }) =>
+        Boolean(checkedFields[key]) &&
+        selectedCandidate != null &&
+        Boolean(extractCandidateField(selectedCandidate, key)),
+    )
+    const hasCover =
+      applyCover &&
+      Boolean(resolved?.cover_preview_data_url || selectedCandidate?.cover_url)
+    const hasLyrics = applyLyrics && Boolean(chosenLyrics?.text)
+    return hasField || hasCover || hasLyrics
+  }, [
+    checkedFields,
+    selectedCandidate,
+    applyCover,
+    resolved,
+    applyLyrics,
+    chosenLyrics,
+  ])
+
+  const livePreviewDraft = useMemo<ScrapePreviewDraft | null>(() => {
+    if (!current || !selectedCandidate) return null
+    const candTitle = extractCandidateField(selectedCandidate, 'title')
+    const candArtist = extractCandidateField(selectedCandidate, 'artist')
+    const candAlbum = extractCandidateField(selectedCandidate, 'album')
+    // 若用户尚未勾选任何项（如原曲已有封面歌词导致默认仅选缺失项为空），实景预览仍展示完整候选效果方便直观判断
+    const previewAllCandidate = !hasAnyCheckedToSave
+    const title =
+      (previewAllCandidate || checkedFields.title) && candTitle
+        ? candTitle
+        : current.title
+    const artist =
+      (previewAllCandidate || checkedFields.artist) && candArtist
+        ? candArtist
+        : current.artist
+    const album =
+      (previewAllCandidate || checkedFields.album) && candAlbum
+        ? candAlbum
+        : current.album || null
+    const showCover =
+      (previewAllCandidate || applyCover) &&
+      Boolean(resolved?.cover_preview_data_url)
+    const showLyrics =
+      (previewAllCandidate || applyLyrics) && Boolean(chosenLyrics?.text)
+
+    return {
+      songId: current.songId,
+      sourceLabel: selectedCandidate.plugin_name || selectedCandidate.plugin_id,
+      candidateIndex: selectedIdx,
+      totalCandidates: candidates.length,
+      title,
+      artist,
+      album,
+      coverDataUrl: showCover
+        ? (resolved?.cover_preview_data_url ?? null)
+        : null,
+      applyCover: showCover,
+      lyricsText: showLyrics ? (chosenLyrics?.text ?? null) : null,
+      lyricsFormat: showLyrics ? (chosenLyrics?.format ?? 'lrc') : null,
+      applyLyrics: showLyrics,
+      canSave: hasAnyCheckedToSave,
+      busy: resolveMutation.isPending || directSaveMutation.isPending,
+    }
+  }, [
+    current,
+    selectedCandidate,
+    hasAnyCheckedToSave,
+    checkedFields,
+    applyCover,
+    applyLyrics,
+    resolved,
+    chosenLyrics,
+    selectedIdx,
+    candidates.length,
+    resolveMutation.isPending,
+    directSaveMutation.isPending,
+  ])
+
+  const livePreviewHandlersRef = useRef({
+    step: (_delta: -1 | 1) => {},
+    returnToModal: () => {},
+    save: () => {},
+    exit: () => {},
+  })
+  livePreviewHandlersRef.current = {
+    step: (delta) => {
+      if (candidates.length <= 1) return
+      const nextIdx =
+        (selectedIdx + delta + candidates.length) % candidates.length
+      selectCandidate(nextIdx, candidates)
+    },
+    returnToModal: () => {
+      teardownLivePreview()
+    },
+    save: () => {
+      if (!hasAnyCheckedToSave) {
+        onNotify('当前未勾选需要写入的项，已返回弹窗请勾选后保存')
+        teardownLivePreview()
+        return
+      }
+      directSaveMutation.mutate()
+    },
+    exit: () => {
+      teardownLivePreview()
+    },
+  }
+
+  useEffect(() => {
+    if (!isLivePreviewing || !livePreviewDraft) return
+    useScrapePreviewStore.getState().updateDraft(livePreviewDraft)
+  }, [isLivePreviewing, livePreviewDraft])
+
+  useEffect(() => {
+    if (!open && isLivePreviewing) {
+      teardownLivePreview()
+    }
+  }, [open, isLivePreviewing, teardownLivePreview])
+
+  useEffect(() => {
+    return () => {
+      const snap = previewSnapshotRef.current
+      if (snap) {
+        previewSnapshotRef.current = null
+        usePlayerStore.getState().exitScrapePreviewPlayback(snap)
+        useScrapePreviewStore.getState().clearPreview()
+      }
+    }
+  }, [])
+
+  const handleStartLivePreview = useCallback(() => {
+    if (!current || !selectedCandidate || !livePreviewDraft) return
+    setCoverLightboxFocus(null)
+    const snapshot = usePlayerStore.getState().enterScrapePreviewPlayback({
+      id: current.songId,
+      title: current.title,
+      artist: current.artist,
+      album: current.album || null,
+      durationSeconds: current.durationSeconds ?? null,
+    })
+    previewSnapshotRef.current = snapshot
+    useScrapePreviewStore.getState().startPreview({
+      draft: livePreviewDraft,
+      playbackSnapshot: snapshot,
+      handlers: {
+        onStepCandidate: (delta) => livePreviewHandlersRef.current.step(delta),
+        onReturnToModal: () => livePreviewHandlersRef.current.returnToModal(),
+        onSaveFromPreview: () => livePreviewHandlersRef.current.save(),
+        onExitPreview: () => livePreviewHandlersRef.current.exit(),
+      },
+    })
+    setIsLivePreviewing(true)
+  }, [current, selectedCandidate, livePreviewDraft])
+
   const handleFillForm = () => {
-    if (!selectedCandidate) return
+    if (!selectedCandidate || !onFillForm) return
     const fill: TrackScrapeFormFill = {}
     for (const { key } of DIFF_FIELD_META) {
       if (!checkedFields[key]) continue
@@ -475,607 +819,897 @@ export function TrackScrapeModal({
   }
 
   return (
-    <ModalShell
-      open={open}
-      onClose={onClose}
-      ariaLabel="在线聚合刮削元数据与歌词"
-      backdropAriaLabel="关闭在线刮削弹窗"
-      zIndexClassName="z-[60]"
-      panelClassName="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
-      panelStyle={{ background: 'var(--bg-canvas)' }}
-    >
-      {/* Header */}
-      <div
-        className="flex shrink-0 items-center justify-between border-b px-4 py-3"
-        style={{
-          background: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
-        }}
+    <>
+      <ModalShell
+        open={open && !isLivePreviewing}
+        onClose={onClose}
+        ariaLabel="在线聚合刮削元数据与歌词"
+        backdropAriaLabel="关闭在线刮削弹窗"
+        zIndexClassName="z-[65]"
+        panelClassName="flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
+        panelStyle={{ background: 'var(--bg-canvas)' }}
       >
-        <div className="flex items-center gap-2 font-semibold">
-          <Sparkles
-            className="h-4 w-4"
-            style={{ color: 'var(--accent-primary)' }}
-          />
-          <span>一站式在线聚合刮削</span>
-          {current && (
-            <span
-              className="truncate text-xs font-normal"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              · {current.title}
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="关闭刮削工作台"
-          className="rounded p-1 hover:bg-[var(--bg-hover)]"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* Editable Query Bar */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (queryTitle.trim()) {
-            searchMutation.mutate({
-              title: queryTitle,
-              artist: queryArtist,
-              album: queryAlbum,
-            })
-          }
-        }}
-        className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2.5"
-        style={{
-          background: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
-        }}
-      >
-        <input
-          value={queryTitle}
-          onChange={(e) => setQueryTitle(e.target.value)}
-          placeholder="歌曲标题"
-          aria-label="刮削搜索标题"
-          className="h-8 min-w-[160px] flex-1 rounded-md border px-2.5 text-xs outline-none focus:border-[var(--accent-primary)]"
-          style={{
-            background: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)',
-          }}
-        />
-        <input
-          value={queryArtist}
-          onChange={(e) => setQueryArtist(e.target.value)}
-          placeholder="艺人（可选）"
-          aria-label="刮削搜索艺人"
-          className="h-8 w-40 rounded-md border px-2.5 text-xs outline-none focus:border-[var(--accent-primary)]"
-          style={{
-            background: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)',
-          }}
-        />
-        <input
-          value={queryAlbum}
-          onChange={(e) => setQueryAlbum(e.target.value)}
-          placeholder="专辑（可选）"
-          aria-label="刮削搜索专辑"
-          className="h-8 w-40 rounded-md border px-2.5 text-xs outline-none focus:border-[var(--accent-primary)]"
-          style={{
-            background: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)',
-          }}
-        />
-        <button
-          type="submit"
-          disabled={searchMutation.isPending || !queryTitle.trim()}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md px-3.5 text-xs font-medium disabled:opacity-50"
-          style={{
-            background: 'var(--accent-primary)',
-            color: '#fff',
-          }}
-        >
-          {searchMutation.isPending ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Search className="h-3.5 w-3.5" />
-          )}
-          聚合搜索
-        </button>
-      </form>
-
-      {/* Main Split Body */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y overflow-hidden md:grid-cols-12 md:divide-x md:divide-y-0">
-        {/* Left: Candidate List */}
+        {/* Header */}
         <div
-          className="flex min-h-0 flex-col overflow-y-auto p-3 md:col-span-5"
-          style={{ borderColor: 'var(--border-subtle)' }}
+          className="flex shrink-0 items-center justify-between border-b px-4 py-3"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
         >
-          <div className="mb-2 flex items-center justify-between text-[11px]">
-            <span style={{ color: 'var(--text-secondary)' }}>
-              多源候选结果 ({candidates.length})
-            </span>
-            {searchErrors.length > 0 && (
+          <div className="flex items-center gap-2 font-semibold">
+            <Sparkles
+              className="h-4 w-4"
+              style={{ color: 'var(--accent-primary)' }}
+            />
+            <span>一站式在线聚合刮削</span>
+            {current && (
               <span
-                className="inline-flex items-center gap-1 text-[10.5px]"
-                style={{ color: '#d97706' }}
-                title={searchErrors
-                  .map((e) => `${e.plugin_id}: ${e.message}`)
-                  .join('\n')}
+                className="truncate text-xs font-normal"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                <AlertTriangle className="h-3 w-3" />
-                {searchErrors.length} 源超时/报错
+                · {current.title}
               </span>
             )}
           </div>
-
-          {searchMutation.isPending ? (
-            <div
-              className="flex flex-1 items-center justify-center gap-2 py-12 text-xs"
-              style={{ color: 'var(--text-secondary)' }}
+          <div className="flex items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[11px]">
+              <span style={{ color: 'var(--text-secondary)' }}>详情预加载</span>
+              <select
+                aria-label="刮削详情预加载条数"
+                value={preloadCount}
+                onChange={(e) => {
+                  const next = Number(e.target.value)
+                  setPreloadCount(next)
+                  saveScrapePreloadCount(next)
+                }}
+                className="h-7 rounded-md border px-2 text-[11px]"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {SCRAPE_PRELOAD_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭刮削工作台"
+              className="rounded p-1 hover:bg-[var(--bg-hover)]"
             >
-              <Loader2 className="h-4 w-4 animate-spin" />
-              正在并发查询已启用的元数据插件…
-            </div>
-          ) : candidates.length === 0 ? (
-            <div
-              className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-center text-xs"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              <Music2 className="h-6 w-6 opacity-50" />
-              <span>暂无匹配候选，请调整关键词或在「插件」页启用元数据源</span>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {candidates.map((item, idx) => {
-                const active = idx === selectedIdx
-                const scorePct = Math.round((item.match_score ?? 0) * 100)
-                return (
-                  <button
-                    key={`${item.plugin_id}-${item.external_id ?? idx}`}
-                    type="button"
-                    onClick={() => selectCandidate(idx, candidates)}
-                    className="w-full rounded-lg border p-2.5 text-left transition"
-                    style={{
-                      background: active
-                        ? 'var(--accent-soft)'
-                        : 'var(--bg-surface)',
-                      borderColor: active
-                        ? 'var(--accent-primary)'
-                        : 'var(--border-subtle)',
-                    }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-semibold">
-                        {item.title || '未命名曲目'}
-                      </span>
-                      <span
-                        className="font-mono-num shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
-                        style={{
-                          background: 'var(--bg-elevated)',
-                          color:
-                            scorePct >= 85
-                              ? '#10b981'
-                              : 'var(--text-secondary)',
-                        }}
-                      >
-                        {scorePct}%
-                      </span>
-                    </div>
-                    <div
-                      className="mt-0.5 truncate text-[11px]"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      {item.artist || '未知艺人'}
-                      {item.album ? ` · ${item.album}` : ''}
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                      <span
-                        className="rounded px-1.5 py-0.5 font-medium"
-                        style={{
-                          background: 'var(--bg-elevated)',
-                          color: 'var(--accent-primary)',
-                        }}
-                      >
-                        {item.plugin_name}
-                      </span>
-                      {item.year ? (
-                        <span
-                          className="font-mono-num"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {item.year}
-                        </span>
-                      ) : null}
-                      {item.duration_seconds ? (
-                        <span
-                          className="font-mono-num"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {formatDuration(item.duration_seconds)}
-                        </span>
-                      ) : null}
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-          )}
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Right: Field Diff + Cover Compare + Verbatim Lyrics Preview */}
-        <div
-          className="flex min-h-0 flex-col gap-4 overflow-y-auto p-4 md:col-span-7"
-          style={{ borderColor: 'var(--border-subtle)' }}
+        {/* Editable Query Bar */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (queryTitle.trim()) {
+              searchMutation.mutate({
+                title: queryTitle,
+                artist: queryArtist,
+                album: queryAlbum,
+              })
+            }
+          }}
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2.5"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
         >
-          {!selectedCandidate ? (
-            <div
-              className="flex flex-1 items-center justify-center text-xs"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              请先从左侧列表选择一条候选进行 Diff 对比与歌词预览
-            </div>
-          ) : (
-            <>
-              {/* Cover Comparison */}
-              <div
-                className="rounded-lg border p-3"
-                style={{
-                  background: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-medium">
-                    <ImageIcon className="h-3.5 w-3.5" />
-                    <span>高清封面对比</span>
-                    {resolved?.cover_width && resolved?.cover_height && (
-                      <span
-                        className="font-mono-num rounded px-1.5 py-0.5 text-[10.5px]"
-                        style={{
-                          background: 'var(--bg-elevated)',
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        候选 {resolved.cover_width}×{resolved.cover_height}
-                      </span>
-                    )}
-                  </div>
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={applyCover}
-                      disabled={
-                        !resolved?.cover_preview_data_url &&
-                        !selectedCandidate.cover_url
-                      }
-                      onChange={(e) => setApplyCover(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-[var(--accent-primary)]"
-                    />
-                    <span>应用候选封面</span>
-                  </label>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="flex flex-col items-center gap-1">
-                    <div
-                      className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-md border"
-                      style={{
-                        background: 'var(--bg-elevated)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
-                    >
-                      {current ? (
-                        <img
-                          src={buildSongArtworkUrl(current.songId)}
-                          alt="当前封面"
-                          className="h-full w-full object-cover"
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none'
-                          }}
-                        />
-                      ) : null}
-                    </div>
-                    <span
-                      className="text-[10.5px]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      当前封面
-                    </span>
-                  </div>
-
-                  <span
-                    className="text-xs"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    →
-                  </span>
-
-                  <div className="flex flex-col items-center gap-1">
-                    <div
-                      className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-md border"
-                      style={{
-                        background: 'var(--bg-elevated)',
-                        borderColor: 'var(--border-subtle)',
-                      }}
-                    >
-                      {resolveMutation.isPending ? (
-                        <Loader2 className="h-4 w-4 animate-spin opacity-60" />
-                      ) : resolved?.cover_preview_data_url ? (
-                        <img
-                          src={resolved.cover_preview_data_url}
-                          alt="候选高清封面"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span
-                          className="text-[10px]"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          无封面
-                        </span>
-                      )}
-                    </div>
-                    <span
-                      className="text-[10.5px]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      候选封面
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Field-by-field Diff */}
-              <div
-                className="rounded-lg border p-3"
-                style={{
-                  background: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium">
-                    元数据字段逐项对比
-                  </span>
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        initFieldChecksForCandidate(
-                          selectedCandidate,
-                          'missing',
-                        )
-                      }
-                      className="hover:underline"
-                      style={{ color: 'var(--accent-primary)' }}
-                    >
-                      仅选缺失项
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        initFieldChecksForCandidate(selectedCandidate, 'all')
-                      }
-                      className="hover:underline"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      全选差异项
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  {DIFF_FIELD_META.map(({ key, label }) => {
-                    const candVal = extractCandidateField(
-                      selectedCandidate,
-                      key,
-                    )
-                    if (!candVal) return null
-                    const curVal = current?.[key]?.trim() ?? ''
-                    const same = curVal === candVal
-                    return (
-                      <label
-                        key={key}
-                        className="flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1.5 text-xs"
-                        style={{
-                          background: 'var(--bg-elevated)',
-                          borderColor: 'var(--border-subtle)',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(checkedFields[key])}
-                          onChange={(e) =>
-                            setCheckedFields((prev) => ({
-                              ...prev,
-                              [key]: e.target.checked,
-                            }))
-                          }
-                          className="h-3.5 w-3.5 shrink-0 accent-[var(--accent-primary)]"
-                        />
-                        <span
-                          className="w-12 shrink-0 text-[11px] font-medium"
-                          style={{ color: 'var(--text-secondary)' }}
-                        >
-                          {label}
-                        </span>
-                        <span
-                          className="min-w-0 flex-1 truncate text-[11px]"
-                          style={{ color: 'var(--text-muted)' }}
-                          title={curVal || '（空）'}
-                        >
-                          {curVal || '（空）'}
-                        </span>
-                        <span style={{ color: 'var(--text-muted)' }}>→</span>
-                        <span
-                          className="min-w-0 flex-1 truncate font-medium"
-                          style={{
-                            color: same
-                              ? 'var(--text-secondary)'
-                              : 'var(--text-primary)',
-                          }}
-                          title={candVal}
-                        >
-                          {candVal}
-                        </span>
-                      </label>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {/* Lyrics Preview & Source Switcher */}
-              <div
-                className="rounded-lg border p-3"
-                style={{
-                  background: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
-                    <span>歌词预览</span>
-                    {chosenLyrics && (
-                      <span
-                        className="rounded px-1.5 py-0.5 text-[10.5px]"
-                        style={{
-                          background: 'var(--accent-soft)',
-                          color: 'var(--accent-primary)',
-                        }}
-                      >
-                        {chosenLyrics.badge}
-                      </span>
-                    )}
-                    {resolved?.selected_lyrics_plugin_id && (
-                      <span
-                        className="text-[11px] font-normal"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        来源：{resolved.selected_lyrics_plugin_id}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {enabledLyricsPlugins.length > 0 && (
-                      <select
-                        aria-label="切换歌词源"
-                        value={lyricsOverridePlugin}
-                        onChange={(e) => {
-                          const nextId = e.target.value
-                          setLyricsOverridePlugin(nextId)
-                          resolveMutation.mutate({
-                            item: selectedCandidate,
-                            lyricsPluginId: nextId || undefined,
-                            fetchCover: false,
-                          })
-                        }}
-                        className="h-7 rounded border px-1.5 text-[11px]"
-                        style={{
-                          background: 'var(--bg-elevated)',
-                          borderColor: 'var(--border-subtle)',
-                          color: 'var(--text-primary)',
-                        }}
-                      >
-                        <option value="">自动匹配歌词源</option>
-                        {enabledLyricsPlugins.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            换歌词源：{p.name}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                    {primaryLyricsCand?.translated_lyrics?.trim() && (
-                      <label className="inline-flex cursor-pointer items-center gap-1 text-[11px]">
-                        <input
-                          type="checkbox"
-                          checked={includeTranslation}
-                          onChange={(e) =>
-                            setIncludeTranslation(e.target.checked)
-                          }
-                          className="h-3 w-3 accent-[var(--accent-primary)]"
-                        />
-                        <span>含译文</span>
-                      </label>
-                    )}
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs">
-                      <input
-                        type="checkbox"
-                        checked={applyLyrics}
-                        disabled={!chosenLyrics}
-                        onChange={(e) => setApplyLyrics(e.target.checked)}
-                        className="h-3.5 w-3.5 accent-[var(--accent-primary)]"
-                      />
-                      <span>应用歌词</span>
-                    </label>
-                  </div>
-                </div>
-
-                <pre
-                  className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded border p-2.5 font-mono text-[11px]"
-                  style={{
-                    background: 'var(--bg-elevated)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  {resolveMutation.isPending
-                    ? '正在拉取精准歌词…'
-                    : chosenLyrics
-                      ? chosenLyrics.text.slice(0, 2400)
-                      : '未在该来源找到歌词，可尝试点击上方「换歌词源」'}
-                </pre>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Footer Actions */}
-      <div
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-3"
-        style={{
-          background: 'var(--bg-surface)',
-          borderColor: 'var(--border-subtle)',
-        }}
-      >
-        <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-          遵循曲库只读保护与 Overlay / Sidecar / Embedded 保存策略
-        </span>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={!selectedCandidate}
-            onClick={handleFillForm}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-45"
+          <input
+            value={queryTitle}
+            onChange={(e) => setQueryTitle(e.target.value)}
+            placeholder="歌曲标题"
+            aria-label="刮削搜索标题"
+            className="h-8 min-w-[160px] flex-1 rounded-md border px-2.5 text-xs outline-none focus:border-[var(--accent-primary)]"
             style={{
+              background: 'var(--bg-elevated)',
               borderColor: 'var(--border-subtle)',
               color: 'var(--text-primary)',
             }}
-          >
-            <Check className="h-3.5 w-3.5" />
-            填入编辑表单
-          </button>
+          />
+          <input
+            value={queryArtist}
+            onChange={(e) => setQueryArtist(e.target.value)}
+            placeholder="艺人（可选）"
+            aria-label="刮削搜索艺人"
+            className="h-8 w-40 rounded-md border px-2.5 text-xs outline-none focus:border-[var(--accent-primary)]"
+            style={{
+              background: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          />
+          <input
+            value={queryAlbum}
+            onChange={(e) => setQueryAlbum(e.target.value)}
+            placeholder="专辑（可选）"
+            aria-label="刮削搜索专辑"
+            className="h-8 w-40 rounded-md border px-2.5 text-xs outline-none focus:border-[var(--accent-primary)]"
+            style={{
+              background: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          />
           <button
-            type="button"
-            disabled={!selectedCandidate || directSaveMutation.isPending}
-            onClick={() => directSaveMutation.mutate()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md px-3.5 text-xs font-medium disabled:opacity-45"
+            type="submit"
+            disabled={searchMutation.isPending || !queryTitle.trim()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md px-3.5 text-xs font-medium disabled:opacity-50"
             style={{
               background: 'var(--accent-primary)',
               color: '#fff',
             }}
           >
-            <Save className="h-3.5 w-3.5" />
-            {directSaveMutation.isPending ? '保存中…' : '直接安全保存'}
+            {searchMutation.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Search className="h-3.5 w-3.5" />
+            )}
+            聚合搜索
           </button>
+        </form>
+
+        {/* Main Split Body */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y overflow-hidden md:grid-cols-12 md:divide-x md:divide-y-0">
+          {/* Left: Candidate List */}
+          <div
+            className="flex min-h-0 flex-col overflow-y-auto p-3 md:col-span-5"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="mb-2 flex items-center justify-between text-[11px]">
+              <span style={{ color: 'var(--text-secondary)' }}>
+                多源候选结果 ({candidates.length})
+              </span>
+              {searchErrors.length > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 text-[10.5px]"
+                  style={{ color: '#d97706' }}
+                  title={searchErrors
+                    .map((e) => `${e.plugin_id}: ${e.message}`)
+                    .join('\n')}
+                >
+                  <AlertTriangle className="h-3 w-3" />
+                  {searchErrors.length} 源超时/报错
+                </span>
+              )}
+            </div>
+
+            {searchMutation.isPending ? (
+              <div
+                className="flex flex-1 items-center justify-center gap-2 py-12 text-xs"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                正在并发查询已启用的元数据插件…
+              </div>
+            ) : candidates.length === 0 ? (
+              <div
+                className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-center text-xs"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <Music2 className="h-6 w-6 opacity-50" />
+                <span>
+                  暂无匹配候选，请调整关键词或在「插件」页启用元数据源
+                </span>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {candidates.map((item, idx) => {
+                  const active = idx === selectedIdx
+                  const scorePct = Math.round((item.match_score ?? 0) * 100)
+                  const cacheKey = buildScrapeCandidateKey(item, idx)
+                  const cached = resolveCache[cacheKey]
+                  const isPreloading = Boolean(preloadingKeys[cacheKey])
+                  const lyrBadge = formatLyricsBadge(
+                    cached?.lyrics_candidates?.[0],
+                  )
+                  return (
+                    <button
+                      key={cacheKey}
+                      type="button"
+                      onClick={() => selectCandidate(idx, candidates)}
+                      className="flex w-full items-center gap-2.5 rounded-lg border p-2 text-left transition"
+                      style={{
+                        background: active
+                          ? 'var(--accent-soft)'
+                          : 'var(--bg-surface)',
+                        borderColor: active
+                          ? 'var(--accent-primary)'
+                          : 'var(--border-subtle)',
+                      }}
+                    >
+                      <div
+                        className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border"
+                        style={{
+                          background: 'var(--bg-elevated)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        {cached?.cover_preview_data_url ? (
+                          <img
+                            src={cached.cover_preview_data_url}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        ) : isPreloading ? (
+                          <Loader2
+                            className="h-3.5 w-3.5 animate-spin"
+                            style={{ color: 'var(--text-muted)' }}
+                          />
+                        ) : (
+                          <ImageIcon
+                            className="h-4 w-4 opacity-40"
+                            style={{ color: 'var(--text-muted)' }}
+                          />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-semibold">
+                            {item.title || '未命名曲目'}
+                          </span>
+                          <span
+                            className="font-mono-num shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{
+                              background: 'var(--bg-elevated)',
+                              color:
+                                scorePct >= 85
+                                  ? '#10b981'
+                                  : 'var(--text-secondary)',
+                            }}
+                          >
+                            {scorePct}%
+                          </span>
+                        </div>
+                        <div
+                          className="mt-0.5 truncate text-[11px]"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          {item.artist || '未知艺人'}
+                          {item.album ? ` · ${item.album}` : ''}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                          <span
+                            className="rounded px-1.5 py-0.5 font-medium"
+                            style={{
+                              background: 'var(--bg-elevated)',
+                              color: 'var(--accent-primary)',
+                            }}
+                          >
+                            {item.plugin_name}
+                          </span>
+                          {lyrBadge && (
+                            <span
+                              className="font-mono-num rounded px-1.5 py-0.5 text-[10px]"
+                              style={{
+                                background: lyrBadge.isVerbatim
+                                  ? 'rgba(16, 185, 129, 0.14)'
+                                  : 'var(--bg-elevated)',
+                                color: lyrBadge.isVerbatim
+                                  ? '#10b981'
+                                  : 'var(--text-secondary)',
+                              }}
+                            >
+                              {lyrBadge.label}
+                            </span>
+                          )}
+                          {item.year ? (
+                            <span
+                              className="font-mono-num"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {item.year}
+                            </span>
+                          ) : null}
+                          {item.duration_seconds ? (
+                            <span
+                              className="font-mono-num"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {formatDuration(item.duration_seconds)}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Field Diff + Cover Compare + Verbatim Lyrics Preview */}
+          <div
+            className="flex min-h-0 flex-col gap-4 overflow-y-auto p-4 md:col-span-7"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            {!selectedCandidate ? (
+              <div
+                className="flex flex-1 items-center justify-center text-xs"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                请先从左侧列表选择一条候选进行 Diff 对比与歌词预览
+              </div>
+            ) : (
+              <>
+                {/* Cover Comparison */}
+                <div
+                  className="rounded-lg border p-3"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      <span>高清封面对比</span>
+                      {currentCoverDim && (
+                        <span
+                          className="font-mono-num rounded px-1.5 py-0.5 text-[10.5px]"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          当前 {currentCoverDim.width}×{currentCoverDim.height}
+                        </span>
+                      )}
+                      {resolved?.cover_width && resolved?.cover_height && (
+                        <span
+                          className="font-mono-num rounded px-1.5 py-0.5 text-[10.5px]"
+                          style={{
+                            background: 'var(--accent-soft)',
+                            color: 'var(--accent-primary)',
+                          }}
+                        >
+                          候选 {resolved.cover_width}×{resolved.cover_height}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {((currentCoverFullUrl && !currentCoverFailed) ||
+                        resolved?.cover_preview_data_url) && (
+                        <button
+                          type="button"
+                          onClick={() => setCoverLightboxFocus('compare')}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
+                          style={{ color: 'var(--accent-primary)' }}
+                        >
+                          <Maximize2 className="h-3 w-3" />
+                          <span>大图对比</span>
+                        </button>
+                      )}
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={applyCover}
+                          disabled={
+                            !resolved?.cover_preview_data_url &&
+                            !selectedCandidate.cover_url
+                          }
+                          onChange={(e) => setApplyCover(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-[var(--accent-primary)]"
+                        />
+                        <span>应用候选封面</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <div className="flex flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={!currentCoverFullUrl || currentCoverFailed}
+                        onClick={() => setCoverLightboxFocus('current')}
+                        title={
+                          currentCoverFullUrl && !currentCoverFailed
+                            ? '点击放大查看当前封面'
+                            : '当前无封面'
+                        }
+                        className="group relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-lg border transition enabled:cursor-zoom-in enabled:hover:border-[var(--accent-primary)]"
+                        style={{
+                          background: 'var(--bg-elevated)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        {currentCoverFullUrl && !currentCoverFailed ? (
+                          <img
+                            src={currentCoverFullUrl}
+                            alt="当前封面"
+                            className="h-full w-full object-cover"
+                            onLoad={(e) => {
+                              const { naturalWidth, naturalHeight } =
+                                e.currentTarget
+                              if (naturalWidth > 0 && naturalHeight > 0) {
+                                setCurrentCoverDim({
+                                  width: naturalWidth,
+                                  height: naturalHeight,
+                                })
+                              }
+                            }}
+                            onError={() => {
+                              setCurrentCoverFailed(true)
+                              setCurrentCoverDim(null)
+                            }}
+                          />
+                        ) : (
+                          <span
+                            className="text-[10px]"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            无封面
+                          </span>
+                        )}
+                      </button>
+                      <span
+                        className="text-[10.5px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        当前封面
+                      </span>
+                    </div>
+
+                    <span
+                      className="text-xs"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      →
+                    </span>
+
+                    <div className="flex flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={!resolved?.cover_preview_data_url}
+                        onClick={() => setCoverLightboxFocus('candidate')}
+                        title={
+                          resolved?.cover_preview_data_url
+                            ? '点击放大查看候选封面'
+                            : '暂无候选封面'
+                        }
+                        className="group relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-lg border transition enabled:cursor-zoom-in enabled:hover:border-[var(--accent-primary)]"
+                        style={{
+                          background: 'var(--bg-elevated)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        {resolveMutation.isPending ? (
+                          <Loader2 className="h-4 w-4 animate-spin opacity-60" />
+                        ) : resolved?.cover_preview_data_url ? (
+                          <img
+                            src={resolved.cover_preview_data_url}
+                            alt="候选高清封面"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span
+                            className="text-[10px]"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            无封面
+                          </span>
+                        )}
+                      </button>
+                      <span
+                        className="text-[10.5px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        候选封面
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Field-by-field Diff */}
+                <div
+                  className="rounded-lg border p-3"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium">
+                      元数据字段逐项对比
+                    </span>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          initFieldChecksForCandidate(
+                            selectedCandidate,
+                            'missing',
+                          )
+                        }
+                        className="hover:underline"
+                        style={{ color: 'var(--accent-primary)' }}
+                      >
+                        仅选缺失项
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          initFieldChecksForCandidate(selectedCandidate, 'all')
+                        }
+                        className="hover:underline"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        全选差异项
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {DIFF_FIELD_META.map(({ key, label }) => {
+                      const candVal = extractCandidateField(
+                        selectedCandidate,
+                        key,
+                      )
+                      if (!candVal) return null
+                      const curVal = current?.[key]?.trim() ?? ''
+                      const same = curVal === candVal
+                      return (
+                        <label
+                          key={key}
+                          className="flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1.5 text-xs"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(checkedFields[key])}
+                            onChange={(e) =>
+                              setCheckedFields((prev) => ({
+                                ...prev,
+                                [key]: e.target.checked,
+                              }))
+                            }
+                            className="h-3.5 w-3.5 shrink-0 accent-[var(--accent-primary)]"
+                          />
+                          <span
+                            className="w-12 shrink-0 text-[11px] font-medium"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            {label}
+                          </span>
+                          <span
+                            className="min-w-0 flex-1 truncate text-[11px]"
+                            style={{ color: 'var(--text-muted)' }}
+                            title={curVal || '（空）'}
+                          >
+                            {curVal || '（空）'}
+                          </span>
+                          <span style={{ color: 'var(--text-muted)' }}>→</span>
+                          <span
+                            className="min-w-0 flex-1 truncate font-medium"
+                            style={{
+                              color: same
+                                ? 'var(--text-secondary)'
+                                : 'var(--text-primary)',
+                            }}
+                            title={candVal}
+                          >
+                            {candVal}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Lyrics Preview & Source Switcher */}
+                <div
+                  className="rounded-lg border p-3"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
+                      <span>歌词预览</span>
+                      {chosenLyrics && (
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[10.5px]"
+                          style={{
+                            background: 'var(--accent-soft)',
+                            color: 'var(--accent-primary)',
+                          }}
+                        >
+                          {chosenLyrics.badge}
+                        </span>
+                      )}
+                      {resolved?.selected_lyrics_plugin_id && (
+                        <span
+                          className="text-[11px] font-normal"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          来源：{resolved.selected_lyrics_plugin_id}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {enabledLyricsPlugins.length > 0 && (
+                        <select
+                          aria-label="切换歌词源"
+                          value={lyricsOverridePlugin}
+                          onChange={(e) => {
+                            const nextId = e.target.value
+                            setLyricsOverridePlugin(nextId)
+                            resolveMutation.mutate({
+                              item: selectedCandidate,
+                              lyricsPluginId: nextId || undefined,
+                              fetchCover: false,
+                            })
+                          }}
+                          className="h-7 rounded border px-1.5 text-[11px]"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-primary)',
+                          }}
+                        >
+                          <option value="">自动匹配歌词源</option>
+                          {enabledLyricsPlugins.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              换歌词源：{p.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {primaryLyricsCand?.translated_lyrics?.trim() && (
+                        <label className="inline-flex cursor-pointer items-center gap-1 text-[11px]">
+                          <input
+                            type="checkbox"
+                            checked={includeTranslation}
+                            onChange={(e) =>
+                              setIncludeTranslation(e.target.checked)
+                            }
+                            className="h-3 w-3 accent-[var(--accent-primary)]"
+                          />
+                          <span>含译文</span>
+                        </label>
+                      )}
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={applyLyrics}
+                          disabled={!chosenLyrics}
+                          onChange={(e) => setApplyLyrics(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-[var(--accent-primary)]"
+                        />
+                        <span>应用歌词</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <ReadableLyricsPreview
+                    lyricsText={chosenLyrics?.text ?? null}
+                    currentLyrics={current?.lyrics ?? null}
+                    loading={resolveMutation.isPending}
+                    durationSeconds={current?.durationSeconds ?? null}
+                    isCurrentPlayingTrack={isScrapingCurrentPlayingTrack}
+                    positionSeconds={livePositionSeconds}
+                    onSeekTo={
+                      isScrapingCurrentPlayingTrack ? seekTo : undefined
+                    }
+                  />
+                </div>
+              </>
+            )}
+          </div>
         </div>
-      </div>
-    </ModalShell>
+
+        {/* Footer Actions */}
+        <div
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-3"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            遵循曲库只读保护与 Overlay / Sidecar / Embedded 保存策略
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!selectedCandidate || !current}
+              onClick={handleStartLivePreview}
+              title="在真实沉浸播放页试看封面取色、标题排版与逐字歌词对轴（单曲循环，不修改当前播放列表）"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-45"
+              style={{
+                background: 'var(--accent-soft)',
+                borderColor: 'var(--accent-primary)',
+                color: 'var(--accent-primary)',
+              }}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>播放页实景预览</span>
+            </button>
+            {onFillForm ? (
+              <button
+                type="button"
+                disabled={!selectedCandidate}
+                onClick={handleFillForm}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Check className="h-3.5 w-3.5" />
+                填入编辑表单
+              </button>
+            ) : onOpenTagEditor ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onOpenTagEditor()
+                }}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-[var(--bg-hover)]"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Tag className="h-3.5 w-3.5" />
+                完整编辑标签
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={!selectedCandidate || directSaveMutation.isPending}
+              onClick={() => directSaveMutation.mutate()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md px-3.5 text-xs font-medium disabled:opacity-45"
+              style={{
+                background: 'var(--accent-primary)',
+                color: '#fff',
+              }}
+            >
+              <Save className="h-3.5 w-3.5" />
+              {directSaveMutation.isPending ? '保存中…' : '直接安全保存'}
+            </button>
+          </div>
+        </div>
+      </ModalShell>
+
+      <CoverLightboxModal
+        open={open && !isLivePreviewing && coverLightboxFocus != null}
+        initialFocus={coverLightboxFocus ?? 'compare'}
+        currentCoverUrl={
+          currentCoverFullUrl && !currentCoverFailed
+            ? currentCoverFullUrl
+            : null
+        }
+        currentDimensions={currentCoverDim}
+        candidateCoverUrl={resolved?.cover_preview_data_url ?? null}
+        candidateDimensions={
+          resolved?.cover_width && resolved?.cover_height
+            ? { width: resolved.cover_width, height: resolved.cover_height }
+            : null
+        }
+        candidateSourceLabel={
+          selectedCandidate
+            ? selectedCandidate.plugin_name || selectedCandidate.plugin_id
+            : null
+        }
+        onClose={() => setCoverLightboxFocus(null)}
+      />
+    </>
+  )
+}
+
+interface DirectTrackScrapeModalProps {
+  target: TagEditTarget | null
+  onClose: () => void
+  onOpenTagEditor?: (target: TagEditTarget) => void
+  onNotify: (msg: string) => void
+}
+
+/**
+ * 播放页直达单曲在线刮削弹窗：
+ * 无需先展开「编辑歌曲信息」抽屉，直接基于目标曲目触发聚合搜歌并在后台补拉完整字段供 Diff 对比与一键落盘。
+ */
+export function DirectTrackScrapeModal({
+  target,
+  onClose,
+  onOpenTagEditor,
+  onNotify,
+}: DirectTrackScrapeModalProps) {
+  const songId = target?.id ?? null
+
+  const { data: detail } = useQuery({
+    queryKey: ['song-detail', songId],
+    enabled: songId != null,
+    queryFn: async () => {
+      if (songId == null) return null
+      const api = createApiClient()
+      const resp = await api.GET('/api/library/songs/{id}', {
+        params: { path: { id: songId } },
+      })
+      return unwrapApiData(resp)
+    },
+  })
+
+  const { data: lyricsData } = useQuery({
+    queryKey: ['song-lyrics', songId],
+    enabled: songId != null,
+    queryFn: async () => {
+      if (songId == null) return null
+      const api = createApiClient()
+      const resp = await api.GET('/api/library/songs/{id}/lyrics', {
+        params: { path: { id: songId } },
+      })
+      return unwrapApiData(resp)
+    },
+  })
+
+  const { data: artworkMeta } = useQuery({
+    queryKey: ['song-artwork-meta', songId],
+    enabled: songId != null,
+    queryFn: async () => {
+      if (songId == null) return null
+      const api = createApiClient()
+      const resp = await api.GET(
+        '/api/library/artwork/{owner_kind}/{owner_id}',
+        {
+          params: { path: { owner_kind: 'song', owner_id: songId } },
+        },
+      )
+      if (!resp.response.ok) return null
+      return unwrapApiData(resp)
+    },
+  })
+
+  const currentValues = useMemo<TrackScrapeCurrentValues | null>(() => {
+    if (!target) return null
+    return {
+      songId: target.id,
+      title: detail?.title ?? target.title ?? '',
+      artist: detail?.artist ?? target.artist ?? '',
+      album: detail?.album ?? target.album ?? '',
+      genre: detail?.genre ?? '',
+      year: detail?.year ? String(detail.year) : '',
+      bpm: detail?.bpm ? String(detail.bpm) : '',
+      language: detail?.language ?? '',
+      grouping: detail?.grouping ?? '',
+      composer: detail?.composer ?? '',
+      lyricist: detail?.lyricist ?? '',
+      arranger: detail?.arranger ?? '',
+      comment: detail?.comment ?? '',
+      lyrics: lyricsData?.raw ?? lyricsData?.lyrics ?? lyricsData?.plain ?? '',
+      durationSeconds: detail?.duration_seconds ?? null,
+      hasCover: artworkMeta != null && artworkMeta.source_kind !== 'none',
+    }
+  }, [target, detail, lyricsData, artworkMeta])
+
+  return (
+    <TrackScrapeModal
+      open={target != null}
+      current={currentValues}
+      onClose={onClose}
+      onOpenTagEditor={
+        target && onOpenTagEditor ? () => onOpenTagEditor(target) : undefined
+      }
+      onSavedDirectly={() => {
+        // TrackScrapeModal 内部已完成封面版本递增、玩家元数据同步与查询缓存失效
+      }}
+      onNotify={onNotify}
+    />
   )
 }
