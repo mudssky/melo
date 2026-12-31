@@ -387,6 +387,54 @@ async fn run_clap(
             let snapshot = daemon_client().await?.queue_select(index).await?;
             emit_success(&snapshot)?;
         }
+        Some(Command::Library {
+            command:
+                LibraryCommand::ImportBeets {
+                    db_path,
+                    dry_run: _,
+                    apply,
+                    map,
+                    include_key,
+                    exclude_key,
+                    create_playlists,
+                    overwrite,
+                    strip_prefix,
+                },
+        }) => {
+            let settings = crate::core::config::settings::Settings::load()?;
+            let mut opts = crate::domain::library::beets_import::BeetsImportOptions::new(db_path);
+            opts.apply = apply;
+            opts.create_playlists = create_playlists;
+            opts.overwrite_existing = overwrite;
+            opts.strip_prefix = strip_prefix;
+            for item in &map {
+                let (src, dst) = crate::domain::library::beets_import::parse_key_mapping(item)?;
+                opts.key_map.insert(src, dst);
+            }
+            for key in include_key {
+                let k = key.trim().to_ascii_lowercase();
+                if !k.is_empty() {
+                    opts.include_keys.insert(k);
+                }
+            }
+            for key in exclude_key {
+                let k = key.trim().to_ascii_lowercase();
+                if !k.is_empty() {
+                    opts.exclude_keys.insert(k);
+                }
+            }
+            let report =
+                crate::domain::library::beets_import::import_beets_database(&settings, &opts)
+                    .await?;
+            if crate::cli::output::current_format() == crate::cli::output::OutputFormat::Human {
+                println!(
+                    "{}",
+                    crate::domain::library::beets_import::format_beets_report(&report)
+                );
+            } else {
+                emit_success(&report)?;
+            }
+        }
         Some(Command::Library { command }) => {
             let client = match &command {
                 LibraryCommand::List { .. }
@@ -447,6 +495,9 @@ async fn run_clap(
                         | crate::cli::args::LibraryFieldsCommand::Unset { .. },
                 }
                 | LibraryCommand::Embed { .. } => daemon_client_with_autostart(logging).await?,
+                LibraryCommand::ImportBeets { .. } => {
+                    unreachable!("ImportBeets is handled locally above")
+                }
             };
             crate::cli::library::run_library_command(command, &client).await?;
         }

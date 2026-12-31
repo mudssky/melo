@@ -477,6 +477,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
                 .await?;
             emit_success(&response)?;
         }
+        LibraryCommand::ImportBeets { .. } => {}
     }
 
     Ok(())

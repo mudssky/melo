@@ -545,6 +545,39 @@ pub enum LibraryCommand {
         /// 歌曲 ID。
         id: i64,
     },
+    /// 只读解析 beets `musiclibrary.db` 并将历史灵活属性迁入 Melo 自定义字段（默认 --dry-run 预览）。
+    #[command(
+        name = "import-beets",
+        about = "Read-only import custom attributes from beets musiclibrary.db into Melo (dry-run by default)"
+    )]
+    ImportBeets {
+        /// beets `musiclibrary.db` 文件路径（严格只读打开）。
+        db_path: std::path::PathBuf,
+        /// 预览模式（默认行为，不写入数据库）。
+        #[arg(long = "dry-run", default_value_t = false, conflicts_with = "apply")]
+        dry_run: bool,
+        /// 显式确认执行幂等落库（仅写入 Melo SQLite，不修改磁盘音频文件）。
+        #[arg(long, default_value_t = false, conflicts_with = "dry_run")]
+        apply: bool,
+        /// 自定义键名映射（SRC=DST，可重复传入；默认 vtubername=vtuber, singername=singer, llgroupname=group, groupname=group, data_source=source）。
+        #[arg(long = "map")]
+        map: Vec<String>,
+        /// 仅迁移指定源键名（可重复传入或逗号分隔）。
+        #[arg(long = "include-key", value_delimiter = ',')]
+        include_key: Vec<String>,
+        /// 额外跳过的源键名（可重复传入或逗号分隔；默认已跳过 lyrics_language）。
+        #[arg(long = "exclude-key", value_delimiter = ',')]
+        exclude_key: Vec<String>,
+        /// 同步将 `playlist` 属性创建/追加为 Melo 静态歌单（默认关闭）。
+        #[arg(long = "create-playlists", default_value_t = false)]
+        create_playlists: bool,
+        /// 覆盖 Melo 中已存在的同名自定义字段（默认保留既有值）。
+        #[arg(long, default_value_t = false)]
+        overwrite: bool,
+        /// 可选显式剥离的源路径前缀（如 `D:/BaiduSyncdisk/MusicLibrary`）。
+        #[arg(long = "strip-prefix")]
+        strip_prefix: Option<String>,
+    },
 }
 
 /// `melo library fields` 子命令定义。
