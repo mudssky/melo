@@ -2,8 +2,9 @@ use crate::cli::args::{
     CliArgs, Command, DaemonCommand, DbCommand, LibraryCommand, PlayerCommand, PlayerModeCommand,
     PlaylistCommand, QueueCommand, TasksCommand, TrackCommand,
 };
+use crate::cli::human::render_player_status;
 use crate::cli::observe::{ObservedDaemon, observe_read_only_daemon, print_unavailable_and_error};
-use crate::cli::output::{emit_success, set_format};
+use crate::cli::output::{emit_success, emit_with_human, set_format};
 use crate::cli::tasks_wait::{WaitDecision, decide_wait_outcome, is_matching_task};
 use crate::core::error::{MeloError, MeloResult};
 
@@ -185,10 +186,11 @@ async fn run_clap(
                 client, docs_url, ..
             } => {
                 let snapshot = client.status().await?;
-                emit_success(&serde_json::json!({
+                let payload = serde_json::json!({
                     "snapshot": snapshot,
                     "docs": docs_url,
-                }))?;
+                });
+                emit_with_human(&payload, |_| render_player_status(&snapshot, &docs_url))?;
             }
             ObservedDaemon::Unavailable { reason, hint } => {
                 return Err(print_unavailable_and_error(&reason, &hint));

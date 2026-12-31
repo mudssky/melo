@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::io::IsTerminal;
 
 use crate::cli::output::{OutputFormat, parse_format};
 use crate::core::config::settings::LoggingLevel;
@@ -14,8 +15,23 @@ pub struct PreparedArgs {
     pub dispatch_args: Vec<OsString>,
     /// 从原始参数提取出的日志覆盖项。
     pub logging: CliLogOverrides,
-    /// 全局输出格式（默认 Pretty，兼容历史 pretty JSON）。
+    /// 全局输出格式（交互终端默认 Human，非 TTY/管道默认 Pretty JSON）。
     pub output_format: OutputFormat,
+}
+
+/// 根据 stdout 是否为交互终端推导未显式指定 `--format` 时的默认输出格式。
+///
+/// # 参数
+/// - `stdout_is_tty`：当前 stdout 是否连接到交互终端
+///
+/// # 返回值
+/// - `OutputFormat`：交互终端返回 `Human`，非 TTY 管道/脚本/Agent 返回 `Pretty`
+pub fn resolve_default_output_format(stdout_is_tty: bool) -> OutputFormat {
+    if stdout_is_tty {
+        OutputFormat::Human
+    } else {
+        OutputFormat::Pretty
+    }
 }
 
 /// 在进入 Clap 与预分发前提取全局日志参数与输出格式。
@@ -23,6 +39,7 @@ pub struct PreparedArgs {
 /// 前导全局 flag：`--verbose` / `--log-level` / `--json` / `--format` 等。
 /// 子命令之后仍允许出现 `--format` / `--format=`，避免 Agent 只能写在命令前。
 /// 子命令后的 `--json` **不**剥离，以免抢走 `daemon status --json`。
+/// 未显式指定格式时：交互终端自动默认 `Human`，非 TTY 管道默认 `Pretty`（保持脚本与测试兼容）。
 ///
 /// # 参数
 /// - `raw_args`：原始命令行参数
@@ -30,10 +47,25 @@ pub struct PreparedArgs {
 /// # 返回值
 /// - `MeloResult<PreparedArgs>`：剥离全局参数后的参数集合
 pub fn prepare_args(raw_args: &[OsString]) -> MeloResult<PreparedArgs> {
+    prepare_args_with_tty(raw_args, std::io::stdout().is_terminal())
+}
+
+/// 支持注入 `stdout_is_tty` 的参数预解析入口（便于单元测试验证 TTY / 非 TTY 默认格式）。
+///
+/// # 参数
+/// - `raw_args`：原始命令行参数
+/// - `stdout_is_tty`：stdout 是否为交互终端
+///
+/// # 返回值
+/// - `MeloResult<PreparedArgs>`：剥离全局参数后的参数集合
+pub fn prepare_args_with_tty(
+    raw_args: &[OsString],
+    stdout_is_tty: bool,
+) -> MeloResult<PreparedArgs> {
     let mut clap_args = Vec::with_capacity(raw_args.len());
     let mut dispatch_args = Vec::with_capacity(raw_args.len());
     let mut logging = CliLogOverrides::default();
-    let mut output_format = OutputFormat::Pretty;
+    let mut explicit_format: Option<OutputFormat> = None;
 
     if let Some(program) = raw_args.first() {
         clap_args.push(program.clone());
@@ -58,12 +90,12 @@ pub fn prepare_args(raw_args: &[OsString]) -> MeloResult<PreparedArgs> {
                     .get(index + 1)
                     .and_then(|item| item.to_str())
                     .ok_or_else(|| MeloError::Message("missing_output_format_value".to_string()))?;
-                output_format = parse_format(value)?;
+                explicit_format = Some(parse_format(value)?);
                 index += 2;
                 continue;
             }
             if let Some(value) = current.strip_prefix("--format=") {
-                output_format = parse_format(value)?;
+                explicit_format = Some(parse_format(value)?);
                 index += 1;
                 continue;
             }
@@ -84,7 +116,7 @@ pub fn prepare_args(raw_args: &[OsString]) -> MeloResult<PreparedArgs> {
             }
             "--json" => {
                 // 全局简写：等价于 --format json（仅前导，避免与 daemon --json 冲突）
-                output_format = OutputFormat::Json;
+                explicit_format = Some(OutputFormat::Json);
                 index += 1;
             }
             "--format" => {
@@ -92,12 +124,12 @@ pub fn prepare_args(raw_args: &[OsString]) -> MeloResult<PreparedArgs> {
                     .get(index + 1)
                     .and_then(|item| item.to_str())
                     .ok_or_else(|| MeloError::Message("missing_output_format_value".to_string()))?;
-                output_format = parse_format(value)?;
+                explicit_format = Some(parse_format(value)?);
                 index += 2;
             }
             flag if flag.starts_with("--format=") => {
                 let value = flag.trim_start_matches("--format=");
-                output_format = parse_format(value)?;
+                explicit_format = Some(parse_format(value)?);
                 index += 1;
             }
             "--log-level" => {
@@ -126,6 +158,9 @@ pub fn prepare_args(raw_args: &[OsString]) -> MeloResult<PreparedArgs> {
             }
         }
     }
+
+    let output_format =
+        explicit_format.unwrap_or_else(|| resolve_default_output_format(stdout_is_tty));
 
     Ok(PreparedArgs {
         clap_args,

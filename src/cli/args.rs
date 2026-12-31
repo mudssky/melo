@@ -15,7 +15,7 @@ pub struct GlobalLogArgs {
     /// 显式覆盖当前命令拉起的 daemon 日志等级。
     #[arg(long)]
     pub daemon_log_level: Option<String>,
-    /// 输出格式：json | pretty | human（也可写在子命令前由预解析剥离）。
+    /// 输出格式：human | pretty | json（交互终端默认 human，管道/脚本默认 pretty）。
     #[arg(long, value_name = "FORMAT", global = true)]
     pub format: Option<String>,
 }

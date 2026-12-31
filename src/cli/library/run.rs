@@ -12,7 +12,12 @@ use crate::cli::args::{
     LibrarySidecarsCommand, OrganizeConflictArg, SidecarAfterPackArg, TagsCommand,
 };
 use crate::cli::client::ApiClient;
-use crate::cli::output::emit_success;
+use crate::cli::human::{
+    render_cover_compress, render_cover_stats, render_duplicates_report, render_fingerprint_status,
+    render_library_stats, render_recognize_status, render_sidecar_pack, render_sidecar_preview,
+    render_song_detail, render_song_page,
+};
+use crate::cli::output::{emit_success, emit_with_human};
 use crate::core::error::{MeloError, MeloResult};
 use crate::domain::library::audio_capture::CaptureDevicesResponse;
 use crate::domain::library::cover_compress::{
@@ -64,7 +69,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
             let mut path = "/api/library/songs".to_string();
             append_page_query(&mut path, limit, offset);
             let response: LibrarySongPage = client.get_json(&path).await?;
-            emit_success(&response)?;
+            emit_with_human(&response, render_song_page)?;
         }
         LibraryCommand::Search { query } => {
             let mut url = reqwest::Url::parse(&format!("{}/api/library/search", client.base_url()))
@@ -76,16 +81,16 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
                     url.query().unwrap_or_default()
                 ))
                 .await?;
-            emit_success(&response)?;
+            emit_with_human(&response, render_song_page)?;
         }
         LibraryCommand::Show { id } => {
             let response: LibrarySongDetail =
                 client.get_json(&format!("/api/library/songs/{id}")).await?;
-            emit_success(&response)?;
+            emit_with_human(&response, render_song_detail)?;
         }
         LibraryCommand::Stats => {
             let response: LibraryStatsResponse = client.get_json("/api/library/stats").await?;
-            emit_success(&response)?;
+            emit_with_human(&response, render_library_stats)?;
         }
         LibraryCommand::Covers { command } => match command {
             LibraryCoversCommand::Stats {
@@ -105,7 +110,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
                 }
                 let path = format!("/api/library/covers/stats?{}", pairs.join("&"));
                 let response: CoverLibraryStatsResponse = client.get_json(&path).await?;
-                emit_success(&response)?;
+                emit_with_human(&response, render_cover_stats)?;
             }
             LibraryCoversCommand::Compress {
                 min_bytes,
@@ -135,7 +140,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
                 let response: CompressCoversResult = client
                     .post_json_data("/api/library/covers/compress", serde_json::json!(input))
                     .await?;
-                emit_success(&response)?;
+                emit_with_human(&response, render_cover_compress)?;
             }
         },
         LibraryCommand::Sidecars { command } => match command {
@@ -153,7 +158,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
                     path.push_str(&pairs.join("&"));
                 }
                 let response: SidecarPackPreview = client.get_json(&path).await?;
-                emit_success(&response)?;
+                emit_with_human(&response, render_sidecar_preview)?;
             }
             LibrarySidecarsCommand::Pack {
                 root_id,
@@ -179,7 +184,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
                 let response: PackSidecarsResult = client
                     .post_json_data("/api/library/sidecars/pack", serde_json::json!(input))
                     .await?;
-                emit_success(&response)?;
+                emit_with_human(&response, render_sidecar_pack)?;
             }
         },
         LibraryCommand::Overlays { command } => match command {
@@ -208,7 +213,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
             LibraryFingerprintCommand::Status => {
                 let response: FingerprintStatusResponse =
                     client.get_json("/api/library/fingerprints/status").await?;
-                emit_success(&response)?;
+                emit_with_human(&response, render_fingerprint_status)?;
             }
             LibraryFingerprintCommand::Run {
                 force,
@@ -239,7 +244,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
             LibraryRecognizeCommand::Status => {
                 let response: RecognizeStatusResponse =
                     client.get_json("/api/library/recognize/status").await?;
-                emit_success(&response)?;
+                emit_with_human(&response, render_recognize_status)?;
             }
             LibraryRecognizeCommand::Index {
                 force,
@@ -301,7 +306,7 @@ pub async fn run_library_command(command: LibraryCommand, client: &ApiClient) ->
                 "/api/library/duplicates?min_similarity={min_similarity}&include_dismissed={include_dismissed}"
             );
             let response: DuplicatesReport = client.get_json(&path).await?;
-            emit_success(&response)?;
+            emit_with_human(&response, render_duplicates_report)?;
         }
         LibraryCommand::Organize {
             presets,

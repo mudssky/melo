@@ -140,3 +140,34 @@ fn prepare_args_extracts_format_after_subcommand() {
         vec![OsString::from("melo"), OsString::from("status")]
     );
 }
+
+#[test]
+fn prepare_args_with_tty_defaults_to_human_on_tty_and_pretty_on_pipe() {
+    let raw = [OsString::from("melo"), OsString::from("status")];
+    let on_tty = crate::cli::global_flags::prepare_args_with_tty(&raw, true).unwrap();
+    assert_eq!(
+        on_tty.output_format,
+        crate::cli::output::OutputFormat::Human
+    );
+
+    let on_pipe = crate::cli::global_flags::prepare_args_with_tty(&raw, false).unwrap();
+    assert_eq!(
+        on_pipe.output_format,
+        crate::cli::output::OutputFormat::Pretty
+    );
+
+    let explicit_json = crate::cli::global_flags::prepare_args_with_tty(
+        &[
+            OsString::from("melo"),
+            OsString::from("status"),
+            OsString::from("--format"),
+            OsString::from("json"),
+        ],
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        explicit_json.output_format,
+        crate::cli::output::OutputFormat::Json
+    );
+}

@@ -155,7 +155,9 @@ pub fn parse_format(value: &str) -> Result<OutputFormat, MeloError> {
 
 /// 将可序列化成功载荷写到 stdout。
 ///
-/// Json → compact；Pretty/Human → pretty（Human 下业务载荷仍走 JSON，避免 silent 混排）。
+/// - `Json` → 紧凑 JSON（Agent / 脚本首选）；
+/// - `Pretty` → 缩进 JSON（非 TTY 默认，兼容既有脚本与集成测试）；
+/// - `Human` → 通用缩进键值人类可读文本（自动换算字节、时长与耗时单位）。
 ///
 /// # 参数
 /// - `value`：成功载荷
@@ -167,13 +169,40 @@ pub fn emit_success<T: Serialize>(value: &T) -> Result<(), MeloError> {
     let text = match format {
         OutputFormat::Json => serde_json::to_string(value)
             .map_err(|err| MeloError::Message(format!("serialize_success_failed:{err}")))?,
-        OutputFormat::Pretty | OutputFormat::Human => serde_json::to_string_pretty(value)
+        OutputFormat::Pretty => serde_json::to_string_pretty(value)
             .map_err(|err| MeloError::Message(format!("serialize_success_failed:{err}")))?,
+        OutputFormat::Human => {
+            let json_val = serde_json::to_value(value)
+                .map_err(|err| MeloError::Message(format!("serialize_success_failed:{err}")))?;
+            crate::cli::human::render_generic_human(&json_val)
+        }
     };
     let mut stdout = io::stdout().lock();
     writeln!(stdout, "{text}")
         .map_err(|err| MeloError::Message(format!("write_stdout_failed:{err}")))?;
     Ok(())
+}
+
+/// 输出成功结果：在 `Human` 模式下调用专属终端排版渲染器，在 `Json`/`Pretty` 模式下输出原始 JSON。
+///
+/// # 参数
+/// - `value`：可序列化的完整成功载荷
+/// - `render_human`：仅在 `OutputFormat::Human` 下执行的人类可读渲染闭包
+///
+/// # 返回值
+/// - `Result<(), MeloError>`：序列化或写出结果
+pub fn emit_with_human<T: Serialize>(
+    value: &T,
+    render_human: impl FnOnce(&T) -> String,
+) -> Result<(), MeloError> {
+    if current_format() == OutputFormat::Human {
+        let text = render_human(value);
+        let mut stdout = io::stdout().lock();
+        writeln!(stdout, "{text}")
+            .map_err(|err| MeloError::Message(format!("write_stdout_failed:{err}")))?;
+        return Ok(());
+    }
+    emit_success(value)
 }
 
 /// 将任意 JSON Value 作为成功输出（便于组装临时对象）。
