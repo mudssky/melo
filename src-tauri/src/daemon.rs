@@ -12,6 +12,8 @@ use tauri::AppHandle;
 use tauri_plugin_shell::ShellExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 
+use crate::config::ConnectionMode;
+
 #[cfg(test)]
 mod tests;
 
@@ -134,6 +136,43 @@ pub fn is_port_open(port: u16) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(120)).is_ok()
 }
 
+/// 判断给定连接模式下是否需要运行本机托管的 `melo daemon` sidecar。
+///
+/// 远端模式下曲库、播放与离线缓存池均独立于本机 daemon，无需常驻空跑本机 sidecar。
+///
+/// # 参数
+/// - `mode`：当前桌面端连接模式
+///
+/// # 返回值
+/// - `bool`：仅本机独立模式返回 `true`
+pub fn should_run_local_sidecar(mode: ConnectionMode) -> bool {
+    mode == ConnectionMode::Local
+}
+
+/// 按目标连接模式按需启停本机 sidecar：
+/// - `Local`：按需启动或复用本机 sidecar；
+/// - `Remote`：若本机 sidecar 由本壳托管启动，则优雅关闭释放内存与端口（外部 daemon 保持不动）。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `state`：daemon 状态容器
+/// - `mode`：目标连接模式
+///
+/// # 返回值
+/// - `Result<(), String>`：同步完成返回 `Ok(())`
+pub fn sync_sidecar_for_mode(
+    app: &AppHandle,
+    state: &DaemonState,
+    mode: ConnectionMode,
+) -> Result<(), String> {
+    if should_run_local_sidecar(mode) {
+        start_daemon_sidecar(app, state)
+    } else {
+        stop_daemon_sidecar(state);
+        Ok(())
+    }
+}
+
 /// 启动 melo daemon sidecar，或复用已在听的 loopback 实例。
 ///
 /// # 参数
@@ -143,19 +182,22 @@ pub fn is_port_open(port: u16) -> bool {
 /// # 返回值
 /// - `Result<(), String>`：成功时 Ok；失败时返回可读错误
 pub fn start_daemon_sidecar(app: &AppHandle, state: &DaemonState) -> Result<(), String> {
-    // 端口已被占用：复用外部/已有 daemon，避免双写 SQLite
+    let already_owned = state.owns_sidecar.lock().map(|g| *g).unwrap_or(false);
+    // 端口已被占用：若本壳已托管则保持所有权；否则复用外部/已有 daemon，避免双写 SQLite
     if is_port_open(DEFAULT_DAEMON_PORT) {
         let mut base = state
             .base_url
             .lock()
             .map_err(|_| "daemon base_url lock poisoned".to_string())?;
         *base = DEFAULT_DAEMON_BASE_URL.to_string();
-        if let Ok(mut owns) = state.owns_sidecar.lock() {
-            *owns = false;
+        if !already_owned {
+            if let Ok(mut owns) = state.owns_sidecar.lock() {
+                *owns = false;
+            }
+            log::info!(
+                "reusing existing melo daemon at {DEFAULT_DAEMON_BASE_URL} (port {DEFAULT_DAEMON_PORT} busy); not spawning sidecar"
+            );
         }
-        log::info!(
-            "reusing existing melo daemon at {DEFAULT_DAEMON_BASE_URL} (port {DEFAULT_DAEMON_PORT} busy); not spawning sidecar"
-        );
         return Ok(());
     }
 

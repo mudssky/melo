@@ -2,14 +2,15 @@
 
 use std::path::PathBuf;
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
 
 use crate::config::{
     ConnectionMode, DesktopPrefs, DesktopPrefsState, RemoteServerProfile, WindowPosition,
+    default_prefs_path,
 };
-use crate::daemon::{DaemonSidecarStatus, DaemonState};
+use crate::daemon::{DaemonSidecarStatus, DaemonState, stop_daemon_sidecar, sync_sidecar_for_mode};
 use crate::events::{DesktopLyricsSyncEvent, DesktopMediaAction, DesktopMediaActionEvent};
 use crate::media_controls::{MediaMetadataPayload, OsMediaControlsState};
 use crate::offline_cache::{
@@ -133,9 +134,70 @@ pub fn desktop_quit_app(app: AppHandle, prefs: State<'_, DesktopPrefsState>) {
     app.exit(0);
 }
 
-/// 切换桌面端数据源模式（本机独立 vs 远端自托管服务端 Profile）。
+/// 原生重载主窗口 WebView（用于从界面卡死或异常状态快速恢复）。
 ///
 /// # 参数
+/// - `app`：Tauri 应用句柄
+///
+/// # 返回值
+/// - `Result<(), String>`：触发重载成功返回 `Ok(())`
+#[tauri::command]
+pub fn desktop_reload_window(app: AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "main window not found".to_string())?;
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    window.reload().map_err(|err| err.to_string())
+}
+
+/// 优雅停止托管 sidecar 后原生重启 Melo 桌面应用。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `daemon`：daemon 状态容器
+///
+/// # 返回值
+/// - 无
+#[tauri::command]
+pub fn desktop_restart_app(
+    app: AppHandle,
+    prefs: State<'_, DesktopPrefsState>,
+    daemon: State<'_, DaemonState>,
+) {
+    prefs.mark_quitting();
+    stop_daemon_sidecar(daemon.inner());
+    app.restart();
+}
+
+/// 在系统文件管理器中打开桌面端配置目录（包含 `desktop.json`）。
+///
+/// # 参数
+/// - 无
+///
+/// # 返回值
+/// - `Result<String, String>`：打开的目录绝对路径
+#[tauri::command]
+pub fn desktop_open_config_dir() -> Result<String, String> {
+    let prefs_file = default_prefs_path();
+    let dir = prefs_file
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    std::fs::create_dir_all(&dir).map_err(|err| format!("create config dir failed: {err}"))?;
+    open::that(&dir).map_err(|err| format!("open config dir failed: {err}"))?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
+/// 切换桌面端数据源模式（本机独立 vs 远端自托管服务端 Profile），并按需启停本机 sidecar。
+///
+/// - 切到远端模式时：若本机 sidecar 由本壳托管启动，自动优雅关闭释放内存与端口；
+/// - 切回本机模式时：按需拉起或复用本机 sidecar，待端口就绪后返回。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
 /// - `mode`：目标连接模式
 /// - `active_profile_id`：远端模式下的目标 Profile ID
 /// - `prefs`：偏好状态容器
@@ -143,12 +205,24 @@ pub fn desktop_quit_app(app: AppHandle, prefs: State<'_, DesktopPrefsState>) {
 /// # 返回值
 /// - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
 #[tauri::command]
-pub fn desktop_set_connection_mode(
+pub async fn desktop_set_connection_mode(
+    app: AppHandle,
     mode: ConnectionMode,
     active_profile_id: Option<String>,
     prefs: State<'_, DesktopPrefsState>,
 ) -> Result<DesktopPrefs, String> {
-    prefs.set_connection_mode(mode, active_profile_id)
+    let updated = prefs.set_connection_mode(mode, active_profile_id)?;
+    let bg_app = app.clone();
+    let sync_result = tauri::async_runtime::spawn_blocking(move || {
+        let daemon = bg_app.state::<DaemonState>();
+        sync_sidecar_for_mode(&bg_app, daemon.inner(), mode)
+    })
+    .await
+    .map_err(|err| format!("sidecar lifecycle join error: {err}"))?;
+    if let Err(err) = sync_result {
+        log::warn!("sidecar sync for mode {mode:?} returned warning: {err}");
+    }
+    Ok(updated)
 }
 
 /// 新增或更新一个远端 Melo 服务端 Profile（含按设备缓存音质、格式与 Auto LRU 容量上限）。

@@ -27,7 +27,7 @@ sha2 = "0.11.3"
 souvlaki = "0.9.3"
 specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 specta-typescript = "=0.0.16"
-tauri = { version = "2.13.1", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri = { version = "2.13.1", features = ["tray-icon", "image-png", "macos-private-api", "devtools"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-log = "2.10.2"

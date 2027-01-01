@@ -83,9 +83,45 @@ export const commands = {
 	 */
 	desktopQuitApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("desktop_quit_app", undefined, options),
 	/**
-	 * 切换桌面端数据源模式（本机独立 vs 远端自托管服务端 Profile）。
+	 * 原生重载主窗口 WebView（用于从界面卡死或异常状态快速恢复）。
 	 * 
 	 * # 参数
+	 * - `app`：Tauri 应用句柄
+	 * 
+	 * # 返回值
+	 * - `Result<(), String>`：触发重载成功返回 `Ok(())`
+	 */
+	desktopReloadWindow: (options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_reload_window", undefined, options),
+	/**
+	 * 优雅停止托管 sidecar 后原生重启 Melo 桌面应用。
+	 * 
+	 * # 参数
+	 * - `app`：Tauri 应用句柄
+	 * - `prefs`：偏好状态容器
+	 * - `daemon`：daemon 状态容器
+	 * 
+	 * # 返回值
+	 * - 无
+	 */
+	desktopRestartApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("desktop_restart_app", undefined, options),
+	/**
+	 * 在系统文件管理器中打开桌面端配置目录（包含 `desktop.json`）。
+	 * 
+	 * # 参数
+	 * - 无
+	 * 
+	 * # 返回值
+	 * - `Result<String, String>`：打开的目录绝对路径
+	 */
+	desktopOpenConfigDir: (options?: InvokeOptions) => __TAURI_INVOKE<string>("desktop_open_config_dir", undefined, options),
+	/**
+	 * 切换桌面端数据源模式（本机独立 vs 远端自托管服务端 Profile），并按需启停本机 sidecar。
+	 * 
+	 * - 切到远端模式时：若本机 sidecar 由本壳托管启动，自动优雅关闭释放内存与端口；
+	 * - 切回本机模式时：按需拉起或复用本机 sidecar，待端口就绪后返回。
+	 * 
+	 * # 参数
+	 * - `app`：Tauri 应用句柄
 	 * - `mode`：目标连接模式
 	 * - `active_profile_id`：远端模式下的目标 Profile ID
 	 * - `prefs`：偏好状态容器
@@ -382,6 +418,7 @@ export const events = {
 	desktopLyricsLockEvent: makeEvent<DesktopLyricsLockEvent, DesktopLyricsLockEvent>("desktop-lyrics-lock-event"),
 	desktopLyricsSyncEvent: makeEvent<DesktopLyricsSyncEvent_Serialize, DesktopLyricsSyncEvent_Deserialize>("desktop-lyrics-sync-event"),
 	desktopMediaActionEvent: makeEvent<DesktopMediaActionEvent, DesktopMediaActionEvent>("desktop-media-action-event"),
+	desktopTrayActionEvent: makeEvent<DesktopTrayActionEvent, DesktopTrayActionEvent>("desktop-tray-action-event"),
 	desktopWindowModeEvent: makeEvent<DesktopWindowModeEvent, DesktopWindowModeEvent>("desktop-window-mode-event"),
 };
 
@@ -593,6 +630,19 @@ export type DesktopPrefs_Serialize = {
 	mini_position: WindowPosition | null,
 	/**  上一次独立桌面悬浮歌词窗口的屏幕坐标。 */
 	lyrics_position: WindowPosition | null,
+};
+
+/**  托盘二级菜单触发的运维/导航动作。 */
+export type DesktopTrayAction = 
+/**  触发一次桌面端更新检查并反馈结果。 */
+"check_update" | 
+/**  打开系统设置页（用于排查连接或管理远端档案）。 */
+"open_settings";
+
+/**  系统托盘菜单发往前端的运维动作事件。 */
+export type DesktopTrayActionEvent = {
+	/**  目标托盘动作。 */
+	action: DesktopTrayAction,
 };
 
 /**  返回给前端的桌面端更新检查结果。 */

@@ -20,10 +20,12 @@ use tauri::{DragDropEvent, Manager, RunEvent, WindowEvent};
 use tauri_specta::{Builder as SpectaBuilder, Event, collect_commands, collect_events};
 
 use crate::config::DesktopPrefsState;
-use crate::daemon::{DaemonState, start_daemon_sidecar, stop_daemon_sidecar};
+use crate::daemon::{
+    DaemonState, should_run_local_sidecar, start_daemon_sidecar, stop_daemon_sidecar,
+};
 use crate::events::{
     DesktopFilesDroppedEvent, DesktopLyricsLockEvent, DesktopLyricsSyncEvent,
-    DesktopMediaActionEvent, DesktopWindowModeEvent,
+    DesktopMediaActionEvent, DesktopTrayActionEvent, DesktopWindowModeEvent,
 };
 use crate::media_controls::OsMediaControlsState;
 use crate::offline_cache::OfflineCacheManager;
@@ -46,6 +48,9 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_pick_music_folder,
             commands::desktop_update_media_metadata,
             commands::desktop_quit_app,
+            commands::desktop_reload_window,
+            commands::desktop_restart_app,
+            commands::desktop_open_config_dir,
             commands::desktop_set_connection_mode,
             commands::desktop_upsert_remote_profile,
             commands::desktop_delete_remote_profile,
@@ -78,6 +83,7 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             DesktopWindowModeEvent,
             DesktopLyricsSyncEvent,
             DesktopLyricsLockEvent,
+            DesktopTrayActionEvent,
         ])
 }
 
@@ -123,9 +129,20 @@ pub fn run() {
             }
 
             let handle = app.handle().clone();
-            let state = handle.state::<DaemonState>();
-            if let Err(err) = start_daemon_sidecar(&handle, state.inner()) {
-                log::error!("failed to start melo sidecar: {err}");
+            let initial_mode = handle
+                .state::<DesktopPrefsState>()
+                .snapshot()
+                .connection_mode;
+            if should_run_local_sidecar(initial_mode) {
+                let bg_handle = handle.clone();
+                std::thread::spawn(move || {
+                    let state = bg_handle.state::<DaemonState>();
+                    if let Err(err) = start_daemon_sidecar(&bg_handle, state.inner()) {
+                        log::error!("failed to start melo sidecar: {err}");
+                    }
+                });
+            } else {
+                log::info!("starting in remote connection mode; skipping local melo sidecar spawn");
             }
 
             if let Err(err) = tray::setup_system_tray(&handle) {

@@ -72,3 +72,20 @@ pub struct DesktopLyricsLockEvent {
     /// `true` 表示开启鼠标穿透锁定；`false` 表示解锁可拖拽调节。
     pub locked: bool,
 }
+
+/// 托盘二级菜单触发的运维/导航动作。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopTrayAction {
+    /// 触发一次桌面端更新检查并反馈结果。
+    CheckUpdate,
+    /// 打开系统设置页（用于排查连接或管理远端档案）。
+    OpenSettings,
+}
+
+/// 系统托盘菜单发往前端的运维动作事件。
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct DesktopTrayActionEvent {
+    /// 目标托盘动作。
+    pub action: DesktopTrayAction,
+}

@@ -2,7 +2,16 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread;
 
-use super::{DEFAULT_DAEMON_PORT, parse_loopback_port, request_daemon_shutdown};
+use super::{
+    DEFAULT_DAEMON_PORT, parse_loopback_port, request_daemon_shutdown, should_run_local_sidecar,
+};
+use crate::config::ConnectionMode;
+
+#[test]
+fn sidecar_only_runs_in_local_mode() {
+    assert!(should_run_local_sidecar(ConnectionMode::Local));
+    assert!(!should_run_local_sidecar(ConnectionMode::Remote));
+}
 
 #[test]
 fn parse_loopback_port_extracts_valid_ports() {
