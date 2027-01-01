@@ -2181,7 +2181,7 @@ dependencies = [
 
 [[package]]
 name = "melo-desktop"
-version = "2.5.1"
+version = "2.6.0"
 dependencies = [
  "dirs 7.0.0",
  "fontdb",
