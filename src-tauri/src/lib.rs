@@ -7,6 +7,7 @@ pub mod daemon;
 pub mod events;
 pub mod media_controls;
 pub mod offline_cache;
+pub mod remote_probe;
 pub mod shortcuts;
 pub mod tray;
 pub mod updater;
@@ -48,6 +49,7 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_set_connection_mode,
             commands::desktop_upsert_remote_profile,
             commands::desktop_delete_remote_profile,
+            commands::desktop_test_remote_connection,
             commands::desktop_offline_cache_summary,
             commands::desktop_offline_list_tracks,
             commands::desktop_offline_cache_track,

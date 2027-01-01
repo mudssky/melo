@@ -225,6 +225,9 @@ export function App() {
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
   const offlineMode = useDesktopOfflineStore((s) => s.offlineMode)
+  const connectionDiagnostic = useDesktopOfflineStore(
+    (s) => s.connectionDiagnostic,
+  )
   const activeProfileName = useDesktopOfflineStore((s) => s.activeProfileName)
   const pendingOfflineEvents = useDesktopOfflineStore(
     (s) => s.pendingPlayEventsCount,
@@ -574,11 +577,23 @@ export function App() {
                 <span className="truncate">
                   离线只读听歌模式 · 远端服务端
                   {activeProfileName ? `（${activeProfileName}）` : ''}
-                  暂不可达，写操作已暂停；本机缓存曲目仍可播放
+                  {connectionDiagnostic
+                    ? `：${connectionDiagnostic.summary}`
+                    : '暂不可达，写操作已暂停；本机缓存曲目仍可播放'}
                   {pendingOfflineEvents > 0
                     ? ` · 待补报听歌记录 ${pendingOfflineEvents} 条`
                     : ''}
                 </span>
+                {section !== 'audio' && (
+                  <button
+                    type="button"
+                    onClick={() => setSection('audio')}
+                    className="shrink-0 rounded border px-2 py-0.5 text-[10px] font-medium hover:bg-black/10"
+                    style={{ borderColor: 'rgba(245, 158, 11, 0.5)' }}
+                  >
+                    查看诊断
+                  </button>
+                )}
               </div>
             )}
 

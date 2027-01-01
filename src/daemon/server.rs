@@ -81,6 +81,26 @@ pub fn is_loopback_host(host: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// 判断 Origin 是否为官方 Tauri 桌面壳固定来源。
+///
+/// 普通 Web 浏览器禁止网页伪造上述协议/保留主机 Origin；放行这些来源可让
+/// macOS/Windows/Linux 桌面端直连自托管远端服务端，而业务路由仍受 Bearer Token 鉴权保护。
+///
+/// # 参数
+/// - `origin`：请求 `Origin` 头值
+///
+/// # 返回值
+/// - `bool`：严格匹配 Tauri 桌面端固定来源时返回 true
+pub fn is_tauri_desktop_origin(origin: &str) -> bool {
+    matches!(
+        origin,
+        "tauri://localhost"
+            | "asset://localhost"
+            | "http://tauri.localhost"
+            | "https://tauri.localhost"
+    )
+}
+
 /// 判断 Origin 在给定模式下是否允许。
 ///
 /// # 参数
@@ -93,6 +113,9 @@ pub fn is_loopback_host(host: &str) -> bool {
 pub fn is_cors_origin_allowed(mode: CorsMode, allowlist: &[String], origin: &str) -> bool {
     if matches!(origin, "null" | "*" | "") {
         return false;
+    }
+    if is_tauri_desktop_origin(origin) {
+        return true;
     }
     match mode {
         CorsMode::Allowlist => allowlist.iter().any(|item| item == origin),
@@ -109,13 +132,7 @@ pub fn is_cors_origin_allowed(mode: CorsMode, allowlist: &[String], origin: &str
 /// # 返回值
 /// - `bool`：匹配开发白名单时为 true
 pub fn is_dev_cors_origin(origin: &str) -> bool {
-    if matches!(
-        origin,
-        "tauri://localhost"
-            | "asset://localhost"
-            | "http://tauri.localhost"
-            | "https://tauri.localhost"
-    ) {
+    if is_tauri_desktop_origin(origin) {
         return true;
     }
     let Ok(url) = reqwest::Url::parse(origin) else {

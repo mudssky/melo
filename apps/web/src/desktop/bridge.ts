@@ -21,6 +21,7 @@ import {
   type OfflineFlushResult,
   type OfflinePlayEvent_Deserialize,
   type OfflineTrackEntry_Serialize,
+  type RemoteConnectionTestResult_Serialize,
   type RemoteServerProfile_Deserialize,
   type RemoteServerProfile_Serialize,
 } from './bindings'
@@ -48,6 +49,7 @@ export type RemoteServerProfileInput = RemoteServerProfile_Deserialize
 export type CacheTrackRequest = CacheTrackRequest_Deserialize
 export type OfflineTrackEntry = OfflineTrackEntry_Serialize
 export type OfflinePlayEventInput = OfflinePlayEvent_Deserialize
+export type RemoteConnectionTestResult = RemoteConnectionTestResult_Serialize
 
 /**
  * 读取桌面壳托管的本机 daemon base URL（浏览器环境下返回 `null`）。
@@ -190,6 +192,36 @@ export async function deleteDesktopRemoteProfile(
 ): Promise<DesktopPrefs | null> {
   if (!isTauriDesktop()) return null
   return await commands.desktopDeleteRemoteProfile(profileId)
+}
+
+/**
+ * 在 Rust 原生层对远端 Melo 服务端执行三段式连通性、CORS 与鉴权诊断。
+ *
+ * # 参数
+ * - `baseUrl`：远端服务端基础地址（如 `http://melo.internal`）
+ * - `token`：Bearer Token（免登服务传空字符串）
+ * - `webviewOrigin`：可选 WebView Origin（默认自动取 `window.location.origin`）
+ *
+ * # 返回值
+ * - `Promise<RemoteConnectionTestResult | null>`：结构化诊断结果；非桌面端返回 `null`
+ */
+export async function testDesktopRemoteConnection(
+  baseUrl: string,
+  token: string,
+  webviewOrigin?: string | null,
+): Promise<RemoteConnectionTestResult | null> {
+  if (!isTauriDesktop()) return null
+  const resolvedOrigin =
+    webviewOrigin !== undefined
+      ? webviewOrigin
+      : typeof window !== 'undefined'
+        ? window.location.origin
+        : null
+  return await commands.desktopTestRemoteConnection(
+    baseUrl,
+    token,
+    resolvedOrigin,
+  )
 }
 
 /** 获取指定远端 Profile 的离线缓存池统计摘要。 */

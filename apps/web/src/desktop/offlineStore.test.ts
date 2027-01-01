@@ -40,7 +40,23 @@ describe('desktop offlineStore & read-only degradation guard', () => {
       activeProfileName: '家庭 NAS',
     })
     store.setOfflineMode(true)
+    store.setConnectionDiagnostic({
+      ok: false,
+      code: 'cors_blocked',
+      summary: '服务端拦截了桌面端跨域请求（HTTP 403）',
+      detail: 'detail',
+      suggestion: 'suggestion',
+      cors_config_snippet: null,
+      http_status: 403,
+      server_version: '2.4.1',
+      latency_ms: 10,
+      auth_required: null,
+      cors_ok: false,
+    })
     expect(useDesktopOfflineStore.getState().offlineMode).toBe(true)
+    expect(useDesktopOfflineStore.getState().connectionDiagnostic?.code).toBe(
+      'cors_blocked',
+    )
 
     store.setConnectionContext({
       connectionMode: 'local',
@@ -48,5 +64,6 @@ describe('desktop offlineStore & read-only degradation guard', () => {
       activeProfileName: null,
     })
     expect(useDesktopOfflineStore.getState().offlineMode).toBe(false)
+    expect(useDesktopOfflineStore.getState().connectionDiagnostic).toBeNull()
   })
 })

@@ -4,6 +4,7 @@ import {
   buildSongArtworkUrl,
   createApiClient,
   getApiBaseUrl,
+  getApiToken,
   isTauriDesktop,
   setApiBaseUrl,
   setApiToken,
@@ -21,12 +22,14 @@ import {
   getDesktopDaemonBaseUrl,
   getDesktopOfflineCacheSummary,
   getDesktopPrefs,
+  type RemoteConnectionTestResult,
   subscribeDesktopFilesDropped,
   subscribeDesktopLyricsLock,
   subscribeDesktopMediaActions,
   subscribeDesktopWindowMode,
   syncDesktopLyricsOverlay,
   syncDesktopMediaMetadata,
+  testDesktopRemoteConnection,
 } from './bridge'
 import { useDesktopOfflineStore } from './offlineStore'
 
@@ -67,6 +70,7 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
 
   const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
   const activeProfileId = useDesktopOfflineStore((s) => s.activeProfileId)
+  const connectionRevision = useDesktopOfflineStore((s) => s.connectionRevision)
   const lyricsFontFamily = usePlayerSkinStore((s) => s.lyricsFontFamily)
   const lyricsFontId = usePlayerSkinStore((s) => s.lyricsFontId)
   const lyricsFontWeight = usePlayerSkinStore((s) => s.lyricsFontWeight)
@@ -197,34 +201,95 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
     }
   }, [queryClient])
 
-  // 2. 远端模式连通性探活、离线只读降级与重连自动幂等补报离线播放事件
+  // 2. 远端模式连通性探活、离线只读降级、精准错误诊断与重连自动幂等补报离线播放事件
   useEffect(() => {
     if (!isTauriDesktop() || connectionMode !== 'remote' || !activeProfileId) {
       return
     }
+    // 订阅 revision 变化以便编辑当前激活档案或手动点击重测时立即重探
+    void connectionRevision
     let disposed = false
 
     const probeAndSync = async () => {
       const base = getApiBaseUrl()
       if (!base) return
+      const token = getApiToken()
       let reachable = false
+      let webviewStatus: number | null = null
+      let webviewErrorMsg: string | null = null
       try {
         const controller = new AbortController()
         const timer = window.setTimeout(() => controller.abort(), 3500)
-        const resp = await fetch(`${base}/api/health`, {
+        const headers: Record<string, string> = {}
+        if (token) {
+          headers.Authorization = `Bearer ${token}`
+        }
+        const resp = await fetch(`${base}/api/system/me`, {
           method: 'GET',
+          headers,
           signal: controller.signal,
         })
         window.clearTimeout(timer)
+        webviewStatus = resp.status
         reachable = resp.ok
-      } catch {
+      } catch (err) {
         reachable = false
+        webviewErrorMsg = err instanceof Error ? err.message : String(err)
+      }
+      if (disposed) return
+
+      let diagnostic: RemoteConnectionTestResult | null = null
+      if (!reachable) {
+        try {
+          const nativeDiag = await testDesktopRemoteConnection(base, token)
+          if (nativeDiag && !nativeDiag.ok) {
+            diagnostic = nativeDiag
+          } else if (nativeDiag?.ok) {
+            diagnostic = {
+              ok: false,
+              code: 'webview_blocked',
+              summary: '桌面端 WebView 请求被拦截',
+              detail: `原生层可连通 ${base}，但 WebView 发起请求失败（${webviewStatus ? `HTTP ${webviewStatus}` : (webviewErrorMsg ?? '未知错误')}）。`,
+              suggestion:
+                '请检查系统代理、HTTP/HTTPS 混合内容策略，或确认服务端已返回正确的 CORS 响应头。',
+              cors_config_snippet: null,
+              http_status: webviewStatus,
+              server_version: nativeDiag.server_version,
+              latency_ms: nativeDiag.latency_ms,
+              auth_required: nativeDiag.auth_required,
+              cors_ok: false,
+            }
+          }
+        } catch {
+          // 忽略原生诊断自身异常，回退兜底摘要
+        }
+        if (!diagnostic) {
+          diagnostic = {
+            ok: false,
+            code: 'network_unreachable',
+            summary: webviewStatus
+              ? `远端服务端返回 HTTP ${webviewStatus}`
+              : '无法连接到远端服务端',
+            detail: webviewErrorMsg
+              ? `请求 ${base}/api/system/me 失败：${webviewErrorMsg}`
+              : `请求 ${base}/api/system/me 返回 HTTP ${webviewStatus ?? '未知状态'}。`,
+            suggestion:
+              '请前往「设置 → 远端服务端」点击「测试连接」查看完整排查建议。',
+            cors_config_snippet: null,
+            http_status: webviewStatus,
+            server_version: null,
+            latency_ms: null,
+            auth_required: null,
+            cors_ok: null,
+          }
+        }
       }
       if (disposed) return
 
       const store = useDesktopOfflineStore.getState()
       const wasOffline = store.offlineMode
       store.setOfflineMode(!reachable)
+      store.setConnectionDiagnostic(reachable ? null : diagnostic)
 
       const summary = await getDesktopOfflineCacheSummary(activeProfileId)
       if (!disposed && summary) {
@@ -247,7 +312,11 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
       }
 
       if (!wasOffline && !reachable) {
-        notifyRef.current('远端服务端暂不可达，已自动切换为离线只读听歌模式')
+        notifyRef.current(
+          diagnostic
+            ? `远端连接异常：${diagnostic.summary}（已切换为离线只读模式）`
+            : '远端服务端暂不可达，已自动切换为离线只读听歌模式',
+        )
       } else if (wasOffline && reachable) {
         void queryClient.invalidateQueries()
       }
@@ -270,7 +339,7 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
       window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
     }
-  }, [activeProfileId, connectionMode, queryClient])
+  }, [activeProfileId, connectionMode, connectionRevision, queryClient])
 
   // 3. 曲目或播放态变化时同步 OS 媒体控制中心元信息
   const positionBucket = Math.floor(positionSeconds / 5)

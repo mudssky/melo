@@ -1,5 +1,9 @@
 import { create } from 'zustand'
-import type { ConnectionMode, DesktopUpdateInfo } from './bridge'
+import type {
+  ConnectionMode,
+  DesktopUpdateInfo,
+  RemoteConnectionTestResult,
+} from './bridge'
 
 export interface DesktopOfflineState {
   /** 当前数据源模式（本机独立 vs 远端服务端）。 */
@@ -10,6 +14,10 @@ export interface DesktopOfflineState {
   activeProfileName: string | null
   /** 远端服务端不可达时自动进入「离线只读听歌模式」。 */
   offlineMode: boolean
+  /** 当前激活远端连接的最近一次异常诊断结果（在线或本机模式时为 `null`）。 */
+  connectionDiagnostic: RemoteConnectionTestResult | null
+  /** 递增版本号：编辑激活中的远端 Profile 或手动重测时递增，以触发即时探活。 */
+  connectionRevision: number
   /** 本地待补报的离线听歌事件条数。 */
   pendingPlayEventsCount: number
   /** 启动静默检查发现的新版本信息（无更新或未配置时为 `null`）。 */
@@ -29,6 +37,8 @@ export interface DesktopOfflineState {
     activeProfileName: string | null
   }) => void
   setOfflineMode: (offline: boolean) => void
+  setConnectionDiagnostic: (diag: RemoteConnectionTestResult | null) => void
+  bumpConnectionRevision: () => void
   setPendingPlayEventsCount: (count: number) => void
   setAvailableUpdate: (info: DesktopUpdateInfo | null) => void
   setMiniModeState: (miniMode: boolean, playlistExpanded?: boolean) => void
@@ -45,6 +55,8 @@ export const useDesktopOfflineStore = create<DesktopOfflineState>((set) => ({
   activeProfileId: null,
   activeProfileName: null,
   offlineMode: false,
+  connectionDiagnostic: null,
+  connectionRevision: 0,
   pendingPlayEventsCount: 0,
   availableUpdate: null,
   miniMode: false,
@@ -53,13 +65,22 @@ export const useDesktopOfflineStore = create<DesktopOfflineState>((set) => ({
   desktopLyricsLocked: false,
 
   setConnectionContext: (ctx) =>
-    set({
+    set((prev) => ({
       connectionMode: ctx.connectionMode,
       activeProfileId: ctx.activeProfileId,
       activeProfileName: ctx.activeProfileName,
-      offlineMode: ctx.connectionMode === 'local' ? false : undefined,
-    }),
-  setOfflineMode: (offline) => set({ offlineMode: offline }),
+      offlineMode: ctx.connectionMode === 'local' ? false : prev.offlineMode,
+      connectionDiagnostic:
+        ctx.connectionMode === 'local' ? null : prev.connectionDiagnostic,
+    })),
+  setOfflineMode: (offline) =>
+    set((prev) => ({
+      offlineMode: offline,
+      connectionDiagnostic: offline ? prev.connectionDiagnostic : null,
+    })),
+  setConnectionDiagnostic: (diag) => set({ connectionDiagnostic: diag }),
+  bumpConnectionRevision: () =>
+    set((prev) => ({ connectionRevision: prev.connectionRevision + 1 })),
   setPendingPlayEventsCount: (count) =>
     set({ pendingPlayEventsCount: Math.max(0, count) }),
   setAvailableUpdate: (info) => set({ availableUpdate: info }),

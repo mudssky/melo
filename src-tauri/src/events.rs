@@ -59,6 +59,7 @@ pub struct DesktopLyricsSyncEvent {
     pub lyrics_font_family: Option<String>,
     /// 可选服务端自定义字体 ID（用于在独立桌面歌词 WebView 内拉取并注册 `FontFace`）。
     #[serde(default)]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub lyrics_font_id: Option<i64>,
     /// 可选歌词字重（`400` / `500` / `600`）。
     #[serde(default)]

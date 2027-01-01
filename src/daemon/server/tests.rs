@@ -1,6 +1,7 @@
 use crate::core::config::settings::DaemonSettings;
 use crate::daemon::server::{
-    CorsMode, is_cors_origin_allowed, is_dev_cors_origin, is_loopback_host, resolve_cors_mode,
+    CorsMode, is_cors_origin_allowed, is_dev_cors_origin, is_loopback_host,
+    is_tauri_desktop_origin, resolve_cors_mode,
 };
 
 #[test]
@@ -163,4 +164,152 @@ async fn allowlisted_origin_can_use_credentialed_playback_preflight() {
             .unwrap()
             .contains("x-melo-playback-target")
     );
+}
+
+#[test]
+fn tauri_desktop_origins_are_allowed_across_all_cors_modes_while_web_origins_stay_denied() {
+    for origin in [
+        "tauri://localhost",
+        "asset://localhost",
+        "http://tauri.localhost",
+        "https://tauri.localhost",
+    ] {
+        assert!(is_tauri_desktop_origin(origin));
+        assert!(is_cors_origin_allowed(
+            CorsMode::DenyCrossOrigin,
+            &[],
+            origin
+        ));
+        assert!(is_cors_origin_allowed(
+            CorsMode::Allowlist,
+            &["https://music.example.com".to_string()],
+            origin
+        ));
+    }
+
+    for rejected in [
+        "tauri://other",
+        "https://evil.example.com",
+        "http://localhost:5173",
+        "null",
+        "*",
+    ] {
+        assert!(!is_tauri_desktop_origin(rejected));
+        assert!(!is_cors_origin_allowed(
+            CorsMode::DenyCrossOrigin,
+            &[],
+            rejected
+        ));
+    }
+}
+
+#[tokio::test]
+async fn non_loopback_auth_daemon_allows_tauri_desktop_origin_and_enforces_bearer_token() {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use tower::ServiceExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings =
+        crate::core::config::settings::Settings::for_test(dir.path().join("desktop-cors.db"));
+    settings.daemon.host = "0.0.0.0".to_string();
+    settings.daemon.cors_origins = Vec::new();
+    settings.auth.enabled = true;
+    settings.auth.token = "test-remote-token-123".to_string();
+    let app = crate::daemon::app::test_router_with_settings(settings).await;
+
+    // 1. OPTIONS 预检放行 Tauri 桌面端来源
+    let preflight = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/system/me")
+                .method("OPTIONS")
+                .header(header::HOST, "melo.example.local")
+                .header(header::ORIGIN, "tauri://localhost")
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "authorization")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preflight.status(), StatusCode::OK);
+    assert_eq!(
+        preflight.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+        "tauri://localhost"
+    );
+
+    // 2. GET /api/health 携带 Tauri Origin 放行
+    let health = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/health")
+                .method("GET")
+                .header(header::HOST, "melo.example.local")
+                .header(header::ORIGIN, "tauri://localhost")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(health.status(), StatusCode::OK);
+    assert_eq!(
+        health.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+        "tauri://localhost"
+    );
+
+    // 3. 业务鉴权接口仍强制校验 Bearer Token（无 token -> 401，正确 token -> 200）
+    let unauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/system/me")
+                .method("GET")
+                .header(header::HOST, "melo.example.local")
+                .header(header::ORIGIN, "tauri://localhost")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    let authed = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/system/me")
+                .method("GET")
+                .header(header::HOST, "melo.example.local")
+                .header(header::ORIGIN, "tauri://localhost")
+                .header(header::AUTHORIZATION, "Bearer test-remote-token-123")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(authed.status(), StatusCode::OK);
+    assert_eq!(
+        authed.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+        "tauri://localhost"
+    );
+
+    // 4. 非 Tauri 普通跨站 Origin 仍严格 403 拦截
+    let blocked = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/health")
+                .method("GET")
+                .header(header::HOST, "melo.example.local")
+                .header(header::ORIGIN, "https://evil.example.com")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(blocked.status(), StatusCode::FORBIDDEN);
 }

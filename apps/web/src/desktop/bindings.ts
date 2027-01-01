@@ -117,6 +117,18 @@ export const commands = {
 	 */
 	desktopDeleteRemoteProfile: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPrefs_Serialize>("desktop_delete_remote_profile", { profileId }, options),
 	/**
+	 * 在 Rust 原生层对远端 Melo 服务端执行三段式连通性、CORS 与鉴权诊断。
+	 * 
+	 * # 参数
+	 * - `base_url`：远端服务端基础地址（如 `http://melo.internal`）
+	 * - `token`：Bearer Token（免登服务可为空字符串）
+	 * - `webview_origin`：当前 WebView 的 `window.location.origin`（缺省回退 `tauri://localhost`）
+	 * 
+	 * # 返回值
+	 * - `RemoteConnectionTestResult`：结构化诊断结果（含延迟、版本、状态码与修复建议）
+	 */
+	desktopTestRemoteConnection: (baseUrl: string, token: string, webviewOrigin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RemoteConnectionTestResult_Serialize>("desktop_test_remote_connection", { baseUrl, token, webviewOrigin }, options),
+	/**
 	 * 读取指定远端 Profile 的三件套离线缓存统计摘要与待补报队列条数。
 	 * 
 	 * # 参数
@@ -354,10 +366,10 @@ export const commands = {
 	desktopEmitMediaAction: (action: DesktopMediaAction, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_emit_media_action", { action }, options),
 	/**
 	 * 枚举本机操作系统已安装的字体家族名称（纯 Rust `fontdb` 跨平台扫描，去重排序）。
-	 *
+	 * 
 	 * # 参数
 	 * - 无
-	 *
+	 * 
 	 * # 返回值
 	 * - `Result<Vec<String>, String>`：去重排序后的系统字体家族名列表
 	 */
@@ -869,6 +881,61 @@ export type OfflineTrackEntry_Serialize = {
 	last_accessed_ms: number,
 	/**  缓存落盘时间戳（毫秒）。 */
 	cached_at_ms: number,
+};
+
+/**  远端服务端连通性测试与故障诊断结果。 */
+export type RemoteConnectionTestResult = RemoteConnectionTestResult_Serialize | RemoteConnectionTestResult_Deserialize;
+
+/**  远端服务端连通性测试与故障诊断结果。 */
+export type RemoteConnectionTestResult_Deserialize = {
+	/**  三段校验（网络探活 + 桌面端 CORS + 鉴权）全部通过时为 `true`。 */
+	ok: boolean,
+	/**  结构化诊断码（`ok` / `invalid_url` / `tls_error` / `timeout` / `network_unreachable` / `not_melo_server` / `http_error` / `cors_blocked` / `auth_required` / `auth_invalid`）。 */
+	code: string,
+	/**  面向用户的简明结论（适合徽章或标题展示）。 */
+	summary: string,
+	/**  包含目标地址、HTTP 状态码或底层原因的详细说明。 */
+	detail: string,
+	/**  可执行的修复建议（通过时为 `None`）。 */
+	suggestion?: string | null,
+	/**  当发生 CORS 拦截时附带可直接复制到服务端 `config.toml` 的配置片段。 */
+	cors_config_snippet?: string | null,
+	/**  触发结论的 HTTP 状态码（网络层失败时为 `None`）。 */
+	http_status?: number | null,
+	/**  探测到的远端 Melo 服务端版本号。 */
+	server_version?: string | null,
+	/**  `/api/health` 直连往返耗时（毫秒）。 */
+	latency_ms?: number | null,
+	/**  服务端是否需要鉴权（已确认时返回 `Some(bool)`）。 */
+	auth_required?: boolean | null,
+	/**  桌面端 Origin 跨域放行是否正常。 */
+	cors_ok?: boolean | null,
+};
+
+/**  远端服务端连通性测试与故障诊断结果。 */
+export type RemoteConnectionTestResult_Serialize = {
+	/**  三段校验（网络探活 + 桌面端 CORS + 鉴权）全部通过时为 `true`。 */
+	ok: boolean,
+	/**  结构化诊断码（`ok` / `invalid_url` / `tls_error` / `timeout` / `network_unreachable` / `not_melo_server` / `http_error` / `cors_blocked` / `auth_required` / `auth_invalid`）。 */
+	code: string,
+	/**  面向用户的简明结论（适合徽章或标题展示）。 */
+	summary: string,
+	/**  包含目标地址、HTTP 状态码或底层原因的详细说明。 */
+	detail: string,
+	/**  可执行的修复建议（通过时为 `None`）。 */
+	suggestion: string | null,
+	/**  当发生 CORS 拦截时附带可直接复制到服务端 `config.toml` 的配置片段。 */
+	cors_config_snippet: string | null,
+	/**  触发结论的 HTTP 状态码（网络层失败时为 `None`）。 */
+	http_status: number | null,
+	/**  探测到的远端 Melo 服务端版本号。 */
+	server_version: string | null,
+	/**  `/api/health` 直连往返耗时（毫秒）。 */
+	latency_ms: number | null,
+	/**  服务端是否需要鉴权（已确认时返回 `Some(bool)`）。 */
+	auth_required: boolean | null,
+	/**  桌面端 Origin 跨域放行是否正常。 */
+	cors_ok: boolean | null,
 };
 
 /**  单个远端自托管 Melo 服务端档案（Profile）。 */

@@ -16,6 +16,7 @@ use crate::offline_cache::{
     CacheTrackRequest, OfflineCacheManager, OfflineCacheSummary, OfflineFlushResult,
     OfflinePlayEvent, OfflineTrackEntry,
 };
+use crate::remote_probe::{RemoteConnectionTestResult, probe_remote_server};
 use crate::updater::{DesktopUpdateInfo, check_desktop_update, install_desktop_update};
 use crate::window_mode::{
     DesktopWindowState, DesktopWindowStateSnapshot, enter_mini_mode, exit_mini_mode,
@@ -180,6 +181,24 @@ pub fn desktop_delete_remote_profile(
     prefs: State<'_, DesktopPrefsState>,
 ) -> Result<DesktopPrefs, String> {
     prefs.delete_remote_profile(&profile_id)
+}
+
+/// 在 Rust 原生层对远端 Melo 服务端执行三段式连通性、CORS 与鉴权诊断。
+///
+/// # 参数
+/// - `base_url`：远端服务端基础地址（如 `http://melo.internal`）
+/// - `token`：Bearer Token（免登服务可为空字符串）
+/// - `webview_origin`：当前 WebView 的 `window.location.origin`（缺省回退 `tauri://localhost`）
+///
+/// # 返回值
+/// - `RemoteConnectionTestResult`：结构化诊断结果（含延迟、版本、状态码与修复建议）
+#[tauri::command]
+pub async fn desktop_test_remote_connection(
+    base_url: String,
+    token: String,
+    webview_origin: Option<String>,
+) -> RemoteConnectionTestResult {
+    probe_remote_server(&base_url, &token, webview_origin.as_deref()).await
 }
 
 /// 读取指定远端 Profile 的三件套离线缓存统计摘要与待补报队列条数。
