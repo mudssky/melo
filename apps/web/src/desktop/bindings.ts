@@ -403,7 +403,7 @@ export const commands = {
 	 * # 返回值
 	 * - `DesktopWindowStateSnapshot`：当前窗口状态
 	 */
-	desktopWindowState: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_window_state", undefined, options),
+	desktopWindowState: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot_Serialize>("desktop_window_state", undefined, options),
 	/**
 	 * 将主窗口单 WebView 原地切换为 `340×68` 无边框置顶迷你胶囊。
 	 * 
@@ -415,7 +415,7 @@ export const commands = {
 	 * # 返回值
 	 * - `Result<DesktopWindowStateSnapshot, String>`：切换后的状态
 	 */
-	desktopEnterMiniMode: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_enter_mini_mode", undefined, options),
+	desktopEnterMiniMode: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot_Serialize>("desktop_enter_mini_mode", undefined, options),
 	/**
 	 * 从迷你胶囊一键还原完整主窗口。
 	 * 
@@ -427,7 +427,7 @@ export const commands = {
 	 * # 返回值
 	 * - `Result<DesktopWindowStateSnapshot, String>`：还原后的状态
 	 */
-	desktopExitMiniMode: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_exit_mini_mode", undefined, options),
+	desktopExitMiniMode: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot_Serialize>("desktop_exit_mini_mode", undefined, options),
 	/**
 	 * 迷你模式下原地向下撑高（`340×360`）或收起（`340×68`）播放列表。
 	 * 
@@ -439,7 +439,7 @@ export const commands = {
 	 * # 返回值
 	 * - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
 	 */
-	desktopSetMiniPlaylistExpanded: (expanded: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_set_mini_playlist_expanded", { expanded }, options),
+	desktopSetMiniPlaylistExpanded: (expanded: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot_Serialize>("desktop_set_mini_playlist_expanded", { expanded }, options),
 	/**
 	 * 迷你胶囊拖拽结束后触发边缘磁吸对齐并持久化坐标。
 	 * 
@@ -453,6 +453,18 @@ export const commands = {
 	 */
 	desktopSnapMiniWindow: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPosition>("desktop_snap_mini_window", undefined, options),
 	/**
+	 * 切换迷你胶囊贴靠屏幕右边缘时的自动隐藏（露出窄条）与滑出展开态。
+	 * 
+	 * # 参数
+	 * - `hidden`：`true` 收起至屏幕右边缘窄条；`false` 展开回完整胶囊
+	 * - `app`：Tauri 应用句柄
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态快照
+	 */
+	desktopSetMiniEdgeHidden: (hidden: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot_Serialize>("desktop_set_mini_edge_hidden", { hidden }, options),
+	/**
 	 * 按需打开或关闭独立透明桌面悬浮歌词 WebView 窗口（关闭即销毁释放内存）。
 	 * 
 	 * # 参数
@@ -464,7 +476,7 @@ export const commands = {
 	 * # 返回值
 	 * - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
 	 */
-	desktopSetDesktopLyricsOpen: (open: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_set_desktop_lyrics_open", { open }, options),
+	desktopSetDesktopLyricsOpen: (open: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot_Serialize>("desktop_set_desktop_lyrics_open", { open }, options),
 	/**
 	 * 切换独立桌面悬浮歌词窗口的鼠标穿透锁定状态（Click-through）。
 	 * 
@@ -476,7 +488,7 @@ export const commands = {
 	 * # 返回值
 	 * - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
 	 */
-	desktopSetDesktopLyricsLocked: (locked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot>("desktop_set_desktop_lyrics_locked", { locked }, options),
+	desktopSetDesktopLyricsLocked: (locked: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopWindowStateSnapshot_Serialize>("desktop_set_desktop_lyrics_locked", { locked }, options),
 	/**
 	 * 由主窗口向独立桌面歌词窗口广播实时歌词行与播放状态。
 	 * 
@@ -576,7 +588,7 @@ export const events = {
 	desktopMediaActionEvent: makeEvent<DesktopMediaActionEvent, DesktopMediaActionEvent>("desktop-media-action-event"),
 	desktopPlaybackStateEvent: makeEvent<DesktopPlaybackStateEvent_Serialize, DesktopPlaybackStateEvent_Deserialize>("desktop-playback-state-event"),
 	desktopTrayActionEvent: makeEvent<DesktopTrayActionEvent, DesktopTrayActionEvent>("desktop-tray-action-event"),
-	desktopWindowModeEvent: makeEvent<DesktopWindowModeEvent, DesktopWindowModeEvent>("desktop-window-mode-event"),
+	desktopWindowModeEvent: makeEvent<DesktopWindowModeEvent_Serialize, DesktopWindowModeEvent_Deserialize>("desktop-window-mode-event"),
 };
 
 /** Built-in Tauri events */
@@ -1001,19 +1013,61 @@ export type DesktopWindowMemoryPolicy =
 "webui_tray_only";
 
 /**  主窗口 ↔ 迷你胶囊模式切换事件（驱动单 WebView 原地切换 `<MiniPlayer />` 与主界面）。 */
-export type DesktopWindowModeEvent = {
+export type DesktopWindowModeEvent = DesktopWindowModeEvent_Serialize | DesktopWindowModeEvent_Deserialize;
+
+/**  主窗口 ↔ 迷你胶囊模式切换事件（驱动单 WebView 原地切换 `<MiniPlayer />` 与主界面）。 */
+export type DesktopWindowModeEvent_Deserialize = {
 	/**  当前是否处于迷你胶囊模式。 */
 	mini_mode: boolean,
 	/**  迷你模式下当前是否展开播放列表。 */
 	playlist_expanded: boolean,
+	/**  迷你胶囊当前是否贴靠屏幕右边缘（满足自动隐藏条件）。 */
+	mini_docked_right?: boolean,
+	/**  迷你胶囊当前是否已收起至右边缘窄条露出态。 */
+	mini_edge_hidden?: boolean,
+};
+
+/**  主窗口 ↔ 迷你胶囊模式切换事件（驱动单 WebView 原地切换 `<MiniPlayer />` 与主界面）。 */
+export type DesktopWindowModeEvent_Serialize = {
+	/**  当前是否处于迷你胶囊模式。 */
+	mini_mode: boolean,
+	/**  迷你模式下当前是否展开播放列表。 */
+	playlist_expanded: boolean,
+	/**  迷你胶囊当前是否贴靠屏幕右边缘（满足自动隐藏条件）。 */
+	mini_docked_right: boolean,
+	/**  迷你胶囊当前是否已收起至右边缘窄条露出态。 */
+	mini_edge_hidden: boolean,
 };
 
 /**  暴露给前端的桌面窗口模式与桌面歌词状态快照。 */
-export type DesktopWindowStateSnapshot = {
+export type DesktopWindowStateSnapshot = DesktopWindowStateSnapshot_Serialize | DesktopWindowStateSnapshot_Deserialize;
+
+/**  暴露给前端的桌面窗口模式与桌面歌词状态快照。 */
+export type DesktopWindowStateSnapshot_Deserialize = {
 	/**  主窗口当前是否处于迷你胶囊形态。 */
 	mini_mode: boolean,
 	/**  迷你模式下是否展开了原地播放列表。 */
 	mini_playlist_expanded: boolean,
+	/**  迷你胶囊当前是否贴靠在屏幕右边缘（支持鼠标移出自动隐藏）。 */
+	mini_docked_right?: boolean,
+	/**  迷你胶囊当前是否处于右边缘收起露出态。 */
+	mini_edge_hidden?: boolean,
+	/**  独立桌面悬浮歌词窗口是否已创建打开。 */
+	desktop_lyrics_open: boolean,
+	/**  独立桌面悬浮歌词是否处于鼠标穿透锁定态。 */
+	desktop_lyrics_locked: boolean,
+};
+
+/**  暴露给前端的桌面窗口模式与桌面歌词状态快照。 */
+export type DesktopWindowStateSnapshot_Serialize = {
+	/**  主窗口当前是否处于迷你胶囊形态。 */
+	mini_mode: boolean,
+	/**  迷你模式下是否展开了原地播放列表。 */
+	mini_playlist_expanded: boolean,
+	/**  迷你胶囊当前是否贴靠在屏幕右边缘（支持鼠标移出自动隐藏）。 */
+	mini_docked_right: boolean,
+	/**  迷你胶囊当前是否处于右边缘收起露出态。 */
+	mini_edge_hidden: boolean,
 	/**  独立桌面悬浮歌词窗口是否已创建打开。 */
 	desktop_lyrics_open: boolean,
 	/**  独立桌面悬浮歌词是否处于鼠标穿透锁定态。 */

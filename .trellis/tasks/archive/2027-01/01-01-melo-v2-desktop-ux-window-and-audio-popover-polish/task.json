@@ -1,0 +1,55 @@
+{
+  "id": "melo-v2-desktop-ux-window-and-audio-popover-polish",
+  "name": "melo-v2-desktop-ux-window-and-audio-popover-polish",
+  "title": "桌面端窗口交互修复与音频输出浮窗语义收敛",
+  "description": "集中解决 macOS 实机验收发现的 4 项桌面端体验问题：主窗口透明标题栏优化、迷你胶囊拖拽/白角修复与右侧贴边自动隐藏悬停滑出、独立桌面歌词窗白底与拖拽修复、音频输出浮窗中本机直出与流媒体音质语义边界收敛。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": "2027-01-01",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "src-tauri/tauri.conf.json",
+    "src-tauri/capabilities/default.json",
+    "src-tauri/src/window_mode.rs",
+    "apps/web/src/styles/tokens.css",
+    "apps/web/src/App.tsx",
+    "apps/web/src/features/player/MiniPlayer.tsx",
+    "apps/web/src/features/player/DesktopLyricsWindow.tsx",
+    "apps/web/src/features/player/FloatingLyricsSurface.tsx",
+    "apps/web/src/features/player/AudioStatusPopover.tsx",
+    "apps/web/src/features/player/AudioPlaybackBridge.tsx"
+  ],
+  "notes": "待与用户确认主窗口标题栏策略、迷你窗贴边隐藏范围与音频浮窗流媒体音质边界后再进入实现。",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "src-tauri/**",
+        "apps/web/src/styles/**",
+        "apps/web/src/App.tsx",
+        "apps/web/src/desktop/**",
+        "apps/web/src/features/player/**"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-5-desktop-native-adaptation"
+    }
+  }
+}

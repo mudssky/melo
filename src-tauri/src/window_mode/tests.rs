@@ -11,9 +11,11 @@ use crate::events::DesktopMediaAction;
 use super::{
     CloseWindowAction, EDGE_SNAP_THRESHOLD, IdleDestroyTimer, LYRICS_DEFAULT_BOTTOM_MARGIN,
     LYRICS_DEFAULT_HEIGHT, LYRICS_DEFAULT_WIDTH, LYRICS_MAX_HEIGHT, LYRICS_MAX_WIDTH,
-    LYRICS_MIN_HEIGHT, LYRICS_MIN_WIDTH, MINI_HEIGHT, MINI_WIDTH, MonitorRect, clamp_lyrics_size,
-    clamp_position_to_monitors, default_lyrics_bounds, resolve_close_action,
-    resolve_headless_media_endpoint, resolve_lyrics_window_bounds, should_destroy_on_idle_timeout,
+    LYRICS_MIN_HEIGHT, LYRICS_MIN_WIDTH, MAIN_DEFAULT_HEIGHT, MAIN_DEFAULT_WIDTH, MINI_HEIGHT,
+    MINI_PEEK_WIDTH, MINI_WIDTH, MonitorRect, clamp_lyrics_size, clamp_position_to_monitors,
+    compute_right_edge_docked_position, default_lyrics_bounds, is_docked_to_right_edge,
+    resolve_close_action, resolve_headless_media_endpoint, resolve_lyrics_window_bounds,
+    sanitize_main_window_logical_size, scale_logical_px, should_destroy_on_idle_timeout,
     should_keep_process_alive_on_zero_windows, snap_position_to_edges,
 };
 
@@ -356,4 +358,89 @@ fn resolve_headless_media_endpoint_maps_all_actions_and_remote_auth() {
     );
     assert_eq!(url, "https://melo.home.lan/api/player/next");
     assert_eq!(token.as_deref(), Some("bearer-xyz"));
+}
+
+#[test]
+fn mini_right_edge_dock_detection_and_peek_coordinates_respect_dpi_and_multimonitor() {
+    // 2x Retina 主屏（物理 2880x1800）
+    let retina = MonitorRect {
+        x: 0,
+        y: 0,
+        width: 2880,
+        height: 1800,
+    };
+    let full_w = scale_logical_px(MINI_WIDTH, 2.0);
+    let peek_w = scale_logical_px(MINI_PEEK_WIDTH, 2.0);
+    let mini_h = scale_logical_px(MINI_HEIGHT, 2.0);
+    let threshold = scale_logical_px(EDGE_SNAP_THRESHOLD as u32, 2.0) as i32;
+    assert_eq!(full_w, 680);
+    assert_eq!(peek_w, 36);
+    assert_eq!(mini_h, 136);
+    assert_eq!(threshold, 36);
+
+    // 贴齐右边缘（x = 2880 - 680 = 2200）及阈值内均判定为右停靠
+    assert!(is_docked_to_right_edge(
+        WindowPosition { x: 2200, y: 400 },
+        full_w,
+        retina,
+        threshold,
+    ));
+    assert!(is_docked_to_right_edge(
+        WindowPosition { x: 2170, y: 400 },
+        full_w,
+        retina,
+        threshold,
+    ));
+    // 远离右边缘不触发右停靠
+    assert!(!is_docked_to_right_edge(
+        WindowPosition { x: 1800, y: 400 },
+        full_w,
+        retina,
+        threshold,
+    ));
+
+    // 收起态窄条紧贴显示器右边界，不向相邻副屏溢出
+    let peek_pos = compute_right_edge_docked_position(400, peek_w, mini_h, retina);
+    assert_eq!(peek_pos, WindowPosition { x: 2844, y: 400 });
+
+    // 滑出展开后右边缘保持对齐
+    let revealed_pos = compute_right_edge_docked_position(400, full_w, mini_h, retina);
+    assert_eq!(revealed_pos, WindowPosition { x: 2200, y: 400 });
+
+    // 纵坐标越界时安全夹紧到显示器范围内
+    let clamped_bottom = compute_right_edge_docked_position(2000, peek_w, mini_h, retina);
+    assert_eq!(
+        clamped_bottom,
+        WindowPosition {
+            x: 2844,
+            y: 1800 - mini_h as i32,
+        }
+    );
+
+    // 右侧副屏（x = 1920, width = 2560）同样正确贴齐自身右边缘
+    let secondary = MonitorRect {
+        x: 1920,
+        y: 0,
+        width: 2560,
+        height: 1440,
+    };
+    let sec_peek = compute_right_edge_docked_position(300, MINI_PEEK_WIDTH, MINI_HEIGHT, secondary);
+    assert_eq!(
+        sec_peek,
+        WindowPosition {
+            x: 1920 + 2560 - MINI_PEEK_WIDTH as i32,
+            y: 300,
+        }
+    );
+
+    // 历史 desktop.json 若误存 2x 物理尺寸（如 3420×2148），在 2x Retina 上自动回落默认逻辑尺寸而非撑爆屏幕
+    assert_eq!(
+        sanitize_main_window_logical_size(3420, 2148, &[retina], 2.0),
+        (MAIN_DEFAULT_WIDTH, MAIN_DEFAULT_HEIGHT)
+    );
+    // 合法逻辑尺寸原样保留
+    assert_eq!(
+        sanitize_main_window_logical_size(1280, 820, &[retina], 2.0),
+        (1280, 820)
+    );
 }

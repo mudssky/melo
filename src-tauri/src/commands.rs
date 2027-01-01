@@ -27,8 +27,8 @@ use crate::updater::{DesktopUpdateInfo, check_desktop_update, install_desktop_up
 use crate::window_mode::{
     DesktopWindowState, DesktopWindowStateSnapshot, dispatch_media_action, enter_mini_mode,
     enter_webui_tray_mode, exit_mini_mode, open_webui_in_browser, restore_desktop_window,
-    set_desktop_lyrics_locked, set_desktop_lyrics_open, set_mini_playlist_expanded,
-    snap_mini_window,
+    set_desktop_lyrics_locked, set_desktop_lyrics_open, set_mini_edge_hidden,
+    set_mini_playlist_expanded, snap_mini_window,
 };
 
 /// 返回当前本机 daemon sidecar 的 base URL（供前端本地模式直连）。
@@ -714,6 +714,24 @@ pub fn desktop_snap_mini_window(
     window_state: State<'_, DesktopWindowState>,
 ) -> Result<WindowPosition, String> {
     snap_mini_window(&app, prefs.inner(), window_state.inner())
+}
+
+/// 切换迷你胶囊贴靠屏幕右边缘时的自动隐藏（露出窄条）与滑出展开态。
+///
+/// # 参数
+/// - `hidden`：`true` 收起至屏幕右边缘窄条；`false` 展开回完整胶囊
+/// - `app`：Tauri 应用句柄
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态快照
+#[tauri::command]
+pub fn desktop_set_mini_edge_hidden(
+    hidden: bool,
+    app: AppHandle,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<DesktopWindowStateSnapshot, String> {
+    set_mini_edge_hidden(&app, window_state.inner(), hidden)
 }
 
 /// 按需打开或关闭独立透明桌面悬浮歌词 WebView 窗口（关闭即销毁释放内存）。

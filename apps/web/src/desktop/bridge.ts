@@ -1,4 +1,5 @@
 import { Channel } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauriDesktop } from '../api/client'
 import {
   type AutoCacheMode,
@@ -539,6 +540,143 @@ export async function snapDesktopMiniWindow(): Promise<void> {
     await commands.desktopSnapMiniWindow()
   } catch {
     // 忽略无头或窗口不可用异常
+  }
+}
+
+/** 切换迷你胶囊贴靠屏幕右边缘时的自动隐藏（露出窄条）与滑出展开态。 */
+export async function setDesktopMiniEdgeHidden(
+  hidden: boolean,
+): Promise<DesktopWindowStateSnapshot | null> {
+  if (!isTauriDesktop()) return null
+  try {
+    return await commands.desktopSetMiniEdgeHidden(hidden)
+  } catch {
+    return null
+  }
+}
+
+/** 检测当前是否运行在 macOS 桌面端（用于区分左上角红绿灯安全区与 Win/Linux 右上角自绘窗控）。 */
+export function isMacDesktop(): boolean {
+  if (!isTauriDesktop() || typeof navigator === 'undefined') return false
+  const ua = `${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`
+  return /mac/i.test(ua)
+}
+
+const INTERACTIVE_DRAG_SELECTOR =
+  'button, a, input, textarea, select, option, [role="button"], [data-no-drag="true"]'
+
+/** 判断事件目标是否落在交互控件内（用于过滤标题栏与透明悬浮窗的原生拖拽）。 */
+export function isInteractiveDragTarget(target: EventTarget | null): boolean {
+  if (typeof Element === 'undefined' || !(target instanceof Element)) {
+    return false
+  }
+  return Boolean(target.closest(INTERACTIVE_DRAG_SELECTOR))
+}
+
+/**
+ * 触发当前 Tauri 窗口原生拖拽（比纯 `data-tauri-drag-region` 更稳健，支持穿透文字节点拖拽）。
+ */
+export async function startDesktopWindowDrag(event?: {
+  button?: number
+  detail?: number
+  target?: EventTarget | null
+}): Promise<void> {
+  if (!isTauriDesktop()) return
+  if (event) {
+    if (event.button !== undefined && event.button !== 0) return
+    if (event.detail !== undefined && event.detail >= 2) return
+    if (isInteractiveDragTarget(event.target ?? null)) return
+  }
+  try {
+    await getCurrentWindow().startDragging()
+  } catch {
+    // 非桌面或权限受限时静默忽略
+  }
+}
+
+/**
+ * 为指定 DOM 节点绑定桌面端原生窗口拖拽（及可选双击最大化）监听器。
+ *
+ * # 参数
+ * - `el`：待绑定的容器元素
+ * - `options`：是否启用、是否支持双击最大化、按下前的自定义清理回调
+ *
+ * # 返回值
+ * - `() => void`：解绑清理函数
+ */
+export function attachDesktopDragRegion(
+  el: HTMLElement | null,
+  options?: {
+    enabled?: boolean
+    doubleClickMaximize?: boolean
+    onDragStart?: () => void
+  },
+): () => void {
+  if (!el || options?.enabled === false) return () => {}
+  const handleMouseDown = (e: MouseEvent) => {
+    if (e.button !== 0 || e.detail >= 2 || isInteractiveDragTarget(e.target)) {
+      return
+    }
+    options?.onDragStart?.()
+    void startDesktopWindowDrag(e)
+  }
+  const handleDoubleClick = (e: MouseEvent) => {
+    if (!options?.doubleClickMaximize || isInteractiveDragTarget(e.target)) {
+      return
+    }
+    void toggleMaximizeDesktopWindow()
+  }
+  el.addEventListener('mousedown', handleMouseDown)
+  if (options?.doubleClickMaximize) {
+    el.addEventListener('dblclick', handleDoubleClick)
+  }
+  return () => {
+    el.removeEventListener('mousedown', handleMouseDown)
+    if (options?.doubleClickMaximize) {
+      el.removeEventListener('dblclick', handleDoubleClick)
+    }
+  }
+}
+
+/** 最小化当前桌面窗口（Win/Linux 自绘顶栏窗控）。 */
+export async function minimizeDesktopWindow(): Promise<void> {
+  if (!isTauriDesktop()) return
+  try {
+    await getCurrentWindow().minimize()
+  } catch {
+    // 静默忽略
+  }
+}
+
+/** 切换当前桌面窗口最大化/还原态（支持自绘顶栏按钮与双击标题栏）。 */
+export async function toggleMaximizeDesktopWindow(): Promise<boolean> {
+  if (!isTauriDesktop()) return false
+  try {
+    const win = getCurrentWindow()
+    await win.toggleMaximize()
+    return await win.isMaximized()
+  } catch {
+    return false
+  }
+}
+
+/** 查询当前桌面窗口是否处于最大化状态。 */
+export async function isDesktopWindowMaximized(): Promise<boolean> {
+  if (!isTauriDesktop()) return false
+  try {
+    return await getCurrentWindow().isMaximized()
+  } catch {
+    return false
+  }
+}
+
+/** 请求关闭当前桌面主窗口（受 close_to_tray 与内存策略护栏接管）。 */
+export async function closeDesktopWindow(): Promise<void> {
+  if (!isTauriDesktop()) return
+  try {
+    await getCurrentWindow().close()
+  } catch {
+    // 静默忽略
   }
 }
 

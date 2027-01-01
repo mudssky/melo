@@ -26,6 +26,10 @@ export interface DesktopOfflineState {
   miniMode: boolean
   /** 迷你模式下是否原地展开了播放列表。 */
   miniPlaylistExpanded: boolean
+  /** 迷你胶囊当前是否贴靠屏幕右边缘（支持鼠标移出自动收起）。 */
+  miniDockedRight: boolean
+  /** 迷你胶囊当前是否已收起为右边缘露出窄条。 */
+  miniEdgeHidden: boolean
   /** 独立透明桌面悬浮歌词窗口是否开启。 */
   desktopLyricsOpen: boolean
   /** 独立透明桌面悬浮歌词是否处于鼠标穿透锁定态。 */
@@ -41,7 +45,12 @@ export interface DesktopOfflineState {
   bumpConnectionRevision: () => void
   setPendingPlayEventsCount: (count: number) => void
   setAvailableUpdate: (info: DesktopUpdateInfo | null) => void
-  setMiniModeState: (miniMode: boolean, playlistExpanded?: boolean) => void
+  setMiniModeState: (
+    miniMode: boolean,
+    playlistExpanded?: boolean,
+    dockedRight?: boolean,
+    edgeHidden?: boolean,
+  ) => void
   setDesktopLyricsState: (open: boolean, locked?: boolean) => void
 }
 
@@ -61,6 +70,8 @@ export const useDesktopOfflineStore = create<DesktopOfflineState>((set) => ({
   availableUpdate: null,
   miniMode: false,
   miniPlaylistExpanded: false,
+  miniDockedRight: false,
+  miniEdgeHidden: false,
   desktopLyricsOpen: false,
   desktopLyricsLocked: false,
 
@@ -84,7 +95,7 @@ export const useDesktopOfflineStore = create<DesktopOfflineState>((set) => ({
   setPendingPlayEventsCount: (count) =>
     set({ pendingPlayEventsCount: Math.max(0, count) }),
   setAvailableUpdate: (info) => set({ availableUpdate: info }),
-  setMiniModeState: (miniMode, playlistExpanded) =>
+  setMiniModeState: (miniMode, playlistExpanded, dockedRight, edgeHidden) =>
     set((prev) => ({
       miniMode,
       miniPlaylistExpanded:
@@ -92,6 +103,18 @@ export const useDesktopOfflineStore = create<DesktopOfflineState>((set) => ({
           ? playlistExpanded
           : miniMode
             ? prev.miniPlaylistExpanded
+            : false,
+      miniDockedRight:
+        dockedRight !== undefined
+          ? dockedRight
+          : miniMode
+            ? prev.miniDockedRight
+            : false,
+      miniEdgeHidden:
+        edgeHidden !== undefined
+          ? edgeHidden
+          : miniMode
+            ? prev.miniEdgeHidden
             : false,
     })),
   setDesktopLyricsState: (open, locked) =>

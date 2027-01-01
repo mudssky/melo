@@ -11,6 +11,7 @@ import {
   Lock,
   Menu,
   Minimize2,
+  Minus,
   Music2,
   Palette,
   PanelLeftClose,
@@ -19,8 +20,10 @@ import {
   Search,
   Settings,
   Sparkles,
+  Square,
   Subtitles,
   Unlock,
+  X,
 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
 import {
@@ -30,6 +33,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react'
 import { createApiClient, isTauriDesktop, unwrapApiData } from './api/client'
@@ -43,8 +47,13 @@ import {
   PopoverShell,
 } from './components/MotionPrimitives'
 import {
+  attachDesktopDragRegion,
+  closeDesktopWindow,
   enterDesktopMiniMode,
+  isMacDesktop,
+  minimizeDesktopWindow,
   setDesktopNativeExclusive,
+  toggleMaximizeDesktopWindow,
 } from './desktop/bridge'
 import { useDesktopOfflineStore } from './desktop/offlineStore'
 import { AuthGate } from './features/auth/AuthGate'
@@ -236,6 +245,41 @@ export function App() {
   const miniMode = useDesktopOfflineStore((s) => s.miniMode)
   const setMiniModeState = useDesktopOfflineStore((s) => s.setMiniModeState)
   const lyricsControl = useLyricsOverlayControl()
+  const isDesktop = isTauriDesktop()
+  const isMac = isMacDesktop()
+  const isCustomChromeDesktop = isDesktop && !isMac
+  const topbarDragRef = useRef<HTMLElement | null>(null)
+  const macSidebarDragRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!isDesktop || miniMode) return
+    const unbindTop = attachDesktopDragRegion(topbarDragRef.current, {
+      enabled: true,
+      doubleClickMaximize: true,
+    })
+    const unbindSide = isMac
+      ? attachDesktopDragRegion(macSidebarDragRef.current, {
+          enabled: true,
+          doubleClickMaximize: true,
+        })
+      : () => {}
+    return () => {
+      unbindTop()
+      unbindSide()
+    }
+  }, [isDesktop, isMac, miniMode])
+
+  // 进入单 WebView 迷你胶囊模式时清空画布背景，退出时恢复常规主窗画布
+  useEffect(() => {
+    if (miniMode) {
+      document.documentElement.dataset.transparentWindow = 'true'
+    } else {
+      delete document.documentElement.dataset.transparentWindow
+    }
+    return () => {
+      delete document.documentElement.dataset.transparentWindow
+    }
+  }, [miniMode])
 
   const [section, setSection] = useState<NavSection>(readInitialSection)
   const [activePlaylist, setActivePlaylist] = useState<PlaylistTarget | null>(
@@ -623,16 +667,23 @@ export function App() {
               )}
 
               <div className="flex min-h-0 flex-1 overflow-hidden">
-                {/* Sidebar（支持展开/图标收起平滑过渡 + 可折叠歌单直达区） */}
+                {/* Sidebar（支持展开/图标收起平滑过渡 + 可折叠歌单直达区；macOS 一体化顶栏顶部预留红绿灯安全区） */}
                 <aside
-                  className={`hidden shrink-0 flex-col gap-3 border-r py-3.5 transition-[width] duration-200 ease-out md:flex ${
-                    sidebarCollapsed ? 'w-[64px] px-2' : 'w-[220px] px-2.5'
-                  }`}
+                  className={`hidden shrink-0 flex-col gap-3 border-r pb-3.5 transition-[width] duration-200 ease-out md:flex ${
+                    isMac ? 'pt-0' : 'pt-3.5'
+                  } ${sidebarCollapsed ? 'w-[64px] px-2' : 'w-[220px] px-2.5'}`}
                   style={{
                     background: 'var(--bg-surface)',
                     borderColor: 'var(--border-subtle)',
                   }}
                 >
+                  {isMac && (
+                    <div
+                      ref={macSidebarDragRef}
+                      data-tauri-drag-region
+                      className="h-9 w-full shrink-0"
+                    />
+                  )}
                   <div
                     className={`flex shrink-0 items-center pb-1 ${
                       sidebarCollapsed
@@ -885,9 +936,17 @@ export function App() {
 
                 {/* Right Main Area */}
                 <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-                  {/* TopBar */}
+                  {/* TopBar（桌面端兼作一体化自绘标题栏：空白区域可原生拖动、双击最大化/还原） */}
                   <header
-                    className="flex h-[52px] shrink-0 items-center justify-between gap-3 border-b px-4"
+                    ref={topbarDragRef}
+                    data-tauri-drag-region={isDesktop ? true : undefined}
+                    className={`flex h-[52px] shrink-0 select-none items-center justify-between gap-3 border-b pr-4 ${
+                      isMac
+                        ? sidebarCollapsed
+                          ? 'pl-[76px] md:pl-7'
+                          : 'pl-[76px] md:pl-4'
+                        : 'pl-4'
+                    }`}
                     style={{
                       background: 'var(--bg-surface)',
                       borderColor: 'var(--border-subtle)',
@@ -1055,6 +1114,44 @@ export function App() {
                         <Palette className="h-3.5 w-3.5" />
                         <span>换肤</span>
                       </button>
+                      {isCustomChromeDesktop && (
+                        <div
+                          data-no-drag="true"
+                          className="ml-1 flex shrink-0 items-center gap-0.5 border-l pl-2"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void minimizeDesktopWindow()}
+                            title="最小化窗口"
+                            aria-label="最小化窗口"
+                            className="melo-pressable inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void toggleMaximizeDesktopWindow()}
+                            title="最大化 / 还原窗口"
+                            aria-label="最大化或还原窗口"
+                            className="melo-pressable inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            <Square className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void closeDesktopWindow()}
+                            title="关闭窗口"
+                            aria-label="关闭窗口"
+                            className="melo-pressable inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-red-500/15 hover:text-red-500"
+                            style={{ color: 'var(--text-secondary)' }}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </header>
 

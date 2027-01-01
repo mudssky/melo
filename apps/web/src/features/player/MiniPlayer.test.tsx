@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDesktopOfflineStore } from '../../desktop/offlineStore'
 import { computeMiniRingOffset, MiniPlayer } from './MiniPlayer'
@@ -18,8 +18,10 @@ const mockSetDesktopLyricsLocked = vi.fn().mockResolvedValue({
   desktop_lyrics_locked: true,
 })
 const mockSetDesktopMiniPlaylistExpanded = vi.fn().mockResolvedValue(null)
+const mockSetDesktopMiniEdgeHidden = vi.fn().mockResolvedValue(null)
 const mockExitDesktopMiniMode = vi.fn().mockResolvedValue(null)
 const mockSnapDesktopMiniWindow = vi.fn().mockResolvedValue(undefined)
+const mockStartDesktopWindowDrag = vi.fn().mockResolvedValue(undefined)
 const mockQuitDesktopApp = vi.fn().mockResolvedValue(undefined)
 
 vi.mock('../../api/client', () => ({
@@ -30,11 +32,27 @@ vi.mock('../../api/client', () => ({
 }))
 
 vi.mock('../../desktop/bridge', () => ({
+  attachDesktopDragRegion: (
+    el: HTMLElement | null,
+    opts?: { enabled?: boolean; onDragStart?: () => void },
+  ) => {
+    if (!el || opts?.enabled === false) return () => {}
+    const handler = (e: MouseEvent) => {
+      if (e.button === 0) {
+        opts?.onDragStart?.()
+        void mockStartDesktopWindowDrag(e)
+      }
+    }
+    el.addEventListener('mousedown', handler)
+    return () => el.removeEventListener('mousedown', handler)
+  },
   exitDesktopMiniMode: () => mockExitDesktopMiniMode(),
   quitDesktopApp: () => mockQuitDesktopApp(),
   setDesktopLyricsLocked: (locked: boolean) =>
     mockSetDesktopLyricsLocked(locked),
   setDesktopLyricsOpen: (open: boolean) => mockSetDesktopLyricsOpen(open),
+  setDesktopMiniEdgeHidden: (hidden: boolean) =>
+    mockSetDesktopMiniEdgeHidden(hidden),
   setDesktopMiniPlaylistExpanded: (expanded: boolean) =>
     mockSetDesktopMiniPlaylistExpanded(expanded),
   snapDesktopMiniWindow: () => mockSnapDesktopMiniWindow(),
@@ -69,6 +87,8 @@ describe('MiniPlayer capsule, desktop-native controls & lyrics overlay control',
     useDesktopOfflineStore.setState({
       miniMode: true,
       miniPlaylistExpanded: false,
+      miniDockedRight: false,
+      miniEdgeHidden: false,
       desktopLyricsOpen: false,
       desktopLyricsLocked: false,
     })
@@ -142,5 +162,41 @@ describe('MiniPlayer capsule, desktop-native controls & lyrics overlay control',
     fireEvent.click(lockBtn)
     expect(mockSetDesktopLyricsLocked).toHaveBeenCalledWith(true)
     expect(useDesktopOfflineStore.getState().desktopLyricsLocked).toBe(true)
+  })
+
+  it('挂载设置透明画布、支持胶囊原生拖拽，并在贴靠右边缘时自动隐藏且鼠标滑过呼出', () => {
+    vi.useFakeTimers()
+    try {
+      useDesktopOfflineStore.setState({
+        miniMode: true,
+        miniPlaylistExpanded: false,
+        miniDockedRight: true,
+        miniEdgeHidden: false,
+      })
+      const { container } = renderMiniPlayer()
+      expect(document.documentElement.dataset.transparentWindow).toBe('true')
+
+      // 按下胶囊空白/歌名区触发原生窗口拖拽
+      const lyricText = screen.getByText(/晴天 · 周杰伦/)
+      fireEvent.mouseDown(lyricText, { button: 0 })
+      expect(mockStartDesktopWindowDrag).toHaveBeenCalled()
+
+      // 鼠标离开贴边胶囊后经延迟与滑出过渡，触发右边缘自动收起
+      const root = container.firstElementChild as HTMLElement
+      fireEvent.mouseLeave(root)
+      act(() => {
+        vi.advanceTimersByTime(600)
+      })
+      expect(mockSetDesktopMiniEdgeHidden).toHaveBeenCalledWith(true)
+      expect(useDesktopOfflineStore.getState().miniEdgeHidden).toBe(true)
+
+      // 收起态渲染右侧呼出窄条，鼠标滑过立即呼出完整胶囊
+      const peekBtn = screen.getByLabelText('呼出迷你播放器')
+      fireEvent.mouseEnter(peekBtn)
+      expect(mockSetDesktopMiniEdgeHidden).toHaveBeenCalledWith(false)
+      expect(useDesktopOfflineStore.getState().miniEdgeHidden).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

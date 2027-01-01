@@ -159,16 +159,18 @@ describe('AudioPlaybackBridge 流式 Seek 与下一首预热助手', () => {
     expect(remoteItems[0]?.cache_format).toBe('original')
     expect(remoteItems[0]?.auto_cache_on_play).toBeNull()
 
-    // 本地模式下不启用远端离线缓存写入
+    // 本地模式下不启用远端离线缓存写入，且强制原音质无损直读不触发转码
     const localItems = buildNativeQueueTracks(
       [{ id: 42, title: '晴天', artist: '周杰伦' }],
-      'original',
+      'saver',
       { connectionMode: 'local', activeProfileId: null },
     )
     expect(localItems[0]?.profile_id).toBeNull()
     expect(localItems[0]?.artwork_url).toBeNull()
     expect(localItems[0]?.lyrics_url).toBeNull()
     expect(localItems[0]?.auto_cache_on_play).toBe(false)
+    expect(localItems[0]?.stream_url).not.toContain('quality=saver')
+    expect(localItems[0]?.stream_url).not.toContain('format=mp3')
     setApiToken('')
     setApiBaseUrl('')
   })

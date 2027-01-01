@@ -27,6 +27,7 @@ const bridgeMocks = vi.hoisted(() => {
     })),
     setDesktopLyricsOpen: vi.fn(async () => null),
     setDesktopLyricsLocked: vi.fn(async () => null),
+    startDesktopWindowDrag: vi.fn(async () => {}),
     emitDesktopMediaAction: vi.fn(async () => {}),
     subscribeDesktopLyricsSync: vi.fn(
       async (handler: (payload: DesktopLyricsSyncEvent) => void) => {
@@ -64,6 +65,7 @@ const bridgeMocks = vi.hoisted(() => {
 })
 
 vi.mock('../../desktop/bridge', () => ({
+  attachDesktopDragRegion: () => () => {},
   getDesktopWindowState: bridgeMocks.getDesktopWindowState,
   setDesktopLyricsOpen: bridgeMocks.setDesktopLyricsOpen,
   setDesktopLyricsLocked: bridgeMocks.setDesktopLyricsLocked,

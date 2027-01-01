@@ -128,6 +128,11 @@ export function AudioStatusPopover({
       ? tracks[currentIndex]
       : null
   const preferredFormat = detectPreferredStreamFormat()
+  const showStreamQualitySection =
+    outputTarget === 'browser' ||
+    (outputTarget === 'desktop-native' && connectionMode === 'remote')
+  const effectiveStreamFormat: StreamFormat =
+    outputTarget === 'desktop-native' ? 'mp3' : preferredFormat
   const nativeSpecText = (() => {
     const spec = audioStatus?.source_spec
     if (!spec) return null
@@ -253,7 +258,7 @@ export function AudioStatusPopover({
   const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280
   const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800
   const edgeMargin = 12
-  const popoverWidth = Math.min(320, Math.max(260, viewportW - edgeMargin * 2))
+  const popoverWidth = Math.min(352, Math.max(280, viewportW - edgeMargin * 2))
   const popoverLeft = anchor
     ? Math.max(
         edgeMargin,
@@ -301,7 +306,9 @@ export function AudioStatusPopover({
             className="h-4 w-4"
             style={{ color: 'var(--accent-primary)' }}
           />
-          <span>音频与流式输出</span>
+          <span>
+            {showStreamQualitySection ? '音频与流式输出' : '音频输出状态'}
+          </span>
         </div>
         <button
           type="button"
@@ -445,8 +452,20 @@ export function AudioStatusPopover({
             className="flex items-center justify-between gap-2 text-[11px]"
             style={{ color: 'var(--text-secondary)' }}
           >
-            <span style={{ color: 'var(--text-muted)' }}>输出设备</span>
-            <span className="font-mono-num truncate">
+            <span
+              className="shrink-0 whitespace-nowrap"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              输出设备
+            </span>
+            <span
+              className="font-mono-num truncate"
+              title={
+                audioStatus?.active_device ??
+                audioStatus?.configured_device ??
+                '系统默认设备'
+              }
+            >
               {audioStatus?.active_device ??
                 audioStatus?.configured_device ??
                 '系统默认设备'}
@@ -457,27 +476,38 @@ export function AudioStatusPopover({
               className="flex items-center justify-between gap-2 text-[11px]"
               style={{ color: 'var(--text-secondary)' }}
             >
-              <span style={{ color: 'var(--text-muted)' }}>输出规格</span>
               <span
-                className="font-mono-num truncate"
-                style={{ color: 'var(--signal-exclusive)' }}
+                className="shrink-0 whitespace-nowrap"
+                style={{ color: 'var(--text-muted)' }}
               >
-                {[
+                输出规格
+              </span>
+              {(() => {
+                const fullSpec = [
                   nativeSpecText,
                   audioStatus?.output_sample_rate
                     ? `${(audioStatus.output_sample_rate / 1000).toFixed(1)} kHz${audioStatus.resampled ? ' 重采样' : ' 直出'}`
                     : null,
                 ]
                   .filter(Boolean)
-                  .join(' → ')}
-              </span>
+                  .join(' → ')
+                return (
+                  <span
+                    className="font-mono-num truncate"
+                    style={{ color: 'var(--signal-exclusive)' }}
+                    title={fullSpec}
+                  >
+                    {fullSpec}
+                  </span>
+                )
+              })()}
             </div>
           )}
         </div>
       )}
 
-      {/* 流媒体音质档位（桌面原生引擎与浏览器播放均支持按网络/存储场景调节） */}
-      {(outputTarget === 'browser' || outputTarget === 'desktop-native') && (
+      {/* 流媒体音质档位（浏览器播放与桌面远端拉流支持按网络/存储场景调节；本机模式读本地盘隐藏） */}
+      {showStreamQualitySection && (
         <div className="mb-3">
           <div className="mb-1.5 flex items-center justify-between text-[11px]">
             <span
@@ -485,7 +515,9 @@ export function AudioStatusPopover({
               style={{ color: 'var(--text-secondary)' }}
             >
               <Gauge className="h-3.5 w-3.5" />
-              流媒体音质
+              {outputTarget === 'desktop-native' && connectionMode === 'remote'
+                ? '远端拉流音质'
+                : '流媒体音质'}
             </span>
             {streamCaps && (
               <span
@@ -497,7 +529,7 @@ export function AudioStatusPopover({
                 }}
               >
                 {streamCaps.transcode_available
-                  ? `${(streamCaps.default_format ?? 'opus').toUpperCase()} 流式就绪`
+                  ? `${effectiveStreamFormat.toUpperCase()} 流式就绪`
                   : '无 ffmpeg · 原音直出'}
               </span>
             )}
@@ -507,7 +539,7 @@ export function AudioStatusPopover({
               const active = streamQuality === opt.value
               const resolved = formatStreamQualityLabel(
                 opt.value,
-                outputTarget === 'desktop-native' ? 'mp3' : preferredFormat,
+                effectiveStreamFormat,
               )
               return (
                 <button

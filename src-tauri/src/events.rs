@@ -37,6 +37,12 @@ pub struct DesktopWindowModeEvent {
     pub mini_mode: bool,
     /// 迷你模式下当前是否展开播放列表。
     pub playlist_expanded: bool,
+    /// 迷你胶囊当前是否贴靠屏幕右边缘（满足自动隐藏条件）。
+    #[serde(default)]
+    pub mini_docked_right: bool,
+    /// 迷你胶囊当前是否已收起至右边缘窄条露出态。
+    #[serde(default)]
+    pub mini_edge_hidden: bool,
 }
 
 /// 独立桌面悬浮歌词的逐字/逐词时间切片（时间单位：秒）。

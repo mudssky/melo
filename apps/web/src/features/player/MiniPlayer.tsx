@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
+  ChevronLeft,
   Heart,
   ListMusic,
   Lock,
@@ -13,15 +14,17 @@ import {
   Unlock,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildSongArtworkUrl,
   createApiClient,
   unwrapApiData,
 } from '../../api/client'
 import {
+  attachDesktopDragRegion,
   exitDesktopMiniMode,
   quitDesktopApp,
+  setDesktopMiniEdgeHidden,
   setDesktopMiniPlaylistExpanded,
   snapDesktopMiniWindow,
 } from '../../desktop/bridge'
@@ -34,6 +37,8 @@ import { useSongLyrics } from './useSongLyrics'
 
 const RING_RADIUS = 24
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+const MINI_EDGE_HIDE_DELAY_MS = 360
+const MINI_EDGE_SLIDE_OUT_MS = 180
 
 /**
  * 计算圆形封面外圈播放进度环的 SVG `strokeDashoffset`。
@@ -84,13 +89,103 @@ export function MiniPlayer({ onRestore }: { onRestore?: () => void }) {
   const patchTrackPreference = usePlayerStore((s) => s.patchTrackPreference)
 
   const playlistExpanded = useDesktopOfflineStore((s) => s.miniPlaylistExpanded)
+  const miniDockedRight = useDesktopOfflineStore((s) => s.miniDockedRight)
+  const miniEdgeHidden = useDesktopOfflineStore((s) => s.miniEdgeHidden)
   const setMiniModeState = useDesktopOfflineStore((s) => s.setMiniModeState)
   const lyricsControl = useLyricsOverlayControl()
 
   const [hovered, setHovered] = useState(false)
+  const [slidingOut, setSlidingOut] = useState(false)
   const [failedArtworkSongId, setFailedArtworkSongId] = useState<number | null>(
     null,
   )
+  const hideDelayTimerRef = useRef<number | null>(null)
+  const slideCommitTimerRef = useRef<number | null>(null)
+  const capsuleRef = useRef<HTMLDivElement | null>(null)
+
+  const clearEdgeHideTimers = useCallback(() => {
+    if (hideDelayTimerRef.current != null) {
+      window.clearTimeout(hideDelayTimerRef.current)
+      hideDelayTimerRef.current = null
+    }
+    if (slideCommitTimerRef.current != null) {
+      window.clearTimeout(slideCommitTimerRef.current)
+      slideCommitTimerRef.current = null
+    }
+  }, [])
+
+  // 挂载迷你胶囊时强制开启透明窗口画布，避免圆角外露出 var(--bg-canvas) 矩形底色
+  useEffect(() => {
+    document.documentElement.dataset.transparentWindow = 'true'
+    return () => {
+      clearEdgeHideTimers()
+      delete document.documentElement.dataset.transparentWindow
+    }
+  }, [clearEdgeHideTimers])
+
+  // 展开播放列表或拖离右边缘时立即取消自动隐藏倒计时
+  useEffect(() => {
+    if (!miniDockedRight || playlistExpanded) {
+      clearEdgeHideTimers()
+      setSlidingOut(false)
+    }
+  }, [clearEdgeHideTimers, miniDockedRight, playlistExpanded])
+
+  // 为迷你胶囊非交互区域绑定原生窗口拖拽监听器（支持穿透文字区拖动）
+  useEffect(() => {
+    if (miniEdgeHidden) return
+    return attachDesktopDragRegion(capsuleRef.current, {
+      enabled: true,
+      onDragStart: () => {
+        clearEdgeHideTimers()
+        setSlidingOut(false)
+      },
+    })
+  }, [clearEdgeHideTimers, miniEdgeHidden])
+
+  const handleRevealFromEdge = useCallback(() => {
+    clearEdgeHideTimers()
+    setSlidingOut(false)
+    setHovered(true)
+    if (miniEdgeHidden) {
+      setMiniModeState(true, undefined, true, false)
+      void setDesktopMiniEdgeHidden(false)
+    }
+  }, [clearEdgeHideTimers, miniEdgeHidden, setMiniModeState])
+
+  const handleMouseEnterRoot = useCallback(() => {
+    clearEdgeHideTimers()
+    setSlidingOut(false)
+    setHovered(true)
+    if (miniEdgeHidden) {
+      setMiniModeState(true, undefined, true, false)
+      void setDesktopMiniEdgeHidden(false)
+    }
+  }, [clearEdgeHideTimers, miniEdgeHidden, setMiniModeState])
+
+  const handleMouseLeaveRoot = useCallback(() => {
+    setHovered(false)
+    if (!miniDockedRight || miniEdgeHidden || playlistExpanded) {
+      return
+    }
+    clearEdgeHideTimers()
+    hideDelayTimerRef.current = window.setTimeout(() => {
+      hideDelayTimerRef.current = null
+      setSlidingOut(true)
+      slideCommitTimerRef.current = window.setTimeout(() => {
+        slideCommitTimerRef.current = null
+        setSlidingOut(false)
+        setMiniModeState(true, false, true, true)
+        void setDesktopMiniEdgeHidden(true)
+      }, MINI_EDGE_SLIDE_OUT_MS)
+    }, MINI_EDGE_HIDE_DELAY_MS)
+  }, [
+    clearEdgeHideTimers,
+    miniDockedRight,
+    miniEdgeHidden,
+    playlistExpanded,
+    setMiniModeState,
+  ])
 
   const currentTrack =
     currentIndex >= 0 && currentIndex < tracks.length
@@ -186,19 +281,59 @@ export function MiniPlayer({ onRestore }: { onRestore?: () => void }) {
   const ringOffset = computeMiniRingOffset(clampedPosition, maxDuration)
   const showControls = hovered || playlistExpanded
 
+  if (miniEdgeHidden) {
+    return (
+      <section
+        aria-label="悬浮迷你播放器（右侧隐藏呼出条）"
+        className="flex h-screen w-screen items-center justify-end overflow-hidden bg-transparent select-none"
+        onMouseEnter={handleRevealFromEdge}
+      >
+        <button
+          type="button"
+          onClick={handleRevealFromEdge}
+          title="移入或点击呼出迷你播放器"
+          aria-label="呼出迷你播放器"
+          className="flex h-[56px] w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-l-2xl border-y border-l transition-colors hover:brightness-110"
+          style={{
+            background:
+              'color-mix(in srgb, var(--bg-surface) 92%, transparent)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <span
+            aria-hidden="true"
+            className={`h-4 w-1 rounded-full ${isPlaying ? 'animate-pulse' : ''}`}
+            style={{
+              background: isPlaying
+                ? 'var(--accent-primary)'
+                : 'var(--text-muted)',
+            }}
+          />
+          <ChevronLeft className="h-3 w-3 opacity-80" />
+        </button>
+      </section>
+    )
+  }
+
   return (
     <section
       aria-label="悬浮迷你播放器"
       className="flex h-screen w-screen flex-col overflow-hidden bg-transparent select-none"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseEnter={handleMouseEnterRoot}
+      onMouseLeave={handleMouseLeaveRoot}
     >
       {/* Top Capsule (340 x 68) */}
       <div
+        ref={capsuleRef}
         data-tauri-drag-region
-        className="relative flex h-[68px] shrink-0 items-center gap-2.5 rounded-full border px-2.5 shadow-xl backdrop-blur-xl"
+        className={`relative flex h-[68px] w-[340px] max-w-full shrink-0 cursor-grab items-center gap-2.5 rounded-full border px-2.5 backdrop-blur-xl transition-all duration-200 ease-out active:cursor-grabbing ${
+          slidingOut
+            ? 'translate-x-[calc(100%-18px)] opacity-85'
+            : 'translate-x-0 opacity-100'
+        }`}
         style={{
-          background: 'color-mix(in srgb, var(--bg-surface) 92%, transparent)',
+          background: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
           borderColor: 'var(--border-subtle)',
           color: 'var(--text-primary)',
         }}

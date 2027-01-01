@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  attachDesktopDragRegion,
   type DesktopLyricsSyncEvent,
   emitDesktopMediaAction,
   getDesktopWindowState,
@@ -104,6 +105,15 @@ export function DesktopLyricsWindow() {
   })
   const prevLockedRef = useRef(false)
   const lockHintTimerRef = useRef<number | null>(null)
+  const dragRootRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(
+    () =>
+      attachDesktopDragRegion(dragRootRef.current, {
+        enabled: !locked,
+      }),
+    [locked],
+  )
 
   const updatePrefs = useCallback(
     (
@@ -140,8 +150,13 @@ export function DesktopLyricsWindow() {
   }, [])
 
   useEffect(() => {
+    document.documentElement.dataset.transparentWindow = 'true'
     document.documentElement.style.background = 'transparent'
     document.body.style.background = 'transparent'
+    const rootEl = document.getElementById('root')
+    if (rootEl) {
+      rootEl.style.background = 'transparent'
+    }
 
     let disposed = false
     const cleanups: Array<() => void> = []
@@ -181,6 +196,7 @@ export function DesktopLyricsWindow() {
 
     return () => {
       disposed = true
+      delete document.documentElement.dataset.transparentWindow
       if (lockHintTimerRef.current != null) {
         window.clearTimeout(lockHintTimerRef.current)
       }
@@ -235,6 +251,7 @@ export function DesktopLyricsWindow() {
 
   return (
     <div
+      ref={dragRootRef}
       data-tauri-drag-region={!locked ? true : undefined}
       className="relative flex h-screen w-screen items-center justify-center bg-transparent p-1.5 select-none"
     >

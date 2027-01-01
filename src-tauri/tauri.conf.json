@@ -23,7 +23,8 @@
         "fullscreen": false,
         "visible": false,
         "transparent": true,
-        "theme": "Dark"
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       }
     ],
     "security": {

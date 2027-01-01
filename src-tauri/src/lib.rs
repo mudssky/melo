@@ -35,7 +35,7 @@ use crate::native_player::NativePlayerState;
 use crate::offline_cache::OfflineCacheManager;
 use crate::window_mode::{
     CloseWindowAction, DesktopWindowState, MAIN_WINDOW_LABEL, apply_startup_window_policy,
-    handle_main_window_close_requested, resolve_close_action,
+    handle_main_window_close_requested, resolve_close_action, schedule_mini_window_moved_snap,
     should_keep_process_alive_on_zero_windows,
 };
 
@@ -87,6 +87,7 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_exit_mini_mode,
             commands::desktop_set_mini_playlist_expanded,
             commands::desktop_snap_mini_window,
+            commands::desktop_set_mini_edge_hidden,
             commands::desktop_set_desktop_lyrics_open,
             commands::desktop_set_desktop_lyrics_locked,
             commands::desktop_sync_lyrics_overlay,
@@ -224,6 +225,12 @@ pub fn run() {
                     }
                 } else {
                     win_state.cancel_idle_destroy_timer();
+                }
+            }
+            WindowEvent::Moved(_) if window.label() == MAIN_WINDOW_LABEL => {
+                let app_handle = window.app_handle();
+                if let Some(win_state) = app_handle.try_state::<DesktopWindowState>() {
+                    schedule_mini_window_moved_snap(app_handle, win_state.inner());
                 }
             }
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {

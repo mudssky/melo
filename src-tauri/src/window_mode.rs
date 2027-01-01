@@ -1,14 +1,15 @@
 //! 桌面端单 WebView 迷你胶囊形态变换、多屏安全磁吸定位、4 档 WebView 内存治理生命周期、
 //! WebUI 无头托盘模式与按需透明穿透桌面歌词窗口管理。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use tauri::window::Color;
 use tauri::{
-    AppHandle, LogicalSize, Manager, PhysicalPosition, Theme, WebviewUrl, WebviewWindow,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 use tauri_specta::Event;
@@ -37,6 +38,12 @@ pub const MINI_WIDTH: u32 = 340;
 pub const MINI_HEIGHT: u32 = 68;
 /// 迷你胶囊原地向下展开播放列表时的总高度（逻辑像素）。
 pub const MINI_EXPANDED_HEIGHT: u32 = 360;
+/// 迷你胶囊贴靠屏幕右边缘自动隐藏后的可见呼出条宽度（逻辑像素）。
+pub const MINI_PEEK_WIDTH: u32 = 18;
+/// 迷你胶囊拖拽结束后触发自动磁吸与贴边判定的防抖时长。
+const MINI_MOVE_SNAP_DEBOUNCE: Duration = Duration::from_millis(180);
+/// 程序化调整迷你胶囊位置/尺寸后的事件抑制窗口，避免误触发用户拖拽回调。
+const MINI_PROGRAMMATIC_MOVE_GUARD: Duration = Duration::from_millis(320);
 /// 主窗口最小尺寸与默认恢复尺寸。
 pub const MAIN_MIN_WIDTH: u32 = 390;
 pub const MAIN_MIN_HEIGHT: u32 = 600;
@@ -72,6 +79,12 @@ pub struct DesktopWindowStateSnapshot {
     pub mini_mode: bool,
     /// 迷你模式下是否展开了原地播放列表。
     pub mini_playlist_expanded: bool,
+    /// 迷你胶囊当前是否贴靠在屏幕右边缘（支持鼠标移出自动隐藏）。
+    #[serde(default)]
+    pub mini_docked_right: bool,
+    /// 迷你胶囊当前是否处于右边缘收起露出态。
+    #[serde(default)]
+    pub mini_edge_hidden: bool,
     /// 独立桌面悬浮歌词窗口是否已创建打开。
     pub desktop_lyrics_open: bool,
     /// 独立桌面悬浮歌词是否处于鼠标穿透锁定态。
@@ -331,6 +344,10 @@ pub struct DesktopWindowState {
     active_output_is_browser: AtomicBool,
     /// 闲置自动释放主 WebView 的可取消计时器。
     idle_timer: IdleDestroyTimer,
+    /// 迷你胶囊拖拽移动防抖代次，用于识别用户停止拖动。
+    mini_snap_generation: AtomicU64,
+    /// 程序化调整迷你窗口几何后的保护截止时刻，防止触发二次防抖磁吸。
+    suppress_mini_move_until: Mutex<Option<Instant>>,
 }
 
 impl Default for DesktopWindowState {
@@ -352,7 +369,35 @@ impl DesktopWindowState {
             inner: Mutex::new(DesktopWindowStateSnapshot::default()),
             active_output_is_browser: AtomicBool::new(false),
             idle_timer: IdleDestroyTimer::new(),
+            mini_snap_generation: AtomicU64::new(0),
+            suppress_mini_move_until: Mutex::new(None),
         }
+    }
+
+    /// 标记接下来短暂窗口内的 `WindowEvent::Moved` 来自程序化调整而非用户拖拽。
+    pub(crate) fn mark_programmatic_mini_move(&self) {
+        if let Ok(mut guard) = self.suppress_mini_move_until.lock() {
+            *guard = Some(Instant::now() + MINI_PROGRAMMATIC_MOVE_GUARD);
+        }
+    }
+
+    /// 判断当前是否处于程序化移动抑制期内。
+    pub(crate) fn is_programmatic_mini_move_suppressed(&self) -> bool {
+        self.suppress_mini_move_until
+            .lock()
+            .ok()
+            .and_then(|g| *g)
+            .is_some_and(|until| Instant::now() < until)
+    }
+
+    /// 递增并返回新的迷你窗拖拽防抖代次。
+    pub(crate) fn next_mini_snap_generation(&self) -> u64 {
+        self.mini_snap_generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// 读取当前迷你窗拖拽防抖代次。
+    pub(crate) fn current_mini_snap_generation(&self) -> u64 {
+        self.mini_snap_generation.load(Ordering::SeqCst)
     }
 
     /// 读取当前窗口状态快照。
@@ -511,6 +556,149 @@ pub fn snap_position_to_edges(
     WindowPosition { x, y }
 }
 
+/// 将逻辑像素尺寸按显示器 DPI 缩放因子换算为物理像素（至少返回 1）。
+///
+/// # 参数
+/// - `logical`：逻辑像素值
+/// - `scale_factor`：显示器缩放因子（如 Retina 为 `2.0`）
+///
+/// # 返回值
+/// - `u32`：四舍五入后的物理像素值
+pub fn scale_logical_px(logical: u32, scale_factor: f64) -> u32 {
+    let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+        scale_factor
+    } else {
+        1.0
+    };
+    ((f64::from(logical)) * scale).round().max(1.0) as u32
+}
+
+/// 判断窗口当前是否贴靠在所在显示器的右边缘（距离右边界 `<= threshold`）。
+///
+/// # 参数
+/// - `pos`：窗口左上角物理坐标
+/// - `win_width`：窗口物理宽度
+/// - `monitor`：所在显示器物理工作区矩形
+/// - `threshold`：贴边判定物理像素阈值
+///
+/// # 返回值
+/// - `bool`：贴靠右边缘返回 `true`
+pub fn is_docked_to_right_edge(
+    pos: WindowPosition,
+    win_width: u32,
+    monitor: MonitorRect,
+    threshold: i32,
+) -> bool {
+    let max_x = monitor.x + (monitor.width as i32 - win_width as i32).max(0);
+    (max_x - pos.x).abs() <= threshold.max(0)
+}
+
+/// 计算迷你胶囊贴靠在指定显示器右边缘时的安全物理坐标（右边缘严格贴齐，纵坐标夹紧在显示器内）。
+///
+/// # 参数
+/// - `current_y`：当前窗口纵坐标
+/// - `win_width`：目标窗口物理宽度（完整胶囊宽度或收起露出条宽度）
+/// - `win_height`：目标窗口物理高度
+/// - `monitor`：所在显示器物理矩形
+///
+/// # 返回值
+/// - `WindowPosition`：右边缘对齐后的物理坐标
+pub fn compute_right_edge_docked_position(
+    current_y: i32,
+    win_width: u32,
+    win_height: u32,
+    monitor: MonitorRect,
+) -> WindowPosition {
+    let max_x = monitor.x + (monitor.width as i32 - win_width as i32).max(0);
+    let max_y = monitor.y + (monitor.height as i32 - win_height as i32).max(0);
+    WindowPosition {
+        x: max_x,
+        y: current_y.clamp(monitor.y, max_y),
+    }
+}
+
+/// 清洗主窗口逻辑宽高：确保不小于最小尺寸，且在加载旧版误存的 Retina 物理像素尺寸（如 3420×2148）时自动夹紧至显示器逻辑可视范围内。
+///
+/// # 参数
+/// - `width`：待恢复宽度（逻辑像素）
+/// - `height`：待恢复高度（逻辑像素）
+/// - `monitors`：当前已连接显示器物理矩形列表
+/// - `scale_factor`：窗口当前缩放因子
+///
+/// # 返回值
+/// - `(u32, u32)`：安全的逻辑 `(width, height)`
+pub fn sanitize_main_window_logical_size(
+    width: u32,
+    height: u32,
+    monitors: &[MonitorRect],
+    scale_factor: f64,
+) -> (u32, u32) {
+    let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+        scale_factor
+    } else {
+        1.0
+    };
+    let mut w = width.max(MAIN_MIN_WIDTH);
+    let mut h = height.max(MAIN_MIN_HEIGHT);
+    if let Some(primary) = monitors.first().copied() {
+        let max_w = ((f64::from(primary.width)) / scale)
+            .floor()
+            .max(f64::from(MAIN_MIN_WIDTH)) as u32;
+        let max_h = ((f64::from(primary.height)) / scale)
+            .floor()
+            .max(f64::from(MAIN_MIN_HEIGHT)) as u32;
+        // 若历史文件误存了 2x 物理像素（明显超出当前显示器逻辑尺寸），回落默认舒适尺寸而非撑爆屏幕
+        if w > max_w {
+            w = MAIN_DEFAULT_WIDTH.min(max_w);
+        }
+        if h > max_h {
+            h = MAIN_DEFAULT_HEIGHT.min(max_h);
+        }
+    }
+    (w, h)
+}
+
+/// 按当前操作系统规范配置主窗口一体化顶栏形态：
+/// - macOS：保留原生红绿灯与 Overlay 透明融合标题栏、开启窗口阴影；
+/// - Windows / Linux：关闭系统标题栏由前端 TopBar 自绘窗控，开启窗口阴影。
+pub fn configure_main_window_chrome(window: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window.set_decorations(true);
+        // `tao` 在 macOS 上调用 `set_decorations(true)` 会重写 styleMask 并清空 FullSizeContentView，
+        // 必须随后显式重设 `TitleBarStyle::Overlay` 让红绿灯保持融入内容区内部。
+        let _ = window.set_title_bar_style(tauri::TitleBarStyle::Overlay);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.set_decorations(false);
+    }
+    let _ = window.set_shadow(true);
+    let _ = window.set_background_color(None);
+}
+
+fn emit_window_mode_event(app: &AppHandle, snap: DesktopWindowStateSnapshot) {
+    let _ = DesktopWindowModeEvent {
+        mini_mode: snap.mini_mode,
+        playlist_expanded: snap.mini_playlist_expanded,
+        mini_docked_right: snap.mini_docked_right,
+        mini_edge_hidden: snap.mini_edge_hidden,
+    }
+    .emit(app);
+}
+
+fn monitor_rect_for_window(app: &AppHandle, window: &WebviewWindow) -> Option<MonitorRect> {
+    if let Ok(Some(mon)) = window.current_monitor() {
+        return Some(MonitorRect {
+            x: mon.position().x,
+            y: mon.position().y,
+            width: mon.size().width,
+            height: mon.size().height,
+        });
+    }
+    collect_monitor_rects(app).into_iter().next()
+}
+
 fn clamp_inside_rect(
     pos: WindowPosition,
     win_width: u32,
@@ -562,11 +750,13 @@ pub fn save_main_window_bounds(
         return;
     }
     if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let logical = size.to_logical::<u32>(scale);
         let _ = prefs.save_main_bounds(WindowBounds {
             x: pos.x,
             y: pos.y,
-            width: size.width.max(MAIN_MIN_WIDTH),
-            height: size.height.max(MAIN_MIN_HEIGHT),
+            width: logical.width.max(MAIN_MIN_WIDTH),
+            height: logical.height.max(MAIN_MIN_HEIGHT),
         });
     }
 }
@@ -597,18 +787,20 @@ pub fn apply_startup_window_policy(
     }
 
     if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        configure_main_window_chrome(&window);
         if let Some(bounds) = snapshot.main_bounds {
-            let width = bounds.width.max(MAIN_MIN_WIDTH);
-            let height = bounds.height.max(MAIN_MIN_HEIGHT);
-            let _ = window.set_size(LogicalSize::new(f64::from(width), f64::from(height)));
             let monitors = collect_monitor_rects(app);
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let (width, height) =
+                sanitize_main_window_logical_size(bounds.width, bounds.height, &monitors, scale);
+            let _ = window.set_size(LogicalSize::new(f64::from(width), f64::from(height)));
             let safe_pos = clamp_position_to_monitors(
                 WindowPosition {
                     x: bounds.x,
                     y: bounds.y,
                 },
-                width,
-                height,
+                scale_logical_px(width, scale),
+                scale_logical_px(height, scale),
                 &monitors,
             );
             let _ = window.set_position(PhysicalPosition::new(safe_pos.x, safe_pos.y));
@@ -660,8 +852,17 @@ pub fn ensure_main_window(
             .min_inner_size(f64::from(MAIN_MIN_WIDTH), f64::from(MAIN_MIN_HEIGHT))
             .resizable(true)
             .fullscreen(false)
-            .transparent(true)
-            .theme(Some(Theme::Dark));
+            .transparent(true);
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.decorations(false);
+    }
 
     let safe_pos = if let Some(bounds) = saved_bounds {
         let monitors = collect_monitor_rects(app);
@@ -692,7 +893,10 @@ pub fn ensure_main_window(
     let _ = state.update(|s| {
         s.mini_mode = false;
         s.mini_playlist_expanded = false;
+        s.mini_docked_right = false;
+        s.mini_edge_hidden = false;
     });
+    configure_main_window_chrome(&window);
     let _ = window.show();
     let _ = window.set_focus();
     Ok(window)
@@ -721,6 +925,8 @@ pub fn destroy_main_window(
     let _ = state.update(|s| {
         s.mini_mode = false;
         s.mini_playlist_expanded = false;
+        s.mini_docked_right = false;
+        s.mini_edge_hidden = false;
     });
     if let Err(err) = window.destroy() {
         log::warn!("destroy main webview window failed: {err}");
@@ -1000,52 +1206,67 @@ pub fn enter_mini_mode(
         let _ = window.set_fullscreen(false);
     }
 
-    // 离开主窗前记住完整尺寸与位置（全屏态不覆盖常规窗口尺寸）
+    // 离开主窗前记住完整尺寸与位置（全屏态不覆盖常规窗口尺寸；尺寸统一存逻辑像素）
     if !state.snapshot().mini_mode
         && !was_fullscreen
         && let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size())
     {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let logical = size.to_logical::<u32>(scale);
         let _ = prefs.save_main_bounds(WindowBounds {
             x: pos.x,
             y: pos.y,
-            width: size.width.max(MAIN_MIN_WIDTH),
-            height: size.height.max(MAIN_MIN_HEIGHT),
+            width: logical.width.max(MAIN_MIN_WIDTH),
+            height: logical.height.max(MAIN_MIN_HEIGHT),
         });
     }
 
-    let _ = window.unmaximize();
+    state.mark_programmatic_mini_move();
+    // macOS 上 `tao` 的 `unmaximize()` 走异步 `set_maximized_async`，会晚于随后的 `set_size(340, 68)` 执行并将窗口拉回主窗大尺寸；
+    // macOS 直接 `set_decorations(false)` + `set_size` 即可同步缩成迷你胶囊。
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.unmaximize();
+    }
     let _ = window.unminimize();
     let _ = window.set_decorations(false);
+    let _ = window.set_shadow(false);
+    let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
     let _ = window.set_always_on_top(true);
-    let _ = window.set_resizable(false);
     let _ = window.set_min_size(Some(LogicalSize::new(
-        f64::from(MINI_WIDTH),
+        f64::from(MINI_PEEK_WIDTH),
         f64::from(MINI_HEIGHT),
     )));
     let _ = window.set_size(LogicalSize::new(
         f64::from(MINI_WIDTH),
         f64::from(MINI_HEIGHT),
     ));
+    let _ = window.set_resizable(false);
 
     let monitors = collect_monitor_rects(app);
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let mini_w_phys = scale_logical_px(MINI_WIDTH, scale);
+    let mini_h_phys = scale_logical_px(MINI_HEIGHT, scale);
     let desired = prefs
         .snapshot()
         .mini_position
         .unwrap_or(WindowPosition { x: 40, y: 40 });
-    let safe_pos = clamp_position_to_monitors(desired, MINI_WIDTH, MINI_HEIGHT, &monitors);
+    let safe_pos = clamp_position_to_monitors(desired, mini_w_phys, mini_h_phys, &monitors);
     let _ = window.set_position(PhysicalPosition::new(safe_pos.x, safe_pos.y));
     let _ = window.show();
     let _ = window.set_focus();
 
+    let threshold_phys = scale_logical_px(EDGE_SNAP_THRESHOLD.unsigned_abs(), scale) as i32;
+    let docked_right = monitor_rect_for_window(app, &window)
+        .is_some_and(|mon| is_docked_to_right_edge(safe_pos, mini_w_phys, mon, threshold_phys));
+
     let next = state.update(|s| {
         s.mini_mode = true;
         s.mini_playlist_expanded = false;
+        s.mini_docked_right = docked_right;
+        s.mini_edge_hidden = false;
     });
-    let _ = DesktopWindowModeEvent {
-        mini_mode: true,
-        playlist_expanded: false,
-    }
-    .emit(app);
+    emit_window_mode_event(app, next);
     Ok(next)
 }
 
@@ -1064,11 +1285,25 @@ pub fn exit_mini_mode(
     state: &DesktopWindowState,
 ) -> Result<DesktopWindowStateSnapshot, String> {
     let window = ensure_main_window(app, prefs, state)?;
+    let prev_snap = state.snapshot();
 
-    if state.snapshot().mini_mode
+    if prev_snap.mini_mode
         && let Ok(pos) = window.outer_position()
     {
-        let _ = prefs.save_mini_position(WindowPosition { x: pos.x, y: pos.y });
+        let save_pos = if prev_snap.mini_edge_hidden
+            && let Some(mon) = monitor_rect_for_window(app, &window)
+        {
+            let scale = window.scale_factor().unwrap_or(1.0);
+            compute_right_edge_docked_position(
+                pos.y,
+                scale_logical_px(MINI_WIDTH, scale),
+                scale_logical_px(MINI_HEIGHT, scale),
+                mon,
+            )
+        } else {
+            WindowPosition { x: pos.x, y: pos.y }
+        };
+        let _ = prefs.save_mini_position(save_pos);
     }
 
     let bounds = prefs.snapshot().main_bounds.unwrap_or(WindowBounds {
@@ -1078,26 +1313,28 @@ pub fn exit_mini_mode(
         height: MAIN_DEFAULT_HEIGHT,
     });
 
+    state.mark_programmatic_mini_move();
     let _ = window.set_always_on_top(false);
-    let _ = window.set_decorations(true);
     let _ = window.set_resizable(true);
+    configure_main_window_chrome(&window);
     let _ = window.set_min_size(Some(LogicalSize::new(
         f64::from(MAIN_MIN_WIDTH),
         f64::from(MAIN_MIN_HEIGHT),
     )));
-    let _ = window.set_size(LogicalSize::new(
-        f64::from(bounds.width.max(MAIN_MIN_WIDTH)),
-        f64::from(bounds.height.max(MAIN_MIN_HEIGHT)),
-    ));
 
     let monitors = collect_monitor_rects(app);
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let (width, height) =
+        sanitize_main_window_logical_size(bounds.width, bounds.height, &monitors, scale);
+    let _ = window.set_size(LogicalSize::new(f64::from(width), f64::from(height)));
+
     let safe_pos = clamp_position_to_monitors(
         WindowPosition {
             x: bounds.x,
             y: bounds.y,
         },
-        bounds.width,
-        bounds.height,
+        scale_logical_px(width, scale),
+        scale_logical_px(height, scale),
         &monitors,
     );
     let _ = window.set_position(PhysicalPosition::new(safe_pos.x, safe_pos.y));
@@ -1108,12 +1345,10 @@ pub fn exit_mini_mode(
     let next = state.update(|s| {
         s.mini_mode = false;
         s.mini_playlist_expanded = false;
+        s.mini_docked_right = false;
+        s.mini_edge_hidden = false;
     });
-    let _ = DesktopWindowModeEvent {
-        mini_mode: false,
-        playlist_expanded: false,
-    }
-    .emit(app);
+    emit_window_mode_event(app, next);
     Ok(next)
 }
 
@@ -1143,19 +1378,100 @@ pub fn set_mini_playlist_expanded(
     } else {
         MINI_HEIGHT
     };
-    let _ = window.set_size(LogicalSize::new(f64::from(MINI_WIDTH), f64::from(target_h)));
+    state.mark_programmatic_mini_move();
+    if expanded
+        && current.mini_edge_hidden
+        && let (Ok(pos), Some(mon)) = (
+            window.outer_position(),
+            monitor_rect_for_window(app, &window),
+        )
+    {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let revealed = compute_right_edge_docked_position(
+            pos.y,
+            scale_logical_px(MINI_WIDTH, scale),
+            scale_logical_px(target_h, scale),
+            mon,
+        );
+        let _ = window.set_size(LogicalSize::new(f64::from(MINI_WIDTH), f64::from(target_h)));
+        let _ = window.set_position(PhysicalPosition::new(revealed.x, revealed.y));
+    } else {
+        let _ = window.set_size(LogicalSize::new(f64::from(MINI_WIDTH), f64::from(target_h)));
+    }
     let next = state.update(|s| {
         s.mini_playlist_expanded = expanded;
+        if expanded {
+            s.mini_edge_hidden = false;
+        }
     });
-    let _ = DesktopWindowModeEvent {
-        mini_mode: true,
-        playlist_expanded: expanded,
-    }
-    .emit(app);
+    emit_window_mode_event(app, next);
     Ok(next)
 }
 
-/// 拖拽结束时对迷你胶囊执行屏幕边缘磁吸对齐并持久化坐标。
+/// 切换迷你胶囊贴靠屏幕右边缘时的自动隐藏（收起为窄条）与滑出展开状态。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `state`：窗口模式状态容器
+/// - `hidden`：`true` 收起为右侧露出条；`false` 展开回完整 `340×68` 胶囊
+///
+/// # 返回值
+/// - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
+pub fn set_mini_edge_hidden(
+    app: &AppHandle,
+    state: &DesktopWindowState,
+    hidden: bool,
+) -> Result<DesktopWindowStateSnapshot, String> {
+    let current = state.snapshot();
+    if !current.mini_mode {
+        return Ok(current);
+    }
+    if hidden && (!current.mini_docked_right || current.mini_playlist_expanded) {
+        return Ok(current);
+    }
+    if current.mini_edge_hidden == hidden {
+        return Ok(current);
+    }
+    let window = app
+        .get_webview_window(MAIN_WINDOW_LABEL)
+        .ok_or_else(|| "main window not found".to_string())?;
+    let pos = window
+        .outer_position()
+        .map_err(|err| format!("read mini window position failed: {err}"))?;
+    let Some(mon) = monitor_rect_for_window(app, &window) else {
+        return Ok(current);
+    };
+
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let target_w_logical = if hidden { MINI_PEEK_WIDTH } else { MINI_WIDTH };
+    let target_h_logical = if !hidden && current.mini_playlist_expanded {
+        MINI_EXPANDED_HEIGHT
+    } else {
+        MINI_HEIGHT
+    };
+    let target_w_phys = scale_logical_px(target_w_logical, scale);
+    let target_h_phys = scale_logical_px(target_h_logical, scale);
+    let target_pos = compute_right_edge_docked_position(pos.y, target_w_phys, target_h_phys, mon);
+
+    state.mark_programmatic_mini_move();
+    let _ = window.set_min_size(Some(LogicalSize::new(
+        f64::from(MINI_PEEK_WIDTH),
+        f64::from(MINI_HEIGHT),
+    )));
+    let _ = window.set_size(LogicalSize::new(
+        f64::from(target_w_logical),
+        f64::from(target_h_logical),
+    ));
+    let _ = window.set_position(PhysicalPosition::new(target_pos.x, target_pos.y));
+
+    let next = state.update(|s| {
+        s.mini_edge_hidden = hidden;
+    });
+    emit_window_mode_event(app, next);
+    Ok(next)
+}
+
+/// 拖拽结束时对迷你胶囊执行屏幕边缘磁吸对齐、右边缘停靠判定并持久化坐标。
 ///
 /// # 参数
 /// - `app`：Tauri 应用句柄
@@ -1180,25 +1496,68 @@ pub fn snap_mini_window(
         .map_err(|err| format!("read mini window size failed: {err}"))?;
 
     let raw = WindowPosition { x: pos.x, y: pos.y };
-    let snapped = if let Ok(Some(mon)) = window.current_monitor() {
-        let rect = MonitorRect {
-            x: mon.position().x,
-            y: mon.position().y,
-            width: mon.size().width,
-            height: mon.size().height,
-        };
-        snap_position_to_edges(raw, size.width, size.height, rect, EDGE_SNAP_THRESHOLD)
+    let prev_snap = state.snapshot();
+    if !prev_snap.mini_mode || prev_snap.mini_edge_hidden {
+        return Ok(raw);
+    }
+
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let threshold_phys = scale_logical_px(EDGE_SNAP_THRESHOLD.unsigned_abs(), scale) as i32;
+    let (snapped, docked_right) = if let Some(rect) = monitor_rect_for_window(app, &window) {
+        let aligned = snap_position_to_edges(raw, size.width, size.height, rect, threshold_phys);
+        let is_right = is_docked_to_right_edge(aligned, size.width, rect, threshold_phys);
+        (aligned, is_right)
     } else {
-        raw
+        (raw, false)
     };
 
     if snapped != raw {
+        state.mark_programmatic_mini_move();
         let _ = window.set_position(PhysicalPosition::new(snapped.x, snapped.y));
     }
-    if state.snapshot().mini_mode {
-        let _ = prefs.save_mini_position(snapped);
+    let _ = prefs.save_mini_position(snapped);
+
+    if prev_snap.mini_docked_right != docked_right {
+        let next = state.update(|s| {
+            s.mini_docked_right = docked_right;
+            if !docked_right {
+                s.mini_edge_hidden = false;
+            }
+        });
+        emit_window_mode_event(app, next);
     }
     Ok(snapped)
+}
+
+/// 监听主窗口在迷你模式下的 `WindowEvent::Moved`：拖拽静止后自动防抖触发边缘磁吸与右边缘停靠检测。
+///
+/// 在 macOS/Windows 上，原生拖拽结束后前端 `window.mouseup` 往往不会触发，因此由 Rust 侧防抖兜底。
+pub fn schedule_mini_window_moved_snap(app: &AppHandle, state: &DesktopWindowState) {
+    let snap = state.snapshot();
+    if !snap.mini_mode || snap.mini_edge_hidden || state.is_programmatic_mini_move_suppressed() {
+        return;
+    }
+    let target_gen = state.next_mini_snap_generation();
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(MINI_MOVE_SNAP_DEBOUNCE);
+        let Some(win_state) = app_handle.try_state::<DesktopWindowState>() else {
+            return;
+        };
+        if win_state.current_mini_snap_generation() != target_gen {
+            return;
+        }
+        let current = win_state.snapshot();
+        if !current.mini_mode
+            || current.mini_edge_hidden
+            || win_state.is_programmatic_mini_move_suppressed()
+        {
+            return;
+        }
+        if let Some(prefs) = app_handle.try_state::<DesktopPrefsState>() {
+            let _ = snap_mini_window(&app_handle, prefs.inner(), win_state.inner());
+        }
+    });
 }
 
 /// 将桌面歌词窗口尺寸钳制在合理可读边界内（最小 `360×84`，最大 `1400×360`）。
@@ -1379,6 +1738,7 @@ pub fn set_desktop_lyrics_open(
     .max_inner_size(f64::from(LYRICS_MAX_WIDTH), f64::from(LYRICS_MAX_HEIGHT))
     .decorations(false)
     .transparent(true)
+    .background_color(Color(0, 0, 0, 0))
     .always_on_top(true)
     .skip_taskbar(true)
     .resizable(true)

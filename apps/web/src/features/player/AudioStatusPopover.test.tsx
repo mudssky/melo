@@ -95,10 +95,13 @@ describe('AudioStatusPopover 桌面防误触与三模式呈现', () => {
     cleanup()
   })
 
-  it('Tauri 桌面端处于默认 desktop-native 时隐藏非常规出声通道按钮，仅展示原生声卡规格与音质', () => {
+  it('Tauri 桌面端处于默认 desktop-native 且本地模式时隐藏非常规出声通道与流媒体音质', () => {
     renderPopover()
+    expect(screen.getByText('音频输出状态')).toBeTruthy()
     expect(screen.getByText('本机原生引擎独占直出')).toBeTruthy()
     expect(screen.getByText('Studio DAC')).toBeTruthy()
+    expect(screen.queryByText('流媒体音质')).toBeNull()
+    expect(screen.queryByText('远端拉流音质')).toBeNull()
     expect(screen.queryByRole('button', { name: '浏览器播放' })).toBeNull()
     expect(screen.queryByRole('button', { name: '远端主机扬声器' })).toBeNull()
     expect(

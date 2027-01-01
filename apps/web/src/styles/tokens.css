@@ -140,6 +140,14 @@ body,
   line-height: 1.5;
 }
 
+/* 独立透明悬浮窗（桌面歌词窗、迷你胶囊窗）强制清空画布底色，避免圆角外露出暖白矩形 */
+html[data-transparent-window="true"],
+html[data-transparent-window="true"] body,
+html[data-transparent-window="true"] #root {
+  background: transparent;
+  background-color: transparent;
+}
+
 .font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

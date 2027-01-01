@@ -326,6 +326,7 @@ export function FloatingLyricsSurface({
 
           {/* 播控与样式调节区（阻止拖拽指针事件冒泡） */}
           <div
+            data-no-drag="true"
             className="flex shrink-0 items-center gap-0.5"
             onPointerDown={(e) => e.stopPropagation()}
           >

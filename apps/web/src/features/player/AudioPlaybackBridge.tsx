@@ -219,14 +219,16 @@ export function buildNativeQueueTracks(
     getApiBaseUrl() ||
     (typeof window !== 'undefined' ? window.location.origin : '')
   const normalizedBase = base.replace(/\/+$/, '')
-  const transcodeFormat = streamQuality !== 'original' ? 'mp3' : undefined
   const isRemote =
     remoteContext?.connectionMode === 'remote' &&
     Boolean(remoteContext.activeProfileId)
+  // 本地模式直读本机盘，始终采用原音质无损直出；远端模式按所选流媒体音质拉流/转码
+  const effectiveQuality: StreamQuality = isRemote ? streamQuality : 'original'
+  const transcodeFormat = effectiveQuality !== 'original' ? 'mp3' : undefined
   const profileId = isRemote ? (remoteContext?.activeProfileId ?? null) : null
 
   return tracks.map((track) => {
-    const rawUrl = buildSongStreamUrl(track.id, streamQuality, {
+    const rawUrl = buildSongStreamUrl(track.id, effectiveQuality, {
       format: transcodeFormat,
       version: track.fileMtime ?? undefined,
     })

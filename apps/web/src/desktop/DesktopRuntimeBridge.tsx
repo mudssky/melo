@@ -260,7 +260,12 @@ export function DesktopRuntimeBridge({
       const unlistenWinMode = await subscribeDesktopWindowMode((mode) => {
         useDesktopOfflineStore
           .getState()
-          .setMiniModeState(mode.mini_mode, mode.playlist_expanded)
+          .setMiniModeState(
+            mode.mini_mode,
+            mode.playlist_expanded,
+            mode.mini_docked_right,
+            mode.mini_edge_hidden,
+          )
       })
       if (disposed) unlistenWinMode()
       else cleanups.push(unlistenWinMode)
@@ -280,6 +285,8 @@ export function DesktopRuntimeBridge({
         offlineStore.setMiniModeState(
           initialWinState.mini_mode,
           initialWinState.mini_playlist_expanded,
+          initialWinState.mini_docked_right,
+          initialWinState.mini_edge_hidden,
         )
         offlineStore.setDesktopLyricsState(
           initialWinState.desktop_lyrics_open,
