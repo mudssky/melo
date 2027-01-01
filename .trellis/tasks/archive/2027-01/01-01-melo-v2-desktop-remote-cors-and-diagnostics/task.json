@@ -1,0 +1,43 @@
+{
+  "id": "melo-v2-desktop-remote-cors-and-diagnostics",
+  "name": "melo-v2-desktop-remote-cors-and-diagnostics",
+  "title": "修复桌面端连接远端自托管服务端 CORS 403 拦截与远端配置编辑/测试诊断体验",
+  "description": "服务端默认放行 Tauri 桌面端 Origin 避免非 loopback 自托管 403 拦截；桌面端补齐 Rust 侧连通性诊断（区分网络/TLS/CORS 403/401 鉴权与修复建议）、远端档案编辑、一键测试连接与离线错误展示。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": "2027-01-01",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "src/daemon/server.rs",
+        "src/daemon/server/tests.rs",
+        "src-tauri/src/**",
+        "apps/web/src/desktop/**",
+        "apps/web/src/features/settings/DesktopRemotePanel*",
+        "apps/web/src/App.tsx"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
