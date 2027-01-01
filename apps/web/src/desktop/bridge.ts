@@ -1,3 +1,4 @@
+import { Channel } from '@tauri-apps/api/core'
 import { isTauriDesktop } from '../api/client'
 import {
   type CacheTrackRequest_Deserialize,
@@ -14,6 +15,7 @@ import {
   type DesktopMediaActionEvent,
   type DesktopPlaybackStateEvent_Serialize,
   type DesktopPrefs_Serialize,
+  type DesktopSpectrumFrame,
   type DesktopTrayAction,
   type DesktopTrayActionEvent,
   type DesktopUpdateInfo,
@@ -45,6 +47,7 @@ export type {
   DesktopLyricWord,
   DesktopMediaAction,
   DesktopMediaActionEvent,
+  DesktopSpectrumFrame,
   DesktopTrayAction,
   DesktopTrayActionEvent,
   DesktopUpdateInfo,
@@ -679,6 +682,48 @@ export async function subscribeDesktopPlaybackState(
   return await events.desktopPlaybackStateEvent.listen((event) => {
     handler(event.payload)
   })
+}
+
+/**
+ * 订阅桌面端内嵌原生音频引擎的实时 FFT 频谱流（经 Tauri `Channel` 推送）。
+ *
+ * # 参数
+ * - `onFrame`：每帧实时频谱与响度回调
+ *
+ * # 返回值
+ * - `Promise<() => void>`：退订清理函数（调用后立即通知 Rust 层停推并释放抽头）
+ */
+export async function subscribeDesktopSpectrum(
+  onFrame: (frame: DesktopSpectrumFrame) => void,
+): Promise<() => void> {
+  if (!isTauriDesktop()) return () => {}
+  const channel = new Channel<DesktopSpectrumFrame>()
+  channel.onmessage = (frame) => {
+    onFrame(frame)
+  }
+  await commands.desktopSubscribeSpectrum(channel)
+  return () => {
+    channel.onmessage = () => {}
+    void commands.desktopSetSpectrumActive(false).catch(() => {})
+  }
+}
+
+/**
+ * 显式通知桌面端原生音频引擎开启/关闭 FFT 频谱推帧（窗口隐藏或切离原生通道时传 `false`）。
+ *
+ * # 参数
+ * - `active`：目标激活状态
+ *
+ * # 返回值
+ * - `Promise<void>`
+ */
+export async function setDesktopSpectrumActive(active: boolean): Promise<void> {
+  if (!isTauriDesktop()) return
+  try {
+    await commands.desktopSetSpectrumActive(active)
+  } catch {
+    // 清理阶段忽略 IPC 竞态错误
+  }
 }
 
 /**

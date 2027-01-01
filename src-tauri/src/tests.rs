@@ -30,4 +30,7 @@ fn export_tauri_specta_typescript_bindings() {
     assert!(content.contains("DesktopLyricWord"));
     assert!(content.contains("desktopPlayerPlayQueue"));
     assert!(content.contains("desktopPlaybackStateEvent"));
+    assert!(content.contains("desktopSubscribeSpectrum"));
+    assert!(content.contains("desktopSetSpectrumActive"));
+    assert!(content.contains("DesktopSpectrumFrame"));
 }

@@ -1,5 +1,5 @@
 use super::{
-    NativePlayerInner, NativePlayerState, NativeQueueTrack, NativeRepeatMode,
+    DesktopSpectrumFrame, NativePlayerInner, NativePlayerState, NativeQueueTrack, NativeRepeatMode,
     infer_ext_from_content_type, infer_ext_from_url,
 };
 
@@ -155,4 +155,24 @@ fn infer_ext_helpers_parse_mime_and_urls() {
         infer_ext_from_url("http://127.0.0.1:38123/api/library/songs/1/stream"),
         None
     );
+}
+
+#[test]
+fn spectrum_stream_defaults_inactive_and_silent_frame_is_valid() {
+    let player = NativePlayerState::new();
+    assert!(!player.is_spectrum_active());
+
+    let silent = DesktopSpectrumFrame::silent(64);
+    assert_eq!(silent.bars.len(), 64);
+    assert!(silent.bars.iter().all(|&b| b == 0.0));
+    assert_eq!(silent.rms_left, 0.0);
+    assert_eq!(silent.rms_right, 0.0);
+    assert_eq!(silent.bass_energy, 0.0);
+    assert!(!silent.is_playing);
+
+    // 多次显式关闭应幂等且不触发 panic
+    player.set_spectrum_active(false);
+    assert!(!player.is_spectrum_active());
+    player.shutdown();
+    assert!(!player.is_spectrum_active());
 }

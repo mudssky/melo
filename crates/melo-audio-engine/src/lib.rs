@@ -23,10 +23,13 @@ use tokio::sync::broadcast;
 
 pub use crate::decoder::{AudioStreamSpec, SymphoniaTrackDecoder};
 pub use crate::error::{AudioEngineError, AudioEngineResult};
-pub use crate::meter::{AudioLevelMeter, AudioLevelSnapshot};
+pub use crate::meter::{
+    AudioLevelMeter, AudioLevelSnapshot, DEFAULT_FFT_SIZE, DEFAULT_SPECTRUM_BARS, MIN_PEAK_DB,
+    RealFftSpectrumAnalyzer, SPECTRUM_TAP_CAPACITY, SpectrumFrame, SpectrumTapProducer,
+};
 pub use crate::output::{
     AudioCallbackState, AudioOutputDeviceInfo, OpenedAudioOutput, list_output_devices,
-    open_cpal_output,
+    open_cpal_output, open_cpal_output_with_tap,
 };
 pub use crate::progressive::{
     ProgressiveCancelHandle, ProgressiveFileSource, ProgressiveFileWriter,
@@ -297,6 +300,14 @@ impl AudioEngine {
         self.meter.snapshot()
     }
 
+    /// 返回引擎内部的共享无锁电平与 PCM 抽头句柄（供桌面端按需订阅真实 FFT 频谱）。
+    ///
+    /// # 返回值
+    /// - `Arc<AudioLevelMeter>`：共享抽头与电平句柄
+    pub fn meter(&self) -> Arc<AudioLevelMeter> {
+        Arc::clone(&self.meter)
+    }
+
     /// 运行时切换独占 / Bit-Perfect 输出模式（下次切歌或重开会话立即生效）。
     pub fn set_exclusive_mode(&self, enabled: bool) {
         self.exclusive_mode.store(enabled, Ordering::Relaxed);
@@ -351,6 +362,7 @@ impl AudioEngine {
             previous.cb_state.paused.store(true, Ordering::Relaxed);
             let _ = previous.control_tx.send(DecodeControl::Stop);
         }
+        self.meter.detach_pcm_tap();
         self.meter.reset();
     }
 
@@ -391,13 +403,15 @@ impl AudioEngine {
         let (producer, consumer) = rb.split();
 
         let cb_state = Arc::new(AudioCallbackState::new(request.volume_factor, exclusive));
-        let opened = open_cpal_output(
+        let tap_producer = self.meter.create_pcm_tap();
+        let opened = open_cpal_output_with_tap(
             preferred_device.as_deref(),
             source_spec.sample_rate,
             source_spec.channels,
             exclusive,
             consumer,
             Arc::clone(&cb_state),
+            Some(tap_producer),
         )?;
 
         let out_rate = opened.sample_rate;
