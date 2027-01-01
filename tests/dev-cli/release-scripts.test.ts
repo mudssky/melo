@@ -364,6 +364,48 @@ describe('release version-sync & package manifest scripts', () => {
     expect(meloBuildOccurrences).toHaveLength(1)
   })
 
+  it('pins all workflow actions to 40-char commit SHAs and keeps rust-cache paths & permissions safe', () => {
+    const workflowsDir = path.join(repoRoot, '.github', 'workflows')
+    const workflowFiles = fs
+      .readdirSync(workflowsDir)
+      .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
+    expect(workflowFiles.length).toBeGreaterThan(0)
+
+    const pinnedUsesRe =
+      /^\s*-?\s*uses:\s+[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}\s+#\s+\S+/
+    for (const file of workflowFiles) {
+      const content = fs.readFileSync(path.join(workflowsDir, file), 'utf8')
+      const usesLines = content
+        .split(/\r?\n/)
+        .filter((line) => /^\s*-?\s*uses:\s+/.test(line))
+      expect(usesLines.length, `no uses: lines in ${file}`).toBeGreaterThan(0)
+      for (const line of usesLines) {
+        expect(line, `unpinned action in ${file}: ${line}`).toMatch(
+          pinnedUsesRe,
+        )
+      }
+      // Swatinem/rust-cache workspaces 右侧路径相对左侧 workspace 目录，禁止再拼双层 src-tauri
+      expect(
+        content,
+        `double-nested src-tauri target path in ${file}`,
+      ).not.toMatch(/src-tauri\s*->\s*src-tauri\/target/)
+    }
+
+    const releaseYml = fs.readFileSync(
+      path.join(workflowsDir, 'release.yml'),
+      'utf8',
+    )
+    expect(releaseYml).toMatch(/^permissions:\r?\n {2}contents: read$/m)
+    expect(releaseYml).toContain('CARGO_INCREMENTAL: "0"')
+    expect(releaseYml).toMatch(
+      /shared-key:\s+release-\$\{\{ matrix\.target_label \}\}/,
+    )
+    expect(releaseYml).toMatch(
+      /save-if:\s+\$\{\{ github\.ref == 'refs\/heads\/master' \}\}/,
+    )
+    expect(releaseYml).toContain('src-tauri -> target')
+  })
+
   it('parses push-macos-desktop CLI flags & env fallbacks and builds safe single/dual-host plans', () => {
     expect(() => parsePushMacArgs([], {})).toThrow(/Missing macOS build host/)
     expect(() =>

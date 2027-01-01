@@ -57,7 +57,9 @@ debug = "line-tables-only"
 codegen-units = 64
 
 [profile.release]
-# 桌面壳发布二进制开启符号剥离与 Thin LTO，减小跨平台安装包体积
+# 桌面壳保留符号剥离与标准 O2 优化；关闭跨 crate Thin LTO 并启用多 codegen-units 并行，
+# 消除单核串行 LTO 瓶颈并缩减缓存体积（安装包体积变化微弱）
+opt-level = 2
 strip = "symbols"
-lto = "thin"
-codegen-units = 1
+lto = false
+codegen-units = 16

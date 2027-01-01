@@ -134,10 +134,12 @@ debug = "line-tables-only"
 codegen-units = 64
 
 [profile.release]
-# 发布二进制剥离符号表并开启 Thin LTO + 单代码生成单元，显著缩减安装包与 CLI 压缩包体积
+# 保留符号剥离与标准 O2 优化；关闭跨 crate Thin LTO 并启用多 codegen-units 并行（lto = false 自动附加 embed-bitcode=no），
+# 消除单核串行 LTO 瓶颈与冗余 bitcode 缓存体积（实测 4 核下 melo 本体编译 -59.5%，.tar.gz 仅 +2.9 MiB）
+opt-level = 2
 strip = "symbols"
-lto = "thin"
-codegen-units = 1
+lto = false
+codegen-units = 16
 
 [profile.release-fast]
 # 本机快速增量构建专用（CI 发版继续使用 release）：开启多核并行与增量编译，关闭 strip 避免 macOS 27+ proc-macro dylib 报 LINKEDIT 对齐错误
