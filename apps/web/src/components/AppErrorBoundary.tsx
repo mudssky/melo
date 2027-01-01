@@ -1,5 +1,17 @@
-import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react'
+import {
+  AlertTriangle,
+  HardDrive,
+  Power,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { isTauriDesktop, setApiBaseUrl, setApiToken } from '../api/client'
+import {
+  reloadDesktopWindow,
+  restartDesktopApp,
+  setDesktopConnectionMode,
+} from '../desktop/bridge'
 import { isChunkLoadError, tryOneShotChunkReload } from './chunkPreloadRecovery'
 
 interface AppErrorBoundaryProps {
@@ -52,9 +64,27 @@ export class AppErrorBoundary extends Component<
       this.props.onReload()
       return
     }
+    if (isTauriDesktop()) {
+      void reloadDesktopWindow()
+      return
+    }
     if (typeof window !== 'undefined') {
       window.location.reload()
     }
+  }
+
+  private handleSwitchLocal = () => {
+    void setDesktopConnectionMode('local', null)
+      .catch(() => null)
+      .finally(() => {
+        setApiBaseUrl('')
+        setApiToken('')
+        void reloadDesktopWindow()
+      })
+  }
+
+  private handleRestartApp = () => {
+    void restartDesktopApp()
   }
 
   private handleRecover = () => {
@@ -133,6 +163,34 @@ export class AppErrorBoundary extends Component<
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>尝试恢复界面</span>
               </button>
+            )}
+            {isTauriDesktop() && (
+              <>
+                <button
+                  type="button"
+                  onClick={this.handleSwitchLocal}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-medium transition hover:bg-black/5"
+                  style={{
+                    borderColor: 'var(--border-subtle, rgba(15, 23, 42, 0.12))',
+                    color: 'var(--text-primary, #18202c)',
+                  }}
+                >
+                  <HardDrive className="h-3.5 w-3.5" />
+                  <span>切回本机模式</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={this.handleRestartApp}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-medium transition hover:bg-black/5"
+                  style={{
+                    borderColor: 'var(--border-subtle, rgba(15, 23, 42, 0.12))',
+                    color: 'var(--text-primary, #18202c)',
+                  }}
+                >
+                  <Power className="h-3.5 w-3.5" />
+                  <span>重启 Melo</span>
+                </button>
+              </>
             )}
           </div>
 

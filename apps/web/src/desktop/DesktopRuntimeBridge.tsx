@@ -26,6 +26,7 @@ import {
   subscribeDesktopFilesDropped,
   subscribeDesktopLyricsLock,
   subscribeDesktopMediaActions,
+  subscribeDesktopTrayActions,
   subscribeDesktopWindowMode,
   syncDesktopLyricsOverlay,
   syncDesktopMediaMetadata,
@@ -35,6 +36,7 @@ import { useDesktopOfflineStore } from './offlineStore'
 
 interface DesktopRuntimeBridgeProps {
   onNotify: (msg: string) => void
+  onOpenSettings?: () => void
 }
 
 /**
@@ -51,10 +53,15 @@ interface DesktopRuntimeBridgeProps {
  * # 返回值
  * - `null`
  */
-export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
+export function DesktopRuntimeBridge({
+  onNotify,
+  onOpenSettings,
+}: DesktopRuntimeBridgeProps) {
   const queryClient = useQueryClient()
   const notifyRef = useRef(onNotify)
   notifyRef.current = onNotify
+  const openSettingsRef = useRef(onOpenSettings)
+  openSettingsRef.current = onOpenSettings
 
   const desktopLyricsOpen = useDesktopOfflineStore((s) => s.desktopLyricsOpen)
   const tracks = usePlayerStore((s) => s.tracks)
@@ -181,6 +188,36 @@ export function DesktopRuntimeBridge({ onNotify }: DesktopRuntimeBridgeProps) {
       })
       if (disposed) unlistenLyricsLock()
       else cleanups.push(unlistenLyricsLock)
+
+      const unlistenTrayAction = await subscribeDesktopTrayActions((action) => {
+        if (action === 'open_settings') {
+          openSettingsRef.current?.()
+          return
+        }
+        if (action === 'check_update') {
+          notifyRef.current('正在检查桌面端新版本…')
+          void checkDesktopUpdate()
+            .then((info) => {
+              if (disposed) return
+              if (info?.available) {
+                useDesktopOfflineStore.getState().setAvailableUpdate(info)
+                openSettingsRef.current?.()
+                notifyRef.current(
+                  `✓ 发现新版本 v${info.version}，可在设置页一键安装更新`,
+                )
+              } else {
+                notifyRef.current('✓ 当前已是最新桌面端版本')
+              }
+            })
+            .catch(() => {
+              if (!disposed) {
+                notifyRef.current('检查更新失败，请稍后在设置页重试')
+              }
+            })
+        }
+      })
+      if (disposed) unlistenTrayAction()
+      else cleanups.push(unlistenTrayAction)
 
       // 启动后静默检查一次更新（绝不弹窗打断听歌，仅在发现新版本时亮起侧栏/设置温和红点）
       try {

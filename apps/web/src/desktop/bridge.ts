@@ -10,6 +10,8 @@ import {
   type DesktopMediaAction,
   type DesktopMediaActionEvent,
   type DesktopPrefs_Serialize,
+  type DesktopTrayAction,
+  type DesktopTrayActionEvent,
   type DesktopUpdateInfo,
   type DesktopWindowModeEvent,
   type DesktopWindowStateSnapshot,
@@ -34,6 +36,8 @@ export type {
   DesktopLyricsSyncEvent,
   DesktopMediaAction,
   DesktopMediaActionEvent,
+  DesktopTrayAction,
+  DesktopTrayActionEvent,
   DesktopUpdateInfo,
   DesktopWindowModeEvent,
   DesktopWindowStateSnapshot,
@@ -167,6 +171,31 @@ export async function syncDesktopMediaMetadata(
 export async function quitDesktopApp(): Promise<void> {
   if (!isTauriDesktop()) return
   await commands.desktopQuitApp()
+}
+
+/** 原生重载桌面主窗口 WebView（从白屏或卡死状态快速恢复）。 */
+export async function reloadDesktopWindow(): Promise<void> {
+  if (!isTauriDesktop()) {
+    if (typeof window !== 'undefined') window.location.reload()
+    return
+  }
+  try {
+    await commands.desktopReloadWindow()
+  } catch {
+    if (typeof window !== 'undefined') window.location.reload()
+  }
+}
+
+/** 优雅停止本机托管 sidecar 后重启 Melo 桌面应用。 */
+export async function restartDesktopApp(): Promise<void> {
+  if (!isTauriDesktop()) return
+  await commands.desktopRestartApp()
+}
+
+/** 在系统文件管理器中打开桌面端配置目录（含 `desktop.json`）。 */
+export async function openDesktopConfigDir(): Promise<string | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopOpenConfigDir()
 }
 
 /** 切换桌面端数据源模式（本机独立 vs 远端 Profile）。 */
@@ -415,6 +444,16 @@ export async function subscribeDesktopMediaActions(
 ): Promise<() => void> {
   if (!isTauriDesktop()) return () => {}
   return await events.desktopMediaActionEvent.listen((event) => {
+    handler(event.payload.action)
+  })
+}
+
+/** 订阅来自系统托盘二级菜单的运维动作（如检查更新、打开设置与连接诊断）。 */
+export async function subscribeDesktopTrayActions(
+  handler: (action: DesktopTrayAction) => void,
+): Promise<() => void> {
+  if (!isTauriDesktop()) return () => {}
+  return await events.desktopTrayActionEvent.listen((event) => {
     handler(event.payload.action)
   })
 }
