@@ -11,6 +11,7 @@ utoipa = ["dep:utoipa"]
 
 [dependencies]
 cpal = "0.18.2"
+realfft = "3.5.1"
 ringbuf = "0.6.1"
 rubato = "5.2.0"
 serde = { version = "1.0.230", features = ["derive"] }

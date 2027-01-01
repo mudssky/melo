@@ -8,14 +8,15 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
 use melo_audio_engine::{
     AudioEngine, AudioEngineConfig, AudioEngineSession, AudioEngineStatus, AudioOutputDeviceInfo,
-    AudioStartRequest, AudioStartSource, AudioStreamSpec, EngineRecvError, EngineRuntimeEvent,
-    EngineStopReason, ProgressiveCancelHandle, create_progressive_file_source,
+    AudioStartRequest, AudioStartSource, AudioStreamSpec, DEFAULT_FFT_SIZE, DEFAULT_SPECTRUM_BARS,
+    EngineRecvError, EngineRuntimeEvent, EngineStopReason, MIN_PEAK_DB, ProgressiveCancelHandle,
+    RealFftSpectrumAnalyzer, create_progressive_file_source,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -34,6 +35,8 @@ use crate::offline_cache::{
 
 /// 进度节流推送间隔（约 4Hz）。
 const PROGRESS_TICK_INTERVAL: Duration = Duration::from_millis(250);
+/// 频谱帧推送周期（约 50fps，兼顾丝滑视觉与低 IPC 开销）。
+const SPECTRUM_FRAME_INTERVAL: Duration = Duration::from_millis(20);
 
 /// 桌面端内嵌播放器循环/随机模式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -166,6 +169,69 @@ impl From<AudioOutputDeviceInfo> for NativeAudioOutputDeviceDto {
             name: info.name,
             is_default: info.is_default,
             supported_sample_rates: info.supported_sample_rates,
+        }
+    }
+}
+
+/// 桌面端内嵌原生音频引擎通过 Tauri `Channel` 推送的实时 FFT 频谱与电平帧。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct DesktopSpectrumFrame {
+    /// 64 段对数频带归一化能量柱（`0.0..=1.0`，覆盖约 32Hz..=16kHz）。
+    pub bars: Vec<f32>,
+    /// 左声道 RMS 电平（`0.0..=1.0`）。
+    pub rms_left: f32,
+    /// 右声道 RMS 电平（`0.0..=1.0`）。
+    pub rms_right: f32,
+    /// 当前窗口峰值分贝（dBFS，`-96.0..=0.0`）。
+    pub peak_db: f32,
+    /// 低频段（约 32Hz..=200Hz）综合能量（`0.0..=1.0`）。
+    pub bass_energy: f32,
+    /// 原生音频引擎当前是否处于播放态。
+    pub is_playing: bool,
+}
+
+impl DesktopSpectrumFrame {
+    /// 构造指定柱数的静音频谱帧（用于暂停/停止瞬间通知前端平滑落底）。
+    ///
+    /// # 参数
+    /// - `bar_count`：频谱柱数量
+    ///
+    /// # 返回值
+    /// - `Self`：全零静音帧
+    pub fn silent(bar_count: usize) -> Self {
+        Self {
+            bars: vec![0.0; bar_count],
+            rms_left: 0.0,
+            rms_right: 0.0,
+            peak_db: MIN_PEAK_DB,
+            bass_energy: 0.0,
+            is_playing: false,
+        }
+    }
+}
+
+/// 频谱推送线程的可控状态（独立于 `NativePlayerInner` 锁，杜绝锁顺序冲突）。
+struct SpectrumControlState {
+    generation: u64,
+    active: bool,
+    state_seq: u64,
+}
+
+/// 频谱推送流控制器：无订阅者或暂停时完全阻塞休眠，做到零后台 CPU 消耗。
+struct SpectrumStreamController {
+    state: Mutex<SpectrumControlState>,
+    condvar: Condvar,
+}
+
+impl Default for SpectrumStreamController {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(SpectrumControlState {
+                generation: 0,
+                active: false,
+                state_seq: 0,
+            }),
+            condvar: Condvar::new(),
         }
     }
 }
@@ -417,6 +483,7 @@ pub struct NativePlayerState {
     http_client: reqwest::Client,
     monitor_started: Arc<AtomicBool>,
     shutdown_flag: Arc<AtomicBool>,
+    spectrum: Arc<SpectrumStreamController>,
 }
 
 impl Default for NativePlayerState {
@@ -446,6 +513,7 @@ impl NativePlayerState {
             http_client,
             monitor_started: Arc::new(AtomicBool::new(false)),
             shutdown_flag: Arc::new(AtomicBool::new(false)),
+            spectrum: Arc::new(SpectrumStreamController::default()),
         }
     }
 
@@ -519,9 +587,10 @@ impl NativePlayerState {
         }
     }
 
-    /// 退出应用时停止所有播放线程与后台下载任务。
+    /// 退出应用时停止所有播放线程、频谱推送与后台下载任务。
     pub fn shutdown(&self) {
         self.shutdown_flag.store(true, Ordering::Release);
+        self.set_spectrum_active(false);
         let mut inner = self
             .inner
             .lock()
@@ -531,6 +600,204 @@ impl NativePlayerState {
         inner.is_loading = false;
         inner.abort_active_handles();
         self.engine.stop_active();
+    }
+
+    /// 订阅桌面端原生音频引擎的实时 FFT 频谱流（经 Tauri `Channel` 按 ~50fps 推送）。
+    ///
+    /// 设计约束：
+    /// - 重复订阅自动替换并立即终止旧推送线程；
+    /// - 播放器暂停/停止时自动关闭 PCM 抽头并在 `Condvar` 上完全休眠（零 CPU）；
+    /// - 前端隐藏/卸载或 `Channel` 关闭后自动退出推送线程并关闭抽头。
+    ///
+    /// # 参数
+    /// - `channel`：前端传入的 Tauri `Channel<DesktopSpectrumFrame>`
+    ///
+    /// # 返回值
+    /// - `Result<(), String>`：订阅启动成功返回 `Ok(())`
+    pub fn subscribe_spectrum(
+        &self,
+        channel: tauri::ipc::Channel<DesktopSpectrumFrame>,
+    ) -> Result<(), String> {
+        if self.shutdown_flag.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let my_gen = {
+            let mut ctrl = self
+                .spectrum
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            ctrl.generation = ctrl.generation.saturating_add(1);
+            ctrl.active = true;
+            ctrl.state_seq = ctrl.state_seq.saturating_add(1);
+            let gen_id = ctrl.generation;
+            self.spectrum.condvar.notify_all();
+            gen_id
+        };
+
+        let player = self.clone();
+        std::thread::Builder::new()
+            .name(format!("melo-native-spectrum-{my_gen}"))
+            .spawn(move || {
+                player.run_spectrum_loop(my_gen, channel);
+            })
+            .map_err(|err| format!("spawn native spectrum thread failed: {err}"))?;
+
+        Ok(())
+    }
+
+    /// 显式切换实时 FFT 频谱流激活状态（传 `false` 立即取消订阅、退出推送线程并关闭 PCM 抽头）。
+    ///
+    /// # 参数
+    /// - `active`：`false` 立即停止所有频谱计算与推送；`true` 唤醒已有订阅者重新检查播放状态
+    pub fn set_spectrum_active(&self, active: bool) {
+        let mut ctrl = self
+            .spectrum
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !active {
+            ctrl.generation = ctrl.generation.saturating_add(1);
+            ctrl.active = false;
+            self.engine.meter().set_spectrum_tap_active(false);
+        }
+        ctrl.state_seq = ctrl.state_seq.saturating_add(1);
+        self.spectrum.condvar.notify_all();
+    }
+
+    /// 查询当前是否存在活跃的频谱流订阅者（供单测与诊断校验）。
+    pub fn is_spectrum_active(&self) -> bool {
+        self.spectrum
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .active
+    }
+
+    /// 通知频谱推送线程播放状态已变化（播放/暂停/停止/加载完成时即时唤醒，避免轮询）。
+    fn notify_spectrum_playback_changed(&self) {
+        let mut ctrl = self
+            .spectrum
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        ctrl.state_seq = ctrl.state_seq.saturating_add(1);
+        self.spectrum.condvar.notify_all();
+    }
+
+    /// 判断原生引擎当前是否处于可产出实时 PCM 的活跃播放态。
+    fn is_playing_active(&self) -> bool {
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        inner.is_playing && !inner.is_loading && inner.active_session.is_some()
+    }
+
+    /// 频谱推送线程主循环：仅在「存在活跃订阅 + 正在播放」时执行 FFT，其余时间零 CPU 休眠。
+    fn run_spectrum_loop(&self, my_gen: u64, channel: tauri::ipc::Channel<DesktopSpectrumFrame>) {
+        let meter = self.engine.meter();
+        let mut analyzer = RealFftSpectrumAnalyzer::new(DEFAULT_FFT_SIZE, DEFAULT_SPECTRUM_BARS);
+        let mut scratch_pcm = Vec::with_capacity(4096);
+        let mut tap_enabled = false;
+        let mut sent_idle_frame = false;
+
+        loop {
+            let (keep_running, observed_seq) = {
+                let ctrl = self
+                    .spectrum
+                    .state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let keep = !self.shutdown_flag.load(Ordering::Acquire)
+                    && ctrl.active
+                    && ctrl.generation == my_gen;
+                (keep, ctrl.state_seq)
+            };
+            if !keep_running {
+                break;
+            }
+
+            if self.is_playing_active() {
+                if !tap_enabled {
+                    meter.set_spectrum_tap_active(true);
+                    tap_enabled = true;
+                }
+                sent_idle_frame = false;
+
+                let frame = analyzer.analyze_from_meter(&meter, &mut scratch_pcm);
+                let payload = DesktopSpectrumFrame {
+                    bars: frame.bars,
+                    rms_left: frame.rms_left,
+                    rms_right: frame.rms_right,
+                    peak_db: frame.peak_db,
+                    bass_energy: frame.bass_energy,
+                    is_playing: true,
+                };
+                if channel.send(payload).is_err() {
+                    break;
+                }
+
+                let ctrl = self
+                    .spectrum
+                    .state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if !self.shutdown_flag.load(Ordering::Acquire)
+                    && ctrl.active
+                    && ctrl.generation == my_gen
+                    && ctrl.state_seq == observed_seq
+                {
+                    let _ = self
+                        .spectrum
+                        .condvar
+                        .wait_timeout(ctrl, SPECTRUM_FRAME_INTERVAL);
+                }
+            } else {
+                if tap_enabled {
+                    meter.set_spectrum_tap_active(false);
+                    tap_enabled = false;
+                }
+                analyzer.reset();
+                if !sent_idle_frame {
+                    if channel
+                        .send(DesktopSpectrumFrame::silent(DEFAULT_SPECTRUM_BARS))
+                        .is_err()
+                    {
+                        break;
+                    }
+                    sent_idle_frame = true;
+                }
+
+                // 暂停/停止期间完全阻塞在 Condvar 上，不跑定时器也不跑 FFT（真 0% CPU）。
+                let mut ctrl = self
+                    .spectrum
+                    .state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                while !self.shutdown_flag.load(Ordering::Acquire)
+                    && ctrl.active
+                    && ctrl.generation == my_gen
+                    && ctrl.state_seq == observed_seq
+                {
+                    ctrl = self
+                        .spectrum
+                        .condvar
+                        .wait(ctrl)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                }
+            }
+        }
+
+        let mut ctrl = self
+            .spectrum
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if ctrl.generation == my_gen {
+            ctrl.active = false;
+            meter.set_spectrum_tap_active(false);
+        }
     }
 
     /// 当前是否由原生播放器接管桌面端播控与媒体键归属权。
@@ -606,6 +873,7 @@ impl NativePlayerState {
             inner.snapshot(self.engine.status(), None)
         };
         self.emit_state(&snapshot);
+        self.notify_spectrum_playback_changed();
         Ok(snapshot)
     }
 
@@ -664,6 +932,7 @@ impl NativePlayerState {
         let snap = self.status();
         self.emit_state(&snap);
         self.sync_os_media_controls(&snap);
+        self.notify_spectrum_playback_changed();
         Ok(snap)
     }
 
@@ -685,6 +954,7 @@ impl NativePlayerState {
         };
         self.emit_state(&snap);
         self.sync_os_media_controls(&snap);
+        self.notify_spectrum_playback_changed();
         Ok(snap)
     }
 
@@ -710,6 +980,7 @@ impl NativePlayerState {
         };
         self.emit_state(&snap);
         self.sync_os_media_controls(&snap);
+        self.notify_spectrum_playback_changed();
         Ok(snap)
     }
 
@@ -1280,6 +1551,7 @@ impl NativePlayerState {
 
         self.emit_state(&snap);
         self.sync_os_media_controls(&snap);
+        self.notify_spectrum_playback_changed();
 
         // 独立监听引擎自然播完 / 硬件异常事件，脱离 WebView 自动推进队列
         let watcher = self.clone();
@@ -1340,6 +1612,7 @@ impl NativePlayerState {
                     };
                     self.emit_state(&snap);
                     self.sync_os_media_controls(&snap);
+                    self.notify_spectrum_playback_changed();
                 }
             }
             EngineStopReason::BackendAborted => {
@@ -1367,6 +1640,7 @@ impl NativePlayerState {
         };
         self.emit_state(&snap);
         self.sync_os_media_controls(&snap);
+        self.notify_spectrum_playback_changed();
     }
 
     /// 后台 4Hz 进度轮询并广播状态快照（仅在播放且非加载态时触发）。

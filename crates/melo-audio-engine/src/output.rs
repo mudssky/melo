@@ -8,6 +8,7 @@ use ringbuf::traits::Consumer;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AudioEngineError, AudioEngineResult};
+use crate::meter::SpectrumTapProducer;
 
 /// 可选输出设备信息（供设置页与 CLI/MCP 枚举声卡）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,6 +221,42 @@ pub fn open_cpal_output(
     consumer: HeapCons<f32>,
     cb_state: Arc<AudioCallbackState>,
 ) -> AudioEngineResult<OpenedAudioOutput> {
+    open_cpal_output_with_tap(
+        preferred_device,
+        desired_rate,
+        desired_channels,
+        exclusive_mode,
+        consumer,
+        cb_state,
+        None,
+    )
+}
+
+/// 打开带可选无锁实时 PCM 频谱抽头的 `cpal` 音频输出流。
+///
+/// 实时回调在抽头激活时将实际输出的声道帧无锁下混至单声道并推入 SPSC 缓冲（零锁、零分配）；
+/// 无订阅者时仅执行一次 `Relaxed` 原子读取即跳过，不增加音频线程开销。
+///
+/// # 参数
+/// - `preferred_device`：期望输出设备名称或 ID（`None` 表示系统默认设备）
+/// - `desired_rate`：期望采样率（Hz）
+/// - `desired_channels`：期望声道数
+/// - `exclusive_mode`：是否偏好独占模式
+/// - `consumer`：播放主链路无锁 SPSC 消费端
+/// - `cb_state`：实时回调共享原子控制状态
+/// - `tap_producer`：可选无锁 PCM 频谱抽头写入端
+///
+/// # 返回值
+/// - `AudioEngineResult<OpenedAudioOutput>`：成功打开的输出流与协商参数
+pub fn open_cpal_output_with_tap(
+    preferred_device: Option<&str>,
+    desired_rate: u32,
+    desired_channels: u16,
+    exclusive_mode: bool,
+    consumer: HeapCons<f32>,
+    cb_state: Arc<AudioCallbackState>,
+    tap_producer: Option<SpectrumTapProducer>,
+) -> AudioEngineResult<OpenedAudioOutput> {
     let (device, device_name) = select_output_device(preferred_device)?;
     let supported =
         negotiate_stream_config(&device, desired_rate, desired_channels, exclusive_mode)?;
@@ -248,21 +285,51 @@ pub fn open_cpal_output(
     };
 
     let stream = match sample_format {
-        SampleFormat::F32 => {
-            build_typed_stream::<f32>(&device, &config, consumer, cb_state, channels, err_fn)?
-        }
-        SampleFormat::I16 => {
-            build_typed_stream::<i16>(&device, &config, consumer, cb_state, channels, err_fn)?
-        }
-        SampleFormat::I24 => {
-            build_typed_stream::<cpal::I24>(&device, &config, consumer, cb_state, channels, err_fn)?
-        }
-        SampleFormat::I32 => {
-            build_typed_stream::<i32>(&device, &config, consumer, cb_state, channels, err_fn)?
-        }
-        SampleFormat::U16 => {
-            build_typed_stream::<u16>(&device, &config, consumer, cb_state, channels, err_fn)?
-        }
+        SampleFormat::F32 => build_typed_stream::<f32>(
+            &device,
+            &config,
+            consumer,
+            cb_state,
+            channels,
+            tap_producer,
+            err_fn,
+        )?,
+        SampleFormat::I16 => build_typed_stream::<i16>(
+            &device,
+            &config,
+            consumer,
+            cb_state,
+            channels,
+            tap_producer,
+            err_fn,
+        )?,
+        SampleFormat::I24 => build_typed_stream::<cpal::I24>(
+            &device,
+            &config,
+            consumer,
+            cb_state,
+            channels,
+            tap_producer,
+            err_fn,
+        )?,
+        SampleFormat::I32 => build_typed_stream::<i32>(
+            &device,
+            &config,
+            consumer,
+            cb_state,
+            channels,
+            tap_producer,
+            err_fn,
+        )?,
+        SampleFormat::U16 => build_typed_stream::<u16>(
+            &device,
+            &config,
+            consumer,
+            cb_state,
+            channels,
+            tap_producer,
+            err_fn,
+        )?,
         other => {
             return Err(AudioEngineError::Output(format!(
                 "unsupported_output_sample_format:{other:?}"
@@ -290,12 +357,14 @@ fn build_typed_stream<T>(
     mut consumer: HeapCons<f32>,
     cb_state: Arc<AudioCallbackState>,
     channels: u16,
+    mut tap_producer: Option<SpectrumTapProducer>,
     err_fn: impl FnMut(cpal::Error) + Send + 'static,
 ) -> AudioEngineResult<Stream>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
 {
     let ch = usize::from(channels.max(1));
+    let inv_ch = 1.0 / ch as f32;
     device
         .build_output_stream(
             *config,
@@ -306,18 +375,96 @@ where
                     for sample in output.iter_mut() {
                         *sample = T::EQUILIBRIUM;
                     }
+                    if let Some(tap) = tap_producer.as_ref() {
+                        tap.clear_levels();
+                    }
                     return;
                 }
 
                 let gain = cb_state.effective_gain();
+                let tap_active = tap_producer.as_ref().is_some_and(|t| t.is_active());
                 let mut read_samples = 0usize;
-                for slot in output.iter_mut() {
-                    if let Some(val) = consumer.try_pop() {
-                        let scaled = (val * gain).clamp(-1.0, 1.0);
-                        *slot = T::from_sample(scaled);
-                        read_samples += 1;
-                    } else {
-                        *slot = T::EQUILIBRIUM;
+                let mut tap_frames = 0usize;
+                let mut peak_l = 0.0f32;
+                let mut peak_r = 0.0f32;
+                let mut sum_sq_l = 0.0f32;
+                let mut sum_sq_r = 0.0f32;
+
+                if tap_active {
+                    let mut frame_iter = output.chunks_exact_mut(ch);
+                    for frame in &mut frame_iter {
+                        let mut frame_read = 0usize;
+                        let mut mono_sum = 0.0f32;
+                        let mut sample_l = 0.0f32;
+                        let mut sample_r = 0.0f32;
+                        for (ch_idx, slot) in frame.iter_mut().enumerate() {
+                            if let Some(val) = consumer.try_pop() {
+                                let raw = if val.is_finite() {
+                                    val.clamp(-1.0, 1.0)
+                                } else {
+                                    0.0
+                                };
+                                let scaled = (raw * gain).clamp(-1.0, 1.0);
+                                *slot = T::from_sample(scaled);
+                                read_samples += 1;
+                                frame_read += 1;
+                                mono_sum += raw;
+                                if ch_idx == 0 {
+                                    sample_l = raw;
+                                    if ch == 1 {
+                                        sample_r = raw;
+                                    }
+                                } else if ch_idx == 1 {
+                                    sample_r = raw;
+                                }
+                            } else {
+                                *slot = T::EQUILIBRIUM;
+                            }
+                        }
+                        if frame_read > 0 {
+                            let abs_l = sample_l.abs();
+                            let abs_r = sample_r.abs();
+                            if abs_l > peak_l {
+                                peak_l = abs_l;
+                            }
+                            if abs_r > peak_r {
+                                peak_r = abs_r;
+                            }
+                            sum_sq_l += abs_l * abs_l;
+                            sum_sq_r += abs_r * abs_r;
+                            tap_frames += 1;
+                            if let Some(prod) = tap_producer.as_mut() {
+                                prod.push_mono(mono_sum * inv_ch);
+                            }
+                        }
+                    }
+                    for slot in frame_iter.into_remainder().iter_mut() {
+                        if let Some(val) = consumer.try_pop() {
+                            let scaled = (val * gain).clamp(-1.0, 1.0);
+                            *slot = T::from_sample(scaled);
+                            read_samples += 1;
+                        } else {
+                            *slot = T::EQUILIBRIUM;
+                        }
+                    }
+                    if let Some(prod) = tap_producer.as_ref() {
+                        if tap_frames > 0 {
+                            let rms_l = (sum_sq_l / tap_frames as f32).sqrt().clamp(0.0, 1.0);
+                            let rms_r = (sum_sq_r / tap_frames as f32).sqrt().clamp(0.0, 1.0);
+                            prod.update_levels(rms_l, rms_r, peak_l, peak_r);
+                        } else {
+                            prod.clear_levels();
+                        }
+                    }
+                } else {
+                    for slot in output.iter_mut() {
+                        if let Some(val) = consumer.try_pop() {
+                            let scaled = (val * gain).clamp(-1.0, 1.0);
+                            *slot = T::from_sample(scaled);
+                            read_samples += 1;
+                        } else {
+                            *slot = T::EQUILIBRIUM;
+                        }
                     }
                 }
 

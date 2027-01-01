@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { isHeavyScrollActive, sampleNormalizedSpectrum } from './audioAnalyser'
+import { acquireSpectrumSource, isHeavyScrollActive } from './audioAnalyser'
 import {
   DEFAULT_SPECTRUM_HEIGHT,
   DEFAULT_SPECTRUM_INTENSITY,
@@ -8,6 +8,7 @@ import {
   type SpectrumHeightSetting,
   type SpectrumStyle,
 } from './playerSkinStore'
+import { usePlayerStore } from './playerStore'
 
 interface AudioSpectrumCanvasProps {
   styleType: SpectrumStyle
@@ -94,6 +95,7 @@ export function AudioSpectrumCanvas({
   opacity = DEFAULT_SPECTRUM_OPACITY,
   className = '',
 }: AudioSpectrumCanvasProps) {
+  const outputTarget = usePlayerStore((s) => s.outputTarget)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const binsRef = useRef<Float32Array>(new Float32Array(96))
@@ -112,6 +114,7 @@ export function AudioSpectrumCanvas({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    const spectrumSource = acquireSpectrumSource(outputTarget)
     let rafId = 0
     let idleFrames = 0
     let cachedWidth = 0
@@ -214,7 +217,7 @@ export function AudioSpectrumCanvas({
       const rawBins = binsRef.current
       const bins = scaledBinsRef.current
       const trail = trailBinsRef.current
-      sampleNormalizedSpectrum(rawBins, isPlaying, timeMs)
+      spectrumSource.sample(rawBins, isPlaying, timeMs)
 
       const gain = Math.max(0.2, Math.min(1.6, intensityRef.current))
       let energySum = 0
@@ -300,11 +303,12 @@ export function AudioSpectrumCanvas({
     scheduleFrame()
     return () => {
       stopFrame()
+      spectrumSource.dispose()
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       observer?.disconnect()
       window.removeEventListener('resize', handleWindowResize)
     }
-  }, [active, styleType, isPlaying])
+  }, [active, styleType, isPlaying, outputTarget])
 
   if (styleType === 'none') return null
 

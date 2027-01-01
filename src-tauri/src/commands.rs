@@ -14,8 +14,8 @@ use crate::daemon::{DaemonSidecarStatus, DaemonState, stop_daemon_sidecar, sync_
 use crate::events::{DesktopLyricsSyncEvent, DesktopMediaAction};
 use crate::media_controls::{MediaMetadataPayload, OsMediaControlsState};
 use crate::native_player::{
-    DesktopPlaybackStateEvent, NativeAudioOutputDeviceDto, NativePlayerState, NativeQueueTrack,
-    NativeRepeatMode,
+    DesktopPlaybackStateEvent, DesktopSpectrumFrame, NativeAudioOutputDeviceDto, NativePlayerState,
+    NativeQueueTrack, NativeRepeatMode,
 };
 use crate::offline_cache::{
     CacheTrackRequest, MigrateOfflineCacheRequest, OfflineCacheManager, OfflineCacheSummary,
@@ -931,6 +931,41 @@ pub fn desktop_player_list_devices(
     state: State<'_, NativePlayerState>,
 ) -> Vec<NativeAudioOutputDeviceDto> {
     state.list_devices()
+}
+
+/// 订阅桌面端内嵌原生音频引擎的实时 FFT 频谱流（经 Tauri `Channel` 低延迟推送）。
+///
+/// 仅在前端存在可见可视化订阅且引擎处于播放态时运行 FFT 计算；暂停/停止或取消订阅即零 CPU 休眠/退出。
+///
+/// # 参数
+/// - `channel`：前端传入的 Tauri `Channel<DesktopSpectrumFrame>`
+/// - `state`：桌面端内嵌原生播放器状态
+///
+/// # 返回值
+/// - `Result<(), String>`：订阅启动结果
+#[tauri::command]
+pub fn desktop_subscribe_spectrum(
+    channel: tauri::ipc::Channel<DesktopSpectrumFrame>,
+    state: State<'_, NativePlayerState>,
+) -> Result<(), String> {
+    state.subscribe_spectrum(channel)
+}
+
+/// 显式开关原生频谱推帧（页面隐藏、可视化卸载或切离原生通道时传 `false` 立即停推并释放抽头）。
+///
+/// # 参数
+/// - `active`：目标激活态（`false` 立即停止并清理推送线程）
+/// - `state`：桌面端内嵌原生播放器状态
+///
+/// # 返回值
+/// - `Result<(), String>`：始终返回 `Ok(())`
+#[tauri::command]
+pub fn desktop_set_spectrum_active(
+    active: bool,
+    state: State<'_, NativePlayerState>,
+) -> Result<(), String> {
+    state.set_spectrum_active(active);
+    Ok(())
 }
 
 /// 枚举本机操作系统已安装的字体家族名称（纯 Rust `fontdb` 跨平台扫描，去重排序）。

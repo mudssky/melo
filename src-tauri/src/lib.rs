@@ -106,6 +106,8 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_player_set_exclusive,
             commands::desktop_player_status,
             commands::desktop_player_list_devices,
+            commands::desktop_subscribe_spectrum,
+            commands::desktop_set_spectrum_active,
         ])
         .events(collect_events![
             DesktopMediaActionEvent,

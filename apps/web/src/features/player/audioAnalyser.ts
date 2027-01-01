@@ -1,10 +1,54 @@
 /**
- * Web Audio API 实时频谱采样桥（供沉浸播放页 Canvas 音频频谱使用）：
- * - 仅在频谱实际激活时才惰性创建 `AudioContext` 与 `AnalyserNode`（`fftSize = 512` 高频段分辨率）；
- * - 采用对数音乐频带映射 + 心理声学高频补偿 + 自适应 AGC 归一化 + 空间柔和滤波 + 快升慢降阻尼，
- *   让低音鼓点、人声中频与高频泛音在水平宽域上自然涌现多个独立起伏的音乐波峰；
- * - 若受限环境无法接入 Web Audio，提供平滑的多峰降级律动波形，绝不阻塞或静音原音频播放。
+ * 统一实时频谱采样抽象层（供沉浸播放页 Canvas 频谱及其他音频动效消费）：
+ * - `'tauri-native'`：桌面端内嵌纯 Rust 引擎（`outputTarget === 'desktop-native'`），
+ *   仅在至少一个可视化组件挂载且 `document.visibilityState === 'visible'` 时通过 Tauri `Channel`
+ *   订阅真实 `realfft` 频谱帧；隐藏、卸载或切换出声通道立即停推释放后台计算；
+ * - `'web-audio'`：浏览器 `<audio>` 播放（`outputTarget === 'browser'`），
+ *   惰性建立 `{ latencyHint: 'playback' }` `AudioContext` + `AnalyserNode` 并执行对数频带映射与 AGC；
+ * - `'fallback'`：远端主机扬声器遥控（`outputTarget === 'remote-daemon'`）或非桌面兜底，
+ *   提供平滑多峰律动占位且暂停时平滑落底，不触碰 Tauri `Channel` 或 `AudioContext`。
  */
+
+import { isTauriDesktop } from '../../api/client'
+import {
+  type DesktopSpectrumFrame,
+  setDesktopSpectrumActive,
+  subscribeDesktopSpectrum,
+} from '../../desktop/bridge'
+import type { OutputTarget } from './playerStore'
+
+export type SpectrumSourceKind = 'tauri-native' | 'web-audio' | 'fallback'
+
+export interface SpectrumMetrics {
+  /** 左声道归一化 RMS（`0..=1`）。 */
+  rmsLeft: number
+  /** 右声道归一化 RMS（`0..=1`）。 */
+  rmsRight: number
+  /** 窗口峰值分贝（dBFS，`-96..=0`）。 */
+  peakDb: number
+  /** 低频段综合能量（`0..=1`）。 */
+  bassEnergy: number
+}
+
+export interface SpectrumSource {
+  /** 当前实际生效的频谱数据来源类型。 */
+  readonly kind: SpectrumSourceKind
+  /** 采样归一化频谱到 `target`（`0..=1`，支持任意柱数插值）。 */
+  sample(target: Float32Array, isPlaying: boolean, timeMs: number): void
+  /** 读取当前帧附带的实时电平与低频能量指标。 */
+  getMetrics(): SpectrumMetrics
+  /** 释放本次可视化挂载引用（幂等；引用计数归零时立即停推原生通道）。 */
+  dispose(): void
+}
+
+/** 原生 Tauri 频谱通道传输适配器（便于单测注入模拟传输层）。 */
+export interface NativeSpectrumTransport {
+  isAvailable: () => boolean
+  subscribe: (
+    onFrame: (frame: DesktopSpectrumFrame) => void,
+  ) => Promise<() => void>
+  setActive: (active: boolean) => Promise<void>
+}
 
 interface AnalyserBinding {
   audioEl: HTMLAudioElement
@@ -14,11 +58,161 @@ interface AnalyserBinding {
   buffer: Uint8Array<ArrayBuffer>
 }
 
+const DEFAULT_METRICS: SpectrumMetrics = {
+  rmsLeft: 0,
+  rmsRight: 0,
+  peakDb: -96,
+  bassEnergy: 0,
+}
+
+const DEFAULT_NATIVE_TRANSPORT: NativeSpectrumTransport = {
+  isAvailable: () => isTauriDesktop(),
+  subscribe: (onFrame) => subscribeDesktopSpectrum(onFrame),
+  setActive: (active) => setDesktopSpectrumActive(active),
+}
+
 let currentAudioElement: HTMLAudioElement | null = null
 let currentStreamOffsetGetter: (() => number) | null = null
 let binding: AnalyserBinding | null = null
 let runningAgcPeak = 0.55
 let scrollYieldUntilMs = 0
+
+let nativeTransport: NativeSpectrumTransport = DEFAULT_NATIVE_TRANSPORT
+let nativeConsumerCount = 0
+let nativeSubscriptionSeq = 0
+let nativeUnsubscribe: (() => void) | null = null
+let nativeSubscribing = false
+let visibilityListenerAttached = false
+let latestNativeFrame: DesktopSpectrumFrame | null = null
+let latestNativeMetrics: SpectrumMetrics = { ...DEFAULT_METRICS }
+
+function clampUnit(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(1, value))
+}
+
+function clampPeakDb(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return -96
+  return Math.max(-96, Math.min(0, value))
+}
+
+function isDocumentVisible(): boolean {
+  if (typeof document === 'undefined') return true
+  return document.visibilityState === 'visible'
+}
+
+function handleVisibilityChange(): void {
+  reconcileNativeSpectrumSubscription()
+}
+
+function attachVisibilityListener(): void {
+  if (visibilityListenerAttached || typeof document === 'undefined') return
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  visibilityListenerAttached = true
+}
+
+function detachVisibilityListener(): void {
+  if (!visibilityListenerAttached || typeof document === 'undefined') return
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  visibilityListenerAttached = false
+}
+
+function teardownNativeSubscription(clearFrame: boolean): void {
+  nativeSubscriptionSeq += 1
+  const wasActive = nativeUnsubscribe !== null || nativeSubscribing
+  nativeSubscribing = false
+  if (nativeUnsubscribe) {
+    const unsub = nativeUnsubscribe
+    nativeUnsubscribe = null
+    try {
+      unsub()
+    } catch {
+      // 忽略通道已关闭时的重复清理异常
+    }
+  } else if (wasActive && nativeTransport.isAvailable()) {
+    void nativeTransport.setActive(false).catch(() => {})
+  }
+  if (clearFrame) {
+    latestNativeFrame = null
+    latestNativeMetrics = { ...DEFAULT_METRICS }
+  }
+}
+
+/**
+ * 依据「当前挂载的可视化订阅数 + 页面可见性 + 桌面端能力」自动对账原生 Tauri `Channel` 订阅状态：
+ * - 满足全部条件时惰性建立唯一共享 `Channel`；
+ * - 任意条件不满足（隐藏、卸载、切离原生模式）立即销毁订阅并通知 Rust 侧停推。
+ */
+function reconcileNativeSpectrumSubscription(): void {
+  const shouldSubscribe =
+    nativeConsumerCount > 0 &&
+    isDocumentVisible() &&
+    nativeTransport.isAvailable()
+
+  if (!shouldSubscribe) {
+    teardownNativeSubscription(nativeConsumerCount === 0)
+    return
+  }
+
+  if (nativeUnsubscribe !== null || nativeSubscribing) {
+    return
+  }
+
+  const seq = ++nativeSubscriptionSeq
+  nativeSubscribing = true
+
+  void nativeTransport
+    .subscribe((frame) => {
+      if (seq !== nativeSubscriptionSeq) return
+      latestNativeFrame = frame
+      latestNativeMetrics = {
+        rmsLeft: clampUnit(frame.rms_left),
+        rmsRight: clampUnit(frame.rms_right),
+        peakDb: clampPeakDb(frame.peak_db),
+        bassEnergy: clampUnit(frame.bass_energy),
+      }
+    })
+    .then((unsub) => {
+      if (seq !== nativeSubscriptionSeq) {
+        try {
+          unsub()
+        } catch {
+          // 忽略过期订阅清理异常
+        }
+        return
+      }
+      nativeSubscribing = false
+      nativeUnsubscribe = unsub
+    })
+    .catch(() => {
+      if (seq === nativeSubscriptionSeq) {
+        nativeSubscribing = false
+      }
+    })
+}
+
+/**
+ * 根据当前出声通道与桌面端环境解析应采用的统一频谱源类型。
+ *
+ * # 参数
+ * - `outputTarget`：播放器当前出声通道（`'desktop-native'` / `'browser'` / `'remote-daemon'`）
+ * - `desktopAvailable`：当前是否处于 Tauri 桌面端（默认实时检测）
+ *
+ * # 返回值
+ * - `SpectrumSourceKind`：解析后的频谱来源模式
+ */
+export function resolveSpectrumSourceKind(
+  outputTarget: OutputTarget,
+  desktopAvailable: boolean = nativeTransport.isAvailable(),
+): SpectrumSourceKind {
+  if (outputTarget === 'desktop-native') {
+    return desktopAvailable ? 'tauri-native' : 'fallback'
+  }
+  if (outputTarget === 'browser') {
+    return 'web-audio'
+  }
+  return 'fallback'
+}
 
 /**
  * 标记高密度虚拟列表正在滚动，通知背景频谱在短时间窗口内自动降频礼让主线程（零 React 重渲染），
@@ -73,7 +267,7 @@ export function registerAudioElementForSpectrum(
  * 读取当前 60fps 毫秒级精确播放秒数（供逐字卡拉 OK 歌词动画使用，避免 `<audio>` `timeupdate` 每 250ms 一跳的卡顿）。
  *
  * # 参数
- * - `fallbackSeconds`：未加载本地 `<audio>` 或 Daemon 模式时的回退秒数
+ * - `fallbackSeconds`：未加载本地 `<audio>` 或原生/远端模式时的回退秒数
  *
  * # 返回值
  * - `number`：当前实时播放秒数
@@ -187,7 +381,28 @@ export function createPlaybackAudioContext(
   }
 }
 
-/** 仅用于单测重置模块级频谱绑定状态。 */
+/** 仅用于单测注入模拟 Tauri 频谱通道传输层（传 `null` 恢复默认实现）。 */
+export function setNativeSpectrumTransportForTest(
+  transport: NativeSpectrumTransport | null,
+): void {
+  teardownNativeSubscription(true)
+  nativeTransport = transport ?? DEFAULT_NATIVE_TRANSPORT
+}
+
+/** 仅用于单测观测原生频谱订阅引用计数与运行状态。 */
+export function getNativeSpectrumDebugStateForTest(): {
+  consumerCount: number
+  subscribed: boolean
+  pendingSubscribe: boolean
+} {
+  return {
+    consumerCount: nativeConsumerCount,
+    subscribed: nativeUnsubscribe !== null,
+    pendingSubscribe: nativeSubscribing,
+  }
+}
+
+/** 仅用于单测重置模块级频谱绑定与原生订阅状态。 */
 export function resetAudioAnalyserForTest(): void {
   if (binding) {
     try {
@@ -203,6 +418,11 @@ export function resetAudioAnalyserForTest(): void {
   currentStreamOffsetGetter = null
   runningAgcPeak = 0.55
   scrollYieldUntilMs = 0
+
+  nativeConsumerCount = 0
+  detachVisibilityListener()
+  teardownNativeSubscription(true)
+  nativeTransport = DEFAULT_NATIVE_TRANSPORT
 }
 
 /**
@@ -260,18 +480,85 @@ export function ensureAnalyserBinding(): AnalyserBinding | null {
   }
 }
 
-/**
- * 采样当前音频频谱并归一化到 `0..=1` 区间填充进 `target`（支持任意柱数）。
- *
- * # 参数
- * - `target`：输出数组（长度即频谱采样点数）
- * - `isPlaying`：当前是否处于播放中
- * - `timeMs`：当前帧时间戳（用于 Daemon 模式或极少数受限环境平滑柔和多峰律动）
- *
- * # 返回值
- * - 无
- */
-export function sampleNormalizedSpectrum(
+function decayTargetBars(target: Float32Array): void {
+  for (let i = 0; i < target.length; i += 1) {
+    const next = (target[i] ?? 0) * 0.85
+    target[i] = next < 1e-3 ? 0 : next
+  }
+}
+
+function sampleFallbackSpectrum(
+  target: Float32Array,
+  isPlaying: boolean,
+  timeMs: number,
+): void {
+  const count = target.length
+  if (count === 0) return
+  if (!isPlaying) {
+    decayTargetBars(target)
+    return
+  }
+
+  // 远端主机出声或受限环境下的轻柔多峰律动占位（3~4 个错落波峰）
+  const t = timeMs * 0.0022
+  const peakCenters = [
+    { pos: 0.2 + 0.05 * Math.sin(t * 0.7), width: 0.11, amp: 0.74, phase: 0 },
+    { pos: 0.44 + 0.06 * Math.cos(t * 0.9), width: 0.1, amp: 0.58, phase: 1.7 },
+    {
+      pos: 0.67 + 0.05 * Math.sin(t * 1.1),
+      width: 0.12,
+      amp: 0.68,
+      phase: 3.1,
+    },
+    {
+      pos: 0.83 + 0.03 * Math.cos(t * 0.8),
+      width: 0.08,
+      amp: 0.45,
+      phase: 4.5,
+    },
+  ]
+  for (let i = 0; i < count; i += 1) {
+    const ratio = i / Math.max(1, count - 1)
+    let energy = 0.05
+    for (const pk of peakCenters) {
+      const d = (ratio - pk.pos) / pk.width
+      const pulse = 0.58 + 0.42 * Math.sin(t * 1.65 + pk.phase)
+      energy += pk.amp * pulse * Math.exp(-(d * d) * 0.9)
+    }
+    const clamped = Math.max(0.03, Math.min(0.92, energy))
+    const prev = target[i] ?? 0
+    target[i] = prev * 0.72 + clamped * 0.28
+  }
+}
+
+function sampleNativeSpectrum(target: Float32Array, isPlaying: boolean): void {
+  const count = target.length
+  if (count === 0) return
+
+  const frame = latestNativeFrame
+  if (!isPlaying || !frame?.is_playing || frame.bars.length === 0) {
+    decayTargetBars(target)
+    return
+  }
+
+  const src = frame.bars
+  const srcLen = src.length
+  for (let i = 0; i < count; i += 1) {
+    const pos = count > 1 ? (i / (count - 1)) * (srcLen - 1) : 0
+    const lo = Math.floor(pos)
+    const hi = Math.min(srcLen - 1, lo + 1)
+    const frac = pos - lo
+    const interpolated = (src[lo] ?? 0) * (1 - frac) + (src[hi] ?? 0) * frac
+    const nextVal = clampUnit(interpolated)
+    const prevVal = target[i] ?? 0
+    // 快升慢降阻尼：在 ~50fps 推送与 60/120fps 渲染之间保持丝滑瞬态响应
+    const alpha = nextVal > prevVal ? 0.62 : 0.22
+    const smoothed = prevVal + (nextVal - prevVal) * alpha
+    target[i] = smoothed < 1e-4 ? 0 : smoothed
+  }
+}
+
+function sampleWebAudioSpectrum(
   target: Float32Array,
   isPlaying: boolean,
   timeMs: number,
@@ -280,9 +567,7 @@ export function sampleNormalizedSpectrum(
   if (count === 0) return
 
   if (!isPlaying) {
-    for (let i = 0; i < count; i += 1) {
-      target[i] = (target[i] ?? 0) * 0.85
-    }
+    decayTargetBars(target)
     return
   }
 
@@ -317,34 +602,95 @@ export function sampleNormalizedSpectrum(
     }
   }
 
-  // Daemon 远端出声或刚起播首帧尚未产出频谱时的多峰流动律动占位（3~4 个错落波峰）
-  const t = timeMs * 0.0022
-  const peakCenters = [
-    { pos: 0.2 + 0.05 * Math.sin(t * 0.7), width: 0.11, amp: 0.74, phase: 0 },
-    { pos: 0.44 + 0.06 * Math.cos(t * 0.9), width: 0.1, amp: 0.58, phase: 1.7 },
-    {
-      pos: 0.67 + 0.05 * Math.sin(t * 1.1),
-      width: 0.12,
-      amp: 0.68,
-      phase: 3.1,
+  sampleFallbackSpectrum(target, true, timeMs)
+}
+
+/**
+ * 获取一个受生命周期管理的统一频谱源句柄（按当前出声通道自动路由到原生 FFT / Web Audio / 降级占位）。
+ *
+ * - 当解析为 `'tauri-native'` 时，自动维护全局引用计数与 `document.visibilitychange` 监听，
+ *   仅在存在挂载消费者且窗口可见时才保持 Tauri `Channel` 活跃；
+ * - 卸载或切换通道时务必调用返回句柄的 `dispose()` 释放订阅。
+ *
+ * # 参数
+ * - `outputTarget`：当前出声通道
+ *
+ * # 返回值
+ * - `SpectrumSource`：统一频谱采样与清理句柄
+ */
+export function acquireSpectrumSource(
+  outputTarget: OutputTarget,
+): SpectrumSource {
+  const kind = resolveSpectrumSourceKind(outputTarget)
+  let disposed = false
+
+  if (kind === 'tauri-native') {
+    nativeConsumerCount += 1
+    attachVisibilityListener()
+    reconcileNativeSpectrumSubscription()
+  }
+
+  return {
+    kind,
+    sample(target: Float32Array, isPlaying: boolean, timeMs: number): void {
+      if (disposed) {
+        decayTargetBars(target)
+        return
+      }
+      if (kind === 'tauri-native') {
+        sampleNativeSpectrum(target, isPlaying)
+      } else if (kind === 'web-audio') {
+        sampleWebAudioSpectrum(target, isPlaying, timeMs)
+      } else {
+        sampleFallbackSpectrum(target, isPlaying, timeMs)
+      }
     },
-    {
-      pos: 0.83 + 0.03 * Math.cos(t * 0.8),
-      width: 0.08,
-      amp: 0.45,
-      phase: 4.5,
+    getMetrics(): SpectrumMetrics {
+      if (kind === 'tauri-native' && !disposed) {
+        return { ...latestNativeMetrics }
+      }
+      return { ...DEFAULT_METRICS }
     },
-  ]
-  for (let i = 0; i < count; i += 1) {
-    const ratio = i / Math.max(1, count - 1)
-    let energy = 0.05
-    for (const pk of peakCenters) {
-      const d = (ratio - pk.pos) / pk.width
-      const pulse = 0.58 + 0.42 * Math.sin(t * 1.65 + pk.phase)
-      energy += pk.amp * pulse * Math.exp(-(d * d) * 0.9)
-    }
-    const clamped = Math.max(0.03, Math.min(0.92, energy))
-    const prev = target[i] ?? 0
-    target[i] = prev * 0.72 + clamped * 0.28
+    dispose(): void {
+      if (disposed) return
+      disposed = true
+      if (kind === 'tauri-native') {
+        nativeConsumerCount = Math.max(0, nativeConsumerCount - 1)
+        if (nativeConsumerCount === 0) {
+          detachVisibilityListener()
+        }
+        reconcileNativeSpectrumSubscription()
+      }
+    },
+  }
+}
+
+/**
+ * 采样当前音频频谱并归一化到 `0..=1` 区间填充进 `target`（支持任意柱数）。
+ *
+ * 为兼容旧调用方保留；新可视化组件请优先使用 [`acquireSpectrumSource`] 以获得自动可见性与卸载门控。
+ *
+ * # 参数
+ * - `target`：输出数组（长度即频谱采样点数）
+ * - `isPlaying`：当前是否处于播放中
+ * - `timeMs`：当前帧时间戳
+ * - `outputTarget`：可选出声通道（默认 `'browser'`）
+ *
+ * # 返回值
+ * - 无
+ */
+export function sampleNormalizedSpectrum(
+  target: Float32Array,
+  isPlaying: boolean,
+  timeMs: number,
+  outputTarget: OutputTarget = 'browser',
+): void {
+  const kind = resolveSpectrumSourceKind(outputTarget)
+  if (kind === 'tauri-native') {
+    sampleNativeSpectrum(target, isPlaying)
+  } else if (kind === 'web-audio') {
+    sampleWebAudioSpectrum(target, isPlaying, timeMs)
+  } else {
+    sampleFallbackSpectrum(target, isPlaying, timeMs)
   }
 }

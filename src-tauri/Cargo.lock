@@ -2168,6 +2168,7 @@ name = "melo-audio-engine"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "realfft",
  "ringbuf",
  "rubato",
  "serde",
