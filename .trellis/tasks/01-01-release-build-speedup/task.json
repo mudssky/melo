@@ -1,0 +1,33 @@
+{
+  "id": "release-build-speedup",
+  "name": "release-build-speedup",
+  "title": "Melo GitHub Release（Tauri 3 平台构建 28m）剖析与提速",
+  "description": "剖析 Melo GitHub Release（当前中位 28m / 峰值 50m：Windows 1615s、macOS 1378s、Linux 1203s）的编译与打包瓶颈，按 ci-playbook 规范评估并落地 Rust/Tauri 缓存与构建加速，不削弱签名与发布验证。",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": "35a4292a1b4685b4295da0be882f43355c52af42",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "dev-workspace:.fernflow/tasks/01-01-fleet-ci-test-speedup",
+  "relatedFiles": [
+    ".github/workflows/release.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/auto-retry-release.yml",
+    "Cargo.toml",
+    "src-tauri/Cargo.toml",
+    "tests/dev-cli/release-scripts.test.ts"
+  ],
+  "notes": "已完成 Release 三平台步骤级剖析、本地 4 核 A/B 实测与零妥协优化（profile.release 降噪并行、rust-cache 路径 bug 修复与分键、全量 40 位 SHA pinning 与最小权限），本地全量门禁与安全扫描全绿，待推送后下次正式发版实测验收。",
+  "meta": {}
+}
