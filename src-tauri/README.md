@@ -45,7 +45,15 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 # 构建 release sidecar、Web SPA 与平台安装包
 pnpm desktop:build
+
+# 从 Linux/其他开发机将当前工作区增量同步到内网 macOS 构建并推送安装（无需等 CI 发版）
+pnpm desktop:push-mac -- --build-host my-macbook
+pnpm desktop:push-mac -- --build-host my-mac-builder --target-host my-macbook
+# 仅改了 apps/web 或 src-tauri 时跳过重编 sidecar（30 秒级）
+pnpm desktop:push-mac -- --build-host my-mac-builder --target-host my-macbook --skip-sidecar
 ```
+
+> 也可用环境变量 `MELO_MAC_BUILD_HOST` / `MELO_MAC_TARGET_HOST` / `MELO_MAC_BUILD_DIR` 替代命令行参数；支持 `--dry-run` 预览完整计划。
 
 安装包输出目录位于 `src-tauri/target/**/release/bundle/`（macOS `.dmg`/`.app.tar.gz`、Windows NSIS `.exe`、Linux `.AppImage`/`.deb`）。
 

@@ -5,6 +5,7 @@
  * 用法：
  *   node scripts/prepare-desktop-sidecar.cjs
  *   node scripts/prepare-desktop-sidecar.cjs --release
+ *   node scripts/prepare-desktop-sidecar.cjs --profile release-fast
  *   node scripts/prepare-desktop-sidecar.cjs --skip-build
  *   node scripts/prepare-desktop-sidecar.cjs --ensure   # 已有 triple 文件则跳过
  */
@@ -17,7 +18,27 @@ const rootDir = join(__dirname, '..')
 const release = process.argv.includes('--release')
 const skipBuild = process.argv.includes('--skip-build')
 const ensureOnly = process.argv.includes('--ensure')
-const profile = release ? 'release' : 'debug'
+
+/**
+ * 解析 CLI 传入的 Cargo profile（支持 `--profile <name>` / `--profile=<name>` / `--release`）。
+ *
+ * @param {string[]} argv
+ * @returns {string}
+ */
+function resolveProfile(argv) {
+  const inline = argv.find((arg) => arg.startsWith('--profile='))
+  if (inline) {
+    const val = inline.slice('--profile='.length).trim()
+    if (val) return val
+  }
+  const idx = argv.indexOf('--profile')
+  if (idx !== -1 && argv[idx + 1] && !argv[idx + 1].startsWith('-')) {
+    return argv[idx + 1].trim()
+  }
+  return release ? 'release' : 'debug'
+}
+
+const profile = resolveProfile(process.argv.slice(2))
 
 /**
  * 解析当前 rustc host 三元组。
@@ -70,8 +91,10 @@ function main() {
 
   if (!skipBuild) {
     const args = ['build', '--bin', 'melo']
-    if (release) {
+    if (profile === 'release') {
       args.push('--release')
+    } else if (profile !== 'debug') {
+      args.push('--profile', profile)
     }
     console.log(`[desktop] cargo ${args.join(' ')}`)
     const build = spawnSync('cargo', args, {

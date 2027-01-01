@@ -11,6 +11,10 @@ import {
   buildUpdaterManifest,
   writeUpdaterManifest,
 } from '../../scripts/generate-updater-manifest.mjs'
+import {
+  buildPushMacPlan,
+  parsePushMacArgs,
+} from '../../scripts/push-macos-desktop.mjs'
 import { sanitizeTauriSigningEnv } from '../../scripts/run-tauri-build.mjs'
 import {
   checkVersions,
@@ -339,5 +343,77 @@ describe('release version-sync & package manifest scripts', () => {
     expect(releaseYml).toContain(
       'src-tauri/target/**/release/bundle/portable/*.zip',
     )
+  })
+
+  it('reuses a single melo binary build per platform for both CLI and Tauri Desktop in release workflow', () => {
+    const releaseYml = fs.readFileSync(
+      path.join(repoRoot, '.github', 'workflows', 'release.yml'),
+      'utf8',
+    )
+    expect(releaseYml).toContain('build-release:')
+    expect(releaseYml).not.toMatch(/^\s*build-cli:/m)
+    expect(releaseYml).not.toMatch(/^\s*build-desktop:/m)
+    expect(releaseYml).toContain(
+      'node scripts/prepare-desktop-sidecar.cjs --release --skip-build',
+    )
+    expect(releaseYml).toMatch(/name: cli-\$\{\{ matrix\.target_label \}\}/)
+    expect(releaseYml).toMatch(/name: desktop-\$\{\{ matrix\.target_label \}\}/)
+    expect(releaseYml).toContain('needs: [ verify-version, build-release ]')
+    const meloBuildOccurrences =
+      releaseYml.match(/cargo build --release --bin melo/g) ?? []
+    expect(meloBuildOccurrences).toHaveLength(1)
+  })
+
+  it('parses push-macos-desktop CLI flags & env fallbacks and builds safe single/dual-host plans', () => {
+    expect(() => parsePushMacArgs([], {})).toThrow(/Missing macOS build host/)
+    expect(() =>
+      parsePushMacArgs(['--build-host', 'mac-dev', '--profile', 'invalid'], {}),
+    ).toThrow(/Invalid --profile/)
+
+    // 单 Mac 自编自装（默认 targetHost = buildHost，使用 release-fast sidecar）
+    const singleOpts = parsePushMacArgs(['--', '--build-host', 'my-mac'], {})
+    expect(singleOpts.buildHost).toBe('my-mac')
+    expect(singleOpts.targetHost).toBe('my-mac')
+    expect(singleOpts.profile).toBe('release-fast')
+    const singlePlan = buildPushMacPlan(singleOpts, '/workspace/melo')
+    expect(singlePlan.sameHost).toBe(true)
+    expect(singlePlan.transfer).toBeNull()
+    expect(singlePlan.rsyncArgs).toContain('--exclude')
+    expect(singlePlan.rsyncArgs).toContain('src-tauri/binaries')
+    expect(singlePlan.remoteBuildCmd).toContain(
+      "node scripts/prepare-desktop-sidecar.cjs --profile 'release-fast'",
+    )
+    expect(singlePlan.remoteBuildCmd).toContain(
+      'node scripts/run-tauri-build.mjs --bundles app',
+    )
+    expect(singlePlan.remoteBuildCmd).toContain(
+      'xattr -rd com.apple.quarantine "$TARGET_APP"',
+    )
+    expect(singlePlan.remoteBuildCmd).not.toContain('xattr -cr')
+    expect(singlePlan.remoteBuildCmd).toContain(
+      'codesign --verify --deep --strict "$TARGET_APP"',
+    )
+
+    // 双 Mac（构建机 -> 目标机 SSH 管道中转）+ --skip-sidecar + 环境变量
+    const dualOpts = parsePushMacArgs(['--skip-sidecar', '--no-restart'], {
+      MELO_MAC_BUILD_HOST: 'mac-builder',
+      MELO_MAC_TARGET_HOST: 'mac-laptop',
+      MELO_MAC_BUILD_DIR: '~/cache/melo',
+    })
+    expect(dualOpts.buildHost).toBe('mac-builder')
+    expect(dualOpts.targetHost).toBe('mac-laptop')
+    expect(dualOpts.skipSidecar).toBe(true)
+    expect(dualOpts.noRestart).toBe(true)
+    const dualPlan = buildPushMacPlan(dualOpts, '/workspace/melo')
+    expect(dualPlan.sameHost).toBe(false)
+    expect(dualPlan.remoteBuildCmd).toContain(
+      'node scripts/prepare-desktop-sidecar.cjs --ensure',
+    )
+    expect(dualPlan.transfer).not.toBeNull()
+    expect(dualPlan.transfer?.sourceCmd).toContain('tar -C "$BUNDLE_DIR"')
+    expect(dualPlan.transfer?.targetCmd).toContain(
+      'xattr -rd com.apple.quarantine "$TARGET_APP"',
+    )
+    expect(dualPlan.transfer?.targetCmd).not.toContain('open -a')
   })
 })

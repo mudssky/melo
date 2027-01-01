@@ -34,6 +34,7 @@
     "desktop:prepare:release": "node ./scripts/prepare-desktop-sidecar.cjs --release",
     "desktop:dev": "pnpm desktop:prepare && pnpm exec tauri dev",
     "desktop:build": "pnpm desktop:prepare:release && pnpm exec tauri build",
+    "desktop:push-mac": "node ./scripts/push-macos-desktop.mjs",
     "desktop:check": "node ./scripts/prepare-desktop-sidecar.cjs --ensure && cargo check --manifest-path src-tauri/Cargo.toml",
     "docs:api": "cargo run --quiet --bin export_openapi -- docs/openapi/melo.openapi.json",
     "docs:api:check": "node ./scripts/api-docs/check-openapi.cjs",
