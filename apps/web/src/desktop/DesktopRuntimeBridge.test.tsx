@@ -7,14 +7,17 @@ import { DesktopRuntimeBridge } from './DesktopRuntimeBridge'
 import { useDesktopOfflineStore } from './offlineStore'
 
 const mockSetDesktopBrowserAudioActive = vi.fn()
+const mockApiPost = vi.fn().mockResolvedValue({ data: { data: {} } })
+const mockUploadDesktopFilesToRemote = vi.fn()
 let capturedTrayActionHandler: ((action: DesktopTrayAction) => void) | null =
   null
+let capturedFilesDroppedHandler: ((paths: string[]) => void) | null = null
 
 vi.mock('../api/client', () => ({
   buildSongArtworkUrl: (id: number) => `http://127.0.0.1:38123/art/${id}`,
-  createApiClient: () => ({ POST: vi.fn() }),
+  createApiClient: () => ({ POST: mockApiPost }),
   getApiBaseUrl: () => 'http://127.0.0.1:38123',
-  getApiToken: () => '',
+  getApiToken: () => 'remote-token',
   isTauriDesktop: () => true,
   setApiBaseUrl: vi.fn(),
   setApiToken: vi.fn(),
@@ -58,7 +61,14 @@ vi.mock('./bridge', () => ({
     mockSetDesktopBrowserAudioActive(active)
     return Promise.resolve()
   },
-  subscribeDesktopFilesDropped: vi.fn().mockResolvedValue(() => {}),
+  subscribeDesktopFilesDropped: vi.fn(
+    async (handler: (paths: string[]) => void) => {
+      capturedFilesDroppedHandler = handler
+      return () => {
+        capturedFilesDroppedHandler = null
+      }
+    },
+  ),
   subscribeDesktopLyricsLock: vi.fn().mockResolvedValue(() => {}),
   subscribeDesktopLyricsState: vi.fn().mockResolvedValue(() => {}),
   subscribeDesktopMediaActions: vi.fn().mockResolvedValue(() => {}),
@@ -74,12 +84,18 @@ vi.mock('./bridge', () => ({
   syncDesktopLyricsOverlay: vi.fn().mockResolvedValue(undefined),
   syncDesktopMediaMetadata: vi.fn().mockResolvedValue(undefined),
   testDesktopRemoteConnection: vi.fn().mockResolvedValue(null),
+  uploadDesktopFilesToRemote: (
+    paths: string[],
+    baseUrl: string,
+    token: string,
+  ) => mockUploadDesktopFilesToRemote(paths, baseUrl, token),
 }))
 
 describe('DesktopRuntimeBridge browser audio active guard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     capturedTrayActionHandler = null
+    capturedFilesDroppedHandler = null
     useDesktopOfflineStore.setState({
       connectionMode: 'local',
       activeProfileId: null,
@@ -156,5 +172,76 @@ describe('DesktopRuntimeBridge browser audio active guard', () => {
 
     unmount()
     expect(mockSetDesktopBrowserAudioActive).toHaveBeenLastCalledWith(false)
+  })
+
+  it('远端模式拖放上传至服务端、离线阻断提示，本地模式保持 /api/open 流程', async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries')
+    const onNotify = vi.fn()
+    mockUploadDesktopFilesToRemote.mockResolvedValue({
+      uploaded_count: 2,
+      skipped_count: 1,
+      failed_count: 0,
+      uploaded_song_ids: [10, 11],
+      errors: [],
+    })
+
+    render(
+      <QueryClientProvider client={qc}>
+        <DesktopRuntimeBridge onNotify={onNotify} />
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(capturedFilesDroppedHandler).not.toBeNull()
+    })
+
+    // 1. 本地模式：继续走 /api/open
+    act(() => {
+      capturedFilesDroppedHandler?.(['/music/local.flac'])
+    })
+    await waitFor(() => {
+      expect(mockApiPost).toHaveBeenCalledWith('/api/open', {
+        body: { target: '/music/local.flac', mode: 'cli' },
+      })
+    })
+    expect(mockUploadDesktopFilesToRemote).not.toHaveBeenCalled()
+
+    // 2. 远端模式离线：提示恢复联网后可拖放上传，不触发上传
+    act(() => {
+      useDesktopOfflineStore.setState({
+        connectionMode: 'remote',
+        offlineMode: true,
+      })
+      capturedFilesDroppedHandler?.(['/music/album'])
+    })
+    expect(onNotify).toHaveBeenCalledWith(
+      '当前处于离线模式，恢复联网后可拖放上传到远端曲库',
+    )
+    expect(mockUploadDesktopFilesToRemote).not.toHaveBeenCalled()
+
+    // 3. 远端模式在线：调用 uploadDesktopFilesToRemote 并刷新曲库查询
+    act(() => {
+      useDesktopOfflineStore.setState({
+        connectionMode: 'remote',
+        offlineMode: false,
+      })
+      capturedFilesDroppedHandler?.(['/music/album'])
+    })
+    await waitFor(() => {
+      expect(mockUploadDesktopFilesToRemote).toHaveBeenCalledWith(
+        ['/music/album'],
+        'http://127.0.0.1:38123',
+        'remote-token',
+      )
+    })
+    await waitFor(() => {
+      expect(onNotify).toHaveBeenCalledWith('已上传 2 首到远端曲库，跳过 1 项')
+    })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['songs'] })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['library'] })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['library-songs'] })
   })
 })

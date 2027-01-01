@@ -1,10 +1,14 @@
+use melo_audio_engine::AudioOutputDeviceInfo;
+
 use crate::config::{
     AutoCacheMode, DesktopPrefs, OfflineCacheFormat, OfflineCacheQuality, RemoteServerProfile,
 };
 
 use super::{
-    DesktopSpectrumFrame, NativePlayerInner, NativePlayerState, NativeQueueTrack, NativeRepeatMode,
-    infer_ext_from_content_type, infer_ext_from_url, resolve_stream_cache_plan,
+    DEVICE_RECOVERY_BACKOFF_MS, DesktopSpectrumFrame, DeviceRecoveryPlan, NativePlayerInner,
+    NativePlayerState, NativeQueueTrack, NativeRepeatMode, build_native_media_metadata_payload,
+    infer_ext_from_content_type, infer_ext_from_url, resolve_device_recovery_plan,
+    resolve_stream_cache_plan,
 };
 
 fn sample_tracks() -> Vec<NativeQueueTrack> {
@@ -245,4 +249,110 @@ fn spectrum_stream_defaults_inactive_and_silent_frame_is_valid() {
     assert!(!player.is_spectrum_active());
     player.shutdown();
     assert!(!player.is_spectrum_active());
+}
+
+#[test]
+fn resolve_device_recovery_plan_handles_backoff_fallback_and_exhaustion() {
+    let builtin = AudioOutputDeviceInfo {
+        id: "dev-builtin".to_string(),
+        name: "Built-in Output".to_string(),
+        is_default: true,
+        supported_sample_rates: vec![44_100, 48_000],
+    };
+    let usb_dac = AudioOutputDeviceInfo {
+        id: "dev-dac".to_string(),
+        name: "USB DAC".to_string(),
+        is_default: false,
+        supported_sample_rates: vec![44_100, 48_000, 96_000],
+    };
+
+    // 1. 配置设备仍在列表内 -> 保留原设备并按第 1 轮退避（300ms）重连
+    assert_eq!(
+        resolve_device_recovery_plan(0, Some("USB DAC"), &[builtin.clone(), usb_dac.clone()]),
+        DeviceRecoveryPlan::Reconnect {
+            backoff_ms: DEVICE_RECOVERY_BACKOFF_MS[0],
+            target_device: Some("USB DAC".to_string()),
+            fallback_to_default: false,
+        }
+    );
+
+    // 2. 配置设备已拔出 -> 自动回退至系统默认设备（None），退避 300ms
+    assert_eq!(
+        resolve_device_recovery_plan(0, Some("USB DAC"), std::slice::from_ref(&builtin)),
+        DeviceRecoveryPlan::Reconnect {
+            backoff_ms: DEVICE_RECOVERY_BACKOFF_MS[0],
+            target_device: None,
+            fallback_to_default: true,
+        }
+    );
+
+    // 3. 系统默认设备在第 2 轮恢复 -> 退避 800ms，不标记回退
+    assert_eq!(
+        resolve_device_recovery_plan(1, None, std::slice::from_ref(&builtin)),
+        DeviceRecoveryPlan::Reconnect {
+            backoff_ms: DEVICE_RECOVERY_BACKOFF_MS[1],
+            target_device: None,
+            fallback_to_default: false,
+        }
+    );
+
+    // 4. 所有设备暂时消失：第 1 轮可继续等待重试，第 2 轮不可继续
+    assert_eq!(
+        resolve_device_recovery_plan(0, None, &[]),
+        DeviceRecoveryPlan::NoDeviceAvailable {
+            backoff_ms: 300,
+            can_retry: true,
+        }
+    );
+    assert_eq!(
+        resolve_device_recovery_plan(1, None, &[]),
+        DeviceRecoveryPlan::NoDeviceAvailable {
+            backoff_ms: 800,
+            can_retry: false,
+        }
+    );
+
+    // 5. 超出最大重试次数 -> Exhausted
+    assert_eq!(
+        resolve_device_recovery_plan(2, None, &[builtin]),
+        DeviceRecoveryPlan::Exhausted
+    );
+}
+
+#[test]
+fn build_native_media_metadata_payload_derives_cover_and_handles_stopped_state() {
+    let tracks = sample_tracks();
+    let player = NativePlayerState::new();
+    let mut snap = player.update_queue(tracks.clone(), 0).unwrap();
+    snap.is_playing = true;
+    snap.position_seconds = 42.5;
+    snap.duration_seconds = 180.0;
+
+    // 未显式提供 artwork_url 时自动从 stream_url 同源推算封面地址
+    let playing = build_native_media_metadata_payload(Some(&tracks[0]), &snap, false);
+    assert_eq!(playing.title.as_deref(), Some("Track One"));
+    assert_eq!(playing.artist.as_deref(), Some("Artist A"));
+    assert_eq!(playing.album.as_deref(), Some("Album X"));
+    assert_eq!(
+        playing.cover_url.as_deref(),
+        Some("http://127.0.0.1:38123/api/library/songs/101/artwork")
+    );
+    assert!(playing.is_playing);
+    assert_eq!(playing.position_seconds, Some(42.5));
+    assert_eq!(playing.duration_seconds, Some(180.0));
+
+    // 显式提供 artwork_url 时优先使用
+    let mut with_art = tracks[0].clone();
+    with_art.artwork_url = Some("https://melo.example/custom-art/101".to_string());
+    let custom = build_native_media_metadata_payload(Some(&with_art), &snap, false);
+    assert_eq!(
+        custom.cover_url.as_deref(),
+        Some("https://melo.example/custom-art/101")
+    );
+
+    // 停止态清空 title 以便 souvlaki 切换为 MediaPlayback::Stopped
+    let stopped = build_native_media_metadata_payload(Some(&tracks[0]), &snap, true);
+    assert_eq!(stopped.title, None);
+    assert!(!stopped.is_playing);
+    assert_eq!(stopped.position_seconds, None);
 }

@@ -22,13 +22,12 @@ import {
 import {
   exitDesktopMiniMode,
   quitDesktopApp,
-  setDesktopLyricsLocked,
-  setDesktopLyricsOpen,
   setDesktopMiniPlaylistExpanded,
   snapDesktopMiniWindow,
 } from '../../desktop/bridge'
 import { useDesktopOfflineStore } from '../../desktop/offlineStore'
 import { parseRichLyrics } from '../../lib/lyrics'
+import { useLyricsOverlayControl } from './desktopLyricsControl'
 import { resolveFloatingLyricPair } from './FloatingLyricsSurface'
 import { usePlayerStore } from './playerStore'
 import { useSongLyrics } from './useSongLyrics'
@@ -81,17 +80,12 @@ export function MiniPlayer({ onRestore }: { onRestore?: () => void }) {
   const stepNext = usePlayerStore((s) => s.stepNext)
   const stepPrev = usePlayerStore((s) => s.stepPrev)
   const selectIndex = usePlayerStore((s) => s.selectIndex)
+  const seekTo = usePlayerStore((s) => s.seekTo)
   const patchTrackPreference = usePlayerStore((s) => s.patchTrackPreference)
 
   const playlistExpanded = useDesktopOfflineStore((s) => s.miniPlaylistExpanded)
-  const desktopLyricsOpen = useDesktopOfflineStore((s) => s.desktopLyricsOpen)
-  const desktopLyricsLocked = useDesktopOfflineStore(
-    (s) => s.desktopLyricsLocked,
-  )
   const setMiniModeState = useDesktopOfflineStore((s) => s.setMiniModeState)
-  const setDesktopLyricsState = useDesktopOfflineStore(
-    (s) => s.setDesktopLyricsState,
-  )
+  const lyricsControl = useLyricsOverlayControl()
 
   const [hovered, setHovered] = useState(false)
   const [failedArtworkSongId, setFailedArtworkSongId] = useState<number | null>(
@@ -181,21 +175,15 @@ export function MiniPlayer({ onRestore }: { onRestore?: () => void }) {
     void setDesktopMiniPlaylistExpanded(next)
   }
 
-  const handleToggleDesktopLyrics = () => {
-    const nextOpen = !desktopLyricsOpen
-    setDesktopLyricsState(nextOpen, false)
-    void setDesktopLyricsOpen(nextOpen)
-  }
-
-  const handleToggleLyricsLock = () => {
-    const nextLocked = !desktopLyricsLocked
-    setDesktopLyricsState(true, nextLocked)
-    void setDesktopLyricsLocked(nextLocked)
-  }
-
   const maxDuration =
     durationSeconds > 0 ? durationSeconds : (currentTrack?.durationSeconds ?? 0)
-  const ringOffset = computeMiniRingOffset(positionSeconds, maxDuration)
+  const clampedPosition =
+    maxDuration > 0
+      ? Math.max(0, Math.min(maxDuration, positionSeconds))
+      : Math.max(0, positionSeconds)
+  const progressPercent =
+    maxDuration > 0 ? (clampedPosition / maxDuration) * 100 : 0
+  const ringOffset = computeMiniRingOffset(clampedPosition, maxDuration)
   const showControls = hovered || playlistExpanded
 
   return (
@@ -365,36 +353,38 @@ export function MiniPlayer({ onRestore }: { onRestore?: () => void }) {
               </button>
               <button
                 type="button"
-                onClick={handleToggleDesktopLyrics}
+                onClick={lyricsControl.toggleOpen}
                 aria-label="桌面歌词"
-                title={desktopLyricsOpen ? '关闭桌面歌词' : '开启桌面歌词'}
+                aria-pressed={lyricsControl.isOpen}
+                title={lyricsControl.isOpen ? '关闭桌面歌词' : '开启桌面歌词'}
                 className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-[var(--bg-hover)]"
                 style={{
-                  color: desktopLyricsOpen
+                  color: lyricsControl.isOpen
                     ? 'var(--accent-primary)'
                     : 'var(--text-secondary)',
                 }}
               >
                 <Subtitles className="h-3.5 w-3.5" />
               </button>
-              {desktopLyricsOpen && (
+              {lyricsControl.isDesktop && lyricsControl.isOpen && (
                 <button
                   type="button"
-                  onClick={handleToggleLyricsLock}
+                  onClick={lyricsControl.toggleLocked}
                   aria-label={
-                    desktopLyricsLocked ? '解锁桌面歌词' : '锁定桌面歌词穿透'
+                    lyricsControl.isLocked ? '解锁桌面歌词' : '锁定桌面歌词穿透'
                   }
+                  aria-pressed={lyricsControl.isLocked}
                   title={
-                    desktopLyricsLocked ? '解锁桌面歌词' : '锁定桌面歌词穿透'
+                    lyricsControl.isLocked ? '解锁桌面歌词' : '锁定桌面歌词穿透'
                   }
                   className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-[var(--bg-hover)]"
                   style={{
-                    color: desktopLyricsLocked
+                    color: lyricsControl.isLocked
                       ? '#f59e0b'
                       : 'var(--text-secondary)',
                   }}
                 >
-                  {desktopLyricsLocked ? (
+                  {lyricsControl.isLocked ? (
                     <Unlock className="h-3.5 w-3.5" />
                   ) : (
                     <Lock className="h-3.5 w-3.5" />
@@ -422,6 +412,38 @@ export function MiniPlayer({ onRestore }: { onRestore?: () => void }) {
             </div>
           )}
         </div>
+        {/* Subtle bottom interactive progress bar inside capsule (supports seek across desktop-native/browser/remote) */}
+        {currentTrack && maxDuration > 0 && (
+          <div className="pointer-events-auto absolute right-7 bottom-1 left-[68px] flex items-center">
+            <div
+              className="relative h-1 w-full overflow-hidden rounded-full"
+              style={{ background: 'var(--border-subtle)' }}
+            >
+              <div
+                className="h-full rounded-full transition-[width] duration-150"
+                style={{
+                  width: `${progressPercent}%`,
+                  background: 'var(--accent-primary)',
+                }}
+              />
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={maxDuration}
+              step={0.5}
+              value={clampedPosition}
+              aria-label="迷你播放器进度"
+              onChange={(e) => {
+                const nextSec = Number(e.target.value)
+                if (Number.isFinite(nextSec)) {
+                  seekTo(nextSec)
+                }
+              }}
+              className="absolute inset-0 h-3 -translate-y-1 w-full cursor-pointer opacity-0"
+            />
+          </div>
+        )}
       </div>
 
       {/* In-Place Expanded Mini Playlist (340 x 284 below capsule) */}

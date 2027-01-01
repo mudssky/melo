@@ -5,6 +5,7 @@ mod recognize;
 mod roots;
 mod sidecar;
 mod tags;
+mod upload;
 
 pub use artwork::*;
 pub use fingerprint::*;
@@ -13,6 +14,7 @@ pub use recognize::*;
 pub use roots::*;
 pub use sidecar::*;
 pub use tags::*;
+pub use upload::*;
 
 use axum::{
     Json,

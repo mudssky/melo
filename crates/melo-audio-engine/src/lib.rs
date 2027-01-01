@@ -204,6 +204,17 @@ impl AudioEngineSession {
         Some(Duration::from_millis(base_ms) + Duration::from_secs_f64(played_secs))
     }
 
+    /// 返回底层硬件音频输出流是否已报错失效（休眠唤醒 / 声卡拔出 / 蓝牙断连）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `bool`：输出流触发故障时返回 `true`
+    pub fn has_output_fault(&self) -> bool {
+        self.worker.cb_state.has_output_fault()
+    }
+
     /// 更新当前播放会话的音量增益系数（`0.0..=1.0`）。
     pub fn set_volume(&self, factor: f32) -> AudioEngineResult<()> {
         self.worker.cb_state.set_volume(factor);

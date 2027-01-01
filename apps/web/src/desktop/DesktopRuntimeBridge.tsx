@@ -35,6 +35,7 @@ import {
   syncDesktopLyricsOverlay,
   syncDesktopMediaMetadata,
   testDesktopRemoteConnection,
+  uploadDesktopFilesToRemote,
 } from './bridge'
 import { useDesktopOfflineStore } from './offlineStore'
 
@@ -158,6 +159,79 @@ export function DesktopRuntimeBridge({
       }
 
       const unlistenDrop = await subscribeDesktopFilesDropped((paths) => {
+        if (paths.length === 0) return
+        const offlineState = useDesktopOfflineStore.getState()
+        if (offlineState.connectionMode === 'remote') {
+          if (offlineState.offlineMode) {
+            notifyRef.current(
+              '当前处于离线模式，恢复联网后可拖放上传到远端曲库',
+            )
+            return
+          }
+          const baseUrl = getApiBaseUrl()
+          if (!baseUrl) {
+            notifyRef.current('远端服务端地址未就绪，暂时无法上传音频文件')
+            return
+          }
+          const token = getApiToken()
+          notifyRef.current('正在上传拖放的音频文件到远端曲库…')
+          void (async () => {
+            try {
+              const summary = await uploadDesktopFilesToRemote(
+                paths,
+                baseUrl,
+                token,
+              )
+              if (!summary) return
+              if (summary.uploaded_count > 0) {
+                void queryClient.invalidateQueries({ queryKey: ['songs'] })
+                void queryClient.invalidateQueries({ queryKey: ['library'] })
+                void queryClient.invalidateQueries({
+                  queryKey: ['library-songs'],
+                })
+                void queryClient.invalidateQueries({
+                  queryKey: ['library-stats'],
+                })
+                void queryClient.invalidateQueries({
+                  queryKey: ['library-albums'],
+                })
+                void queryClient.invalidateQueries({
+                  queryKey: ['library-artists'],
+                })
+                void queryClient.invalidateQueries({
+                  queryKey: ['library-recent'],
+                })
+              }
+              if (summary.uploaded_count === 0 && summary.failed_count === 0) {
+                notifyRef.current(
+                  summary.skipped_count > 0
+                    ? `未找到受支持的音频文件（已跳过 ${summary.skipped_count} 项）`
+                    : '未找到可上传的音频文件',
+                )
+                return
+              }
+              const parts = [`已上传 ${summary.uploaded_count} 首到远端曲库`]
+              if (summary.skipped_count > 0) {
+                parts.push(`跳过 ${summary.skipped_count} 项`)
+              }
+              if (summary.failed_count > 0) {
+                const firstErr = summary.errors[0]
+                parts.push(
+                  firstErr
+                    ? `失败 ${summary.failed_count} 项（${firstErr}）`
+                    : `失败 ${summary.failed_count} 项`,
+                )
+              }
+              notifyRef.current(parts.join('，'))
+            } catch (err) {
+              notifyRef.current(
+                `远端拖放上传失败：${err instanceof Error ? err.message : String(err)}`,
+              )
+            }
+          })()
+          return
+        }
+
         const target = paths[0]
         if (!target) return
         void (async () => {

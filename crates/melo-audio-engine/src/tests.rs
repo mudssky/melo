@@ -321,3 +321,55 @@ fn paused_eof_seek_acknowledges_only_after_consumer_flushes() {
     assert!(!cb_state.decoder_finished.load(Ordering::Acquire));
     assert_eq!(consumer.occupied_len(), 0);
 }
+
+#[test]
+fn output_fault_flag_signals_decode_pump_backend_aborted() {
+    use ringbuf::traits::Split;
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+    use std::sync::{Arc, mpsc};
+
+    let decoder = SymphoniaTrackDecoder::open(&fixture_mp3()).unwrap();
+    let rate = decoder.spec().sample_rate;
+    let channels = usize::from(decoder.spec().channels);
+    let (producer, _consumer) = ringbuf::HeapRb::<f32>::new(4096).split();
+    let (control_tx, control_rx) = mpsc::channel();
+    let cb_state = Arc::new(super::output::AudioCallbackState::new(1.0, false));
+    assert!(!cb_state.has_output_fault());
+
+    let (runtime_tx, mut runtime_rx) = tokio::sync::broadcast::channel(4);
+    let worker = Arc::new(super::ActiveEngineWorker {
+        generation: 7,
+        control_tx,
+        cb_state: cb_state.clone(),
+        stop_flag: AtomicBool::new(false),
+        output_sample_rate: rate,
+        base_position_ms: AtomicU64::new(0),
+        runtime_tx,
+    });
+    let pump = super::pump::DecodePump {
+        decoder,
+        resampler: PcmResampler::new(rate, rate, channels).unwrap(),
+        producer,
+        control_rx,
+        worker,
+        meter: Arc::new(AudioLevelMeter::default()),
+        active_generation: Arc::new(AtomicU64::new(7)),
+        out_channels: channels,
+    };
+    let handle = std::thread::spawn(move || pump.run());
+
+    cb_state.mark_output_fault();
+    assert!(cb_state.has_output_fault());
+    handle.join().unwrap();
+
+    let evt = runtime_rx
+        .try_recv()
+        .expect("expected BackendAborted event");
+    assert_eq!(
+        evt,
+        super::EngineRuntimeEvent::PlaybackStopped {
+            generation: 7,
+            reason: super::EngineStopReason::BackendAborted,
+        }
+    );
+}

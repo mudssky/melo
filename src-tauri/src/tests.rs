@@ -38,4 +38,5 @@ fn export_tauri_specta_typescript_bindings() {
     assert!(content.contains("desktopSubscribeSpectrum"));
     assert!(content.contains("desktopSetSpectrumActive"));
     assert!(content.contains("DesktopSpectrumFrame"));
+    assert!(content.contains("desktopUploadFilesToRemote"));
 }

@@ -228,6 +228,18 @@ export const commands = {
 	 */
 	desktopTestRemoteConnection: (baseUrl: string, token: string, webviewOrigin: string | null, options?: InvokeOptions) => __TAURI_INVOKE<RemoteConnectionTestResult_Serialize>("desktop_test_remote_connection", { baseUrl, token, webviewOrigin }, options),
 	/**
+	 * 批量递归展开并将桌面拖放的本地音频文件流式上传到远端 Melo 服务端曲库。
+	 * 
+	 * # 参数
+	 * - `paths`：拖放文件或文件夹路径列表
+	 * - `base_url`：远端 Melo 服务端基础 URL
+	 * - `token`：Bearer Token（免登服务传空字符串）
+	 * 
+	 * # 返回值
+	 * - `Result<RemoteUploadSummary, String>`：上传汇总（成功/跳过/失败数、曲目 ID 与错误摘要）
+	 */
+	desktopUploadFilesToRemote: (paths: string[], baseUrl: string, token: string, options?: InvokeOptions) => __TAURI_INVOKE<RemoteUploadSummary>("desktop_upload_files_to_remote", { paths, baseUrl, token }, options),
+	/**
 	 * 读取指定远端 Profile 的三件套离线缓存统计摘要与待补报队列条数。
 	 * 
 	 * # 参数
@@ -1546,6 +1558,20 @@ export type RemoteServerProfile_Serialize = {
 	max_auto_cache_bytes: number,
 	/**  远端播放时的自动缓存策略（`auto` 边播边存 / `manual` 仅手动固定 / `off` 关闭）。 */
 	auto_cache_mode: AutoCacheMode,
+};
+
+/**  远端拖放批量上传结果汇总 DTO。 */
+export type RemoteUploadSummary = {
+	/**  成功上传并入库的音频文件数。 */
+	uploaded_count: number,
+	/**  跳过的非音频、隐藏或不可访问条目数。 */
+	skipped_count: number,
+	/**  上传失败的文件数。 */
+	failed_count: number,
+	/**  成功入库的曲目 ID 列表。 */
+	uploaded_song_ids: number[],
+	/**  失败原因摘要（最多保留前 20 条）。 */
+	errors: string[],
 };
 
 /**  桌面主窗口几何信息快照（尺寸 + 坐标）。 */

@@ -37,6 +37,90 @@ use crate::offline_cache::{
 const PROGRESS_TICK_INTERVAL: Duration = Duration::from_millis(250);
 /// 频谱帧推送周期（约 50fps，兼顾丝滑视觉与低 IPC 开销）。
 const SPECTRUM_FRAME_INTERVAL: Duration = Duration::from_millis(20);
+/// 休眠唤醒 / 音频设备热插拔最大自动恢复次数。
+pub const MAX_DEVICE_RECOVERY_ATTEMPTS: u32 = 2;
+/// 音频设备故障恢复退避间隔（毫秒）：第 1 次 300ms，第 2 次 800ms。
+pub const DEVICE_RECOVERY_BACKOFF_MS: [u64; 2] = [300, 800];
+
+/// 休眠唤醒或音频设备热插拔后的恢复计划决策结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceRecoveryPlan {
+    /// 使用解析后的目标设备尝试重建音频输出流并从断点续播。
+    Reconnect {
+        /// 本次重试前应等待的退避时长（毫秒）。
+        backoff_ms: u64,
+        /// 目标输出设备名称/ID（`None` 表示系统默认设备）。
+        target_device: Option<String>,
+        /// 原配置设备已不可用，是否已回退至系统默认设备。
+        fallback_to_default: bool,
+    },
+    /// 当前尚未探测到任何可用音频输出设备（可决定是否继续等待下一轮探测）。
+    NoDeviceAvailable {
+        /// 本次探测对应的退避时长（毫秒）。
+        backoff_ms: u64,
+        /// 是否仍有剩余重试额度。
+        can_retry: bool,
+    },
+    /// 已达到最大恢复重试次数上限，应干净暂停并向用户上报错误。
+    Exhausted,
+}
+
+/// 根据当前重试轮次、已配置设备与最新主机音频设备列表，计算声卡故障恢复计划。
+///
+/// # 参数
+/// - `attempt`：当前恢复轮次（从 `0` 开始，`0` 表示首次重试）
+/// - `configured_device`：音频引擎当前配置的目标设备名称或 ID（`None` 表示系统默认设备）
+/// - `available_devices`：最新枚举到的可用音频输出设备列表
+///
+/// # 返回值
+/// - `DeviceRecoveryPlan`：对应的退避时长与设备回退策略
+pub fn resolve_device_recovery_plan(
+    attempt: u32,
+    configured_device: Option<&str>,
+    available_devices: &[AudioOutputDeviceInfo],
+) -> DeviceRecoveryPlan {
+    let Some(&backoff_ms) = DEVICE_RECOVERY_BACKOFF_MS.get(attempt as usize) else {
+        return DeviceRecoveryPlan::Exhausted;
+    };
+    if attempt >= MAX_DEVICE_RECOVERY_ATTEMPTS {
+        return DeviceRecoveryPlan::Exhausted;
+    }
+
+    if available_devices.is_empty() {
+        return DeviceRecoveryPlan::NoDeviceAvailable {
+            backoff_ms,
+            can_retry: attempt + 1 < MAX_DEVICE_RECOVERY_ATTEMPTS,
+        };
+    }
+
+    let normalized_configured = configured_device.map(str::trim).filter(|s| !s.is_empty());
+
+    match normalized_configured {
+        Some(target) => {
+            let still_present = available_devices
+                .iter()
+                .any(|dev| dev.id == target || dev.name == target);
+            if still_present {
+                DeviceRecoveryPlan::Reconnect {
+                    backoff_ms,
+                    target_device: Some(target.to_string()),
+                    fallback_to_default: false,
+                }
+            } else {
+                DeviceRecoveryPlan::Reconnect {
+                    backoff_ms,
+                    target_device: None,
+                    fallback_to_default: true,
+                }
+            }
+        }
+        None => DeviceRecoveryPlan::Reconnect {
+            backoff_ms,
+            target_device: None,
+            fallback_to_default: false,
+        },
+    }
+}
 
 /// 桌面端内嵌播放器循环/随机模式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -291,6 +375,7 @@ pub(crate) struct NativePlayerInner {
     pub(crate) active_session: Option<Arc<AudioEngineSession>>,
     pub(crate) active_cancel: Option<ProgressiveCancelHandle>,
     pub(crate) active_download: Option<tauri::async_runtime::JoinHandle<()>>,
+    pub(crate) last_os_media_bucket: Option<u64>,
     pub(crate) shuffle_seed: u64,
 }
 
@@ -318,6 +403,7 @@ impl Default for NativePlayerInner {
             active_session: None,
             active_cancel: None,
             active_download: None,
+            last_os_media_bucket: None,
             shuffle_seed: seed,
         }
     }
@@ -849,7 +935,7 @@ impl NativePlayerState {
         tracks: Vec<NativeQueueTrack>,
         current_index: i32,
     ) -> Result<DesktopPlaybackStateEvent, String> {
-        let snapshot = {
+        let (snapshot, queue_empty) = {
             let mut inner = self
                 .inner
                 .lock()
@@ -861,6 +947,7 @@ impl NativePlayerState {
                 inner.is_loading = false;
                 inner.position_seconds = 0.0;
                 inner.duration_seconds = 0.0;
+                inner.last_os_media_bucket = None;
                 inner.abort_active_handles();
                 self.engine.stop_active();
             } else if current_index >= 0 && (current_index as usize) < inner.queue.len() {
@@ -870,9 +957,13 @@ impl NativePlayerState {
                 inner.current_index = Some(0);
                 inner.active_owner = true;
             }
-            inner.snapshot(self.engine.status(), None)
+            (
+                inner.snapshot(self.engine.status(), None),
+                inner.queue.is_empty(),
+            )
         };
         self.emit_state(&snapshot);
+        self.sync_os_media_controls(&snapshot, queue_empty);
         self.notify_spectrum_playback_changed();
         Ok(snapshot)
     }
@@ -931,7 +1022,7 @@ impl NativePlayerState {
 
         let snap = self.status();
         self.emit_state(&snap);
-        self.sync_os_media_controls(&snap);
+        self.sync_os_media_controls(&snap, false);
         self.notify_spectrum_playback_changed();
         Ok(snap)
     }
@@ -953,7 +1044,7 @@ impl NativePlayerState {
             inner.snapshot(self.engine.status(), None)
         };
         self.emit_state(&snap);
-        self.sync_os_media_controls(&snap);
+        self.sync_os_media_controls(&snap, false);
         self.notify_spectrum_playback_changed();
         Ok(snap)
     }
@@ -970,6 +1061,7 @@ impl NativePlayerState {
             inner.is_loading = false;
             inner.playing_from_cache = false;
             inner.position_seconds = 0.0;
+            inner.last_os_media_bucket = None;
             inner.error = None;
             if release_owner {
                 inner.active_owner = false;
@@ -979,7 +1071,7 @@ impl NativePlayerState {
             inner.snapshot(self.engine.status(), None)
         };
         self.emit_state(&snap);
-        self.sync_os_media_controls(&snap);
+        self.sync_os_media_controls(&snap, true);
         self.notify_spectrum_playback_changed();
         Ok(snap)
     }
@@ -1071,7 +1163,7 @@ impl NativePlayerState {
 
         let snap = self.status();
         self.emit_state(&snap);
-        self.sync_os_media_controls(&snap);
+        self.sync_os_media_controls(&snap, false);
         Ok(snap)
     }
 
@@ -1249,6 +1341,7 @@ impl NativePlayerState {
             inner.is_loading = true;
             inner.playing_from_cache = false;
             inner.position_seconds = start_pos;
+            inner.last_os_media_bucket = Some((start_pos.max(0.0) as u64) / 5);
             inner.duration_seconds = track.duration_seconds.unwrap_or(0.0);
             inner.error = None;
             let volume_factor =
@@ -1258,7 +1351,7 @@ impl NativePlayerState {
         };
 
         self.emit_state(&immediate_snap);
-        self.sync_os_media_controls(&immediate_snap);
+        self.sync_os_media_controls(&immediate_snap, false);
 
         let player = self.clone();
         tauri::async_runtime::spawn(async move {
@@ -1270,7 +1363,7 @@ impl NativePlayerState {
         immediate_snap
     }
 
-    /// 异步解析本地文件、离线缓存池命中或建立 HTTP Progressive 边播边存流，并在阻塞池启动 `AudioEngine` 解码会话。
+    /// 异步装载当前曲目并附着活跃播放会话。
     async fn load_and_run_track(
         self,
         gen_id: u64,
@@ -1278,6 +1371,24 @@ impl NativePlayerState {
         volume_factor: f32,
         initial_position: Option<f64>,
     ) {
+        match self
+            .prepare_and_open_session(gen_id, track, volume_factor, initial_position)
+            .await
+        {
+            Ok(Some(session)) => self.attach_opened_session(gen_id, session),
+            Ok(None) => {}
+            Err(err) => self.record_load_error(gen_id, err),
+        }
+    }
+
+    /// 异步解析本地文件、离线缓存池命中或建立 HTTP Progressive 边播边存流，并在阻塞池启动 `AudioEngine` 解码会话。
+    async fn prepare_and_open_session(
+        &self,
+        gen_id: u64,
+        track: NativeQueueTrack,
+        volume_factor: f32,
+        initial_position: Option<f64>,
+    ) -> Result<Option<Arc<AudioEngineSession>>, String> {
         let local_file = track
             .local_path
             .as_deref()
@@ -1312,7 +1423,7 @@ impl NativePlayerState {
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 if inner.generation != gen_id {
-                    return;
+                    return Ok(None);
                 }
                 inner.playing_from_cache = true;
             }
@@ -1328,19 +1439,12 @@ impl NativePlayerState {
             {
                 req = req.bearer_auth(token);
             }
-            let response = match req.send().await {
-                Ok(resp) => resp,
-                Err(err) => {
-                    self.record_load_error(gen_id, format!("stream_request_failed: {err}"));
-                    return;
-                }
-            };
+            let response = req
+                .send()
+                .await
+                .map_err(|err| format!("stream_request_failed: {err}"))?;
             if !response.status().is_success() {
-                self.record_load_error(
-                    gen_id,
-                    format!("stream_http_status:{}", response.status().as_u16()),
-                );
-                return;
+                return Err(format!("stream_http_status:{}", response.status().as_u16()));
             }
             let total_len = response.content_length();
             let content_type_hint = response
@@ -1357,13 +1461,8 @@ impl NativePlayerState {
                 .or_else(|| content_type_hint.map(ToString::to_string))
                 .or_else(|| infer_ext_from_url(&track.stream_url));
 
-            let (progressive_source, mut writer) = match create_progressive_file_source(total_len) {
-                Ok(pair) => pair,
-                Err(err) => {
-                    self.record_load_error(gen_id, format!("progressive_temp_file_failed: {err}"));
-                    return;
-                }
-            };
+            let (progressive_source, mut writer) = create_progressive_file_source(total_len)
+                .map_err(|err| format!("progressive_temp_file_failed: {err}"))?;
             let cancel_handle = progressive_source.cancel_handle();
 
             // 3. 远端模式且 auto_cache_mode == Auto 时准备边播边存暂存分片（仅完整 EOF 才原子提交）
@@ -1474,7 +1573,7 @@ impl NativePlayerState {
                 if inner.generation != gen_id {
                     cancel_handle.cancel();
                     download_handle.abort();
-                    return;
+                    return Ok(None);
                 }
                 inner.active_cancel = Some(cancel_handle);
                 inner.active_download = Some(download_handle);
@@ -1506,16 +1605,14 @@ impl NativePlayerState {
 
         let session = match open_result {
             Ok(Ok(session)) => Arc::new(session),
-            Ok(Err(err)) => {
-                self.record_load_error(gen_id, err.to_string());
-                return;
-            }
-            Err(err) => {
-                self.record_load_error(gen_id, format!("audio_open_join_error: {err}"));
-                return;
-            }
+            Ok(Err(err)) => return Err(err.to_string()),
+            Err(err) => return Err(format!("audio_open_join_error: {err}")),
         };
+        Ok(Some(session))
+    }
 
+    /// 绑定已成功打开的底层音频会话、广播最新状态并启动自然播完/硬件故障监视任务。
+    fn attach_opened_session(&self, gen_id: u64, session: Arc<AudioEngineSession>) {
         let mut runtime_rx = session.subscribe_runtime_events();
         let snap = {
             let mut inner = self
@@ -1546,14 +1643,15 @@ impl NativePlayerState {
             inner.is_loading = false;
             inner.error = None;
             inner.active_session = Some(Arc::clone(&session));
+            inner.last_os_media_bucket = Some((inner.position_seconds.max(0.0) as u64) / 5);
             inner.snapshot(engine_status, None)
         };
 
         self.emit_state(&snap);
-        self.sync_os_media_controls(&snap);
+        self.sync_os_media_controls(&snap, false);
         self.notify_spectrum_playback_changed();
 
-        // 独立监听引擎自然播完 / 硬件异常事件，脱离 WebView 自动推进队列
+        // 独立监听引擎自然播完 / 硬件异常事件，脱离 WebView 自动推进队列或触发热插拔恢复
         let watcher = self.clone();
         tauri::async_runtime::spawn(async move {
             loop {
@@ -1572,7 +1670,165 @@ impl NativePlayerState {
         });
     }
 
-    /// 处理播放会话结束（`NaturalEof` 自动推进队列，`BackendAborted` 上报错误）。
+    /// 检测到休眠唤醒或音频设备断连故障时，按无竞态代次切换触发有界自动恢复（最多 2 次，300ms -> 800ms）。
+    fn trigger_output_fault_recovery(&self, faulted_gen: u64) -> bool {
+        let plan_ctx = {
+            let mut inner = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if inner.generation != faulted_gen || !inner.is_playing || inner.is_loading {
+                return false;
+            }
+            let Some(track) = inner
+                .current_index
+                .and_then(|idx| inner.queue.get(idx))
+                .cloned()
+            else {
+                return false;
+            };
+            if let Some(session) = inner.active_session.as_ref()
+                && let Some(pos) = session.current_position()
+            {
+                inner.position_seconds = pos.as_secs_f64();
+            }
+            let resume_pos = inner.position_seconds.max(0.0);
+            let volume_factor =
+                NativePlayerInner::effective_volume_factor(inner.volume, inner.muted);
+
+            // 立即递增代次并中止受损会话，防止 tick_progress 与 runtime_rx 并发重复触发恢复
+            inner.generation = inner.generation.saturating_add(1);
+            let recovery_gen = inner.generation;
+            inner.abort_active_handles();
+            self.engine.stop_active();
+            inner.is_loading = true;
+            inner.error = None;
+            let snap = inner.snapshot(self.engine.status(), None);
+            (recovery_gen, track, volume_factor, resume_pos, snap)
+        };
+
+        let (recovery_gen, track, volume_factor, resume_pos, snap) = plan_ctx;
+        log::info!(
+            "detected audio output fault on generation {faulted_gen}; scheduling bounded recovery (gen={recovery_gen}, pos={resume_pos:.2}s)"
+        );
+        self.emit_state(&snap);
+
+        let player = self.clone();
+        tauri::async_runtime::spawn(async move {
+            player
+                .run_output_fault_recovery(recovery_gen, track, volume_factor, resume_pos)
+                .await;
+        });
+        true
+    }
+
+    /// 异步执行声卡断连/休眠唤醒自动恢复：最多重试 2 次（300ms -> 800ms），原设备消失时自动回退系统默认设备。
+    async fn run_output_fault_recovery(
+        self,
+        recovery_gen: u64,
+        track: NativeQueueTrack,
+        volume_factor: f32,
+        resume_pos: f64,
+    ) {
+        let mut last_error: Option<String> = None;
+
+        for attempt in 0..MAX_DEVICE_RECOVERY_ATTEMPTS {
+            let backoff_ms = DEVICE_RECOVERY_BACKOFF_MS[attempt as usize];
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                std::thread::sleep(Duration::from_millis(backoff_ms));
+            })
+            .await;
+
+            if self.shutdown_flag.load(Ordering::Acquire) {
+                return;
+            }
+            let still_valid = {
+                let inner = self
+                    .inner
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                inner.generation == recovery_gen && inner.is_playing
+            };
+            if !still_valid {
+                return;
+            }
+
+            let engine_for_probe = Arc::clone(&self.engine);
+            let available_devices =
+                tauri::async_runtime::spawn_blocking(move || engine_for_probe.list_devices())
+                    .await
+                    .unwrap_or_default();
+            let configured_device = self.engine.status().configured_device;
+
+            match resolve_device_recovery_plan(
+                attempt,
+                configured_device.as_deref(),
+                &available_devices,
+            ) {
+                DeviceRecoveryPlan::Reconnect {
+                    fallback_to_default,
+                    ..
+                } => {
+                    if fallback_to_default {
+                        log::info!(
+                            "configured audio device unavailable after fault; falling back to system default device"
+                        );
+                        self.engine.set_output_device(None);
+                    }
+                    let resume_opt = if resume_pos > 0.5 {
+                        Some(resume_pos)
+                    } else {
+                        None
+                    };
+                    match self
+                        .prepare_and_open_session(
+                            recovery_gen,
+                            track.clone(),
+                            volume_factor,
+                            resume_opt,
+                        )
+                        .await
+                    {
+                        Ok(Some(session)) => {
+                            log::info!(
+                                "audio output recovered on attempt {} at {:.2}s",
+                                attempt + 1,
+                                resume_pos
+                            );
+                            self.attach_opened_session(recovery_gen, session);
+                            return;
+                        }
+                        Ok(None) => return,
+                        Err(err) => {
+                            log::warn!("audio recovery attempt {} failed: {err}", attempt + 1);
+                            last_error = Some(err);
+                        }
+                    }
+                }
+                DeviceRecoveryPlan::NoDeviceAvailable { can_retry, .. } => {
+                    log::warn!(
+                        "no audio output devices detected on recovery attempt {}",
+                        attempt + 1
+                    );
+                    last_error = Some("未检测到可用音频输出设备".to_string());
+                    if !can_retry {
+                        break;
+                    }
+                }
+                DeviceRecoveryPlan::Exhausted => break,
+            }
+        }
+
+        let message = match last_error {
+            Some(detail) if !detail.trim().is_empty() => {
+                format!("音频输出设备已断开，自动恢复失败（{detail}），已暂停播放")
+            }
+            _ => "音频输出设备已断开，自动恢复失败，请检查声卡连接后重新播放".to_string(),
+        };
+        self.record_load_error(recovery_gen, message);
+    }
+
+    /// 处理播放会话结束（`NaturalEof` 自动推进队列，硬件断连 `BackendAborted` 触发有界恢复，其余上报错误）。
     fn on_session_stopped(&self, gen_id: u64, reason: EngineStopReason) {
         match reason {
             EngineStopReason::NaturalEof => {
@@ -1595,6 +1851,7 @@ impl NativePlayerState {
                         inner.is_playing = false;
                         inner.is_loading = false;
                         inner.position_seconds = 0.0;
+                        inner.last_os_media_bucket = None;
                         inner.abort_active_handles();
                     }
                     (finished_id, next_idx)
@@ -1611,11 +1868,26 @@ impl NativePlayerState {
                         inner.snapshot(self.engine.status(), finished_id)
                     };
                     self.emit_state(&snap);
-                    self.sync_os_media_controls(&snap);
+                    self.sync_os_media_controls(&snap, true);
                     self.notify_spectrum_playback_changed();
                 }
             }
             EngineStopReason::BackendAborted => {
+                let output_faulted = {
+                    let inner = self
+                        .inner
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    inner.generation == gen_id
+                        && inner.is_playing
+                        && inner
+                            .active_session
+                            .as_ref()
+                            .is_some_and(|s| s.has_output_fault())
+                };
+                if output_faulted && self.trigger_output_fault_recovery(gen_id) {
+                    return;
+                }
                 self.record_load_error(gen_id, "audio_backend_aborted".to_string());
             }
             EngineStopReason::UserStop => {}
@@ -1639,12 +1911,14 @@ impl NativePlayerState {
             inner.snapshot(self.engine.status(), None)
         };
         self.emit_state(&snap);
-        self.sync_os_media_controls(&snap);
+        self.sync_os_media_controls(&snap, false);
         self.notify_spectrum_playback_changed();
     }
 
-    /// 后台 4Hz 进度轮询并广播状态快照（仅在播放且非加载态时触发）。
+    /// 后台 4Hz 进度轮询并广播状态快照；同步检测底层声卡断连故障并按 5 秒分桶刷新 OS 媒体中心进度。
     fn tick_progress(&self) {
+        let mut faulted_gen: Option<u64> = None;
+        let mut should_sync_os_media = false;
         let snap = {
             let mut inner = self
                 .inner
@@ -1653,15 +1927,35 @@ impl NativePlayerState {
             if !inner.is_playing || inner.is_loading {
                 return;
             }
-            let Some(session) = inner.active_session.as_ref() else {
+            let Some(session) = inner.active_session.clone() else {
                 return;
             };
             if let Some(pos) = session.current_position() {
                 inner.position_seconds = pos.as_secs_f64();
             }
-            inner.snapshot(self.engine.status(), None)
+            if session.has_output_fault() {
+                faulted_gen = Some(inner.generation);
+                None
+            } else {
+                let bucket = (inner.position_seconds.max(0.0) as u64) / 5;
+                if inner.last_os_media_bucket != Some(bucket) {
+                    inner.last_os_media_bucket = Some(bucket);
+                    should_sync_os_media = true;
+                }
+                Some(inner.snapshot(self.engine.status(), None))
+            }
         };
-        self.emit_state(&snap);
+
+        if let Some(gen_id) = faulted_gen {
+            let _ = self.trigger_output_fault_recovery(gen_id);
+            return;
+        }
+        if let Some(snap) = snap {
+            self.emit_state(&snap);
+            if should_sync_os_media {
+                self.sync_os_media_controls(&snap, false);
+            }
+        }
     }
 
     /// 通过 `tauri-specta` 向已存活窗口广播播放状态事件（无 WebView 时静默忽略）。
@@ -1676,8 +1970,8 @@ impl NativePlayerState {
         }
     }
 
-    /// 在 Rust 层同步 OS 媒体控制中心（确保 WebView 销毁后系统媒体卡片仍实时更新）。
-    fn sync_os_media_controls(&self, snap: &DesktopPlaybackStateEvent) {
+    /// 在 Rust 层直驱同步 OS 媒体控制中心（确保主 WebView 销毁后系统媒体卡片仍实时更新）。
+    fn sync_os_media_controls(&self, snap: &DesktopPlaybackStateEvent, stopped: bool) {
         let app = self
             .app_handle
             .lock()
@@ -1699,21 +1993,90 @@ impl NativePlayerState {
                 .and_then(|idx| inner.queue.get(idx))
                 .cloned()
         };
-        let payload = MediaMetadataPayload {
-            title: track.as_ref().map(|t| t.title.clone()),
-            artist: track.as_ref().map(|t| t.artist.clone()),
-            album: track.and_then(|t| t.album),
-            cover_url: None,
-            is_playing: snap.is_playing,
-            position_seconds: Some(snap.position_seconds),
-            duration_seconds: if snap.duration_seconds > 0.0 {
-                Some(snap.duration_seconds)
-            } else {
-                None
-            },
-        };
+        let payload = build_native_media_metadata_payload(track.as_ref(), snap, stopped);
         let _ = media_controls.update(&payload);
     }
+}
+
+/// 构造由 Rust 原生播放器直驱 OS 媒体控制中心（SMTC / MPRIS / Now Playing）的元数据载荷。
+///
+/// # 参数
+/// - `track`：当前队列激活曲目（无曲目时视为停止态）
+/// - `snap`：最新播放状态快照
+/// - `stopped`：是否明确停止播放（为 `true` 时将 `title` 置空以切换到 `MediaPlayback::Stopped`）
+///
+/// # 返回值
+/// - `MediaMetadataPayload`：可直接提交给 `OsMediaControlsState::update` 的载荷
+pub fn build_native_media_metadata_payload(
+    track: Option<&NativeQueueTrack>,
+    snap: &DesktopPlaybackStateEvent,
+    stopped: bool,
+) -> MediaMetadataPayload {
+    if stopped {
+        return MediaMetadataPayload {
+            title: None,
+            artist: None,
+            album: None,
+            cover_url: None,
+            is_playing: false,
+            position_seconds: None,
+            duration_seconds: None,
+        };
+    }
+    let Some(track) = track else {
+        return MediaMetadataPayload {
+            title: None,
+            artist: None,
+            album: None,
+            cover_url: None,
+            is_playing: false,
+            position_seconds: None,
+            duration_seconds: None,
+        };
+    };
+
+    let cover_url = track
+        .artwork_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| derive_artwork_url_from_stream_url(&track.stream_url, track.id));
+
+    let duration_seconds = if snap.duration_seconds.is_finite() && snap.duration_seconds > 0.0 {
+        Some(snap.duration_seconds)
+    } else {
+        track.duration_seconds.filter(|v| v.is_finite() && *v > 0.0)
+    };
+
+    MediaMetadataPayload {
+        title: Some(track.title.clone()),
+        artist: Some(track.artist.clone()),
+        album: track.album.clone(),
+        cover_url,
+        is_playing: snap.is_playing,
+        position_seconds: Some(snap.position_seconds.max(0.0)),
+        duration_seconds,
+    }
+}
+
+/// 当队列项未显式携带 `artwork_url` 时，从 HTTP `stream_url` 推算同源封面地址。
+fn derive_artwork_url_from_stream_url(stream_url: &str, song_id: i64) -> Option<String> {
+    if song_id <= 0 {
+        return None;
+    }
+    let trimmed = stream_url.trim();
+    let scheme_end = trimmed.find("://")?;
+    let after_scheme = &trimmed[scheme_end + 3..];
+    let origin_len = after_scheme
+        .find(['/', '?', '#'])
+        .map(|idx| scheme_end + 3 + idx)
+        .unwrap_or(trimmed.len());
+    let origin = &trimmed[..origin_len];
+    if origin.len() <= scheme_end + 3 {
+        return None;
+    }
+    Some(format!("{origin}/api/library/songs/{song_id}/artwork"))
 }
 
 /// 统一派发桌面端播控动作（托盘 / 全局媒体快捷键 / OS 媒体中心 / 桌面歌词窗）：
