@@ -23,6 +23,7 @@ import {
   getDesktopOfflineCacheSummary,
   getDesktopPrefs,
   type RemoteConnectionTestResult,
+  setDesktopBrowserAudioActive,
   subscribeDesktopFilesDropped,
   subscribeDesktopLyricsLock,
   subscribeDesktopMediaActions,
@@ -64,6 +65,7 @@ export function DesktopRuntimeBridge({
   openSettingsRef.current = onOpenSettings
 
   const desktopLyricsOpen = useDesktopOfflineStore((s) => s.desktopLyricsOpen)
+  const outputTarget = usePlayerStore((s) => s.outputTarget)
   const tracks = usePlayerStore((s) => s.tracks)
   const currentIndex = usePlayerStore((s) => s.currentIndex)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
@@ -192,6 +194,12 @@ export function DesktopRuntimeBridge({
       const unlistenTrayAction = await subscribeDesktopTrayActions((action) => {
         if (action === 'open_settings') {
           openSettingsRef.current?.()
+          return
+        }
+        if (action === 'browser_audio_protected_hide') {
+          notifyRef.current(
+            '当前正在使用浏览器音频播放，已自动降级为仅隐藏窗口以免中断播歌',
+          )
           return
         }
         if (action === 'check_update') {
@@ -377,6 +385,20 @@ export function DesktopRuntimeBridge({
       window.removeEventListener('offline', onOffline)
     }
   }, [activeProfileId, connectionMode, connectionRevision, queryClient])
+
+  // 2.5 实时同步浏览器 <audio> 活跃播放状态，保护 WebView 不在浏览器播放途中被销毁
+  useEffect(() => {
+    if (!isTauriDesktop()) return
+    const browserAudioActive = outputTarget === 'browser' && isPlaying
+    void setDesktopBrowserAudioActive(browserAudioActive)
+  }, [isPlaying, outputTarget])
+
+  useEffect(() => {
+    if (!isTauriDesktop()) return
+    return () => {
+      void setDesktopBrowserAudioActive(false)
+    }
+  }, [])
 
   // 3. 曲目或播放态变化时同步 OS 媒体控制中心元信息
   const positionBucket = Math.floor(positionSeconds / 5)

@@ -1,10 +1,10 @@
-//! 全局媒体快捷键注册（Play/Pause、Next、Previous、Stop），通过强类型事件转发至前端播控层。
+//! 全局媒体快捷键注册（Play/Pause、Next、Previous、Stop），经统一播控路由器转发至前端或无头服务端。
 
 use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
-use tauri_specta::Event;
 
-use crate::events::{DesktopMediaAction, DesktopMediaActionEvent};
+use crate::events::DesktopMediaAction;
+use crate::window_mode::dispatch_media_action;
 
 /// 注册硬件/系统全局媒体快捷键；若快捷键已被其他软件占用或当前无图形会话，优雅降级仅记日志。
 ///
@@ -27,7 +27,7 @@ pub fn register_media_shortcuts(app: &AppHandle) {
             .global_shortcut()
             .on_shortcut(shortcut, move |handle, _sc, event| {
                 if event.state() == ShortcutState::Pressed {
-                    let _ = DesktopMediaActionEvent { action }.emit(handle);
+                    dispatch_media_action(handle, action);
                 }
             });
         if let Err(err) = result {

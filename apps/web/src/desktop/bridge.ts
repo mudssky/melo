@@ -13,6 +13,7 @@ import {
   type DesktopTrayAction,
   type DesktopTrayActionEvent,
   type DesktopUpdateInfo,
+  type DesktopWindowMemoryPolicy,
   type DesktopWindowModeEvent,
   type DesktopWindowStateSnapshot,
   events,
@@ -39,6 +40,7 @@ export type {
   DesktopTrayAction,
   DesktopTrayActionEvent,
   DesktopUpdateInfo,
+  DesktopWindowMemoryPolicy,
   DesktopWindowModeEvent,
   DesktopWindowStateSnapshot,
   OfflineCacheFormat,
@@ -123,6 +125,96 @@ export async function setDesktopCloseToTray(
 ): Promise<DesktopPrefs | null> {
   if (!isTauriDesktop()) return null
   return await commands.desktopSetCloseToTray(enabled)
+}
+
+/**
+ * 更新桌面端 4 档窗口与 WebView 内存治理策略并原子落盘。
+ *
+ * # 参数
+ * - `policy`：目标内存策略（`hide_to_tray` / `idle_destroy_webview` / `destroy_on_close` / `webui_tray_only`）
+ * - `options`：可选闲置销毁分钟数（`[1, 240]`）与「进入 WebUI 模式时同步关闭桌面歌词窗」开关
+ *
+ * # 返回值
+ * - `Promise<DesktopPrefs | null>`：更新后的完整桌面偏好快照；非桌面端返回 `null`
+ */
+export async function setDesktopWindowMemoryPolicy(
+  policy: DesktopWindowMemoryPolicy,
+  options?: {
+    idleDestroyMinutes?: number | null
+    closeLyricsOnWebuiMode?: boolean | null
+  },
+): Promise<DesktopPrefs | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopSetWindowMemoryPolicy(
+    policy,
+    options?.idleDestroyMinutes ?? null,
+    options?.closeLyricsOnWebuiMode ?? null,
+  )
+}
+
+/**
+ * 在系统默认浏览器中打开当前活跃服务端的 Melo WebUI（本地模式为 sidecar 地址，远端模式为激活 Profile 地址）。
+ *
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `Promise<string | null>`：已打开的 WebUI URL；非桌面端返回 `null`
+ */
+export async function openDesktopWebuiInBrowser(): Promise<string | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopOpenWebuiInBrowser()
+}
+
+/**
+ * 一键切换至「纯 WebUI 省内存托盘模式」（销毁主 WebView 释放内存，并可选立即在浏览器打开 WebUI）。
+ *
+ * # 参数
+ * - `openBrowser`：是否同步在系统浏览器打开 WebUI（默认 `true`）
+ *
+ * # 返回值
+ * - `Promise<DesktopPrefs | null>`：更新后的完整偏好快照；非桌面端返回 `null`
+ */
+export async function enterDesktopWebuiTrayMode(
+  openBrowser = true,
+): Promise<DesktopPrefs | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopEnterWebuiTrayMode(openBrowser)
+}
+
+/**
+ * 从纯 WebUI 省内存模式或已释放态恢复桌面主窗口（按需动态重建并恢复窗口几何）。
+ *
+ * # 参数
+ * - 无
+ *
+ * # 返回值
+ * - `Promise<DesktopPrefs | null>`：更新后的完整偏好快照；非桌面端返回 `null`
+ */
+export async function restoreDesktopWindow(): Promise<DesktopPrefs | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopRestoreDesktopWindow()
+}
+
+/**
+ * 向 Rust 桌面壳实时上报「主 WebView 内浏览器 `<audio>` 是否正在活跃播歌」，
+ * 防止在浏览器出声模式下销毁主 WebView 导致播放中断。
+ *
+ * # 参数
+ * - `active`：当前是否正在使用浏览器 `<audio>` 播放
+ *
+ * # 返回值
+ * - `Promise<void>`
+ */
+export async function setDesktopBrowserAudioActive(
+  active: boolean,
+): Promise<void> {
+  if (!isTauriDesktop()) return
+  try {
+    await commands.desktopSetBrowserAudioActive(active)
+  } catch {
+    // 窗口销毁或无头环境静默忽略
+  }
 }
 
 /**

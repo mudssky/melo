@@ -26,4 +26,9 @@ fn export_tauri_specta_typescript_bindings() {
     assert!(content.contains("desktopPickMusicFolder"));
     assert!(content.contains("desktopUpdateMediaMetadata"));
     assert!(content.contains("desktopMediaActionEvent"));
+    assert!(content.contains("desktopSetWindowMemoryPolicy"));
+    assert!(content.contains("desktopOpenWebuiInBrowser"));
+    assert!(content.contains("desktopEnterWebuiTrayMode"));
+    assert!(content.contains("desktopRestoreDesktopWindow"));
+    assert!(content.contains("desktopSetBrowserAudioActive"));
 }

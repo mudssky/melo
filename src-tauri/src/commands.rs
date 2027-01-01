@@ -7,11 +7,11 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
 
 use crate::config::{
-    ConnectionMode, DesktopPrefs, DesktopPrefsState, RemoteServerProfile, WindowPosition,
-    default_prefs_path,
+    ConnectionMode, DesktopPrefs, DesktopPrefsState, DesktopWindowMemoryPolicy,
+    RemoteServerProfile, WindowPosition, default_prefs_path,
 };
 use crate::daemon::{DaemonSidecarStatus, DaemonState, stop_daemon_sidecar, sync_sidecar_for_mode};
-use crate::events::{DesktopLyricsSyncEvent, DesktopMediaAction, DesktopMediaActionEvent};
+use crate::events::{DesktopLyricsSyncEvent, DesktopMediaAction};
 use crate::media_controls::{MediaMetadataPayload, OsMediaControlsState};
 use crate::offline_cache::{
     CacheTrackRequest, OfflineCacheManager, OfflineCacheSummary, OfflineFlushResult,
@@ -20,7 +20,8 @@ use crate::offline_cache::{
 use crate::remote_probe::{RemoteConnectionTestResult, probe_remote_server};
 use crate::updater::{DesktopUpdateInfo, check_desktop_update, install_desktop_update};
 use crate::window_mode::{
-    DesktopWindowState, DesktopWindowStateSnapshot, enter_mini_mode, exit_mini_mode,
+    DesktopWindowState, DesktopWindowStateSnapshot, dispatch_media_action, enter_mini_mode,
+    enter_webui_tray_mode, exit_mini_mode, open_webui_in_browser, restore_desktop_window,
     set_desktop_lyrics_locked, set_desktop_lyrics_open, set_mini_playlist_expanded,
     snap_mini_window,
 };
@@ -75,6 +76,106 @@ pub fn desktop_set_close_to_tray(
     state: State<'_, DesktopPrefsState>,
 ) -> Result<DesktopPrefs, String> {
     state.set_close_to_tray(enabled)
+}
+
+/// 更新桌面主窗口驻留与 WebView 内存治理策略（4 档）并原子落盘。
+///
+/// 若切换离开 `idle_destroy_webview`，自动取消尚未到期的闲置销毁倒计时。
+///
+/// # 参数
+/// - `policy`：目标内存治理策略
+/// - `idle_destroy_minutes`：可选闲置销毁倒计时分钟数（夹紧至 `[1, 240]`）
+/// - `close_lyrics_on_webui_mode`：可选「进入 WebUI 模式时同步关闭桌面歌词窗」开关
+/// - `prefs`：偏好状态容器
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopPrefs, String>`：保存后的最新偏好快照
+#[tauri::command]
+pub fn desktop_set_window_memory_policy(
+    policy: DesktopWindowMemoryPolicy,
+    idle_destroy_minutes: Option<u32>,
+    close_lyrics_on_webui_mode: Option<bool>,
+    prefs: State<'_, DesktopPrefsState>,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<DesktopPrefs, String> {
+    let updated =
+        prefs.set_window_memory_policy(policy, idle_destroy_minutes, close_lyrics_on_webui_mode)?;
+    if updated.window_memory_policy != DesktopWindowMemoryPolicy::IdleDestroyWebview {
+        window_state.cancel_idle_destroy_timer();
+    }
+    Ok(updated)
+}
+
+/// 在系统默认浏览器中打开当前活跃 Melo 服务端的 WebUI（本地模式为 sidecar 地址，远端模式为当前 Profile 地址）。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+///
+/// # 返回值
+/// - `Result<String, String>`：已打开的 WebUI URL
+#[tauri::command]
+pub fn desktop_open_webui_in_browser(app: AppHandle) -> Result<String, String> {
+    open_webui_in_browser(&app)
+}
+
+/// 立即切换至「纯 WebUI 省内存托盘模式」：持久化策略、保护浏览器音频播放并释放主 WebView、按需关闭歌词窗与打开浏览器。
+///
+/// # 参数
+/// - `open_browser`：是否同步在系统默认浏览器中打开 WebUI
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `daemon`：daemon 状态容器
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopPrefs, String>`：更新后的最新偏好快照
+#[tauri::command]
+pub fn desktop_enter_webui_tray_mode(
+    open_browser: bool,
+    app: AppHandle,
+    prefs: State<'_, DesktopPrefsState>,
+    daemon: State<'_, DaemonState>,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<DesktopPrefs, String> {
+    enter_webui_tray_mode(
+        &app,
+        prefs.inner(),
+        daemon.inner(),
+        window_state.inner(),
+        open_browser,
+    )
+}
+
+/// 从纯 WebUI 托盘模式或已释放状态恢复桌面主窗口（按需动态重建并恢复窗口几何位置）。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopPrefs, String>`：更新后的最新偏好快照
+#[tauri::command]
+pub fn desktop_restore_desktop_window(
+    app: AppHandle,
+    prefs: State<'_, DesktopPrefsState>,
+    window_state: State<'_, DesktopWindowState>,
+) -> Result<DesktopPrefs, String> {
+    restore_desktop_window(&app, prefs.inner(), window_state.inner())
+}
+
+/// 由前端实时上报「当前是否正在主 WebView 中使用浏览器 `<audio>` 播放」，供 Rust 层在销毁 WebView 前保护不断播。
+///
+/// # 参数
+/// - `active`：`outputTarget === 'browser' && isPlaying` 时为 `true`
+/// - `window_state`：窗口模式状态容器
+///
+/// # 返回值
+/// - 无
+#[tauri::command]
+pub fn desktop_set_browser_audio_active(active: bool, window_state: State<'_, DesktopWindowState>) {
+    window_state.set_browser_audio_active(active);
 }
 
 /// 唤起操作系统原生文件夹选择器，用于添加本机曲库根目录。
@@ -627,7 +728,7 @@ pub fn desktop_sync_lyrics_overlay(
         .map_err(|err| format!("emit lyrics sync event failed: {err}"))
 }
 
-/// 从桌面歌词窗口等次级视图向主窗口派发播控动作（播停/切歌）。
+/// 从桌面歌词窗口等次级视图派发播控动作（主窗存在时发往前端，无主窗时自动转发至活跃服务端）。
 ///
 /// # 参数
 /// - `action`：目标播控动作
@@ -637,9 +738,8 @@ pub fn desktop_sync_lyrics_overlay(
 /// - `Result<(), String>`：派发结果
 #[tauri::command]
 pub fn desktop_emit_media_action(action: DesktopMediaAction, app: AppHandle) -> Result<(), String> {
-    DesktopMediaActionEvent { action }
-        .emit(&app)
-        .map_err(|err| format!("emit media action failed: {err}"))
+    dispatch_media_action(&app, action);
+    Ok(())
 }
 
 /// 枚举本机操作系统已安装的字体家族名称（纯 Rust `fontdb` 跨平台扫描，去重排序）。

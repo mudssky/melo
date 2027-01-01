@@ -21,6 +21,45 @@ pub enum ConnectionMode {
     Remote,
 }
 
+/// 桌面主窗口驻留与 WebView 内存治理策略（与本地/远端连接模式正交）。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopWindowMemoryPolicy {
+    /// 常驻秒开（默认）：关闭主窗口仅执行 `hide()`，保留 WebView 实例，恢复零延迟。
+    #[default]
+    HideToTray,
+    /// 闲置自动释放 WebView：隐藏到托盘超过可配置分钟数后自动销毁主 WebView，再次打开按需重建。
+    IdleDestroyWebview,
+    /// 关闭即释放 WebView：点击关闭按钮直接销毁主 WebView，仅保留轻量 Rust 托盘壳与后台播放。
+    DestroyOnClose,
+    /// 纯 WebUI 无头托盘模式：启动不展示主 WebView，通过托盘在系统浏览器访问服务端 WebUI。
+    WebuiTrayOnly,
+}
+
+/// 闲置自动销毁主 WebView 的默认倒计时（分钟）。
+pub const DEFAULT_IDLE_DESTROY_MINUTES: u32 = 15;
+/// 闲置自动销毁主 WebView 的最小允许分钟数。
+pub const MIN_IDLE_DESTROY_MINUTES: u32 = 1;
+/// 闲置自动销毁主 WebView 的最大允许分钟数。
+pub const MAX_IDLE_DESTROY_MINUTES: u32 = 240;
+
+/// 将闲置销毁倒计时（分钟）夹紧到合法范围 `[1, 240]`。
+///
+/// # 参数
+/// - `minutes`：原始分钟数
+///
+/// # 返回值
+/// - `u32`：夹紧后的分钟数
+pub const fn clamp_idle_destroy_minutes(minutes: u32) -> u32 {
+    if minutes < MIN_IDLE_DESTROY_MINUTES {
+        MIN_IDLE_DESTROY_MINUTES
+    } else if minutes > MAX_IDLE_DESTROY_MINUTES {
+        MAX_IDLE_DESTROY_MINUTES
+    } else {
+        minutes
+    }
+}
+
 /// 桌面端离线音频缓存音质档位（按设备独立配置）。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Type)]
 #[serde(rename_all = "snake_case")]
@@ -124,13 +163,19 @@ pub struct WindowBounds {
 pub struct DesktopPrefs {
     /// 点击主窗口关闭按钮（`×`）时是否最小化到系统托盘继续后台播放（默认 true）。
     pub close_to_tray: bool,
+    /// 主窗口驻留与 WebView 内存治理策略（默认 `hide_to_tray`）。
+    pub window_memory_policy: DesktopWindowMemoryPolicy,
+    /// 闲置自动销毁主 WebView 的倒计时分钟数（范围 `[1, 240]`，默认 15）。
+    pub idle_destroy_minutes: u32,
+    /// 进入纯 WebUI 省内存模式时是否同步关闭独立桌面悬浮歌词窗（默认 false）。
+    pub close_lyrics_on_webui_mode: bool,
     /// 当前数据源连接模式（本机独立 vs 远端服务端）。
     pub connection_mode: ConnectionMode,
     /// 远端模式下当前激活的 Profile ID。
     pub active_profile_id: Option<String>,
     /// 已保存的远端 Melo 服务端 Profile 列表。
     pub remote_profiles: Vec<RemoteServerProfile>,
-    /// 进入迷你模式前记忆的主窗口尺寸与坐标。
+    /// 进入迷你模式或销毁主 WebView 前记忆的主窗口尺寸与坐标。
     pub main_bounds: Option<WindowBounds>,
     /// 上一次迷你胶囊窗口的屏幕坐标。
     pub mini_position: Option<WindowPosition>,
@@ -142,6 +187,9 @@ impl Default for DesktopPrefs {
     fn default() -> Self {
         Self {
             close_to_tray: true,
+            window_memory_policy: DesktopWindowMemoryPolicy::HideToTray,
+            idle_destroy_minutes: DEFAULT_IDLE_DESTROY_MINUTES,
+            close_lyrics_on_webui_mode: false,
             connection_mode: ConnectionMode::Local,
             active_profile_id: None,
             remote_profiles: Vec::new(),
@@ -215,6 +263,33 @@ impl DesktopPrefsState {
     pub fn set_close_to_tray(&self, enabled: bool) -> Result<DesktopPrefs, String> {
         self.mutate_and_save(|prefs| {
             prefs.close_to_tray = enabled;
+            Ok(())
+        })
+    }
+
+    /// 更新主窗口驻留 / WebView 内存治理策略并原子落盘。
+    ///
+    /// # 参数
+    /// - `policy`：目标窗口内存策略（4 档）
+    /// - `idle_destroy_minutes`：可选闲置销毁倒计时分钟数（自动夹紧至 `[1, 240]`）
+    /// - `close_lyrics_on_webui_mode`：可选「进入 WebUI 模式时同步关闭桌面歌词窗」开关
+    ///
+    /// # 返回值
+    /// - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+    pub fn set_window_memory_policy(
+        &self,
+        policy: DesktopWindowMemoryPolicy,
+        idle_destroy_minutes: Option<u32>,
+        close_lyrics_on_webui_mode: Option<bool>,
+    ) -> Result<DesktopPrefs, String> {
+        self.mutate_and_save(|prefs| {
+            prefs.window_memory_policy = policy;
+            if let Some(minutes) = idle_destroy_minutes {
+                prefs.idle_destroy_minutes = clamp_idle_destroy_minutes(minutes);
+            }
+            if let Some(close_lyrics) = close_lyrics_on_webui_mode {
+                prefs.close_lyrics_on_webui_mode = close_lyrics;
+            }
             Ok(())
         })
     }
@@ -455,6 +530,61 @@ pub fn default_prefs_path() -> PathBuf {
         .join("desktop.json")
 }
 
+/// 解析当前活跃 Melo 服务端的基础 URL 与可选 Bearer Token（供浏览器 WebUI 打开与无主窗播控路由共用）。
+///
+/// - `ConnectionMode::Remote`：优先取当前激活远端 Profile 的 `base_url` 与非空 `token`；
+/// - `ConnectionMode::Local` 或远端 Profile 缺失/地址为空时：安全回退至本机 `daemon_base_url`。
+///
+/// # 参数
+/// - `prefs`：当前桌面偏好快照
+/// - `daemon_base_url`：本机 daemon sidecar 基础 URL（如 `http://127.0.0.1:38123`）
+///
+/// # 返回值
+/// - `(String, Option<String>)`：规范化后的基础 URL（不含尾随 `/`）与可选 Bearer Token
+pub fn resolve_active_server_target(
+    prefs: &DesktopPrefs,
+    daemon_base_url: &str,
+) -> (String, Option<String>) {
+    if prefs.connection_mode == ConnectionMode::Remote
+        && let Some(active_id) = prefs.active_profile_id.as_deref()
+        && let Some(profile) = prefs.remote_profiles.iter().find(|p| p.id == active_id)
+    {
+        let remote_url = profile.base_url.trim().trim_end_matches('/');
+        if !remote_url.is_empty() {
+            let token = profile.token.trim();
+            let bearer = if token.is_empty() {
+                None
+            } else {
+                Some(token.to_string())
+            };
+            return (remote_url.to_string(), bearer);
+        }
+    }
+
+    let local = daemon_base_url.trim().trim_end_matches('/');
+    let resolved = if local.is_empty() {
+        crate::daemon::DEFAULT_DAEMON_BASE_URL.to_string()
+    } else {
+        local.to_string()
+    };
+    (resolved, None)
+}
+
+/// 解析当前活跃的 Melo WebUI 浏览器访问地址。
+///
+/// - 本机模式：返回本机 `daemon_base_url`（如 `http://127.0.0.1:38123`）；
+/// - 远端模式：返回当前激活远端 Profile 的 `base_url`（缺失时安全回退至 `daemon_base_url`）。
+///
+/// # 参数
+/// - `prefs`：当前桌面偏好快照
+/// - `daemon_base_url`：本机 daemon 基础 URL
+///
+/// # 返回值
+/// - `String`：规范化后的 WebUI URL
+pub fn resolve_active_webui_url(prefs: &DesktopPrefs, daemon_base_url: &str) -> String {
+    resolve_active_server_target(prefs, daemon_base_url).0
+}
+
 /// 从指定路径读取桌面端偏好；文件缺失或损坏时返回默认配置。
 ///
 /// # 参数
@@ -466,7 +596,9 @@ pub fn load_from_path(path: &Path) -> DesktopPrefs {
     let Ok(raw) = fs::read_to_string(path) else {
         return DesktopPrefs::default();
     };
-    serde_json::from_str(&raw).unwrap_or_default()
+    let mut prefs: DesktopPrefs = serde_json::from_str(&raw).unwrap_or_default();
+    prefs.idle_destroy_minutes = clamp_idle_destroy_minutes(prefs.idle_destroy_minutes);
+    prefs
 }
 
 /// 将桌面端偏好以临时文件 + 重命名的方式原子写入磁盘。

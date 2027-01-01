@@ -11,11 +11,11 @@ use souvlaki::{
 };
 use specta::Type;
 use tauri::{AppHandle, Manager};
-use tauri_specta::Event;
 
 use crate::config::DesktopPrefsState;
-use crate::events::{DesktopMediaAction, DesktopMediaActionEvent};
+use crate::events::DesktopMediaAction;
 use crate::tray::show_main_window;
+use crate::window_mode::dispatch_media_action;
 
 /// 前端同步至 OS 媒体中心的当前曲目与播放状态。
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -93,42 +93,16 @@ impl OsMediaControlsState {
 
         let handle = app.clone();
         if let Err(err) = controls.attach(move |event: MediaControlEvent| match event {
-            MediaControlEvent::Play => {
-                let _ = DesktopMediaActionEvent {
-                    action: DesktopMediaAction::Play,
-                }
-                .emit(&handle);
-            }
-            MediaControlEvent::Pause => {
-                let _ = DesktopMediaActionEvent {
-                    action: DesktopMediaAction::Pause,
-                }
-                .emit(&handle);
-            }
+            MediaControlEvent::Play => dispatch_media_action(&handle, DesktopMediaAction::Play),
+            MediaControlEvent::Pause => dispatch_media_action(&handle, DesktopMediaAction::Pause),
             MediaControlEvent::Toggle => {
-                let _ = DesktopMediaActionEvent {
-                    action: DesktopMediaAction::PlayPause,
-                }
-                .emit(&handle);
+                dispatch_media_action(&handle, DesktopMediaAction::PlayPause)
             }
-            MediaControlEvent::Next => {
-                let _ = DesktopMediaActionEvent {
-                    action: DesktopMediaAction::Next,
-                }
-                .emit(&handle);
-            }
+            MediaControlEvent::Next => dispatch_media_action(&handle, DesktopMediaAction::Next),
             MediaControlEvent::Previous => {
-                let _ = DesktopMediaActionEvent {
-                    action: DesktopMediaAction::Previous,
-                }
-                .emit(&handle);
+                dispatch_media_action(&handle, DesktopMediaAction::Previous)
             }
-            MediaControlEvent::Stop => {
-                let _ = DesktopMediaActionEvent {
-                    action: DesktopMediaAction::Stop,
-                }
-                .emit(&handle);
-            }
+            MediaControlEvent::Stop => dispatch_media_action(&handle, DesktopMediaAction::Stop),
             MediaControlEvent::Raise => show_main_window(&handle),
             MediaControlEvent::Quit => {
                 if let Some(prefs) = handle.try_state::<DesktopPrefsState>() {

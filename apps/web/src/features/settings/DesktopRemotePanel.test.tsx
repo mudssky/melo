@@ -79,6 +79,9 @@ const sampleProfile: RemoteServerProfile = {
 
 const samplePrefs: DesktopPrefs = {
   close_to_tray: true,
+  window_memory_policy: 'hide_to_tray',
+  idle_destroy_minutes: 15,
+  close_lyrics_on_webui_mode: false,
   connection_mode: 'remote',
   active_profile_id: 'srv-nas',
   remote_profiles: [sampleProfile],
