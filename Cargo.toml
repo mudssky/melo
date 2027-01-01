@@ -139,8 +139,9 @@ lto = "thin"
 codegen-units = 1
 
 [profile.release-fast]
-# 本机快速增量构建专用（CI 发版继续使用 release）：开启多核并行与增量编译，配合独立资源 crate 秒级出包
+# 本机快速增量构建专用（CI 发版继续使用 release）：开启多核并行与增量编译，关闭 strip 避免 macOS 27+ proc-macro dylib 报 LINKEDIT 对齐错误
 inherits = "release"
+strip = "none"
 opt-level = 2
 lto = false
 codegen-units = 16

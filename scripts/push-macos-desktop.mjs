@@ -47,7 +47,7 @@ export const RSYNC_EXCLUDES = [
 ]
 
 const REMOTE_PATH_BOOTSTRAP =
-  'export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$HOME/.local/share/pnpm:/opt/homebrew/bin:/usr/local/bin:$PATH"'
+  'export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$HOME/.local/share/pnpm:/opt/homebrew/bin:/usr/local/bin:$PATH"\nexport CARGO_PROFILE_RELEASE_STRIP=none\nexport CARGO_PROFILE_RELEASE_FAST_STRIP=none'
 
 /**
  * POSIX 单引号安全转义。
@@ -250,7 +250,7 @@ export function buildPushMacPlan(options, repoRoot) {
     'pnpm install --frozen-lockfile --prefer-offline',
     'pnpm web:build',
     sidecarCmd,
-    'node scripts/run-tauri-build.mjs --bundles app',
+    'node scripts/run-tauri-build.mjs --bundles app --config \'{"bundle":{"createUpdaterArtifacts":false}}\'',
     'APP_BUNDLE="$(find src-tauri/target -path \'*/release/bundle/macos/*.app\' -maxdepth 5 -type d | head -n 1)"',
     'if [ -z "$APP_BUNDLE" ]; then echo "[push-macos-desktop] Melo.app not found" >&2; exit 1; fi',
     'codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"',

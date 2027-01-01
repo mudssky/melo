@@ -384,7 +384,7 @@ describe('release version-sync & package manifest scripts', () => {
       "node scripts/prepare-desktop-sidecar.cjs --profile 'release-fast'",
     )
     expect(singlePlan.remoteBuildCmd).toContain(
-      'node scripts/run-tauri-build.mjs --bundles app',
+      'node scripts/run-tauri-build.mjs --bundles app --config \'{"bundle":{"createUpdaterArtifacts":false}}\'',
     )
     expect(singlePlan.remoteBuildCmd).toContain(
       'xattr -rd com.apple.quarantine "$TARGET_APP"',
