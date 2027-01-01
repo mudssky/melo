@@ -19,3 +19,6 @@ apps/web/dist
 
 # Tauri sidecar 二进制（由 desktop:prepare 生成）
 src-tauri/binaries/melo-*
+
+# Claude Code temporary worktrees
+.claude/worktrees/
