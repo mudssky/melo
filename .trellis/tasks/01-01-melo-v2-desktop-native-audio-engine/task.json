@@ -1,0 +1,45 @@
+{
+  "id": "melo-v2-desktop-native-audio-engine",
+  "name": "melo-v2-desktop-native-audio-engine",
+  "title": "抽取共享 melo-audio-engine 并落地桌面端三模式播放架构",
+  "description": "将纯 Rust 音频引擎抽取为共享 crate 内嵌至 src-tauri，使桌面端在远端模式停用本地 sidecar 时依然拥有原生高音质播放，并拆分桌面原生/浏览器/远端主机三模式出声。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "01-01-melo-v2-desktop-native-adaptation",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "Cargo.toml",
+        "crates/melo-audio-engine/**",
+        "src/domain/player/audio_engine/**",
+        "src-tauri/**",
+        "apps/web/src/features/player/**",
+        "apps/web/src/desktop/**"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-5-desktop-native-adaptation"
+    }
+  }
+}

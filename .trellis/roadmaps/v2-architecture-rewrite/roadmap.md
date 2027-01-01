@@ -44,3 +44,14 @@
 3. **Tauri v2 桌面壳与自动更新/发版 CI**：升级 `src-tauri` 至 Tauri 2.13+（`edition 2024` + `tauri-specta` 强类型 IPC），落地自动更新与多平台发版 CI，并预留悬浮 Mini Player（P2）；
 4. **服务端按需音频转码与多端码率/省流策略（待讨论）**：Web 端自托管听歌支持默认省流有损转码（如 Opus/AAC，相比原文件 FLAC 带宽降约 10 倍）并可随时切回原音质无损直出；同步评估转码引擎（可选外部 `ffmpeg` vs 纯 Rust 编码器）、转码 LRU 缓存与 Range 拖动；
 5. **桌面端远端服务端连接、边听边缓存与离线下载兜底（待讨论）**：允许 Tauri 桌面端直接连接自托管 `melo` 服务端（无须每台电脑同步 75 GB 全库），听过的曲目自动本地缓存（支持选择缓存格式，默认原文件无损如 FLAC，带 LRU 容量治理），并支持按歌单或全量离线下载作为连不上服务端时的兜底保险。
+
+## v2-5-desktop-native-adaptation
+
+聚焦 **Tauri v2 桌面端原生深度适配**（目标版本 `v2.6.0`），彻底打破“WebView 套壳”局限：
+1. **厘清本地/远端架构边界（`01-01-melo-v2-desktop-native-adaptation`）**：明确本地模式（启本机 sidecar，2 种出声通道）与远端模式（停本机 sidecar、单服务端数据源，3 种出声通道）的进程、数据与 HTTP/IPC 边界；
+2. **共享原生音频引擎与三模式播放（`01-01-melo-v2-desktop-native-audio-engine`）**：抽取 `crates/melo-audio-engine` 内嵌进 `src-tauri`，实现远端模式零 sidecar 下的本机纯 Rust 高音质播放（支持 Progressive 流式解码、独占 Bit-Perfect 与 Gapless），并拆清「本机原生 / 本地浏览器 / 远端主机扬声器」三档出声通道；
+3. **原生引擎真实 FFT 频谱（`01-01-melo-v2-desktop-native-fft-spectrum`）**：在共享音频引擎引入无锁 `realfft` 抽头，经 Tauri `Channel` 按窗口可见性动态推送频谱帧，前端抽象统一 `SpectrumSource`；
+4. **远端离线缓存闭环与本地曲库显式迁移（`01-01-melo-v2-desktop-offline-cache-and-migration`）**：打通播放查缓存优先 + 边播边存、合并流式与缓存音质策略、区分 Auto LRU 与 Pinned 永久离线，并提供显式从远端缓存迁移到本地音乐目录的工具；
+5. **独立透明悬浮歌词窗全面接管（`01-01-melo-v2-desktop-lyrics-window-takeover`）**：桌面端统一用独立透明穿透窗替代 WebView 内部浮层，补齐逐字扫色、位置/尺寸记忆与跨平台交互打磨；
+6. **桌面端专属交互与系统集成专项巡检（`01-01-melo-v2-desktop-shell-ux-audit`）**：统一收口远端拖放直传、迷你胶囊窗、系统媒体中心/快捷键、休眠唤醒声卡恢复与标题栏/全屏细节；
+7. **WebUI 模式与多档 WebView 内存治理策略（`01-01-melo-v2-desktop-webui-and-memory-policy`）**：支持「隐藏常驻 / 闲置销毁 / 关闭即销毁 / 纯 WebUI 托盘模式」多档策略，关闭 WebView 后可通过系统浏览器打开当前服务端 WebUI，同时保持后台播放、托盘与全局媒体键不断链。

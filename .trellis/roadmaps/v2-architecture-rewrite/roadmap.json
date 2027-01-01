@@ -117,6 +117,23 @@
         "12-31-melo-v2-video-music-download",
         "12-31-melo-v2-vocal-instrumental-detection"
       ]
+    },
+    {
+      "id": "v2-5-desktop-native-adaptation",
+      "title": "v2.5 桌面端原生深度适配：本地/远端边界、原生播放引擎与专属交互",
+      "target_version": "v2.6.0",
+      "acceptance": "明确本地/远端架构边界；桌面端内嵌共享纯 Rust 音频引擎实现三模式播放与真实 FFT 频谱；远端离线缓存闭环与显式迁移落地；独立透明桌面歌词窗全面接管。",
+      "checkpoint": "review",
+      "external_ref": null,
+      "tasks": [
+        "01-01-melo-v2-desktop-native-adaptation",
+        "01-01-melo-v2-desktop-native-audio-engine",
+        "01-01-melo-v2-desktop-native-fft-spectrum",
+        "01-01-melo-v2-desktop-offline-cache-and-migration",
+        "01-01-melo-v2-desktop-lyrics-window-takeover",
+        "01-01-melo-v2-desktop-shell-ux-audit",
+        "01-01-melo-v2-desktop-webui-and-memory-policy"
+      ]
     }
   ]
 }

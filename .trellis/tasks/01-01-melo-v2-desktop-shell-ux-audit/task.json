@@ -1,0 +1,46 @@
+{
+  "id": "melo-v2-desktop-shell-ux-audit",
+  "name": "melo-v2-desktop-shell-ux-audit",
+  "title": "桌面端专属交互与系统集成专项巡检",
+  "description": "系统巡检桌面端独有场景：远端模式拖放文件直传服务端、迷你胶囊窗与原生引擎对齐、系统媒体中心与全局快捷键、休眠唤醒声卡恢复、窗口标题栏/全屏交互细节。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "01-01-melo-v2-desktop-native-adaptation",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "src-tauri/**",
+        "apps/web/src/desktop/**",
+        "apps/web/src/features/**"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "01-01-melo-v2-desktop-native-audio-engine",
+        "01-01-melo-v2-desktop-lyrics-window-takeover"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-5-desktop-native-adaptation"
+    }
+  }
+}

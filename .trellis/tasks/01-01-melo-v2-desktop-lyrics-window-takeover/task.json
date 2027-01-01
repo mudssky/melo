@@ -1,0 +1,44 @@
+{
+  "id": "melo-v2-desktop-lyrics-window-takeover",
+  "name": "melo-v2-desktop-lyrics-window-takeover",
+  "title": "桌面端独立透明悬浮歌词窗全面接管与体验打磨",
+  "description": "桌面端统一将歌词开关切换至独立透明穿透窗口（替代 WebView 内浮层），补齐逐字扫色、位置与尺寸持久化、穿透锁双向提示及跨平台渲染适配。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "01-01-melo-v2-desktop-native-adaptation",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "src-tauri/src/window_mode.rs",
+        "src-tauri/src/events.rs",
+        "src-tauri/src/commands.rs",
+        "apps/web/src/features/player/**",
+        "apps/web/src/desktop/**"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-5-desktop-native-adaptation"
+    }
+  }
+}

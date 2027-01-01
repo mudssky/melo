@@ -1,0 +1,42 @@
+{
+  "id": "melo-v2-desktop-remote-default-local-audio",
+  "name": "melo-v2-desktop-remote-default-local-audio",
+  "title": "修复桌面端远端模式默认走远端 Daemon 发声导致本机无声问题",
+  "description": "桌面端连接远端服务端时默认切换至本机发声（browser 流式/离线缓存），避免误遥控无头远端服务器声卡导致无声；切回本机独立模式时恢复本机纯 Rust 引擎（daemon）；同时明确设置页与播控区输出通道文案。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": "2027-01-01",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "apps/web/src/features/player/**",
+        "apps/web/src/desktop/**",
+        "apps/web/src/features/settings/**"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "resolution": "superseded",
+      "reason": "已升级并合并至路线图里程碑 v2-5-desktop-native-adaptation（由 T1 内嵌共享纯 Rust 原生音频引擎与三模式播放、T3 离线缓存闭环与统一音质策略系统性替代）"
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "id": "melo-v2-desktop-native-fft-spectrum",
+  "name": "melo-v2-desktop-native-fft-spectrum",
+  "title": "原生音频引擎真实 FFT 频谱与前端统一频谱源适配",
+  "description": "在共享音频引擎引入无锁 realfft 频域抽头，通过 Tauri Channel 按可见性动态推送频谱帧，前端抽象统一 SpectrumSource 适配原生与浏览器播放。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "01-01-melo-v2-desktop-native-adaptation",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "crates/melo-audio-engine/**",
+        "src-tauri/**",
+        "apps/web/src/features/player/**"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "01-01-melo-v2-desktop-native-audio-engine"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-5-desktop-native-adaptation"
+    }
+  }
+}

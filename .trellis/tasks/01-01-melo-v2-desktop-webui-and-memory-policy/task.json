@@ -1,0 +1,49 @@
+{
+  "id": "melo-v2-desktop-webui-and-memory-policy",
+  "name": "melo-v2-desktop-webui-and-memory-policy",
+  "title": "桌面端 WebUI 模式与多档 WebView 内存治理策略",
+  "description": "新增可配置的桌面端窗口/内存策略（隐藏常驻 / 闲置销毁 WebView / 关闭即销毁 WebView / 纯 WebUI 托盘模式），支持关掉 WebView 后经系统浏览器打开当前服务端 WebUI，并确保销毁 WebView 时后台原生播放与托盘/媒体键不断链。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "01-01-melo-v2-desktop-native-adaptation",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "src-tauri/src/config.rs",
+        "src-tauri/src/lib.rs",
+        "src-tauri/src/tray.rs",
+        "src-tauri/src/window_mode.rs",
+        "src-tauri/src/commands.rs",
+        "apps/web/src/desktop/**",
+        "apps/web/src/features/settings/**"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "01-01-melo-v2-desktop-native-audio-engine"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-5-desktop-native-adaptation"
+    }
+  }
+}

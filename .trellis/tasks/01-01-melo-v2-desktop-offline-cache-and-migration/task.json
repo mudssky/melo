@@ -1,0 +1,47 @@
+{
+  "id": "melo-v2-desktop-offline-cache-and-migration",
+  "name": "melo-v2-desktop-offline-cache-and-migration",
+  "title": "远端三件套离线缓存闭环、统一音质策略与本地曲库显式迁移",
+  "description": "打通播放命中缓存优先与边播边存管线，合并流式音质与离线缓存音质策略，区分 Auto LRU 与 Pinned 永久离线，并提供显式从远端缓存迁移到本地曲库工具。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "01-01-melo-v2-desktop-native-adaptation",
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "src-tauri/src/offline_cache.rs",
+        "src-tauri/src/commands.rs",
+        "apps/web/src/desktop/**",
+        "apps/web/src/features/settings/**",
+        "apps/web/src/features/player/**"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ],
+      "depends_on": [
+        "01-01-melo-v2-desktop-native-audio-engine"
+      ],
+      "roadmap": "v2-architecture-rewrite",
+      "milestone": "v2-5-desktop-native-adaptation"
+    }
+  }
+}
