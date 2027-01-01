@@ -1,6 +1,10 @@
+use crate::config::{
+    AutoCacheMode, DesktopPrefs, OfflineCacheFormat, OfflineCacheQuality, RemoteServerProfile,
+};
+
 use super::{
     NativePlayerInner, NativePlayerState, NativeQueueTrack, NativeRepeatMode,
-    infer_ext_from_content_type, infer_ext_from_url,
+    infer_ext_from_content_type, infer_ext_from_url, resolve_stream_cache_plan,
 };
 
 fn sample_tracks() -> Vec<NativeQueueTrack> {
@@ -15,6 +19,13 @@ fn sample_tracks() -> Vec<NativeQueueTrack> {
             bearer_token: None,
             ext_hint: Some("flac".to_string()),
             local_path: None,
+            profile_id: None,
+            audio_hash: None,
+            artwork_url: None,
+            lyrics_url: None,
+            cache_quality: None,
+            cache_format: None,
+            auto_cache_on_play: None,
         },
         NativeQueueTrack {
             id: 102,
@@ -26,6 +37,13 @@ fn sample_tracks() -> Vec<NativeQueueTrack> {
             bearer_token: Some("secret".to_string()),
             ext_hint: Some("mp3".to_string()),
             local_path: None,
+            profile_id: None,
+            audio_hash: None,
+            artwork_url: None,
+            lyrics_url: None,
+            cache_quality: None,
+            cache_format: None,
+            auto_cache_on_play: None,
         },
         NativeQueueTrack {
             id: 103,
@@ -37,6 +55,13 @@ fn sample_tracks() -> Vec<NativeQueueTrack> {
             bearer_token: None,
             ext_hint: None,
             local_path: None,
+            profile_id: None,
+            audio_hash: None,
+            artwork_url: None,
+            lyrics_url: None,
+            cache_quality: None,
+            cache_format: None,
+            auto_cache_on_play: None,
         },
     ]
 }
@@ -155,4 +180,49 @@ fn infer_ext_helpers_parse_mime_and_urls() {
         infer_ext_from_url("http://127.0.0.1:38123/api/library/songs/1/stream"),
         None
     );
+}
+
+#[test]
+fn resolve_stream_cache_plan_respects_auto_manual_off_and_track_overrides() {
+    let mut track = sample_tracks().remove(0);
+    let mut prefs = DesktopPrefs::default();
+
+    // 本地模式无 profile_id 不触发远端边播边存
+    assert!(resolve_stream_cache_plan(&track, &prefs).is_none());
+
+    prefs.remote_profiles.push(RemoteServerProfile {
+        id: "srv-nas".to_string(),
+        name: "NAS".to_string(),
+        base_url: "http://nas.local".to_string(),
+        token: String::new(),
+        cache_quality: OfflineCacheQuality::High,
+        cache_format: OfflineCacheFormat::M4a,
+        max_auto_cache_bytes: 512 * 1024 * 1024,
+        auto_cache_mode: AutoCacheMode::Auto,
+    });
+    track.profile_id = Some("srv-nas".to_string());
+
+    let plan = resolve_stream_cache_plan(&track, &prefs).expect("auto mode should cache");
+    assert_eq!(plan.profile_id, "srv-nas");
+    assert_eq!(plan.quality, OfflineCacheQuality::High);
+    assert_eq!(plan.format, OfflineCacheFormat::M4a);
+    assert_eq!(plan.max_auto_cache_bytes, 512 * 1024 * 1024);
+
+    // 单曲显式覆盖音质/格式
+    track.cache_quality = Some(OfflineCacheQuality::Original);
+    track.cache_format = Some(OfflineCacheFormat::Original);
+    let override_plan = resolve_stream_cache_plan(&track, &prefs).expect("override plan");
+    assert_eq!(override_plan.quality, OfflineCacheQuality::Original);
+    assert_eq!(override_plan.format, OfflineCacheFormat::Original);
+
+    // 单曲显式关闭 auto_cache_on_play
+    track.auto_cache_on_play = Some(false);
+    assert!(resolve_stream_cache_plan(&track, &prefs).is_none());
+    track.auto_cache_on_play = None;
+
+    // Profile 切为 Manual 或 Off 时不自动边播边存
+    prefs.remote_profiles[0].auto_cache_mode = AutoCacheMode::Manual;
+    assert!(resolve_stream_cache_plan(&track, &prefs).is_none());
+    prefs.remote_profiles[0].auto_cache_mode = AutoCacheMode::Off;
+    assert!(resolve_stream_cache_plan(&track, &prefs).is_none());
 }

@@ -7,8 +7,8 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
 
 use crate::config::{
-    ConnectionMode, DesktopPrefs, DesktopPrefsState, RemoteServerProfile, WindowPosition,
-    default_prefs_path,
+    AutoCacheMode, ConnectionMode, DesktopPrefs, DesktopPrefsState, RemoteServerProfile,
+    WindowPosition, default_cache_policy, default_prefs_path,
 };
 use crate::daemon::{DaemonSidecarStatus, DaemonState, stop_daemon_sidecar, sync_sidecar_for_mode};
 use crate::events::{DesktopLyricsSyncEvent, DesktopMediaAction};
@@ -18,8 +18,8 @@ use crate::native_player::{
     NativeRepeatMode, dispatch_media_action,
 };
 use crate::offline_cache::{
-    CacheTrackRequest, OfflineCacheManager, OfflineCacheSummary, OfflineFlushResult,
-    OfflinePlayEvent, OfflineTrackEntry,
+    CacheTrackRequest, MigrateOfflineCacheRequest, OfflineCacheManager, OfflineCacheSummary,
+    OfflineFlushResult, OfflineMigrationReport, OfflinePlayEvent, OfflineTrackEntry,
 };
 use crate::remote_probe::{RemoteConnectionTestResult, probe_remote_server};
 use crate::updater::{DesktopUpdateInfo, check_desktop_update, install_desktop_update};
@@ -297,8 +297,26 @@ pub fn desktop_offline_cache_summary(
     let max_bytes = prefs
         .find_profile(&profile_id)
         .map(|p| p.max_auto_cache_bytes)
-        .unwrap_or(10 * 1024 * 1024 * 1024);
+        .unwrap_or(default_cache_policy().2);
     cache.summary(&profile_id, max_bytes)
+}
+
+/// 更新自动边播边存策略（指定 `profile_id` 时更新对应远端 Profile，否则更新全局默认策略）并原子落盘。
+///
+/// # 参数
+/// - `profile_id`：可选远端 Profile ID
+/// - `mode`：自动缓存策略（`auto` / `manual` / `off`）
+/// - `prefs`：偏好状态容器
+///
+/// # 返回值
+/// - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+#[tauri::command]
+pub fn desktop_set_auto_cache_mode(
+    profile_id: Option<String>,
+    mode: AutoCacheMode,
+    prefs: State<'_, DesktopPrefsState>,
+) -> Result<DesktopPrefs, String> {
+    prefs.set_auto_cache_mode(profile_id.as_deref(), mode)
 }
 
 /// 列出指定远端 Profile 当前所有已缓存的离线曲目。
@@ -360,7 +378,7 @@ pub fn desktop_offline_set_pinned(
     let max_bytes = prefs
         .find_profile(&profile_id)
         .map(|p| p.max_auto_cache_bytes)
-        .unwrap_or(10 * 1024 * 1024 * 1024);
+        .unwrap_or(default_cache_policy().2);
     cache.set_track_pinned(&profile_id, &cache_key, pinned, max_bytes)
 }
 
@@ -398,6 +416,27 @@ pub fn desktop_offline_export_track(
     cache: State<'_, OfflineCacheManager>,
 ) -> Result<String, String> {
     cache.export_readable_copy(&profile_id, &cache_key, &PathBuf::from(target_dir))
+}
+
+/// 显式将远端离线缓存按结构化目录迁移到本地音乐曲库目录（支持复制 / 硬链接 / 移动，以及可选联网优先拉取原档无损）。
+///
+/// # 参数
+/// - `req`：迁移范围、方式、目标本地目录与原档优先标记
+/// - `prefs`：偏好状态容器（用于解析远端 Profile 连接信息）
+/// - `cache`：离线缓存管理器
+///
+/// # 返回值
+/// - `Result<OfflineMigrationReport, String>`：迁移汇总报告（含无损/转码计数、字节数与错误列表）
+#[tauri::command]
+pub async fn desktop_migrate_offline_cache_to_local(
+    req: MigrateOfflineCacheRequest,
+    prefs: State<'_, DesktopPrefsState>,
+    cache: State<'_, OfflineCacheManager>,
+) -> Result<OfflineMigrationReport, String> {
+    let profiles = prefs.snapshot().remote_profiles;
+    cache
+        .migrate_cache_to_local_with_profiles(&req, &profiles)
+        .await
 }
 
 /// 在系统文件管理器中显示离线缓存曲目所在目录。

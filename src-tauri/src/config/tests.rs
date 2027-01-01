@@ -1,8 +1,9 @@
 use tempfile::TempDir;
 
 use super::{
-    ConnectionMode, DesktopPrefs, DesktopPrefsState, OfflineCacheFormat, OfflineCacheQuality,
-    RemoteServerProfile, WindowBounds, WindowPosition, load_from_path, save_to_path,
+    AutoCacheMode, ConnectionMode, DesktopPrefs, DesktopPrefsState, OfflineCacheFormat,
+    OfflineCacheQuality, RemoteServerProfile, WindowBounds, WindowPosition, default_cache_policy,
+    load_from_path, save_to_path,
 };
 
 #[test]
@@ -10,7 +11,13 @@ fn desktop_prefs_defaults_to_close_to_tray_enabled_and_local_mode() {
     let prefs = DesktopPrefs::default();
     assert!(prefs.close_to_tray);
     assert_eq!(prefs.connection_mode, ConnectionMode::Local);
+    assert_eq!(prefs.auto_cache_mode, AutoCacheMode::Auto);
     assert!(prefs.remote_profiles.is_empty());
+
+    let (quality, format, max_bytes) = default_cache_policy();
+    assert_eq!(quality, OfflineCacheQuality::Original);
+    assert_eq!(format, OfflineCacheFormat::Original);
+    assert_eq!(max_bytes, 2 * 1024 * 1024 * 1024);
 }
 
 #[test]
@@ -48,12 +55,21 @@ fn remote_profile_crud_and_delete_resets_active_mode() {
             cache_quality: OfflineCacheQuality::High,
             cache_format: OfflineCacheFormat::M4a,
             max_auto_cache_bytes: 2 * 1024 * 1024 * 1024,
+            auto_cache_mode: AutoCacheMode::Auto,
         })
         .expect("upsert profile");
     assert_eq!(after_add.remote_profiles.len(), 1);
     assert_eq!(
         after_add.remote_profiles[0].base_url,
         "http://melo.internal"
+    );
+
+    let after_mode = state
+        .set_auto_cache_mode(Some("home-nas"), AutoCacheMode::Manual)
+        .expect("set profile auto_cache_mode");
+    assert_eq!(
+        after_mode.remote_profiles[0].auto_cache_mode,
+        AutoCacheMode::Manual
     );
 
     let after_switch = state

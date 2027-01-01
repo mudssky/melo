@@ -21,7 +21,7 @@ pub enum ConnectionMode {
     Remote,
 }
 
-/// 桌面端离线音频缓存音质档位（按设备独立配置）。
+/// 桌面端离线音频缓存音质档位（按网络带宽与本地存储空间场景配置）。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum OfflineCacheQuality {
@@ -37,8 +37,21 @@ pub enum OfflineCacheQuality {
 pub enum OfflineCacheFormat {
     /// 保留原文件编码封装（FLAC / WAV / MP3 等）。
     Original,
-    /// 256k / 192k AAC（`.m4a` + faststart，macOS 省空间且跨播放器 100% 明文可读）。
+    /// 256k / 192k AAC（`.m4a` + faststart，兼顾省空间与跨播放器 100% 明文可读）。
     M4a,
+}
+
+/// 远端模式播放时的自动边播边存策略。
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoCacheMode {
+    /// 边播边存：远端播放未命中缓存时流式写入 Auto LRU 缓存池（默认）。
+    #[default]
+    Auto,
+    /// 仅手动固定：仅在用户显式点击「固定离线」或手动下载时落盘。
+    Manual,
+    /// 关闭自动缓存：不自动写入新缓存（已存在的缓存/固定曲目仍可优先命中播放）。
+    Off,
 }
 
 /// 单个远端自托管 Melo 服务端档案（Profile）。
@@ -60,11 +73,14 @@ pub struct RemoteServerProfile {
     /// 自动边听边缓存池（Auto LRU）字节上限；固定离线区不受此上限淘汰。
     #[specta(type = specta_typescript::Number)]
     pub max_auto_cache_bytes: u64,
+    /// 远端播放时的自动缓存策略（`auto` 边播边存 / `manual` 仅手动固定 / `off` 关闭）。
+    #[serde(default)]
+    pub auto_cache_mode: AutoCacheMode,
 }
 
 impl Default for RemoteServerProfile {
     fn default() -> Self {
-        let (quality, format, max_bytes) = device_default_cache_policy();
+        let (quality, format, max_bytes) = default_cache_policy();
         Self {
             id: String::new(),
             name: String::new(),
@@ -73,33 +89,27 @@ impl Default for RemoteServerProfile {
             cache_quality: quality,
             cache_format: format,
             max_auto_cache_bytes: max_bytes,
+            auto_cache_mode: AutoCacheMode::Auto,
         }
     }
 }
 
-/// 按当前宿主操作系统返回推荐的默认离线缓存策略：
-/// - macOS（磁盘普遍偏紧张）：默认 `High` + `M4a`（AAC 256k `.m4a`）+ `4 GiB` Auto LRU；
-/// - Windows / Linux（大盘主力机）：默认 `Original` 原文件无损 + `10 GiB` Auto LRU。
+/// 返回中性的默认离线缓存策略（与桌面端默认流媒体音质保持一致，不按操作系统或设备类型硬编码刻板推荐）：
+/// - 默认音质：`Original`（原档无损直出）
+/// - 默认封装：`Original`
+/// - 默认 Auto LRU 上限：`2048 MiB`（`2 GiB`）
 ///
 /// # 参数
 /// - 无
 ///
 /// # 返回值
 /// - `(OfflineCacheQuality, OfflineCacheFormat, u64)`：默认音质、格式与 Auto LRU 字节上限
-pub const fn device_default_cache_policy() -> (OfflineCacheQuality, OfflineCacheFormat, u64) {
-    if cfg!(target_os = "macos") {
-        (
-            OfflineCacheQuality::High,
-            OfflineCacheFormat::M4a,
-            4 * 1024 * 1024 * 1024,
-        )
-    } else {
-        (
-            OfflineCacheQuality::Original,
-            OfflineCacheFormat::Original,
-            10 * 1024 * 1024 * 1024,
-        )
-    }
+pub const fn default_cache_policy() -> (OfflineCacheQuality, OfflineCacheFormat, u64) {
+    (
+        OfflineCacheQuality::Original,
+        OfflineCacheFormat::Original,
+        2 * 1024 * 1024 * 1024,
+    )
 }
 
 /// 桌面窗口坐标快照（逻辑/物理屏幕位置，用于多屏安全恢复）。
@@ -139,6 +149,9 @@ pub struct DesktopPrefs {
     /// 上一次独立桌面悬浮歌词窗口的完整尺寸与坐标快照。
     #[serde(default)]
     pub lyrics_bounds: Option<WindowBounds>,
+    /// 全局默认自动缓存策略（新建远端 Profile 沿用或未指定 Profile 时兜底）。
+    #[serde(default)]
+    pub auto_cache_mode: AutoCacheMode,
 }
 
 impl Default for DesktopPrefs {
@@ -152,6 +165,7 @@ impl Default for DesktopPrefs {
             mini_position: None,
             lyrics_position: None,
             lyrics_bounds: None,
+            auto_cache_mode: AutoCacheMode::Auto,
         }
     }
 }
@@ -219,6 +233,32 @@ impl DesktopPrefsState {
     pub fn set_close_to_tray(&self, enabled: bool) -> Result<DesktopPrefs, String> {
         self.mutate_and_save(|prefs| {
             prefs.close_to_tray = enabled;
+            Ok(())
+        })
+    }
+
+    /// 更新自动缓存策略（`profile_id` 为 `Some` 时更新对应远端 Profile，为 `None` 时更新全局默认策略）并原子落盘。
+    ///
+    /// # 参数
+    /// - `profile_id`：可选远端 Profile ID
+    /// - `mode`：目标自动缓存模式（`Auto` / `Manual` / `Off`）
+    ///
+    /// # 返回值
+    /// - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+    pub fn set_auto_cache_mode(
+        &self,
+        profile_id: Option<&str>,
+        mode: AutoCacheMode,
+    ) -> Result<DesktopPrefs, String> {
+        self.mutate_and_save(|prefs| {
+            if let Some(pid) = profile_id.map(str::trim).filter(|s| !s.is_empty()) {
+                let Some(profile) = prefs.remote_profiles.iter_mut().find(|p| p.id == pid) else {
+                    return Err(format!("remote profile not found: {pid}"));
+                };
+                profile.auto_cache_mode = mode;
+            } else {
+                prefs.auto_cache_mode = mode;
+            }
             Ok(())
         })
     }

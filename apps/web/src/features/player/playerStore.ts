@@ -44,6 +44,10 @@ export interface PlayableTrack {
   rating?: number
   /** 源音频文件修改时间戳（秒，用于音频流 URL 版本指纹以启用浏览器原生 HTTP 缓存）。 */
   fileMtime?: number | null
+  /** 可选稳定音频内容哈希（用于远端三件套离线缓存键）。 */
+  audioHash?: string | null
+  /** 可选源音频容器扩展名提示（如 `flac` / `mp3`）。 */
+  sourceFormat?: string | null
 }
 
 /** 刮削实景预览前保存的播放现场快照，用于在退出预览时无损恢复原播放列表、进度与循环模式。 */
@@ -65,6 +69,8 @@ interface PlayerStoreState {
   outputTarget: OutputTarget
   /** 桌面端内嵌原生音频引擎实时状态快照（由 `DesktopPlaybackStateEvent` 实时推送）。 */
   nativeAudioStatus: AudioEngineStatus | null
+  /** 桌面端内嵌原生引擎当前是否命中本地离线缓存池播放。 */
+  nativePlayingFromCache: boolean
   /** 远程流媒体音质档位：Web 默认 `balanced`（192k 省流快起播），桌面端默认 `original`（原文件无损）。 */
   streamQuality: StreamQuality
   /** 当前播放列表来源名称（如「全部歌曲」或「歌单 · 夏日精选」）。 */
@@ -108,6 +114,7 @@ interface PlayerStoreState {
     positionSeconds?: number
     durationSeconds?: number
     audioStatus?: AudioEngineStatus | null
+    playingFromCache?: boolean
   }) => void
   setStreamQuality: (quality: StreamQuality) => void
   playFromList: (
@@ -226,6 +233,14 @@ function sanitizeTrack(raw: unknown): PlayableTrack | null {
       Number.isFinite(item.fileMtime) &&
       item.fileMtime > 0
         ? Math.trunc(item.fileMtime)
+        : null,
+    audioHash:
+      typeof item.audioHash === 'string' && item.audioHash.trim()
+        ? item.audioHash.trim()
+        : null,
+    sourceFormat:
+      typeof item.sourceFormat === 'string' && item.sourceFormat.trim()
+        ? item.sourceFormat.trim()
         : null,
   }
 }
@@ -587,6 +602,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
   return {
     outputTarget: resolveInitialOutputTarget(),
     nativeAudioStatus: null,
+    nativePlayingFromCache: false,
     streamQuality: resolveInitialStreamQuality(),
     playlistLabel: initialSession.playlistLabel,
     playlistContext:
@@ -612,7 +628,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
         outputTarget === 'desktop-native' && !isTauriDesktop()
           ? 'browser'
           : outputTarget
-      set({ outputTarget: normalized, isPlaying: false })
+      set({
+        outputTarget: normalized,
+        isPlaying: false,
+        nativePlayingFromCache: false,
+      })
       if (typeof window !== 'undefined') {
         try {
           window.localStorage.setItem(OUTPUT_STORAGE_KEY, normalized)
@@ -662,6 +682,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
           durationSeconds: nextDuration,
           ...(patch.audioStatus !== undefined
             ? { nativeAudioStatus: patch.audioStatus }
+            : {}),
+          ...(patch.playingFromCache !== undefined
+            ? { nativePlayingFromCache: patch.playingFromCache }
             : {}),
         }
       })

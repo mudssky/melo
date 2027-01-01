@@ -24,9 +24,11 @@ import {
 } from '../../api/client'
 import {
   getDesktopNativePlayerStatus,
+  getDesktopPrefs,
   listDesktopNativeAudioDevices,
   setDesktopNativeDevice,
   setDesktopNativeExclusive,
+  upsertDesktopRemoteProfile,
 } from '../../desktop/bridge'
 import { useDesktopOfflineStore } from '../../desktop/offlineStore'
 import { DuplicatesSummaryCard } from '../library/DuplicatesSummaryCard'
@@ -68,6 +70,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
   const queryClient = useQueryClient()
   const isDesktop = isTauriDesktop()
   const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
+  const activeProfileId = useDesktopOfflineStore((s) => s.activeProfileId)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const setOutputTarget = usePlayerStore((s) => s.setOutputTarget)
   const nativeAudioStatus = usePlayerStore((s) => s.nativeAudioStatus)
@@ -80,6 +83,37 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
   const [baseUrl, setBaseUrlInput] = useState(() => getApiBaseUrl())
   const [token, setTokenInput] = useState(() => getApiToken())
   const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(false)
+
+  const { data: desktopPrefs } = useQuery({
+    queryKey: ['desktop-prefs'],
+    queryFn: getDesktopPrefs,
+    enabled: isDesktop,
+  })
+  const activeRemoteProfile =
+    isDesktop && connectionMode === 'remote' && activeProfileId
+      ? (desktopPrefs?.remote_profiles.find((p) => p.id === activeProfileId) ??
+        null)
+      : null
+
+  const syncCacheQualityMutation = useMutation({
+    mutationFn: async () => {
+      if (!activeRemoteProfile) return null
+      return await upsertDesktopRemoteProfile({
+        ...activeRemoteProfile,
+        cache_quality: streamQuality,
+        cache_format: streamQuality === 'original' ? 'original' : 'm4a',
+      })
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['desktop-prefs'] })
+      onNotify('✓ 已将当前流媒体音质同步为远端离线缓存默认音质')
+    },
+    onError: (err) => {
+      onNotify(
+        `同步离线缓存音质失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
 
   const { data: streamCaps } = useQuery({
     queryKey: ['system-stream-capabilities'],
@@ -287,10 +321,62 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
             className="mb-3 text-xs"
             style={{ color: 'var(--text-secondary)' }}
           >
-            浏览器听歌默认使用实时流式边转边推（现代浏览器优先 Opus
-            160k，旧设备自动回退 MP3 192k），
-            兼顾毫秒起播、省流与下一首后台预热；源文件若已是兼容低码率有损格式会自动智能直通，绝不二次劣化。
+            按当前网络带宽与本地存储场景统一调节流媒体播放音质（局域网 /
+            无损优先推荐「原音质」，移动网络 /
+            省空间推荐「均衡」或「省流」）；源文件若已是兼容低码率有损格式会自动智能直通，绝不二次劣化。
           </p>
+
+          {activeRemoteProfile && (
+            <div
+              className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+              style={{
+                background: 'var(--bg-elevated)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <div style={{ color: 'var(--text-secondary)' }}>
+                远端档案「
+                <span
+                  className="font-medium"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {activeRemoteProfile.name}
+                </span>
+                」离线缓存策略：
+                <span className="font-mono-num ml-1 font-medium">
+                  {activeRemoteProfile.cache_quality === 'original'
+                    ? '原档无损'
+                    : `${activeRemoteProfile.cache_quality} / ${activeRemoteProfile.cache_format}`}
+                </span>
+                （边播边存按当前流式音质落盘，手动固定按档案策略下载）
+              </div>
+              {activeRemoteProfile.cache_quality === streamQuality ? (
+                <span
+                  className="rounded-full border px-2 py-0.5 text-[11px] font-medium"
+                  style={{
+                    borderColor: 'rgba(16, 185, 129, 0.4)',
+                    background: 'rgba(16, 185, 129, 0.1)',
+                    color: '#10b981',
+                  }}
+                >
+                  已与流媒体音质对齐
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={syncCacheQualityMutation.isPending}
+                  onClick={() => syncCacheQualityMutation.mutate()}
+                  className="rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                  style={{
+                    borderColor: 'var(--accent-primary)',
+                    color: 'var(--accent-primary)',
+                  }}
+                >
+                  同步设为离线缓存音质
+                </button>
+              )}
+            </div>
+          )}
 
           {streamCaps && !streamCaps.transcode_available && (
             <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">

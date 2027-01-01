@@ -1,9 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
   ArrowRight,
   Gauge,
   Globe,
+  HardDrive,
+  Loader2,
+  Pin,
+  PinOff,
   Radio,
   RotateCcw,
   Speaker,
@@ -23,6 +27,12 @@ import {
   unwrapApiData,
 } from '../../api/client'
 import { PopoverShell } from '../../components/MotionPrimitives'
+import {
+  cacheDesktopOfflineTrack,
+  listDesktopOfflineTracks,
+  setDesktopOfflinePinned,
+} from '../../desktop/bridge'
+import { useDesktopOfflineStore } from '../../desktop/offlineStore'
 import { usePlayerStore } from './playerStore'
 
 function formatDeliveryLabel(
@@ -102,9 +112,13 @@ export function AudioStatusPopover({
   onOpenSettings,
   onNotify,
 }: AudioStatusPopoverProps) {
+  const queryClient = useQueryClient()
   const isDesktop = isTauriDesktop()
+  const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
+  const activeProfileId = useDesktopOfflineStore((s) => s.activeProfileId)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const setOutputTarget = usePlayerStore((s) => s.setOutputTarget)
+  const nativePlayingFromCache = usePlayerStore((s) => s.nativePlayingFromCache)
   const streamQuality = usePlayerStore((s) => s.streamQuality)
   const setStreamQuality = usePlayerStore((s) => s.setStreamQuality)
   const tracks = usePlayerStore((s) => s.tracks)
@@ -125,6 +139,66 @@ export function AudioStatusPopover({
     }
     return parts.length > 0 ? parts.join(' · ') : null
   })()
+
+  const { data: offlineTracks = [] } = useQuery({
+    queryKey: ['desktop-offline-tracks', activeProfileId],
+    queryFn: () =>
+      activeProfileId ? listDesktopOfflineTracks(activeProfileId) : [],
+    enabled:
+      open &&
+      isDesktop &&
+      connectionMode === 'remote' &&
+      Boolean(activeProfileId),
+  })
+
+  const currentCachedEntry =
+    currentTrack != null
+      ? (offlineTracks.find((item) => item.song_id === currentTrack.id) ?? null)
+      : null
+
+  const pinTrackMutation = useMutation({
+    mutationFn: async () => {
+      if (!activeProfileId || !currentTrack) return null
+      if (currentCachedEntry) {
+        return await setDesktopOfflinePinned(
+          activeProfileId,
+          currentCachedEntry.cache_key,
+          !currentCachedEntry.pinned,
+        )
+      }
+      return await cacheDesktopOfflineTrack({
+        profile_id: activeProfileId,
+        song_id: currentTrack.id,
+        audio_hash: currentTrack.audioHash ?? null,
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album ?? null,
+        duration_seconds: currentTrack.durationSeconds ?? null,
+        source_format: currentTrack.sourceFormat ?? null,
+        pinned: true,
+      })
+    },
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({
+        queryKey: ['desktop-offline-tracks', activeProfileId],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['desktop-offline-summary', activeProfileId],
+      })
+      if (updated) {
+        onNotify(
+          updated.pinned
+            ? `✓ 已固定离线（防自动淘汰）：${updated.title}`
+            : `已取消固定离线（转入 Auto LRU）：${updated.title}`,
+        )
+      }
+    },
+    onError: (err) => {
+      onNotify(
+        `离线缓存操作失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
 
   const { data: streamCaps } = useQuery({
     queryKey: ['system-stream-capabilities'],
@@ -519,6 +593,90 @@ export function AudioStatusPopover({
             )}
         </div>
       )}
+
+      {/* 远端模式当前曲目离线缓存状态与一键固定离线（Pin） */}
+      {isDesktop &&
+        connectionMode === 'remote' &&
+        activeProfileId &&
+        currentTrack && (
+          <div
+            className="mb-3 rounded-md border p-2.5 text-xs"
+            style={{
+              background: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <HardDrive
+                  className="h-3.5 w-3.5 shrink-0"
+                  style={{
+                    color:
+                      nativePlayingFromCache || currentCachedEntry
+                        ? 'var(--signal-exclusive)'
+                        : 'var(--text-muted)',
+                  }}
+                />
+                <span className="truncate font-medium">
+                  {nativePlayingFromCache
+                    ? '离线缓存命中播放'
+                    : currentCachedEntry?.pinned
+                      ? '已固定离线（Pinned）'
+                      : currentCachedEntry
+                        ? '已自动缓存（Auto LRU）'
+                        : '在线流媒体（未缓存）'}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={pinTrackMutation.isPending}
+                onClick={() => pinTrackMutation.mutate()}
+                className="melo-pressable inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium disabled:opacity-50"
+                style={{
+                  borderColor: currentCachedEntry?.pinned
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-strong)',
+                  background: currentCachedEntry?.pinned
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-surface)',
+                  color: currentCachedEntry?.pinned
+                    ? 'var(--accent-primary)'
+                    : 'var(--text-primary)',
+                }}
+              >
+                {pinTrackMutation.isPending ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : currentCachedEntry?.pinned ? (
+                  <PinOff className="h-3 w-3" />
+                ) : (
+                  <Pin className="h-3 w-3" />
+                )}
+                <span>
+                  {currentCachedEntry?.pinned ? '取消固定' : '固定离线'}
+                </span>
+              </button>
+            </div>
+            {currentCachedEntry && (
+              <div
+                className="mt-1 flex items-center gap-1.5 text-[10.5px]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <span>
+                  {currentCachedEntry.quality === 'original' &&
+                  currentCachedEntry.format === 'original'
+                    ? '原档无损'
+                    : '转码副本'}
+                </span>
+                <span>·</span>
+                <span>
+                  {currentCachedEntry.pinned
+                    ? '永久保留（不受 Auto LRU 淘汰）'
+                    : 'Auto LRU 自动管理'}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
       <div
         className="flex justify-end border-t pt-2.5"

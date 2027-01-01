@@ -15,6 +15,7 @@ import {
   unwrapApiData,
 } from '../../api/client'
 import {
+  type ConnectionMode,
   getDesktopNativePlayerStatus,
   type NativeQueueTrackInput,
   pauseDesktopNative,
@@ -28,6 +29,7 @@ import {
   subscribeDesktopPlaybackState,
   updateDesktopNativeQueue,
 } from '../../desktop/bridge'
+import { useDesktopOfflineStore } from '../../desktop/offlineStore'
 import {
   ensureLocalDeviceRegistered,
   reportPlayEvent,
@@ -193,13 +195,24 @@ export function resolveNextPrewarmTrackId(
   return next.id
 }
 
+function resolveAbsoluteUrl(rawUrl: string, normalizedBase: string): string {
+  if (/^https?:\/\//i.test(rawUrl)) return rawUrl
+  return `${normalizedBase}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`
+}
+
 /**
  * 构造供桌面端内嵌纯 Rust 引擎消费的完整绝对音频流 URL（确保 `reqwest` 始终拿到带协议与主机的地址）。
- * 非原音质转码时显式协商 `mp3` 格式以保证 Symphonia 渐进式秒开与任意 Seek。
+ * - 非原音质转码时显式协商 `mp3` 格式以保证 Symphonia 渐进式秒开与任意 Seek；
+ * - 远端模式下同步透传 `profile_id`、`audio_hash`、`artwork_url`、`lyrics_url`、`cache_quality` 与 `cache_format`，
+ *   打通「缓存命中优先直读 + 未命中边播边存入 Auto LRU」管线。
  */
-function buildNativeQueueTracks(
+export function buildNativeQueueTracks(
   tracks: PlayableTrack[],
   streamQuality: StreamQuality,
+  remoteContext?: {
+    connectionMode: ConnectionMode
+    activeProfileId: string | null
+  },
 ): NativeQueueTrackInput[] {
   const token = getApiToken() || null
   const base =
@@ -207,15 +220,27 @@ function buildNativeQueueTracks(
     (typeof window !== 'undefined' ? window.location.origin : '')
   const normalizedBase = base.replace(/\/+$/, '')
   const transcodeFormat = streamQuality !== 'original' ? 'mp3' : undefined
+  const isRemote =
+    remoteContext?.connectionMode === 'remote' &&
+    Boolean(remoteContext.activeProfileId)
+  const profileId = isRemote ? (remoteContext?.activeProfileId ?? null) : null
 
   return tracks.map((track) => {
     const rawUrl = buildSongStreamUrl(track.id, streamQuality, {
       format: transcodeFormat,
       version: track.fileMtime ?? undefined,
     })
-    const streamUrl = /^https?:\/\//i.test(rawUrl)
-      ? rawUrl
-      : `${normalizedBase}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`
+    const streamUrl = resolveAbsoluteUrl(rawUrl, normalizedBase)
+    const artworkUrl = isRemote
+      ? resolveAbsoluteUrl(
+          buildSongArtworkUrl(track.id, 'full'),
+          normalizedBase,
+        )
+      : null
+    const lyricsUrl = isRemote
+      ? `${normalizedBase}/api/library/songs/${track.id}/lyrics`
+      : null
+
     return {
       id: track.id,
       title: track.title,
@@ -224,8 +249,15 @@ function buildNativeQueueTracks(
       duration_seconds: track.durationSeconds ?? null,
       stream_url: streamUrl,
       bearer_token: token,
-      ext_hint: transcodeFormat ?? null,
+      ext_hint: transcodeFormat ?? track.sourceFormat ?? null,
       local_path: null,
+      profile_id: profileId,
+      audio_hash: track.audioHash ?? null,
+      artwork_url: artworkUrl,
+      lyrics_url: lyricsUrl,
+      cache_quality: isRemote ? streamQuality : null,
+      cache_format: isRemote ? 'original' : null,
+      auto_cache_on_play: isRemote ? null : false,
     }
   })
 }
@@ -256,6 +288,7 @@ export function AudioPlaybackBridge() {
   const nativeLoadedTrackIdRef = useRef<number | null>(null)
   const nativeLoadedQualityRef = useRef<StreamQuality | null>(null)
   const nativeLoadedBaseUrlRef = useRef<string | null>(null)
+  const nativeLoadedProfileIdRef = useRef<string | null>(null)
   const nativeQueueSigRef = useRef<string>('')
   const nativeLastPlayingRef = useRef<boolean | null>(null)
   const nativeCommandInFlightRef = useRef<boolean>(false)
@@ -277,6 +310,8 @@ export function AudioPlaybackBridge() {
   } | null>(null)
 
   const outputTarget = usePlayerStore((s) => s.outputTarget)
+  const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
+  const activeProfileId = useDesktopOfflineStore((s) => s.activeProfileId)
   const streamQuality = usePlayerStore((s) => s.streamQuality)
   const repeatMode = usePlayerStore((s) => s.repeatMode)
   const playlistLabel = usePlayerStore((s) => s.playlistLabel)
@@ -911,6 +946,7 @@ export function AudioPlaybackBridge() {
           positionSeconds: evt.position_seconds ?? undefined,
           durationSeconds: evt.duration_seconds ?? undefined,
           audioStatus: evt.audio_status,
+          playingFromCache: evt.playing_from_cache,
         })
         return
       }
@@ -929,6 +965,7 @@ export function AudioPlaybackBridge() {
         positionSeconds: evt.position_seconds ?? undefined,
         durationSeconds: evt.duration_seconds ?? undefined,
         audioStatus: evt.audio_status,
+        playingFromCache: evt.playing_from_cache,
       })
     }).then((fn) => {
       if (disposed) fn()
@@ -949,6 +986,7 @@ export function AudioPlaybackBridge() {
       nativeLoadedTrackIdRef.current = null
       nativeLoadedQualityRef.current = null
       nativeLoadedBaseUrlRef.current = null
+      nativeLoadedProfileIdRef.current = null
       nativeQueueSigRef.current = ''
       nativeLastPlayingRef.current = null
       void stopDesktopNative(true).catch(() => {})
@@ -963,6 +1001,7 @@ export function AudioPlaybackBridge() {
       nativeLoadedTrackIdRef.current = null
       nativeLoadedQualityRef.current = null
       nativeLoadedBaseUrlRef.current = null
+      nativeLoadedProfileIdRef.current = null
       nativeQueueSigRef.current = ''
       nativeLastPlayingRef.current = false
       void stopDesktopNative(false).catch(() => {})
@@ -971,11 +1010,14 @@ export function AudioPlaybackBridge() {
 
     let cancelled = false
     const currentBaseUrl = getApiBaseUrl()
+    const effectiveProfileId =
+      connectionMode === 'remote' ? activeProfileId : null
     const queueSig = tracks.map((t) => t.id).join(',')
     const needsLoad =
       nativeLoadedTrackIdRef.current !== currentTrack.id ||
       nativeLoadedQualityRef.current !== streamQuality ||
-      nativeLoadedBaseUrlRef.current !== currentBaseUrl
+      nativeLoadedBaseUrlRef.current !== currentBaseUrl ||
+      nativeLoadedProfileIdRef.current !== effectiveProfileId
 
     if (needsLoad) {
       if (!isPlaying) {
@@ -986,10 +1028,14 @@ export function AudioPlaybackBridge() {
         nativeLoadedTrackIdRef.current === null
           ? usePlayerStore.getState().positionSeconds
           : 0
-      const nativeTracks = buildNativeQueueTracks(tracks, streamQuality)
+      const nativeTracks = buildNativeQueueTracks(tracks, streamQuality, {
+        connectionMode,
+        activeProfileId,
+      })
       nativeLoadedTrackIdRef.current = currentTrack.id
       nativeLoadedQualityRef.current = streamQuality
       nativeLoadedBaseUrlRef.current = currentBaseUrl
+      nativeLoadedProfileIdRef.current = effectiveProfileId
       nativeQueueSigRef.current = queueSig
       nativeLastPlayingRef.current = true
       nativeLastFinishedKeyRef.current = null
@@ -1024,7 +1070,10 @@ export function AudioPlaybackBridge() {
 
     if (nativeQueueSigRef.current !== queueSig) {
       nativeQueueSigRef.current = queueSig
-      const nativeTracks = buildNativeQueueTracks(tracks, streamQuality)
+      const nativeTracks = buildNativeQueueTracks(tracks, streamQuality, {
+        connectionMode,
+        activeProfileId,
+      })
       void updateDesktopNativeQueue(nativeTracks, currentIndex).catch(() => {})
     }
 
@@ -1046,6 +1095,8 @@ export function AudioPlaybackBridge() {
     }
   }, [
     outputTarget,
+    connectionMode,
+    activeProfileId,
     currentTrack,
     currentIndex,
     tracks,
