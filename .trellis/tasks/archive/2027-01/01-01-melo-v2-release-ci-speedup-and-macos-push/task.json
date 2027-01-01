@@ -1,0 +1,44 @@
+{
+  "id": "melo-v2-release-ci-speedup-and-macos-push",
+  "name": "melo-v2-release-ci-speedup-and-macos-push",
+  "title": "优化 Release CI 单平台复用 Sidecar 构建并新增 macOS 桌面端内网快速构建推送脚本",
+  "description": "方案2：合并 release.yml 同平台 CLI 与 Tauri Desktop 构建任务，复用已编译的 melo 二进制与 Web SPA（消除重复编译与双倍 macOS runner 排队）；方案1：提供参数化的 scripts/push-macos-desktop.mjs（支持单 Mac 或构建机→目标机双跳、增量缓存、--skip-sidecar、release-fast 与原子替换签名验收）。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": "2027-01-01",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        ".github/workflows/release.yml",
+        "scripts/prepare-desktop-sidecar.cjs",
+        "scripts/push-macos-desktop.mjs",
+        "scripts/push-macos-desktop.d.mts",
+        "package.json",
+        "src-tauri/README.md",
+        "tests/dev-cli/release-scripts.test.ts"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
