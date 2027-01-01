@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import {
   buildSongArtworkUrl,
   createApiClient,
@@ -10,11 +10,12 @@ import {
   setApiToken,
   unwrapApiData,
 } from '../api/client'
-import { resolveFloatingLyricPair } from '../features/player/FloatingLyricsSurface'
+import { useActiveLyricIndex } from '../features/player/AnimatedLyricLine'
+import { getLivePlaybackSeconds } from '../features/player/audioAnalyser'
+import { buildDesktopLyricsSyncPayload } from '../features/player/desktopLyricsControl'
 import { usePlayerSkinStore } from '../features/player/playerSkinStore'
 import { usePlayerStore } from '../features/player/playerStore'
-import { useSongLyrics } from '../features/player/useSongLyrics'
-import { parseRichLyrics } from '../lib/lyrics'
+import { useRichSongLyrics } from '../features/player/useSongLyrics'
 import {
   checkDesktopUpdate,
   dispatchDesktopMediaAction,
@@ -22,9 +23,10 @@ import {
   getDesktopDaemonBaseUrl,
   getDesktopOfflineCacheSummary,
   getDesktopPrefs,
+  getDesktopWindowState,
   type RemoteConnectionTestResult,
   subscribeDesktopFilesDropped,
-  subscribeDesktopLyricsLock,
+  subscribeDesktopLyricsState,
   subscribeDesktopMediaActions,
   subscribeDesktopTrayActions,
   subscribeDesktopWindowMode,
@@ -182,12 +184,27 @@ export function DesktopRuntimeBridge({
       if (disposed) unlistenWinMode()
       else cleanups.push(unlistenWinMode)
 
-      const unlistenLyricsLock = await subscribeDesktopLyricsLock((locked) => {
-        const cur = useDesktopOfflineStore.getState()
-        cur.setDesktopLyricsState(cur.desktopLyricsOpen, locked)
+      const unlistenLyricsState = await subscribeDesktopLyricsState((state) => {
+        useDesktopOfflineStore
+          .getState()
+          .setDesktopLyricsState(state.open, state.locked)
       })
-      if (disposed) unlistenLyricsLock()
-      else cleanups.push(unlistenLyricsLock)
+      if (disposed) unlistenLyricsState()
+      else cleanups.push(unlistenLyricsState)
+
+      // 挂载时从 Rust 真源对齐迷你态与独立桌面歌词窗的开关/穿透锁状态
+      const initialWinState = await getDesktopWindowState()
+      if (!disposed && initialWinState) {
+        const offlineStore = useDesktopOfflineStore.getState()
+        offlineStore.setMiniModeState(
+          initialWinState.mini_mode,
+          initialWinState.mini_playlist_expanded,
+        )
+        offlineStore.setDesktopLyricsState(
+          initialWinState.desktop_lyrics_open,
+          initialWinState.desktop_lyrics_locked,
+        )
+      }
 
       const unlistenTrayAction = await subscribeDesktopTrayActions((action) => {
         if (action === 'open_settings') {
@@ -396,59 +413,132 @@ export function DesktopRuntimeBridge({
     })
   }, [currentTrack, durationSeconds, isPlaying, positionBucket])
 
-  // 4. 独立桌面悬浮歌词窗开启时，实时同步当前主/副歌词行
+  // 4. 独立桌面悬浮歌词窗开启时，实时同步富歌词快照（含逐字时间轴、译文与精确时钟锚点）
   const currentSongId = currentTrack?.id ?? null
-  const { data: overlayLyricsData } = useSongLyrics(
-    currentSongId,
-    isTauriDesktop() && desktopLyricsOpen,
+  const { data: overlayLyricsData, timedLines: overlayLines } =
+    useRichSongLyrics(
+      currentSongId,
+      isTauriDesktop() && desktopLyricsOpen,
+      durationSeconds || currentTrack?.durationSeconds,
+    )
+
+  const activeLyricIdx = useActiveLyricIndex(
+    isTauriDesktop() && desktopLyricsOpen && overlayLines.length > 0,
+    isPlaying,
+    overlayLines,
+    positionSeconds,
   )
 
-  const overlayLines = useMemo(
-    () => parseRichLyrics(overlayLyricsData?.raw ?? ''),
-    [overlayLyricsData?.raw],
-  )
-  const overlayPair = useMemo(
-    () =>
-      resolveFloatingLyricPair(
-        overlayLines,
-        overlayLyricsData?.raw,
-        positionSeconds,
-        currentTrack?.title,
-        currentTrack?.artist,
-      ),
+  const syncKey = `${currentSongId ?? 'none'}:${activeLyricIdx}:${overlayLines.length}:${overlayLyricsData?.raw?.length ?? 0}:${isPlaying ? 1 : 0}:${lyricsFontFamily ?? ''}:${lyricsFontId ?? ''}:${lyricsFontWeight}`
+
+  const emitLyricsSnapshot = useCallback(
+    (fallbackSeconds?: number) => {
+      const storePos =
+        fallbackSeconds ?? usePlayerStore.getState().positionSeconds
+      const livePos = isPlaying ? getLivePlaybackSeconds(storePos) : storePos
+      const payload = buildDesktopLyricsSyncPayload({
+        richLines: overlayLines,
+        plainLyrics:
+          overlayLyricsData?.plain ??
+          overlayLyricsData?.lyrics ??
+          overlayLyricsData?.raw,
+        positionSeconds: livePos,
+        isPlaying,
+        track: currentTrack,
+        font: {
+          family: lyricsFontFamily,
+          id: lyricsFontId,
+          weight: lyricsFontWeight,
+        },
+      })
+      void syncDesktopLyricsOverlay(payload)
+      return { livePos, key: syncKey, isPlaying, payload }
+    },
     [
-      currentTrack?.artist,
-      currentTrack?.title,
+      currentTrack,
+      isPlaying,
+      lyricsFontFamily,
+      lyricsFontId,
+      lyricsFontWeight,
       overlayLines,
+      overlayLyricsData?.lyrics,
+      overlayLyricsData?.plain,
       overlayLyricsData?.raw,
-      positionSeconds,
+      syncKey,
     ],
   )
 
+  const emitLyricsSnapshotRef = useRef(emitLyricsSnapshot)
+  emitLyricsSnapshotRef.current = emitLyricsSnapshot
+
+  const lastSyncAnchorRef = useRef<{
+    key: string
+    position: number
+    perfMs: number
+    isPlaying: boolean
+  } | null>(null)
+
+  // 独立歌词窗刚打开时立即推送并在短暂窗口期重试，确保新 WebView 挂载完毕即可立刻拿到首帧歌词
+  useEffect(() => {
+    if (!isTauriDesktop() || !desktopLyricsOpen) {
+      lastSyncAnchorRef.current = null
+      return
+    }
+    const pushNow = () => {
+      const emitted = emitLyricsSnapshotRef.current()
+      lastSyncAnchorRef.current = {
+        key: emitted.key,
+        position: emitted.livePos,
+        perfMs: performance.now(),
+        isPlaying: emitted.isPlaying,
+      }
+    }
+    pushNow()
+    const retryDelays = [140, 420, 900]
+    const timers = retryDelays.map((delay) => window.setTimeout(pushNow, delay))
+    return () => {
+      for (const timer of timers) {
+        window.clearTimeout(timer)
+      }
+    }
+  }, [desktopLyricsOpen])
+
+  // 切行、切歌、播停、换字体、Seek 跳变（>0.35s）或周期性校时（1.5s）时推送精确锚点
   useEffect(() => {
     if (!isTauriDesktop() || !desktopLyricsOpen) return
-    void syncDesktopLyricsOverlay({
-      title: currentTrack?.title ?? null,
-      artist: currentTrack?.artist ?? null,
-      primary_line: overlayPair.primary,
-      secondary_line: overlayPair.secondary,
-      synced: overlayPair.synced,
-      is_playing: isPlaying,
-      lyrics_font_family: lyricsFontFamily,
-      lyrics_font_id: lyricsFontId,
-      lyrics_font_weight: lyricsFontWeight,
-    })
+    const nowMs = performance.now()
+    const prev = lastSyncAnchorRef.current
+    const livePos = isPlaying
+      ? getLivePlaybackSeconds(positionSeconds)
+      : positionSeconds
+
+    let shouldEmit = !prev || prev.key !== syncKey
+    if (!shouldEmit && prev) {
+      const elapsedSec = Math.max(0, (nowMs - prev.perfMs) / 1000)
+      const expectedPos = prev.isPlaying
+        ? prev.position + elapsedSec
+        : prev.position
+      const drift = Math.abs(livePos - expectedPos)
+      if (drift > 0.35 || (isPlaying && elapsedSec >= 1.5)) {
+        shouldEmit = true
+      }
+    }
+
+    if (shouldEmit) {
+      emitLyricsSnapshot(positionSeconds)
+      lastSyncAnchorRef.current = {
+        key: syncKey,
+        position: livePos,
+        perfMs: nowMs,
+        isPlaying,
+      }
+    }
   }, [
-    currentTrack?.artist,
-    currentTrack?.title,
     desktopLyricsOpen,
+    emitLyricsSnapshot,
     isPlaying,
-    lyricsFontFamily,
-    lyricsFontId,
-    lyricsFontWeight,
-    overlayPair.primary,
-    overlayPair.secondary,
-    overlayPair.synced,
+    positionSeconds,
+    syncKey,
   ])
 
   return null

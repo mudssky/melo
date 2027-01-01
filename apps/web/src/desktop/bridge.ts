@@ -6,7 +6,10 @@ import {
   type DaemonSidecarStatus,
   type DesktopFilesDroppedEvent,
   type DesktopLyricsLockEvent,
-  type DesktopLyricsSyncEvent,
+  type DesktopLyricsStateEvent,
+  type DesktopLyricsSyncEvent_Deserialize,
+  type DesktopLyricsSyncEvent_Serialize,
+  type DesktopLyricWord,
   type DesktopMediaAction,
   type DesktopMediaActionEvent,
   type DesktopPrefs_Serialize,
@@ -33,7 +36,8 @@ export type {
   DaemonSidecarStatus,
   DesktopFilesDroppedEvent,
   DesktopLyricsLockEvent,
-  DesktopLyricsSyncEvent,
+  DesktopLyricsStateEvent,
+  DesktopLyricWord,
   DesktopMediaAction,
   DesktopMediaActionEvent,
   DesktopTrayAction,
@@ -46,6 +50,8 @@ export type {
   OfflineCacheSummary,
   OfflineFlushResult,
 }
+export type DesktopLyricsSyncEvent = DesktopLyricsSyncEvent_Serialize
+export type DesktopLyricsSyncPayload = DesktopLyricsSyncEvent_Deserialize
 export type DesktopPrefs = DesktopPrefs_Serialize
 export type MediaMetadataPayload = MediaMetadataPayload_Deserialize
 export type RemoteServerProfile = RemoteServerProfile_Serialize
@@ -334,6 +340,16 @@ export async function installDesktopUpdate(
   return await commands.desktopInstallUpdate(mirrorPrefix ?? null)
 }
 
+/** 读取桌面主窗迷你态与独立桌面歌词窗口当前状态快照（Web 环境返回 `null`）。 */
+export async function getDesktopWindowState(): Promise<DesktopWindowStateSnapshot | null> {
+  if (!isTauriDesktop()) return null
+  try {
+    return await commands.desktopWindowState()
+  } catch {
+    return null
+  }
+}
+
 /** 主窗口单 WebView 原地切换为 `340×68` 无边框置顶迷你胶囊。 */
 export async function enterDesktopMiniMode(): Promise<DesktopWindowStateSnapshot | null> {
   if (!isTauriDesktop()) return null
@@ -382,7 +398,7 @@ export async function setDesktopLyricsLocked(
 
 /** 由主窗口向独立桌面歌词窗口推送实时歌词快照。 */
 export async function syncDesktopLyricsOverlay(
-  payload: DesktopLyricsSyncEvent,
+  payload: DesktopLyricsSyncPayload,
 ): Promise<void> {
   if (!isTauriDesktop()) return
   try {
@@ -427,6 +443,16 @@ export async function subscribeDesktopLyricsLock(
   if (!isTauriDesktop()) return () => {}
   return await events.desktopLyricsLockEvent.listen((event) => {
     handler(event.payload.locked)
+  })
+}
+
+/** 订阅独立桌面歌词窗口的开关与穿透锁定统一状态变化事件。 */
+export async function subscribeDesktopLyricsState(
+  handler: (state: DesktopLyricsStateEvent) => void,
+): Promise<() => void> {
+  if (!isTauriDesktop()) return () => {}
+  return await events.desktopLyricsStateEvent.listen((event) => {
+    handler(event.payload)
   })
 }
 

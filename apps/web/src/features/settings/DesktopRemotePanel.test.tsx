@@ -85,6 +85,7 @@ const samplePrefs: DesktopPrefs = {
   main_bounds: null,
   mini_position: null,
   lyrics_position: null,
+  lyrics_bounds: null,
 }
 
 function renderPanel(onNotify = vi.fn()) {

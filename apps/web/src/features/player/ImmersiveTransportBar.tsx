@@ -12,6 +12,7 @@ import {
   Sparkles,
   Speaker,
   Tag,
+  Unlock,
 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
 import { useState } from 'react'
@@ -50,6 +51,8 @@ interface ImmersiveTransportBarProps {
   audioPopoverOpen: boolean
   skinDrawerOpen: boolean
   floatingLyricsOpen: boolean
+  isDesktopLyricsMode?: boolean
+  desktopLyricsLocked?: boolean
   playlistDrawerOpen: boolean
   hasDanmaku?: boolean
   danmakuEnabled?: boolean
@@ -69,6 +72,7 @@ interface ImmersiveTransportBarProps {
   onOpenSkinDrawer: () => void
   onToggleAudioPopover?: (anchor?: AudioPopoverAnchor) => void
   onToggleFloatingLyrics: () => void
+  onUnlockDesktopLyrics?: () => void
   onToggleDanmaku?: () => void
   onToggleMvMode?: () => void
   onTogglePlaylistDrawer: () => void
@@ -97,6 +101,8 @@ export function ImmersiveTransportBar({
   audioPopoverOpen,
   skinDrawerOpen,
   floatingLyricsOpen,
+  isDesktopLyricsMode = false,
+  desktopLyricsLocked = false,
   playlistDrawerOpen,
   hasDanmaku = false,
   danmakuEnabled = false,
@@ -116,6 +122,7 @@ export function ImmersiveTransportBar({
   onOpenSkinDrawer,
   onToggleAudioPopover,
   onToggleFloatingLyrics,
+  onUnlockDesktopLyrics,
   onToggleDanmaku,
   onToggleMvMode,
   onTogglePlaylistDrawer,
@@ -510,13 +517,27 @@ export function ImmersiveTransportBar({
           type="button"
           onClick={onToggleFloatingLyrics}
           title={
-            floatingLyricsOpen
-              ? '关闭独立悬浮歌词'
-              : '开启独立悬浮歌词（支持拖拽与画中画小窗）'
+            isDesktopLyricsMode
+              ? floatingLyricsOpen
+                ? desktopLyricsLocked
+                  ? '关闭桌面悬浮歌词（当前已锁定穿透）'
+                  : '关闭桌面悬浮歌词'
+                : '开启桌面悬浮歌词（独立透明穿透窗口）'
+              : floatingLyricsOpen
+                ? '关闭独立悬浮歌词'
+                : '开启独立悬浮歌词（支持拖拽与画中画小窗）'
           }
-          aria-label={floatingLyricsOpen ? '关闭悬浮歌词' : '开启悬浮歌词'}
+          aria-label={
+            isDesktopLyricsMode
+              ? floatingLyricsOpen
+                ? '关闭桌面悬浮歌词'
+                : '开启桌面悬浮歌词'
+              : floatingLyricsOpen
+                ? '关闭悬浮歌词'
+                : '开启悬浮歌词'
+          }
           aria-pressed={floatingLyricsOpen}
-          className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
+          className="melo-pressable relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]"
           style={{
             color: floatingLyricsOpen ? accentColor : fgSecondary,
             background: floatingLyricsOpen ? accentSoftColor : undefined,
@@ -525,7 +546,28 @@ export function ImmersiveTransportBar({
           <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border-[1.35px] border-current text-[11px] font-medium leading-none">
             词
           </span>
+          {isDesktopLyricsMode && floatingLyricsOpen && desktopLyricsLocked && (
+            <span
+              aria-hidden="true"
+              className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-amber-400"
+            />
+          )}
         </button>
+
+        {isDesktopLyricsMode &&
+          floatingLyricsOpen &&
+          desktopLyricsLocked &&
+          onUnlockDesktopLyrics && (
+            <button
+              type="button"
+              onClick={onUnlockDesktopLyrics}
+              title="桌面歌词已锁定穿透 · 点击一键解锁"
+              aria-label="一键解锁桌面歌词穿透"
+              className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-amber-400 transition hover:bg-amber-400/15"
+            >
+              <Unlock className="h-3.5 w-3.5" />
+            </button>
+          )}
 
         <button
           type="button"

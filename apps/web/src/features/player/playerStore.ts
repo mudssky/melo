@@ -466,7 +466,7 @@ export function savePersistedPlayerSession(
 }
 
 function resolveInitialFloatingLyricsOpen(): boolean {
-  if (typeof window === 'undefined') return false
+  if (typeof window === 'undefined' || isTauriDesktop()) return false
   return window.localStorage.getItem(FLOATING_LYRICS_STORAGE_KEY) === '1'
 }
 

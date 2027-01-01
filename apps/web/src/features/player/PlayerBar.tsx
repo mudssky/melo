@@ -11,6 +11,7 @@ import {
   SkipBack,
   SkipForward,
   Speaker,
+  Unlock,
 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
 import { useRef, useState } from 'react'
@@ -32,6 +33,7 @@ import {
   useSongPreferenceMutation,
 } from '../library/PreferenceControls'
 import type { AudioPopoverAnchor } from './AudioStatusPopover'
+import { useLyricsOverlayControl } from './desktopLyricsControl'
 import { usePlayerStore } from './playerStore'
 import { useSongArtworkRevision } from './useSongArtworkRevision'
 import { VolumePopoverButton } from './VolumePopoverButton'
@@ -77,7 +79,6 @@ export function PlayerBar({
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const streamQuality = usePlayerStore((s) => s.streamQuality)
   const playlistDrawerOpen = usePlayerStore((s) => s.playlistDrawerOpen)
-  const floatingLyricsOpen = usePlayerStore((s) => s.floatingLyricsOpen)
   const togglePlay = usePlayerStore((s) => s.togglePlay)
   const stepNext = usePlayerStore((s) => s.stepNext)
   const stepPrev = usePlayerStore((s) => s.stepPrev)
@@ -87,7 +88,7 @@ export function PlayerBar({
   const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode)
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
-  const setFloatingLyricsOpen = usePlayerStore((s) => s.setFloatingLyricsOpen)
+  const lyricsControl = useLyricsOverlayControl()
 
   const [imgFailedKey, setImgFailedKey] = useState<string | null>(null)
   const [seekPreview, setSeekPreview] = useState<number | null>(null)
@@ -474,18 +475,32 @@ export function PlayerBar({
 
         <button
           type="button"
-          onClick={() => setFloatingLyricsOpen(!floatingLyricsOpen)}
+          onClick={lyricsControl.toggleOpen}
           title={
-            floatingLyricsOpen
-              ? '关闭独立悬浮歌词'
-              : '开启独立悬浮歌词（支持拖拽与独立桌面小窗）'
+            lyricsControl.isDesktop
+              ? lyricsControl.isOpen
+                ? lyricsControl.isLocked
+                  ? '关闭桌面悬浮歌词（当前已锁定穿透）'
+                  : '关闭桌面悬浮歌词'
+                : '开启桌面悬浮歌词（独立透明穿透窗口）'
+              : lyricsControl.isOpen
+                ? '关闭独立悬浮歌词'
+                : '开启独立悬浮歌词（支持拖拽与独立桌面小窗）'
           }
-          aria-label={floatingLyricsOpen ? '关闭悬浮歌词' : '开启悬浮歌词'}
-          aria-pressed={floatingLyricsOpen}
-          className="melo-pressable hidden h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)] sm:inline-flex"
+          aria-label={
+            lyricsControl.isDesktop
+              ? lyricsControl.isOpen
+                ? '关闭桌面悬浮歌词'
+                : '开启桌面悬浮歌词'
+              : lyricsControl.isOpen
+                ? '关闭悬浮歌词'
+                : '开启悬浮歌词'
+          }
+          aria-pressed={lyricsControl.isOpen}
+          className="melo-pressable relative hidden h-8 w-8 shrink-0 items-center justify-center rounded-full transition hover:bg-[var(--bg-hover)] hover:text-[var(--accent-primary)] sm:inline-flex"
           style={{
-            background: floatingLyricsOpen ? 'var(--accent-soft)' : undefined,
-            color: floatingLyricsOpen
+            background: lyricsControl.isOpen ? 'var(--accent-soft)' : undefined,
+            color: lyricsControl.isOpen
               ? 'var(--accent-primary)'
               : 'var(--text-secondary)',
           }}
@@ -493,7 +508,29 @@ export function PlayerBar({
           <span className="inline-flex h-[18px] w-[18px] items-center justify-center rounded-[4px] border-[1.35px] border-current text-[11px] font-medium leading-none">
             词
           </span>
+          {lyricsControl.isDesktop &&
+            lyricsControl.isOpen &&
+            lyricsControl.isLocked && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-amber-400"
+              />
+            )}
         </button>
+
+        {lyricsControl.isDesktop &&
+          lyricsControl.isOpen &&
+          lyricsControl.isLocked && (
+            <button
+              type="button"
+              onClick={() => lyricsControl.setLocked(false)}
+              title="桌面歌词已锁定穿透 · 点击一键解锁"
+              aria-label="一键解锁桌面歌词穿透"
+              className="melo-pressable hidden h-8 w-8 shrink-0 items-center justify-center rounded-full text-amber-500 transition hover:bg-amber-500/15 sm:inline-flex"
+            >
+              <Unlock className="h-3.5 w-3.5" />
+            </button>
+          )}
 
         <button
           type="button"

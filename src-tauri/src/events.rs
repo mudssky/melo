@@ -39,6 +39,17 @@ pub struct DesktopWindowModeEvent {
     pub playlist_expanded: bool,
 }
 
+/// 独立桌面悬浮歌词的逐字/逐词时间切片（时间单位：秒）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Type)]
+pub struct DesktopLyricWord {
+    /// 当前字/词起始播放秒数。
+    pub start_seconds: f64,
+    /// 当前字/词结束播放秒数。
+    pub end_seconds: f64,
+    /// 当前字/词文本。
+    pub text: String,
+}
+
 /// 独立桌面悬浮歌词窗口的实时歌词快照同步事件。
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct DesktopLyricsSyncEvent {
@@ -64,12 +75,36 @@ pub struct DesktopLyricsSyncEvent {
     /// 可选歌词字重（`400` / `500` / `600`）。
     #[serde(default)]
     pub lyrics_font_weight: Option<u16>,
+    /// 快照发射时刻的精确播放秒数（供独立窗 60fps 本地时钟插值作为锚点）。
+    #[serde(default)]
+    pub position_seconds: f64,
+    /// 当前激活歌词行起始秒数。
+    #[serde(default)]
+    pub line_start_seconds: Option<f64>,
+    /// 当前激活歌词行结束秒数。
+    #[serde(default)]
+    pub line_end_seconds: Option<f64>,
+    /// 当前激活歌词行的双语翻译副行文本。
+    #[serde(default)]
+    pub translated_line: Option<String>,
+    /// 当前激活歌词行的逐字/逐词时间切片列表。
+    #[serde(default)]
+    pub words: Vec<DesktopLyricWord>,
 }
 
 /// 独立桌面悬浮歌词窗口的鼠标穿透锁定状态变化事件（主窗/托盘/歌词窗三端同步）。
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct DesktopLyricsLockEvent {
     /// `true` 表示开启鼠标穿透锁定；`false` 表示解锁可拖拽调节。
+    pub locked: bool,
+}
+
+/// 独立桌面悬浮歌词窗口的开关与穿透锁定统一状态同步事件（主窗/托盘/歌词窗三端同步）。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Type, Event)]
+pub struct DesktopLyricsStateEvent {
+    /// 独立桌面悬浮歌词窗口当前是否已打开。
+    pub open: bool,
+    /// 独立桌面悬浮歌词窗口当前是否处于鼠标穿透锁定态。
     pub locked: bool,
 }
 

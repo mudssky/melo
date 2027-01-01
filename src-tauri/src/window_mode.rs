@@ -1,17 +1,18 @@
 //! 桌面端单 WebView 迷你胶囊形态变换、多屏安全磁吸定位与按需透明穿透桌面歌词窗口管理。
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, WebviewUrl,
-    WebviewWindowBuilder,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
 use tauri_specta::Event;
 
 use crate::config::{DesktopPrefsState, WindowBounds, WindowPosition};
-use crate::events::{DesktopLyricsLockEvent, DesktopWindowModeEvent};
+use crate::events::{DesktopLyricsLockEvent, DesktopLyricsStateEvent, DesktopWindowModeEvent};
 
 #[cfg(test)]
 mod tests;
@@ -32,9 +33,17 @@ pub const MAIN_MIN_WIDTH: u32 = 390;
 pub const MAIN_MIN_HEIGHT: u32 = 600;
 pub const MAIN_DEFAULT_WIDTH: u32 = 1200;
 pub const MAIN_DEFAULT_HEIGHT: u32 = 800;
-/// 独立桌面歌词窗口默认尺寸。
+/// 独立桌面歌词窗口默认与合法尺寸边界（逻辑像素）。
+pub const LYRICS_MIN_WIDTH: u32 = 360;
+pub const LYRICS_MIN_HEIGHT: u32 = 84;
+pub const LYRICS_MAX_WIDTH: u32 = 1400;
+pub const LYRICS_MAX_HEIGHT: u32 = 360;
 pub const LYRICS_DEFAULT_WIDTH: u32 = 560;
 pub const LYRICS_DEFAULT_HEIGHT: u32 = 112;
+/// 首次开启桌面歌词窗时距离主屏底边的默认留白（避让任务栏 / Dock）。
+pub const LYRICS_DEFAULT_BOTTOM_MARGIN: i32 = 88;
+/// 拖拽或缩放桌面歌词窗时的磁盘持久化节流间隔，避免频繁写盘。
+const LYRICS_BOUNDS_SAVE_INTERVAL: Duration = Duration::from_millis(300);
 /// 靠近屏幕边缘自动磁吸对齐的距离阈值（像素）。
 pub const EDGE_SNAP_THRESHOLD: i32 = 18;
 
@@ -447,13 +456,130 @@ pub fn snap_mini_window(
     Ok(snapped)
 }
 
+/// 将桌面歌词窗口尺寸钳制在合理可读边界内（最小 `360×84`，最大 `1400×360`）。
+///
+/// # 参数
+/// - `width`：期望宽度（逻辑像素）
+/// - `height`：期望高度（逻辑像素）
+///
+/// # 返回值
+/// - `(u32, u32)`：合法范围的 `(width, height)`
+pub fn clamp_lyrics_size(width: u32, height: u32) -> (u32, u32) {
+    (
+        width.clamp(LYRICS_MIN_WIDTH, LYRICS_MAX_WIDTH),
+        height.clamp(LYRICS_MIN_HEIGHT, LYRICS_MAX_HEIGHT),
+    )
+}
+
+/// 计算首次开启桌面歌词窗口时的默认落位：主显示器水平居中、底边上方留出任务栏/Dock 边距。
+///
+/// # 参数
+/// - `monitors`：当前已连接显示器列表（第 0 个视为主屏）
+///
+/// # 返回值
+/// - `WindowBounds`：默认几何尺寸与屏幕坐标
+pub fn default_lyrics_bounds(monitors: &[MonitorRect]) -> WindowBounds {
+    let width = LYRICS_DEFAULT_WIDTH;
+    let height = LYRICS_DEFAULT_HEIGHT;
+    let Some(primary) = monitors.first().copied() else {
+        return WindowBounds {
+            x: 240,
+            y: 760,
+            width,
+            height,
+        };
+    };
+
+    let desired = WindowPosition {
+        x: primary.x + ((primary.width as i32 - width as i32) / 2).max(0),
+        y: primary.y
+            + (primary.height as i32 - height as i32 - LYRICS_DEFAULT_BOTTOM_MARGIN).max(16),
+    };
+    let clamped = clamp_inside_rect(desired, width, height, primary);
+    WindowBounds {
+        x: clamped.x,
+        y: clamped.y,
+        width,
+        height,
+    }
+}
+
+/// 解析打开桌面歌词窗口时应使用的安全几何范围：
+/// - 优先恢复持久化 `lyrics_bounds`（夹紧尺寸与多屏坐标）；
+/// - 次选兼容旧版 `lyrics_position` + 默认尺寸；
+/// - 均缺失时回退主屏底部居中默认落位。
+///
+/// # 参数
+/// - `saved_bounds`：持久化的完整尺寸与坐标
+/// - `saved_position`：旧版仅保存坐标的回退值
+/// - `monitors`：当前已连接显示器列表
+///
+/// # 返回值
+/// - `WindowBounds`：可直接应用于窗口构建与定位的安全几何范围
+pub fn resolve_lyrics_window_bounds(
+    saved_bounds: Option<WindowBounds>,
+    saved_position: Option<WindowPosition>,
+    monitors: &[MonitorRect],
+) -> WindowBounds {
+    if let Some(bounds) = saved_bounds {
+        let (width, height) = clamp_lyrics_size(bounds.width, bounds.height);
+        let safe_pos = clamp_position_to_monitors(
+            WindowPosition {
+                x: bounds.x,
+                y: bounds.y,
+            },
+            width,
+            height,
+            monitors,
+        );
+        return WindowBounds {
+            x: safe_pos.x,
+            y: safe_pos.y,
+            width,
+            height,
+        };
+    }
+
+    if let Some(pos) = saved_position {
+        let (width, height) = (LYRICS_DEFAULT_WIDTH, LYRICS_DEFAULT_HEIGHT);
+        let safe_pos = clamp_position_to_monitors(pos, width, height, monitors);
+        return WindowBounds {
+            x: safe_pos.x,
+            y: safe_pos.y,
+            width,
+            height,
+        };
+    }
+
+    default_lyrics_bounds(monitors)
+}
+
+fn emit_desktop_lyrics_state(app: &AppHandle, open: bool, locked: bool) {
+    let _ = DesktopLyricsStateEvent { open, locked }.emit(app);
+    let _ = DesktopLyricsLockEvent { locked }.emit(app);
+}
+
+fn capture_lyrics_window_bounds(win: &WebviewWindow) -> Option<WindowBounds> {
+    let pos = win.outer_position().ok()?;
+    let size = win.inner_size().ok()?;
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let logical = size.to_logical::<u32>(scale);
+    let (width, height) = clamp_lyrics_size(logical.width, logical.height);
+    Some(WindowBounds {
+        x: pos.x,
+        y: pos.y,
+        width,
+        height,
+    })
+}
+
 /// 按需创建或销毁独立透明桌面悬浮歌词 WebView 窗口（关闭即销毁以释放内存）。
 ///
 /// # 参数
 /// - `app`：Tauri 应用句柄
 /// - `prefs`：偏好状态容器
 /// - `state`：窗口模式状态容器
-/// - `open`：`true` 创建并展示，`false` 保存坐标并销毁
+/// - `open`：`true` 创建并展示，`false` 保存坐标/尺寸并销毁
 ///
 /// # 返回值
 /// - `Result<DesktopWindowStateSnapshot, String>`：最新窗口状态
@@ -465,7 +591,9 @@ pub fn set_desktop_lyrics_open(
 ) -> Result<DesktopWindowStateSnapshot, String> {
     if !open {
         if let Some(win) = app.get_webview_window(DESKTOP_LYRICS_WINDOW_LABEL) {
-            if let Ok(pos) = win.outer_position() {
+            if let Some(bounds) = capture_lyrics_window_bounds(&win) {
+                let _ = prefs.save_lyrics_bounds(bounds);
+            } else if let Ok(pos) = win.outer_position() {
                 let _ = prefs.save_lyrics_position(WindowPosition { x: pos.x, y: pos.y });
             }
             let _ = win.close();
@@ -474,6 +602,7 @@ pub fn set_desktop_lyrics_open(
             s.desktop_lyrics_open = false;
             s.desktop_lyrics_locked = false;
         });
+        emit_desktop_lyrics_state(app, false, false);
         return Ok(next);
     }
 
@@ -482,18 +611,15 @@ pub fn set_desktop_lyrics_open(
         let next = state.update(|s| {
             s.desktop_lyrics_open = true;
         });
+        emit_desktop_lyrics_state(app, next.desktop_lyrics_open, next.desktop_lyrics_locked);
         return Ok(next);
     }
 
     let monitors = collect_monitor_rects(app);
-    let desired = prefs
-        .snapshot()
-        .lyrics_position
-        .unwrap_or(WindowPosition { x: 240, y: 820 });
-    let safe_pos = clamp_position_to_monitors(
-        desired,
-        LYRICS_DEFAULT_WIDTH,
-        LYRICS_DEFAULT_HEIGHT,
+    let pref_snap = prefs.snapshot();
+    let bounds = resolve_lyrics_window_bounds(
+        pref_snap.lyrics_bounds,
+        pref_snap.lyrics_position,
         &monitors,
     );
 
@@ -503,11 +629,9 @@ pub fn set_desktop_lyrics_open(
         WebviewUrl::App("/?window=desktop-lyrics".into()),
     )
     .title("Melo 桌面歌词")
-    .inner_size(
-        f64::from(LYRICS_DEFAULT_WIDTH),
-        f64::from(LYRICS_DEFAULT_HEIGHT),
-    )
-    .position(f64::from(safe_pos.x), f64::from(safe_pos.y))
+    .inner_size(f64::from(bounds.width), f64::from(bounds.height))
+    .min_inner_size(f64::from(LYRICS_MIN_WIDTH), f64::from(LYRICS_MIN_HEIGHT))
+    .max_inner_size(f64::from(LYRICS_MAX_WIDTH), f64::from(LYRICS_MAX_HEIGHT))
     .decorations(false)
     .transparent(true)
     .always_on_top(true)
@@ -517,16 +641,98 @@ pub fn set_desktop_lyrics_open(
     .build()
     .map_err(|err| format!("create desktop lyrics window failed: {err}"))?;
 
-    let _ = win.set_position(LogicalPosition::new(
-        f64::from(safe_pos.x),
-        f64::from(safe_pos.y),
-    ));
+    let _ = win.set_position(PhysicalPosition::new(bounds.x, bounds.y));
+
+    let tracked_bounds = Arc::new(Mutex::new(bounds));
+    let last_saved_at = Arc::new(Mutex::new(Instant::now()));
+    let app_for_event = app.clone();
+    let win_for_event = win.clone();
+    win.on_window_event(move |event| match event {
+        WindowEvent::Moved(pos) => {
+            let snapshot = if let Ok(mut guard) = tracked_bounds.lock() {
+                guard.x = pos.x;
+                guard.y = pos.y;
+                Some(*guard)
+            } else {
+                None
+            };
+            if let Some(current) = snapshot {
+                let should_persist = last_saved_at
+                    .lock()
+                    .map(|mut ts| {
+                        if ts.elapsed() >= LYRICS_BOUNDS_SAVE_INTERVAL {
+                            *ts = Instant::now();
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if should_persist
+                    && let Some(prefs_state) = app_for_event.try_state::<DesktopPrefsState>()
+                {
+                    let _ = prefs_state.save_lyrics_bounds(current);
+                }
+            }
+        }
+        WindowEvent::Resized(size) => {
+            if size.width == 0 || size.height == 0 {
+                return;
+            }
+            let scale = win_for_event.scale_factor().unwrap_or(1.0);
+            let logical = size.to_logical::<u32>(scale);
+            let (width, height) = clamp_lyrics_size(logical.width, logical.height);
+            let snapshot = if let Ok(mut guard) = tracked_bounds.lock() {
+                guard.width = width;
+                guard.height = height;
+                Some(*guard)
+            } else {
+                None
+            };
+            if let Some(current) = snapshot {
+                let should_persist = last_saved_at
+                    .lock()
+                    .map(|mut ts| {
+                        if ts.elapsed() >= LYRICS_BOUNDS_SAVE_INTERVAL {
+                            *ts = Instant::now();
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if should_persist
+                    && let Some(prefs_state) = app_for_event.try_state::<DesktopPrefsState>()
+                {
+                    let _ = prefs_state.save_lyrics_bounds(current);
+                }
+            }
+        }
+        WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => {
+            if let Ok(current) = tracked_bounds.lock().map(|g| *g)
+                && let Some(prefs_state) = app_for_event.try_state::<DesktopPrefsState>()
+            {
+                let _ = prefs_state.save_lyrics_bounds(current);
+            }
+            if let Some(win_state) = app_for_event.try_state::<DesktopWindowState>() {
+                let prev = win_state.snapshot();
+                if prev.desktop_lyrics_open || prev.desktop_lyrics_locked {
+                    let _ = win_state.update(|s| {
+                        s.desktop_lyrics_open = false;
+                        s.desktop_lyrics_locked = false;
+                    });
+                    emit_desktop_lyrics_state(&app_for_event, false, false);
+                }
+            }
+        }
+        _ => {}
+    });
 
     let next = state.update(|s| {
         s.desktop_lyrics_open = true;
         s.desktop_lyrics_locked = false;
     });
-    let _ = DesktopLyricsLockEvent { locked: false }.emit(app);
+    emit_desktop_lyrics_state(app, true, false);
     Ok(next)
 }
 
@@ -547,10 +753,18 @@ pub fn set_desktop_lyrics_locked(
     if let Some(win) = app.get_webview_window(DESKTOP_LYRICS_WINDOW_LABEL) {
         win.set_ignore_cursor_events(locked)
             .map_err(|err| format!("set desktop lyrics click-through failed: {err}"))?;
+        let next = state.update(|s| {
+            s.desktop_lyrics_open = true;
+            s.desktop_lyrics_locked = locked;
+        });
+        emit_desktop_lyrics_state(app, true, locked);
+        return Ok(next);
     }
+
     let next = state.update(|s| {
-        s.desktop_lyrics_locked = locked;
+        s.desktop_lyrics_open = false;
+        s.desktop_lyrics_locked = false;
     });
-    let _ = DesktopLyricsLockEvent { locked }.emit(app);
+    emit_desktop_lyrics_state(app, false, false);
     Ok(next)
 }

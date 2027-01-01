@@ -416,6 +416,7 @@ export const commands = {
 export const events = {
 	desktopFilesDroppedEvent: makeEvent<DesktopFilesDroppedEvent, DesktopFilesDroppedEvent>("desktop-files-dropped-event"),
 	desktopLyricsLockEvent: makeEvent<DesktopLyricsLockEvent, DesktopLyricsLockEvent>("desktop-lyrics-lock-event"),
+	desktopLyricsStateEvent: makeEvent<DesktopLyricsStateEvent, DesktopLyricsStateEvent>("desktop-lyrics-state-event"),
 	desktopLyricsSyncEvent: makeEvent<DesktopLyricsSyncEvent_Serialize, DesktopLyricsSyncEvent_Deserialize>("desktop-lyrics-sync-event"),
 	desktopMediaActionEvent: makeEvent<DesktopMediaActionEvent, DesktopMediaActionEvent>("desktop-media-action-event"),
 	desktopTrayActionEvent: makeEvent<DesktopTrayActionEvent, DesktopTrayActionEvent>("desktop-tray-action-event"),
@@ -531,9 +532,27 @@ export type DesktopFilesDroppedEvent = {
 	paths: string[],
 };
 
+/**  独立桌面悬浮歌词的逐字/逐词时间切片（时间单位：秒）。 */
+export type DesktopLyricWord = {
+	/**  当前字/词起始播放秒数。 */
+	start_seconds: number | null,
+	/**  当前字/词结束播放秒数。 */
+	end_seconds: number | null,
+	/**  当前字/词文本。 */
+	text: string,
+};
+
 /**  独立桌面悬浮歌词窗口的鼠标穿透锁定状态变化事件（主窗/托盘/歌词窗三端同步）。 */
 export type DesktopLyricsLockEvent = {
 	/**  `true` 表示开启鼠标穿透锁定；`false` 表示解锁可拖拽调节。 */
+	locked: boolean,
+};
+
+/**  独立桌面悬浮歌词窗口的开关与穿透锁定统一状态同步事件（主窗/托盘/歌词窗三端同步）。 */
+export type DesktopLyricsStateEvent = {
+	/**  独立桌面悬浮歌词窗口当前是否已打开。 */
+	open: boolean,
+	/**  独立桌面悬浮歌词窗口当前是否处于鼠标穿透锁定态。 */
 	locked: boolean,
 };
 
@@ -560,6 +579,16 @@ export type DesktopLyricsSyncEvent_Deserialize = {
 	lyrics_font_id?: number | null,
 	/**  可选歌词字重（`400` / `500` / `600`）。 */
 	lyrics_font_weight?: number | null,
+	/**  快照发射时刻的精确播放秒数（供独立窗 60fps 本地时钟插值作为锚点）。 */
+	position_seconds?: number | null,
+	/**  当前激活歌词行起始秒数。 */
+	line_start_seconds?: number | null,
+	/**  当前激活歌词行结束秒数。 */
+	line_end_seconds?: number | null,
+	/**  当前激活歌词行的双语翻译副行文本。 */
+	translated_line?: string | null,
+	/**  当前激活歌词行的逐字/逐词时间切片列表。 */
+	words?: DesktopLyricWord[],
 };
 
 /**  独立桌面悬浮歌词窗口的实时歌词快照同步事件。 */
@@ -582,6 +611,16 @@ export type DesktopLyricsSyncEvent_Serialize = {
 	lyrics_font_id: number | null,
 	/**  可选歌词字重（`400` / `500` / `600`）。 */
 	lyrics_font_weight: number | null,
+	/**  快照发射时刻的精确播放秒数（供独立窗 60fps 本地时钟插值作为锚点）。 */
+	position_seconds: number | null,
+	/**  当前激活歌词行起始秒数。 */
+	line_start_seconds: number | null,
+	/**  当前激活歌词行结束秒数。 */
+	line_end_seconds: number | null,
+	/**  当前激活歌词行的双语翻译副行文本。 */
+	translated_line: string | null,
+	/**  当前激活歌词行的逐字/逐词时间切片列表。 */
+	words: DesktopLyricWord[],
 };
 
 /**  系统托盘、全局媒体键与 OS 媒体控制统一映射后的播控动作。 */
@@ -610,8 +649,10 @@ export type DesktopPrefs_Deserialize = {
 	main_bounds?: WindowBounds | null,
 	/**  上一次迷你胶囊窗口的屏幕坐标。 */
 	mini_position?: WindowPosition | null,
-	/**  上一次独立桌面悬浮歌词窗口的屏幕坐标。 */
+	/**  上一次独立桌面悬浮歌词窗口的屏幕坐标（向后兼容旧版配置）。 */
 	lyrics_position?: WindowPosition | null,
+	/**  上一次独立桌面悬浮歌词窗口的完整尺寸与坐标快照。 */
+	lyrics_bounds?: WindowBounds | null,
 };
 
 /**  桌面端壳体持久化偏好。 */
@@ -628,8 +669,10 @@ export type DesktopPrefs_Serialize = {
 	main_bounds: WindowBounds | null,
 	/**  上一次迷你胶囊窗口的屏幕坐标。 */
 	mini_position: WindowPosition | null,
-	/**  上一次独立桌面悬浮歌词窗口的屏幕坐标。 */
+	/**  上一次独立桌面悬浮歌词窗口的屏幕坐标（向后兼容旧版配置）。 */
 	lyrics_position: WindowPosition | null,
+	/**  上一次独立桌面悬浮歌词窗口的完整尺寸与坐标快照。 */
+	lyrics_bounds: WindowBounds | null,
 };
 
 /**  托盘二级菜单触发的运维/导航动作。 */

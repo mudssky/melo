@@ -32,6 +32,8 @@ export interface ResolvedFloatingLyrics {
   primary: string
   /** 下一句预览行（双行模式下显示）。 */
   secondary: string | null
+  /** 可选双语翻译副行（独立桌面歌词与双语歌词场景展示）。 */
+  translation?: string | null
   /** 是否命中真实时间轴同步歌词。 */
   synced: boolean
 }
@@ -250,182 +252,215 @@ export function FloatingLyricsSurface({
 
   const isPip = hostMode === 'pip'
   const isDesktop = hostMode === 'desktop'
+  const desktopLocked = isDesktop && locked
   const lyricsFontStack = buildLyricsFontStack(lyricsFontFamily)
   const primaryWeight = Math.min(700, lyricsFontWeight + 100)
   const secondaryWeight = lyricsFontWeight === 600 ? 500 : 400
+  const translationText = lyrics.translation?.trim() || null
 
   return (
     <div
-      className={`group relative flex select-none flex-col justify-center overflow-hidden transition-colors ${
+      data-tauri-drag-region={isDesktop && !locked ? true : undefined}
+      className={`group relative flex select-none flex-col justify-center overflow-hidden transition-colors duration-200 ${
         isPip
           ? 'h-full w-full px-4 py-3'
           : isDesktop
-            ? 'h-full w-full rounded-2xl px-5 py-3'
+            ? desktopLocked
+              ? 'h-full w-full rounded-2xl bg-transparent px-4 py-2'
+              : `h-full w-full rounded-2xl border border-transparent px-5 py-2.5 hover:border-white/15 ${
+                  isPlaying
+                    ? 'bg-[#0f1115]/22 hover:bg-[#0f1115]/68'
+                    : 'bg-[#0f1115]/48 hover:bg-[#0f1115]/74'
+                }`
             : 'h-full w-full rounded-2xl border px-5 py-3 shadow-2xl'
       }`}
       style={{
         background: isDesktop
-          ? 'rgba(15, 17, 21, 0.35)'
+          ? undefined
           : isPip
             ? 'linear-gradient(135deg, #16181e 0%, #1e212a 100%)'
             : 'rgba(20, 22, 28, 0.92)',
-        borderColor: isPip ? 'transparent' : 'rgba(255, 255, 255, 0.14)',
+        borderColor:
+          isPip || isDesktop ? undefined : 'rgba(255, 255, 255, 0.14)',
         color: '#f5f6f8',
       }}
     >
-      {/* 顶部悬浮极简工具条（静默态淡出不抢戏，悬停或未播放时清晰显现） */}
-      <div
-        onPointerDown={
-          hostMode === 'inline' && !locked ? onDragHandlePointerDown : undefined
-        }
-        className={`mb-1.5 flex items-center justify-between gap-2 text-[11px] transition-opacity duration-200 ${
-          hostMode === 'inline' && !locked
-            ? 'cursor-grab active:cursor-grabbing'
-            : ''
-        } ${
-          isPlaying && locked
-            ? 'opacity-0 group-hover:opacity-100'
-            : 'opacity-55 group-hover:opacity-100'
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-1.5 text-white/75">
-          {hostMode === 'inline' && !locked && (
-            <GripHorizontal className="h-3.5 w-3.5 shrink-0 opacity-70" />
-          )}
-          <span className="truncate font-medium">
-            {title
-              ? `${title}${artist ? ` · ${artist}` : ''}`
-              : 'Melo 悬浮歌词'}
-          </span>
-        </div>
-
-        {/* 播控与样式调节区（阻止拖拽指针事件冒泡） */}
+      {/* 顶部悬浮极简工具条（桌面端锁定穿透时彻底隐藏交互控件；未锁定时悬停柔和显现） */}
+      {!desktopLocked && (
         <div
-          className="flex shrink-0 items-center gap-0.5"
-          onPointerDown={(e) => e.stopPropagation()}
+          data-tauri-drag-region={isDesktop && !locked ? true : undefined}
+          onPointerDown={
+            hostMode === 'inline' && !locked
+              ? onDragHandlePointerDown
+              : undefined
+          }
+          className={`mb-1.5 flex items-center justify-between gap-2 text-[11px] transition-opacity duration-200 ${
+            (hostMode === 'inline' || isDesktop) && !locked
+              ? 'cursor-grab active:cursor-grabbing'
+              : ''
+          } ${
+            isDesktop
+              ? isPlaying
+                ? 'opacity-0 group-hover:opacity-100'
+                : 'opacity-75 group-hover:opacity-100'
+              : isPlaying && locked
+                ? 'opacity-0 group-hover:opacity-100'
+                : 'opacity-55 group-hover:opacity-100'
+          }`}
         >
-          <button
-            type="button"
-            onClick={onPrev}
-            title="上一首"
-            aria-label="悬浮歌词上一首"
-            className="rounded p-1 text-white/75 hover:bg-white/12 hover:text-white"
+          <div
+            data-tauri-drag-region={isDesktop && !locked ? true : undefined}
+            className="flex min-w-0 items-center gap-1.5 text-white/75"
           >
-            <SkipBack className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onTogglePlay}
-            title={isPlaying ? '暂停' : '播放'}
-            aria-label={isPlaying ? '悬浮歌词暂停' : '悬浮歌词播放'}
-            className="rounded p-1 text-white/90 hover:bg-white/12 hover:text-white"
-          >
-            {isPlaying ? (
-              <Pause className="h-3.5 w-3.5" />
-            ) : (
-              <Play className="h-3.5 w-3.5" />
+            {(hostMode === 'inline' || isDesktop) && !locked && (
+              <GripHorizontal className="h-3.5 w-3.5 shrink-0 opacity-70" />
             )}
-          </button>
-          <button
-            type="button"
-            onClick={onNext}
-            title="下一首"
-            aria-label="悬浮歌词下一首"
-            className="rounded p-1 text-white/75 hover:bg-white/12 hover:text-white"
-          >
-            <SkipForward className="h-3.5 w-3.5" />
-          </button>
+            <span className="truncate font-medium">
+              {title
+                ? `${title}${artist ? ` · ${artist}` : ''}`
+                : isDesktop
+                  ? 'Melo 桌面歌词'
+                  : 'Melo 悬浮歌词'}
+            </span>
+          </div>
 
-          <span className="mx-1 h-3 w-px bg-white/15" />
-
-          <button
-            type="button"
-            disabled={fontSize === 'sm'}
-            onClick={() => onStepFontSize(-1)}
-            title="减小字号"
-            aria-label="减小悬浮歌词字号"
-            className="rounded p-1 text-white/75 hover:bg-white/12 hover:text-white disabled:opacity-30"
+          {/* 播控与样式调节区（阻止拖拽指针事件冒泡） */}
+          <div
+            className="flex shrink-0 items-center gap-0.5"
+            onPointerDown={(e) => e.stopPropagation()}
           >
-            <Minus className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            disabled={fontSize === 'lg'}
-            onClick={() => onStepFontSize(1)}
-            title="增大字号"
-            aria-label="增大悬浮歌词字号"
-            className="rounded p-1 text-white/75 hover:bg-white/12 hover:text-white disabled:opacity-30"
-          >
-            <Plus className="h-3 w-3" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleTwoLine}
-            title={twoLine ? '切换为单行歌词' : '切换为双行歌词'}
-            aria-label={twoLine ? '切换单行歌词' : '切换双行歌词'}
-            className="rounded p-1 hover:bg-white/12"
-            style={{
-              color: twoLine ? '#f5b942' : 'rgba(255, 255, 255, 0.7)',
-            }}
-          >
-            <Rows2 className="h-3.5 w-3.5" />
-          </button>
-
-          {hostMode !== 'pip' && (
             <button
               type="button"
-              onClick={onToggleLocked}
-              title={locked ? '解锁位置（允许拖动）' : '锁定位置（防误拖）'}
-              aria-label={locked ? '解锁悬浮歌词' : '锁定悬浮歌词'}
-              className="rounded p-1 hover:bg-white/12"
-              style={{
-                color: locked ? '#f5b942' : 'rgba(255, 255, 255, 0.7)',
-              }}
+              onClick={onPrev}
+              title="上一首"
+              aria-label="悬浮歌词上一首"
+              className="rounded p-1 text-white/75 hover:bg-white/12 hover:text-white"
             >
-              {locked ? (
-                <Lock className="h-3.5 w-3.5" />
+              <SkipBack className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              title={isPlaying ? '暂停' : '播放'}
+              aria-label={isPlaying ? '悬浮歌词暂停' : '悬浮歌词播放'}
+              className="rounded p-1 text-white/90 hover:bg-white/12 hover:text-white"
+            >
+              {isPlaying ? (
+                <Pause className="h-3.5 w-3.5" />
               ) : (
-                <Unlock className="h-3.5 w-3.5" />
+                <Play className="h-3.5 w-3.5" />
               )}
             </button>
-          )}
-
-          {canPopoutPip && onTogglePip && (
             <button
               type="button"
-              onClick={onTogglePip}
-              title={
-                isPip
-                  ? '收回至网页内悬浮条'
-                  : '弹出系统级置顶独立小窗（切应用不消失）'
-              }
-              aria-label={isPip ? '退出独立悬浮小窗' : '打开独立悬浮小窗'}
+              onClick={onNext}
+              title="下一首"
+              aria-label="悬浮歌词下一首"
+              className="rounded p-1 text-white/75 hover:bg-white/12 hover:text-white"
+            >
+              <SkipForward className="h-3.5 w-3.5" />
+            </button>
+
+            <span className="mx-1 h-3 w-px bg-white/15" />
+
+            <button
+              type="button"
+              disabled={fontSize === 'sm'}
+              onClick={() => onStepFontSize(-1)}
+              title="减小字号"
+              aria-label="减小悬浮歌词字号"
+              className="rounded p-1 text-white/75 hover:bg-white/12 hover:text-white disabled:opacity-30"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              disabled={fontSize === 'lg'}
+              onClick={() => onStepFontSize(1)}
+              title="增大字号"
+              aria-label="增大悬浮歌词字号"
+              className="rounded p-1 text-white/75 hover:bg-white/12 hover:text-white disabled:opacity-30"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTwoLine}
+              title={twoLine ? '切换为单行歌词' : '切换为双行歌词'}
+              aria-label={twoLine ? '切换单行歌词' : '切换双行歌词'}
               className="rounded p-1 hover:bg-white/12"
               style={{
-                color: isPip ? '#f5b942' : 'rgba(255, 255, 255, 0.75)',
+                color: twoLine ? '#f5b942' : 'rgba(255, 255, 255, 0.7)',
               }}
             >
-              <PictureInPicture2 className="h-3.5 w-3.5" />
+              <Rows2 className="h-3.5 w-3.5" />
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={onClose}
-            title="关闭悬浮歌词"
-            aria-label="关闭悬浮歌词"
-            className="rounded p-1 text-white/70 hover:bg-white/12 hover:text-white"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+            {hostMode !== 'pip' && (
+              <button
+                type="button"
+                onClick={onToggleLocked}
+                title={
+                  isDesktop
+                    ? locked
+                      ? '解锁桌面歌词'
+                      : '锁定桌面歌词（开启鼠标穿透）'
+                    : locked
+                      ? '解锁位置（允许拖动）'
+                      : '锁定位置（防误拖）'
+                }
+                aria-label={locked ? '解锁悬浮歌词' : '锁定悬浮歌词'}
+                className="rounded p-1 hover:bg-white/12"
+                style={{
+                  color: locked ? '#f5b942' : 'rgba(255, 255, 255, 0.7)',
+                }}
+              >
+                {locked ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <Unlock className="h-3.5 w-3.5" />
+                )}
+              </button>
+            )}
+
+            {canPopoutPip && onTogglePip && (
+              <button
+                type="button"
+                onClick={onTogglePip}
+                title={
+                  isPip
+                    ? '收回至网页内悬浮条'
+                    : '弹出系统级置顶独立小窗（切应用不消失）'
+                }
+                aria-label={isPip ? '退出独立悬浮小窗' : '打开独立悬浮小窗'}
+                className="rounded p-1 hover:bg-white/12"
+                style={{
+                  color: isPip ? '#f5b942' : 'rgba(255, 255, 255, 0.75)',
+                }}
+              >
+                <PictureInPicture2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              title={isDesktop ? '关闭桌面歌词' : '关闭悬浮歌词'}
+              aria-label="关闭悬浮歌词"
+              className="rounded p-1 text-white/70 hover:bg-white/12 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* 主/副歌词文本区 */}
+      {/* 主/译/副歌词文本区 */}
       <div
+        data-tauri-drag-region={isDesktop && !locked ? true : undefined}
         data-lyrics-font-family={lyricsFontFamily ?? 'default'}
-        className="flex flex-col items-center justify-center gap-1 py-0.5 text-center"
+        className="flex flex-col items-center justify-center gap-0.5 py-0.5 text-center"
       >
         <div
           className={`w-full truncate tracking-wide transition-all duration-200 ${primarySizeClass}`}
@@ -433,7 +468,9 @@ export function FloatingLyricsSurface({
             fontFamily: lyricsFontStack,
             fontWeight: primaryWeight,
             color: lyrics.synced ? '#fff4d6' : '#f1f3f5',
-            textShadow: '0 2px 10px rgba(0, 0, 0, 0.55)',
+            textShadow: desktopLocked
+              ? '0 2px 12px rgba(0, 0, 0, 0.88), 0 0 3px rgba(0, 0, 0, 0.78)'
+              : '0 2px 10px rgba(0, 0, 0, 0.62)',
           }}
         >
           {activeRichLine && lyrics.synced ? (
@@ -445,7 +482,7 @@ export function FloatingLyricsSurface({
               isPlaying={isPlaying}
               motion="glow"
               accentColor="#ffd87a"
-              unplayedColor="rgba(255, 255, 255, 0.56)"
+              unplayedColor="rgba(255, 255, 255, 0.6)"
               inactiveColor="rgba(255, 255, 255, 0.5)"
               align="center"
             />
@@ -453,6 +490,21 @@ export function FloatingLyricsSurface({
             lyrics.primary
           )}
         </div>
+        {translationText && (
+          <div
+            className={`w-full truncate transition-all duration-200 ${secondarySizeClass}`}
+            style={{
+              fontFamily: lyricsFontStack,
+              fontWeight: secondaryWeight,
+              color: 'rgba(255, 244, 214, 0.82)',
+              textShadow: desktopLocked
+                ? '0 1px 10px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.72)'
+                : '0 1px 6px rgba(0, 0, 0, 0.5)',
+            }}
+          >
+            {translationText}
+          </div>
+        )}
         {twoLine && lyrics.secondary && (
           <div
             className={`w-full truncate transition-all duration-200 ${secondarySizeClass}`}
@@ -460,7 +512,9 @@ export function FloatingLyricsSurface({
               fontFamily: lyricsFontStack,
               fontWeight: secondaryWeight,
               color: 'rgba(255, 255, 255, 0.62)',
-              textShadow: '0 1px 6px rgba(0, 0, 0, 0.45)',
+              textShadow: desktopLocked
+                ? '0 1px 10px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.72)'
+                : '0 1px 6px rgba(0, 0, 0, 0.45)',
             }}
           >
             {lyrics.secondary}

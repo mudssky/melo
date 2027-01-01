@@ -45,6 +45,7 @@ import {
   fallbackCoverPalette,
 } from './coverPalette'
 import { DanmakuOverlay } from './DanmakuOverlay'
+import { useLyricsOverlayControl } from './desktopLyricsControl'
 import { ImmersiveArtworkStage } from './ImmersiveArtworkStage'
 import { ImmersiveLyricsStage } from './ImmersiveLyricsStage'
 import { ImmersiveTransportBar } from './ImmersiveTransportBar'
@@ -128,8 +129,7 @@ export function ImmersivePlayer({
   const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode)
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
   const setPlaylistDrawerOpen = usePlayerStore((s) => s.setPlaylistDrawerOpen)
-  const floatingLyricsOpen = usePlayerStore((s) => s.floatingLyricsOpen)
-  const setFloatingLyricsOpen = usePlayerStore((s) => s.setFloatingLyricsOpen)
+  const lyricsControl = useLyricsOverlayControl()
 
   const previewActive = useScrapePreviewStore((s) => s.active)
   const previewDraft = useScrapePreviewStore((s) => s.draft)
@@ -1046,7 +1046,9 @@ export function ImmersivePlayer({
             audioStatus={audioStatus}
             audioPopoverOpen={audioPopoverOpen}
             skinDrawerOpen={skinDrawerOpen}
-            floatingLyricsOpen={floatingLyricsOpen}
+            floatingLyricsOpen={lyricsControl.isOpen}
+            isDesktopLyricsMode={lyricsControl.isDesktop}
+            desktopLyricsLocked={lyricsControl.isLocked}
             playlistDrawerOpen={playlistDrawerOpen}
             hasDanmaku={hasDanmaku}
             danmakuEnabled={danmakuEnabled}
@@ -1065,9 +1067,8 @@ export function ImmersivePlayer({
             onToggleMute={toggleMute}
             onOpenSkinDrawer={() => setSkinDrawerOpen(true)}
             onToggleAudioPopover={onToggleAudioPopover}
-            onToggleFloatingLyrics={() =>
-              setFloatingLyricsOpen(!floatingLyricsOpen)
-            }
+            onToggleFloatingLyrics={lyricsControl.toggleOpen}
+            onUnlockDesktopLyrics={() => lyricsControl.setLocked(false)}
             onToggleDanmaku={handleToggleDanmaku}
             onToggleMvMode={handleToggleMvMode}
             onTogglePlaylistDrawer={() =>

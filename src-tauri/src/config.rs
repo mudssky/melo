@@ -134,8 +134,11 @@ pub struct DesktopPrefs {
     pub main_bounds: Option<WindowBounds>,
     /// 上一次迷你胶囊窗口的屏幕坐标。
     pub mini_position: Option<WindowPosition>,
-    /// 上一次独立桌面悬浮歌词窗口的屏幕坐标。
+    /// 上一次独立桌面悬浮歌词窗口的屏幕坐标（向后兼容旧版配置）。
     pub lyrics_position: Option<WindowPosition>,
+    /// 上一次独立桌面悬浮歌词窗口的完整尺寸与坐标快照。
+    #[serde(default)]
+    pub lyrics_bounds: Option<WindowBounds>,
 }
 
 impl Default for DesktopPrefs {
@@ -148,6 +151,7 @@ impl Default for DesktopPrefs {
             main_bounds: None,
             mini_position: None,
             lyrics_position: None,
+            lyrics_bounds: None,
         }
     }
 }
@@ -367,6 +371,25 @@ impl DesktopPrefsState {
     pub fn save_lyrics_position(&self, pos: WindowPosition) -> Result<(), String> {
         let _ = self.mutate_and_save(|prefs| {
             prefs.lyrics_position = Some(pos);
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// 保存独立桌面悬浮歌词窗口的完整尺寸与坐标快照（同时回写 `lyrics_position` 保持旧版兼容）。
+    ///
+    /// # 参数
+    /// - `bounds`：歌词窗口尺寸与坐标
+    ///
+    /// # 返回值
+    /// - `Result<(), String>`：原子落盘结果
+    pub fn save_lyrics_bounds(&self, bounds: WindowBounds) -> Result<(), String> {
+        let _ = self.mutate_and_save(|prefs| {
+            prefs.lyrics_bounds = Some(bounds);
+            prefs.lyrics_position = Some(WindowPosition {
+                x: bounds.x,
+                y: bounds.y,
+            });
             Ok(())
         })?;
         Ok(())

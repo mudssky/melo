@@ -2,7 +2,7 @@ use tempfile::TempDir;
 
 use super::{
     ConnectionMode, DesktopPrefs, DesktopPrefsState, OfflineCacheFormat, OfflineCacheQuality,
-    RemoteServerProfile, load_from_path, save_to_path,
+    RemoteServerProfile, WindowBounds, WindowPosition, load_from_path, save_to_path,
 };
 
 #[test]
@@ -69,4 +69,41 @@ fn remote_profile_crud_and_delete_resets_active_mode() {
     assert_eq!(after_del.connection_mode, ConnectionMode::Local);
     assert!(after_del.active_profile_id.is_none());
     assert!(after_del.remote_profiles.is_empty());
+}
+
+#[test]
+fn desktop_prefs_lyrics_bounds_roundtrip_and_legacy_compat() {
+    let tmp = TempDir::new().expect("tempdir");
+    let path = tmp.path().join("desktop.json");
+
+    // 旧版 desktop.json 仅含 lyrics_position、不含 lyrics_bounds 时应无损反序列化
+    std::fs::write(
+        &path,
+        r#"{"close_to_tray":true,"lyrics_position":{"x":300,"y":780}}"#,
+    )
+    .expect("write legacy json");
+    let legacy = load_from_path(&path);
+    assert_eq!(
+        legacy.lyrics_position,
+        Some(WindowPosition { x: 300, y: 780 })
+    );
+    assert!(legacy.lyrics_bounds.is_none());
+
+    // 保存 lyrics_bounds 应原子持久化并同步回写 lyrics_position
+    let state = DesktopPrefsState::load_at(path.clone());
+    let bounds = WindowBounds {
+        x: 420,
+        y: 860,
+        width: 640,
+        height: 128,
+    };
+    state
+        .save_lyrics_bounds(bounds)
+        .expect("save lyrics bounds");
+    let reloaded = load_from_path(&path);
+    assert_eq!(reloaded.lyrics_bounds, Some(bounds));
+    assert_eq!(
+        reloaded.lyrics_position,
+        Some(WindowPosition { x: 420, y: 860 })
+    );
 }

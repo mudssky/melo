@@ -42,11 +42,7 @@ import {
   MotionTabIndicator,
   PopoverShell,
 } from './components/MotionPrimitives'
-import {
-  enterDesktopMiniMode,
-  setDesktopLyricsLocked,
-  setDesktopLyricsOpen,
-} from './desktop/bridge'
+import { enterDesktopMiniMode } from './desktop/bridge'
 import { useDesktopOfflineStore } from './desktop/offlineStore'
 import { AuthGate } from './features/auth/AuthGate'
 import {
@@ -61,6 +57,7 @@ import {
   type AudioPopoverAnchor,
   AudioStatusPopover,
 } from './features/player/AudioStatusPopover'
+import { useLyricsOverlayControl } from './features/player/desktopLyricsControl'
 import { ensureCustomLyricsFontLoaded } from './features/player/lyricsFontLoader'
 import { PlayerBar } from './features/player/PlayerBar'
 import { PlaylistDrawer } from './features/player/PlaylistDrawer'
@@ -234,14 +231,8 @@ export function App() {
   )
   const availableUpdate = useDesktopOfflineStore((s) => s.availableUpdate)
   const miniMode = useDesktopOfflineStore((s) => s.miniMode)
-  const desktopLyricsOpen = useDesktopOfflineStore((s) => s.desktopLyricsOpen)
-  const desktopLyricsLocked = useDesktopOfflineStore(
-    (s) => s.desktopLyricsLocked,
-  )
   const setMiniModeState = useDesktopOfflineStore((s) => s.setMiniModeState)
-  const setDesktopLyricsState = useDesktopOfflineStore(
-    (s) => s.setDesktopLyricsState,
-  )
+  const lyricsControl = useLyricsOverlayControl()
 
   const [section, setSection] = useState<NavSection>(readInitialSection)
   const [activePlaylist, setActivePlaylist] = useState<PlaylistTarget | null>(
@@ -276,9 +267,11 @@ export function App() {
   const [scrapingSong, setScrapingSong] = useState<TagEditTarget | null>(null)
   const [inspectingSong, setInspectingSong] =
     useState<SongFootprintTarget | null>(null)
-  // 延迟挂载但首次打开后保持常驻，兼顾首屏减重与抽屉/沉浸页退场动效完整性
+  // 延迟挂载但首次打开后保持常驻，兼顾首屏减重与抽屉/沉浸页退场动效完整性；桌面端永不挂载 Web 页内悬浮歌词
   const hasMountedImmersive = useHasMounted(immersiveOpen)
-  const hasMountedFloatingLyrics = useHasMounted(floatingLyricsOpen)
+  const hasMountedFloatingLyrics = useHasMounted(
+    !isTauriDesktop() && floatingLyricsOpen,
+  )
   const hasMountedCmd = useHasMounted(cmdOpen)
   const hasMountedTagEditor = useHasMounted(editingSong != null)
   const hasMountedDirectScrape = useHasMounted(scrapingSong != null)
@@ -932,62 +925,64 @@ export function App() {
                         <>
                           <button
                             type="button"
-                            onClick={() => {
-                              const nextOpen = !desktopLyricsOpen
-                              setDesktopLyricsState(nextOpen, false)
-                              void setDesktopLyricsOpen(nextOpen)
-                            }}
+                            onClick={lyricsControl.toggleOpen}
                             title={
-                              desktopLyricsOpen
-                                ? '关闭桌面悬浮歌词'
+                              lyricsControl.isOpen
+                                ? lyricsControl.isLocked
+                                  ? '关闭桌面悬浮歌词（当前已锁定穿透）'
+                                  : '关闭桌面悬浮歌词'
                                 : '开启桌面悬浮歌词'
                             }
                             aria-label={
-                              desktopLyricsOpen
+                              lyricsControl.isOpen
                                 ? '关闭桌面悬浮歌词'
                                 : '开启桌面悬浮歌词'
                             }
-                            className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)]"
+                            aria-pressed={lyricsControl.isOpen}
+                            className="melo-pressable relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)]"
                             style={{
-                              borderColor: desktopLyricsOpen
+                              borderColor: lyricsControl.isOpen
                                 ? 'var(--accent-primary)'
                                 : 'var(--border-subtle)',
-                              color: desktopLyricsOpen
+                              color: lyricsControl.isOpen
                                 ? 'var(--accent-primary)'
                                 : 'var(--text-secondary)',
                             }}
                           >
                             <Subtitles className="h-3.5 w-3.5" />
+                            {lyricsControl.isOpen && lyricsControl.isLocked && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-amber-400"
+                              />
+                            )}
                           </button>
-                          {desktopLyricsOpen && (
+                          {lyricsControl.isOpen && (
                             <button
                               type="button"
-                              onClick={() => {
-                                const nextLocked = !desktopLyricsLocked
-                                setDesktopLyricsState(true, nextLocked)
-                                void setDesktopLyricsLocked(nextLocked)
-                              }}
+                              onClick={lyricsControl.toggleLocked}
                               title={
-                                desktopLyricsLocked
+                                lyricsControl.isLocked
                                   ? '解锁桌面歌词（恢复拖拽）'
                                   : '锁定桌面歌词（开启鼠标穿透）'
                               }
                               aria-label={
-                                desktopLyricsLocked
+                                lyricsControl.isLocked
                                   ? '解锁桌面歌词'
                                   : '锁定桌面歌词'
                               }
+                              aria-pressed={lyricsControl.isLocked}
                               className="melo-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border hover:bg-[var(--bg-hover)]"
                               style={{
-                                borderColor: desktopLyricsLocked
+                                borderColor: lyricsControl.isLocked
                                   ? '#f59e0b'
                                   : 'var(--border-subtle)',
-                                color: desktopLyricsLocked
+                                color: lyricsControl.isLocked
                                   ? '#f59e0b'
                                   : 'var(--text-secondary)',
                               }}
                             >
-                              {desktopLyricsLocked ? (
+                              {lyricsControl.isLocked ? (
                                 <Unlock className="h-3.5 w-3.5" />
                               ) : (
                                 <Lock className="h-3.5 w-3.5" />
@@ -1138,8 +1133,8 @@ export function App() {
                 onToggleAudioPopover={toggleAudioPopover}
               />
 
-              {/* Independent Floating Lyrics Overlay / Document PiP */}
-              {hasMountedFloatingLyrics && (
+              {/* Independent Floating Lyrics Overlay / Document PiP (Web 浏览器专用；桌面端由独立原生窗口完全接管) */}
+              {!isTauriDesktop() && hasMountedFloatingLyrics && (
                 <Suspense fallback={null}>
                   <FloatingLyrics onNotify={notify} />
                 </Suspense>

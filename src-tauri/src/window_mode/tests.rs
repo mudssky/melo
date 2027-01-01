@@ -1,8 +1,10 @@
-use crate::config::WindowPosition;
+use crate::config::{WindowBounds, WindowPosition};
 
 use super::{
-    EDGE_SNAP_THRESHOLD, MINI_HEIGHT, MINI_WIDTH, MonitorRect, clamp_position_to_monitors,
-    snap_position_to_edges,
+    EDGE_SNAP_THRESHOLD, LYRICS_DEFAULT_BOTTOM_MARGIN, LYRICS_DEFAULT_HEIGHT, LYRICS_DEFAULT_WIDTH,
+    LYRICS_MAX_HEIGHT, LYRICS_MAX_WIDTH, LYRICS_MIN_HEIGHT, LYRICS_MIN_WIDTH, MINI_HEIGHT,
+    MINI_WIDTH, MonitorRect, clamp_lyrics_size, clamp_position_to_monitors, default_lyrics_bounds,
+    resolve_lyrics_window_bounds, snap_position_to_edges,
 };
 
 #[test]
@@ -72,4 +74,95 @@ fn snap_position_to_edges_magnetically_aligns_near_screen_borders() {
         snap_position_to_edges(mid, MINI_WIDTH, MINI_HEIGHT, monitor, EDGE_SNAP_THRESHOLD),
         mid
     );
+}
+
+#[test]
+fn clamp_lyrics_size_enforces_min_and_max_bounds() {
+    assert_eq!(
+        clamp_lyrics_size(120, 40),
+        (LYRICS_MIN_WIDTH, LYRICS_MIN_HEIGHT)
+    );
+    assert_eq!(
+        clamp_lyrics_size(2400, 900),
+        (LYRICS_MAX_WIDTH, LYRICS_MAX_HEIGHT)
+    );
+    assert_eq!(clamp_lyrics_size(680, 140), (680, 140));
+}
+
+#[test]
+fn default_lyrics_bounds_centers_above_primary_bottom_bar() {
+    let primary = MonitorRect {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    let bounds = default_lyrics_bounds(&[primary]);
+    assert_eq!(bounds.width, LYRICS_DEFAULT_WIDTH);
+    assert_eq!(bounds.height, LYRICS_DEFAULT_HEIGHT);
+    assert_eq!(bounds.x, (1920 - LYRICS_DEFAULT_WIDTH as i32) / 2);
+    assert_eq!(
+        bounds.y,
+        1080 - LYRICS_DEFAULT_HEIGHT as i32 - LYRICS_DEFAULT_BOTTOM_MARGIN
+    );
+
+    // 无显示器信息时回退非负默认坐标
+    let empty_fallback = default_lyrics_bounds(&[]);
+    assert_eq!(empty_fallback.width, LYRICS_DEFAULT_WIDTH);
+    assert_eq!(empty_fallback.height, LYRICS_DEFAULT_HEIGHT);
+    assert!(empty_fallback.x >= 0 && empty_fallback.y >= 0);
+}
+
+#[test]
+fn resolve_lyrics_window_bounds_restores_clamped_bounds_and_handles_disconnected_monitor() {
+    let primary = MonitorRect {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    let secondary = MonitorRect {
+        x: 1920,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+
+    // 1. 既无 bounds 也无 position -> 回退主屏底部居中
+    assert_eq!(
+        resolve_lyrics_window_bounds(None, None, &[primary]),
+        default_lyrics_bounds(&[primary])
+    );
+
+    // 2. 兼容历史 lyrics_position -> 套用默认尺寸并保持可见
+    let from_legacy =
+        resolve_lyrics_window_bounds(None, Some(WindowPosition { x: 400, y: 700 }), &[primary]);
+    assert_eq!(
+        from_legacy,
+        WindowBounds {
+            x: 400,
+            y: 700,
+            width: LYRICS_DEFAULT_WIDTH,
+            height: LYRICS_DEFAULT_HEIGHT,
+        }
+    );
+
+    // 3. 保存了越界尺寸与副屏坐标 -> 尺寸夹紧，双屏在时保留在副屏
+    let saved = WindowBounds {
+        x: 2400,
+        y: 800,
+        width: 2200,
+        height: 40,
+    };
+    let dual = resolve_lyrics_window_bounds(Some(saved), None, &[primary, secondary]);
+    assert_eq!(dual.width, LYRICS_MAX_WIDTH);
+    assert_eq!(dual.height, LYRICS_MIN_HEIGHT);
+    assert!(dual.x >= secondary.x && dual.x + dual.width as i32 <= secondary.x + 1920);
+
+    // 4. 副屏断开后自动回退到主屏可视区
+    let single = resolve_lyrics_window_bounds(Some(saved), None, &[primary]);
+    assert_eq!(single.width, LYRICS_MAX_WIDTH);
+    assert_eq!(single.height, LYRICS_MIN_HEIGHT);
+    assert!(single.x >= primary.x && single.x + single.width as i32 <= 1920);
+    assert!(single.y >= primary.y && single.y + single.height as i32 <= 1080);
 }

@@ -26,4 +26,6 @@ fn export_tauri_specta_typescript_bindings() {
     assert!(content.contains("desktopPickMusicFolder"));
     assert!(content.contains("desktopUpdateMediaMetadata"));
     assert!(content.contains("desktopMediaActionEvent"));
+    assert!(content.contains("desktopLyricsStateEvent"));
+    assert!(content.contains("DesktopLyricWord"));
 }

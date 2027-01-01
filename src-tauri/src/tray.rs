@@ -14,10 +14,12 @@ use crate::events::{
 };
 use crate::window_mode::{
     DesktopWindowState, enter_mini_mode, exit_mini_mode, set_desktop_lyrics_locked,
+    set_desktop_lyrics_open,
 };
 
 const MENU_SHOW: &str = "tray_show_main";
 const MENU_TOGGLE_MINI: &str = "tray_toggle_mini";
+const MENU_TOGGLE_LYRICS: &str = "tray_toggle_lyrics";
 const MENU_TOGGLE_LYRICS_LOCK: &str = "tray_toggle_lyrics_lock";
 const MENU_PLAY_PAUSE: &str = "tray_play_pause";
 const MENU_PREV: &str = "tray_prev";
@@ -83,6 +85,14 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
     let toggle_mini_item =
         MenuItem::with_id(app, MENU_TOGGLE_MINI, "切换迷你模式", true, None::<&str>)
             .map_err(|err| err.to_string())?;
+    let toggle_lyrics_item = MenuItem::with_id(
+        app,
+        MENU_TOGGLE_LYRICS,
+        "显示 / 隐藏桌面歌词",
+        true,
+        None::<&str>,
+    )
+    .map_err(|err| err.to_string())?;
     let toggle_lyrics_lock_item = MenuItem::with_id(
         app,
         MENU_TOGGLE_LYRICS_LOCK,
@@ -167,6 +177,7 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
         &[
             &show_item,
             &toggle_mini_item,
+            &toggle_lyrics_item,
             &toggle_lyrics_lock_item,
             &sep1,
             &play_pause_item,
@@ -200,10 +211,26 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
                     }
                 }
             }
+            MENU_TOGGLE_LYRICS => {
+                if let (Some(prefs), Some(win_state)) = (
+                    app.try_state::<DesktopPrefsState>(),
+                    app.try_state::<DesktopWindowState>(),
+                ) {
+                    let next_open = !win_state.snapshot().desktop_lyrics_open;
+                    let _ =
+                        set_desktop_lyrics_open(app, prefs.inner(), win_state.inner(), next_open);
+                }
+            }
             MENU_TOGGLE_LYRICS_LOCK => {
                 if let Some(win_state) = app.try_state::<DesktopWindowState>() {
-                    let next_locked = !win_state.snapshot().desktop_lyrics_locked;
-                    let _ = set_desktop_lyrics_locked(app, win_state.inner(), next_locked);
+                    let snap = win_state.snapshot();
+                    if snap.desktop_lyrics_open {
+                        let _ = set_desktop_lyrics_locked(
+                            app,
+                            win_state.inner(),
+                            !snap.desktop_lyrics_locked,
+                        );
+                    }
                 }
             }
             MENU_PLAY_PAUSE => {

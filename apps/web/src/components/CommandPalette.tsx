@@ -7,11 +7,14 @@ import {
   Globe,
   Heart,
   ListMusic,
+  Lock,
   Palette,
   Puzzle,
   Sparkles,
   Speaker,
+  Unlock,
 } from 'lucide-react'
+import { useLyricsOverlayControl } from '../features/player/desktopLyricsControl'
 import { usePlayerStore } from '../features/player/playerStore'
 import {
   MOTION_MODE_OPTIONS,
@@ -57,8 +60,7 @@ export function CommandPalette({
   onToggleExclusive,
 }: CommandPaletteProps) {
   const setImmersiveOpen = usePlayerStore((s) => s.setImmersiveOpen)
-  const floatingLyricsOpen = usePlayerStore((s) => s.floatingLyricsOpen)
-  const setFloatingLyricsOpen = usePlayerStore((s) => s.setFloatingLyricsOpen)
+  const lyricsControl = useLyricsOverlayControl()
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const setOutputTarget = usePlayerStore((s) => s.setOutputTarget)
   const setSkin = useSkinStore((s) => s.setSkin)
@@ -107,20 +109,39 @@ export function CommandPalette({
               <span>打开居中沉浸歌词播放页 (L)</span>
             </Command.Item>
             <Command.Item
-              onSelect={() =>
-                runAndClose(() => setFloatingLyricsOpen(!floatingLyricsOpen))
-              }
+              onSelect={() => runAndClose(lyricsControl.toggleOpen)}
               className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"
             >
               <span className="inline-flex h-3.5 w-3.5 items-center justify-center text-[11px] font-semibold">
                 词
               </span>
               <span>
-                {floatingLyricsOpen
-                  ? '关闭独立悬浮歌词'
-                  : '开启独立悬浮歌词（支持拖拽与独立小窗）'}
+                {lyricsControl.isDesktop
+                  ? lyricsControl.isOpen
+                    ? '关闭桌面悬浮歌词'
+                    : '开启桌面悬浮歌词（独立透明穿透窗）'
+                  : lyricsControl.isOpen
+                    ? '关闭独立悬浮歌词'
+                    : '开启独立悬浮歌词（支持拖拽与独立小窗）'}
               </span>
             </Command.Item>
+            {lyricsControl.isDesktop && lyricsControl.isOpen && (
+              <Command.Item
+                onSelect={() => runAndClose(lyricsControl.toggleLocked)}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"
+              >
+                {lyricsControl.isLocked ? (
+                  <Unlock className="h-3.5 w-3.5 text-amber-500" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {lyricsControl.isLocked
+                    ? '解锁桌面歌词穿透（恢复拖拽）'
+                    : '锁定桌面歌词穿透（Click-through）'}
+                </span>
+              </Command.Item>
+            )}
             <Command.Item
               onSelect={() => runAndClose(() => onNavigate('library'))}
               className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"

@@ -24,8 +24,9 @@ use crate::daemon::{
     DaemonState, should_run_local_sidecar, start_daemon_sidecar, stop_daemon_sidecar,
 };
 use crate::events::{
-    DesktopFilesDroppedEvent, DesktopLyricsLockEvent, DesktopLyricsSyncEvent,
-    DesktopMediaActionEvent, DesktopTrayActionEvent, DesktopWindowModeEvent,
+    DesktopFilesDroppedEvent, DesktopLyricsLockEvent, DesktopLyricsStateEvent,
+    DesktopLyricsSyncEvent, DesktopMediaActionEvent, DesktopTrayActionEvent,
+    DesktopWindowModeEvent,
 };
 use crate::media_controls::OsMediaControlsState;
 use crate::offline_cache::OfflineCacheManager;
@@ -83,6 +84,7 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             DesktopWindowModeEvent,
             DesktopLyricsSyncEvent,
             DesktopLyricsLockEvent,
+            DesktopLyricsStateEvent,
             DesktopTrayActionEvent,
         ])
 }
