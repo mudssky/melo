@@ -101,11 +101,11 @@ pub struct DesktopLyricsStateEvent {
 
 ## 四、验收清单
 
-- [ ] `DesktopPrefs.lyrics_bounds` 持久化与历史 `desktop.json` 兼容（含 Rust 单元测试）
-- [ ] `desktop-lyrics` 窗口默认居中底部落位、尺寸夹紧（`360×84` ~ `1400×360`）、多屏断开恢复（含 Rust 单元测试）
-- [ ] `desktop-lyrics` 移动/缩放/关闭时保存 `lyrics_bounds`，关闭/销毁时重置状态并广播 `DesktopLyricsStateEvent`
-- [ ] `DesktopLyricsSyncEvent` 扩展字段与 `DesktopLyricsStateEvent` 通过 `tauri-specta` 导出至 `apps/web/src/desktop/bindings.ts`
-- [ ] 桌面端所有歌词开关入口统一控制独立 `desktop-lyrics` 窗口，永不挂载 `<FloatingLyrics />`；Web 端行为 100% 保持不变
-- [ ] 独立桌面歌词窗实现 60fps 逐字扫色、译文显示、`twoLine`/`fontSize` 持久化与穿透锁提示
-- [ ] Vitest 单测覆盖 Web vs Desktop 路由、富歌词快照构造与本地时钟插值、`DesktopLyricsWindow` 渲染与锁定提示
-- [ ] 全部质量门禁通过：`cargo fmt`、`cargo clippy`、`cargo test`、`pnpm --filter @melo/web test`、`pnpm typecheck`、`pnpm lint:ts`
+- [x] `DesktopPrefs.lyrics_bounds` 持久化与历史 `desktop.json` 兼容（含 Rust 单元测试）
+- [x] `desktop-lyrics` 窗口默认居中底部落位、尺寸夹紧（`360×84` ~ `1400×360`）、多屏断开恢复（含 Rust 单元测试）
+- [x] `desktop-lyrics` 移动/缩放/关闭时保存 `lyrics_bounds`，关闭/销毁时重置状态并广播 `DesktopLyricsStateEvent`
+- [x] `DesktopLyricsSyncEvent` 扩展字段与 `DesktopLyricsStateEvent` 通过 `tauri-specta` 导出至 `apps/web/src/desktop/bindings.ts`
+- [x] 桌面端所有歌词开关入口统一控制独立 `desktop-lyrics` 窗口，永不挂载 `<FloatingLyrics />`；Web 端行为 100% 保持不变
+- [x] 独立桌面歌词窗实现 60fps 逐字扫色、译文显示、`twoLine`/`fontSize` 持久化与穿透锁提示
+- [x] Vitest 单测覆盖 Web vs Desktop 路由、富歌词快照构造与本地时钟插值、`DesktopLyricsWindow` 渲染与锁定提示
+- [x] 全部质量门禁通过：`cargo fmt`、`cargo clippy`、`cargo test`、`pnpm --filter @melo/web test`、`pnpm typecheck`、`pnpm lint:ts`
