@@ -1,22 +1,30 @@
-//! 系统托盘图标与菜单：支持单击唤起/隐藏主窗、快捷播控、原生故障恢复与二级排障工具箱。
+//! 系统托盘图标与菜单：支持单击唤起/隐藏主窗、WebUI 省内存模式、快捷播控、原生故障恢复与二级排障工具箱。
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
-use crate::config::{ConnectionMode, DesktopPrefsState, default_prefs_path};
+use crate::config::{
+    ConnectionMode, DesktopPrefsState, DesktopWindowMemoryPolicy, clamp_idle_destroy_minutes,
+    default_prefs_path,
+};
 use crate::daemon::{DaemonState, start_daemon_sidecar, stop_daemon_sidecar};
 use crate::events::{DesktopMediaAction, DesktopTrayAction, DesktopTrayActionEvent};
-use crate::native_player::dispatch_media_action;
 use crate::window_mode::{
-    DesktopWindowState, enter_mini_mode, exit_mini_mode, set_desktop_lyrics_locked,
-    set_desktop_lyrics_open,
+    DesktopWindowState, MAIN_WINDOW_LABEL, arm_main_window_idle_destroy, dispatch_media_action,
+    ensure_main_window, enter_mini_mode, enter_webui_tray_mode, exit_mini_mode,
+    open_webui_in_browser, restore_desktop_window, save_main_window_bounds,
+    set_desktop_lyrics_locked, set_desktop_lyrics_open,
 };
 
 const MENU_SHOW: &str = "tray_show_main";
+const MENU_OPEN_WEBUI: &str = "tray_open_webui";
+const MENU_ENTER_WEBUI_MODE: &str = "tray_enter_webui_mode";
+const MENU_RESTORE_DESKTOP: &str = "tray_restore_desktop_window";
 const MENU_TOGGLE_MINI: &str = "tray_toggle_mini";
 const MENU_TOGGLE_LYRICS: &str = "tray_toggle_lyrics";
 const MENU_TOGGLE_LYRICS_LOCK: &str = "tray_toggle_lyrics_lock";
@@ -32,7 +40,7 @@ const MENU_CHECK_UPDATE: &str = "tray_check_update";
 const MENU_TOGGLE_DEVTOOLS: &str = "tray_toggle_devtools";
 const MENU_QUIT: &str = "tray_quit";
 
-/// 将主窗口恢复可见并置于前台聚焦。
+/// 将主窗口恢复可见并置于前台聚焦；若主 WebView 已被释放销毁，则按保存几何信息动态按需重建。
 ///
 /// # 参数
 /// - `app`：Tauri 应用句柄
@@ -40,14 +48,27 @@ const MENU_QUIT: &str = "tray_quit";
 /// # 返回值
 /// - 无
 pub fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let (Some(prefs), Some(win_state)) = (
+        app.try_state::<DesktopPrefsState>(),
+        app.try_state::<DesktopWindowState>(),
+    ) {
+        if let Err(err) = ensure_main_window(app, prefs.inner(), win_state.inner()) {
+            log::warn!("ensure main window failed: {err}");
+        }
+        return;
+    }
+
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
 }
 
-/// 切换主窗口显示/隐藏状态（托盘图标左键单击触发）。
+/// 切换主窗口显示/隐藏状态（托盘图标左键单击触发）：
+/// - 主窗口存在且可见：隐藏主窗口（若处于闲置自动释放策略，同步武装倒计时）；
+/// - 主窗口存在但隐藏：取消闲置倒计时并恢复聚焦；
+/// - 主窗口已销毁：若为纯 WebUI 托盘模式则在系统浏览器打开 WebUI，其余策略按需重建主窗口。
 ///
 /// # 参数
 /// - `app`：Tauri 应用句柄
@@ -55,22 +76,53 @@ pub fn show_main_window(app: &AppHandle) {
 /// # 返回值
 /// - 无
 pub fn toggle_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         let visible = window.is_visible().unwrap_or(true);
         let minimized = window.is_minimized().unwrap_or(false);
         if visible && !minimized {
-            let _ = window.hide();
+            if let (Some(prefs), Some(win_state)) = (
+                app.try_state::<DesktopPrefsState>(),
+                app.try_state::<DesktopWindowState>(),
+            ) {
+                save_main_window_bounds(&window, prefs.inner(), win_state.inner());
+                let _ = window.hide();
+                let snapshot = prefs.snapshot();
+                if snapshot.window_memory_policy == DesktopWindowMemoryPolicy::IdleDestroyWebview {
+                    let delay = Duration::from_secs(
+                        u64::from(clamp_idle_destroy_minutes(snapshot.idle_destroy_minutes)) * 60,
+                    );
+                    arm_main_window_idle_destroy(app, win_state.inner(), delay);
+                }
+            } else {
+                let _ = window.hide();
+            }
         } else {
+            if let Some(win_state) = app.try_state::<DesktopWindowState>() {
+                win_state.cancel_idle_destroy_timer();
+            }
             let _ = window.unminimize();
             let _ = window.show();
             let _ = window.set_focus();
         }
+        return;
+    }
+
+    let policy = app
+        .try_state::<DesktopPrefsState>()
+        .map(|p| p.snapshot().window_memory_policy)
+        .unwrap_or_default();
+    if policy == DesktopWindowMemoryPolicy::WebuiTrayOnly {
+        if let Err(err) = open_webui_in_browser(app) {
+            log::warn!("open webui on tray click failed: {err}");
+        }
+    } else {
+        show_main_window(app);
     }
 }
 
 /// 初始化系统托盘图标与上下文菜单（无头环境或托盘服务缺失时仅记日志不崩溃）。
 ///
-/// 一级菜单保持精简高频（窗口 / 播控 / 刷新界面 / 重启 / 排障与工具子菜单 / 退出）；
+/// 一级菜单保持精简高频（窗口与 WebUI 模式 / 播控 / 刷新界面 / 重启 / 排障与工具子菜单 / 退出）；
 /// 低频排障入口统一收进「排障与工具」二级子菜单。
 ///
 /// # 参数
@@ -81,6 +133,30 @@ pub fn toggle_main_window(app: &AppHandle) {
 pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
     let show_item = MenuItem::with_id(app, MENU_SHOW, "显示主窗口", true, None::<&str>)
         .map_err(|err| err.to_string())?;
+    let open_webui_item = MenuItem::with_id(
+        app,
+        MENU_OPEN_WEBUI,
+        "在浏览器打开 WebUI",
+        true,
+        None::<&str>,
+    )
+    .map_err(|err| err.to_string())?;
+    let enter_webui_mode_item = MenuItem::with_id(
+        app,
+        MENU_ENTER_WEBUI_MODE,
+        "进入 WebUI 省内存模式",
+        true,
+        None::<&str>,
+    )
+    .map_err(|err| err.to_string())?;
+    let restore_desktop_item = MenuItem::with_id(
+        app,
+        MENU_RESTORE_DESKTOP,
+        "切换回桌面窗口模式",
+        true,
+        None::<&str>,
+    )
+    .map_err(|err| err.to_string())?;
     let toggle_mini_item =
         MenuItem::with_id(app, MENU_TOGGLE_MINI, "切换迷你模式", true, None::<&str>)
             .map_err(|err| err.to_string())?;
@@ -175,6 +251,9 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
         app,
         &[
             &show_item,
+            &open_webui_item,
+            &enter_webui_mode_item,
+            &restore_desktop_item,
             &toggle_mini_item,
             &toggle_lyrics_item,
             &toggle_lyrics_lock_item,
@@ -198,6 +277,35 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_SHOW => show_main_window(app),
+            MENU_OPEN_WEBUI => {
+                if let Err(err) = open_webui_in_browser(app) {
+                    log::warn!("tray open webui failed: {err}");
+                }
+            }
+            MENU_ENTER_WEBUI_MODE => {
+                if let (Some(prefs), Some(daemon), Some(win_state)) = (
+                    app.try_state::<DesktopPrefsState>(),
+                    app.try_state::<DaemonState>(),
+                    app.try_state::<DesktopWindowState>(),
+                ) && let Err(err) = enter_webui_tray_mode(
+                    app,
+                    prefs.inner(),
+                    daemon.inner(),
+                    win_state.inner(),
+                    true,
+                ) {
+                    log::warn!("tray enter webui mode failed: {err}");
+                }
+            }
+            MENU_RESTORE_DESKTOP => {
+                if let (Some(prefs), Some(win_state)) = (
+                    app.try_state::<DesktopPrefsState>(),
+                    app.try_state::<DesktopWindowState>(),
+                ) && let Err(err) = restore_desktop_window(app, prefs.inner(), win_state.inner())
+                {
+                    log::warn!("tray restore desktop window failed: {err}");
+                }
+            }
             MENU_TOGGLE_MINI => {
                 if let (Some(prefs), Some(win_state)) = (
                     app.try_state::<DesktopPrefsState>(),
@@ -237,7 +345,7 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
             MENU_NEXT => dispatch_media_action(app, DesktopMediaAction::Next),
             MENU_RELOAD => {
                 show_main_window(app);
-                if let Some(window) = app.get_webview_window("main") {
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
                     let _ = window.reload();
                 }
             }
@@ -262,7 +370,7 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
                         log::warn!("failed to start local sidecar on tray switch: {err}");
                     }
                     show_main_window(&bg_app);
-                    if let Some(window) = bg_app.get_webview_window("main") {
+                    if let Some(window) = bg_app.get_webview_window(MAIN_WINDOW_LABEL) {
                         let _ = window.eval(
                             "try{localStorage.removeItem('melo.v2.baseUrl');localStorage.removeItem('melo.v2.apiToken');}catch(e){}",
                         );
@@ -297,7 +405,7 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
             }
             MENU_TOGGLE_DEVTOOLS => {
                 show_main_window(app);
-                if let Some(window) = app.get_webview_window("main") {
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
                     if window.is_devtools_open() {
                         window.close_devtools();
                     } else {

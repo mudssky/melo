@@ -1,10 +1,20 @@
-use crate::config::{WindowBounds, WindowPosition};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use crate::config::{
+    ConnectionMode, DesktopPrefs, DesktopWindowMemoryPolicy, RemoteServerProfile, WindowBounds,
+    WindowPosition,
+};
+use crate::events::DesktopMediaAction;
 
 use super::{
-    EDGE_SNAP_THRESHOLD, LYRICS_DEFAULT_BOTTOM_MARGIN, LYRICS_DEFAULT_HEIGHT, LYRICS_DEFAULT_WIDTH,
-    LYRICS_MAX_HEIGHT, LYRICS_MAX_WIDTH, LYRICS_MIN_HEIGHT, LYRICS_MIN_WIDTH, MINI_HEIGHT,
-    MINI_WIDTH, MonitorRect, clamp_lyrics_size, clamp_position_to_monitors, default_lyrics_bounds,
-    resolve_lyrics_window_bounds, snap_position_to_edges,
+    CloseWindowAction, EDGE_SNAP_THRESHOLD, IdleDestroyTimer, LYRICS_DEFAULT_BOTTOM_MARGIN,
+    LYRICS_DEFAULT_HEIGHT, LYRICS_DEFAULT_WIDTH, LYRICS_MAX_HEIGHT, LYRICS_MAX_WIDTH,
+    LYRICS_MIN_HEIGHT, LYRICS_MIN_WIDTH, MINI_HEIGHT, MINI_WIDTH, MonitorRect, clamp_lyrics_size,
+    clamp_position_to_monitors, default_lyrics_bounds, resolve_close_action,
+    resolve_headless_media_endpoint, resolve_lyrics_window_bounds, should_destroy_on_idle_timeout,
+    should_keep_process_alive_on_zero_windows, snap_position_to_edges,
 };
 
 #[test]
@@ -165,4 +175,185 @@ fn resolve_lyrics_window_bounds_restores_clamped_bounds_and_handles_disconnected
     assert_eq!(single.height, LYRICS_MIN_HEIGHT);
     assert!(single.x >= primary.x && single.x + single.width as i32 <= 1920);
     assert!(single.y >= primary.y && single.y + single.height as i32 <= 1080);
+}
+
+#[test]
+fn resolve_close_action_respects_all_four_policies_and_browser_audio_guard() {
+    // 1. 显式退出或关闭托盘驻留时始终直接允许关闭
+    let mut prefs = DesktopPrefs {
+        close_to_tray: false,
+        window_memory_policy: DesktopWindowMemoryPolicy::DestroyOnClose,
+        ..DesktopPrefs::default()
+    };
+    assert_eq!(
+        resolve_close_action(&prefs, false, false),
+        CloseWindowAction::AllowClose
+    );
+    prefs.close_to_tray = true;
+    assert_eq!(
+        resolve_close_action(&prefs, true, false),
+        CloseWindowAction::AllowClose
+    );
+
+    // 2. 常驻秒开：仅隐藏
+    prefs.window_memory_policy = DesktopWindowMemoryPolicy::HideToTray;
+    assert_eq!(
+        resolve_close_action(&prefs, false, false),
+        CloseWindowAction::HideOnly
+    );
+
+    // 3. 闲置自动释放：隐藏并武装合法范围的倒计时
+    prefs.window_memory_policy = DesktopWindowMemoryPolicy::IdleDestroyWebview;
+    prefs.idle_destroy_minutes = 30;
+    assert_eq!(
+        resolve_close_action(&prefs, false, false),
+        CloseWindowAction::HideAndArmIdleDestroy { delay_minutes: 30 }
+    );
+    prefs.idle_destroy_minutes = 0;
+    assert_eq!(
+        resolve_close_action(&prefs, false, false),
+        CloseWindowAction::HideAndArmIdleDestroy { delay_minutes: 1 }
+    );
+
+    // 4. 关闭即释放：浏览器音频未播放时立即销毁；正在播放时保护性降级为隐藏
+    prefs.window_memory_policy = DesktopWindowMemoryPolicy::DestroyOnClose;
+    assert_eq!(
+        resolve_close_action(&prefs, false, false),
+        CloseWindowAction::DestroyImmediately
+    );
+    assert_eq!(
+        resolve_close_action(&prefs, false, true),
+        CloseWindowAction::FallbackHideForBrowserAudio
+    );
+
+    // 5. 纯 WebUI 托盘模式：同样受浏览器音频保护
+    prefs.window_memory_policy = DesktopWindowMemoryPolicy::WebuiTrayOnly;
+    assert_eq!(
+        resolve_close_action(&prefs, false, false),
+        CloseWindowAction::DestroyImmediately
+    );
+    assert_eq!(
+        resolve_close_action(&prefs, false, true),
+        CloseWindowAction::FallbackHideForBrowserAudio
+    );
+}
+
+#[test]
+fn idle_timeout_and_zero_window_keep_alive_guards_behave_safely() {
+    assert!(should_destroy_on_idle_timeout(
+        DesktopWindowMemoryPolicy::IdleDestroyWebview,
+        false,
+        false,
+        false,
+    ));
+    // 窗口重新可见、正在退出、策略已变或浏览器音频播放中均不得销毁
+    assert!(!should_destroy_on_idle_timeout(
+        DesktopWindowMemoryPolicy::IdleDestroyWebview,
+        false,
+        true,
+        false,
+    ));
+    assert!(!should_destroy_on_idle_timeout(
+        DesktopWindowMemoryPolicy::IdleDestroyWebview,
+        false,
+        false,
+        true,
+    ));
+    assert!(!should_destroy_on_idle_timeout(
+        DesktopWindowMemoryPolicy::HideToTray,
+        false,
+        false,
+        false,
+    ));
+    assert!(!should_destroy_on_idle_timeout(
+        DesktopWindowMemoryPolicy::IdleDestroyWebview,
+        true,
+        false,
+        false,
+    ));
+
+    // 零窗口进程保活判定
+    let mut prefs = DesktopPrefs::default();
+    assert!(!should_keep_process_alive_on_zero_windows(&prefs, false));
+
+    prefs.window_memory_policy = DesktopWindowMemoryPolicy::DestroyOnClose;
+    assert!(should_keep_process_alive_on_zero_windows(&prefs, false));
+    assert!(!should_keep_process_alive_on_zero_windows(&prefs, true));
+
+    prefs.close_to_tray = false;
+    assert!(!should_keep_process_alive_on_zero_windows(&prefs, false));
+
+    // 纯 WebUI 模式即使 close_to_tray 为 false 也应保活后台托盘，直到显式退出
+    prefs.window_memory_policy = DesktopWindowMemoryPolicy::WebuiTrayOnly;
+    assert!(should_keep_process_alive_on_zero_windows(&prefs, false));
+    assert!(!should_keep_process_alive_on_zero_windows(&prefs, true));
+}
+
+#[test]
+fn idle_destroy_timer_supports_fire_cancel_and_rearm_without_stale_callbacks() {
+    let timer = IdleDestroyTimer::new();
+    let fired = Arc::new(AtomicUsize::new(0));
+
+    // 1. 提前取消后不应触发回调
+    let fired_cancel = Arc::clone(&fired);
+    timer.arm(Duration::from_millis(60), move || {
+        fired_cancel.fetch_add(1, Ordering::SeqCst);
+    });
+    assert!(timer.is_pending());
+    assert!(timer.cancel());
+    assert!(!timer.is_pending());
+    std::thread::sleep(Duration::from_millis(90));
+    assert_eq!(fired.load(Ordering::SeqCst), 0);
+
+    // 2. 连续武装两次，仅最新一代回调生效（旧代际自动作废）
+    let fired_stale = Arc::clone(&fired);
+    timer.arm(Duration::from_millis(25), move || {
+        fired_stale.fetch_add(10, Ordering::SeqCst);
+    });
+    let fired_fresh = Arc::clone(&fired);
+    timer.arm(Duration::from_millis(45), move || {
+        fired_fresh.fetch_add(1, Ordering::SeqCst);
+    });
+    std::thread::sleep(Duration::from_millis(120));
+    assert_eq!(fired.load(Ordering::SeqCst), 1);
+    assert!(!timer.is_pending());
+}
+
+#[test]
+fn resolve_headless_media_endpoint_maps_all_actions_and_remote_auth() {
+    let local_prefs = DesktopPrefs::default();
+    let cases = [
+        (DesktopMediaAction::PlayPause, "/api/player/toggle"),
+        (DesktopMediaAction::Play, "/api/player/play"),
+        (DesktopMediaAction::Pause, "/api/player/pause"),
+        (DesktopMediaAction::Stop, "/api/player/stop"),
+        (DesktopMediaAction::Next, "/api/player/next"),
+        (DesktopMediaAction::Previous, "/api/player/prev"),
+    ];
+    for (action, suffix) in cases {
+        let (url, token) =
+            resolve_headless_media_endpoint(&local_prefs, "http://127.0.0.1:38123", action);
+        assert_eq!(url, format!("http://127.0.0.1:38123{suffix}"));
+        assert!(token.is_none());
+    }
+
+    let remote_prefs = DesktopPrefs {
+        connection_mode: ConnectionMode::Remote,
+        active_profile_id: Some("srv-home".to_string()),
+        remote_profiles: vec![RemoteServerProfile {
+            id: "srv-home".to_string(),
+            name: "Home".to_string(),
+            base_url: "https://melo.home.lan/".to_string(),
+            token: "bearer-xyz".to_string(),
+            ..RemoteServerProfile::default()
+        }],
+        ..DesktopPrefs::default()
+    };
+    let (url, token) = resolve_headless_media_endpoint(
+        &remote_prefs,
+        "http://127.0.0.1:38123",
+        DesktopMediaAction::Next,
+    );
+    assert_eq!(url, "https://melo.home.lan/api/player/next");
+    assert_eq!(token.as_deref(), Some("bearer-xyz"));
 }

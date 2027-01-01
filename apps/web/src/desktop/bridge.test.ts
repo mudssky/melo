@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   dispatchDesktopMediaAction,
+  enterDesktopWebuiTrayMode,
   getDesktopDaemonBaseUrl,
   getDesktopDaemonStatus,
   getDesktopPrefs,
+  openDesktopWebuiInBrowser,
   pickDesktopMusicFolder,
+  restoreDesktopWindow,
+  setDesktopBrowserAudioActive,
+  setDesktopWindowMemoryPolicy,
   subscribeDesktopFilesDropped,
   subscribeDesktopMediaActions,
 } from './bridge'
@@ -15,6 +20,15 @@ describe('desktop bridge (Web browser fallback & media action dispatch)', () => 
     expect(await getDesktopDaemonStatus()).toBeNull()
     expect(await getDesktopPrefs()).toBeNull()
     expect(await pickDesktopMusicFolder()).toBeNull()
+    expect(
+      await setDesktopWindowMemoryPolicy('idle_destroy_webview', {
+        idleDestroyMinutes: 30,
+      }),
+    ).toBeNull()
+    expect(await openDesktopWebuiInBrowser()).toBeNull()
+    expect(await enterDesktopWebuiTrayMode(true)).toBeNull()
+    expect(await restoreDesktopWindow()).toBeNull()
+    await expect(setDesktopBrowserAudioActive(true)).resolves.toBeUndefined()
 
     const unlistenMedia = await subscribeDesktopMediaActions(vi.fn())
     const unlistenDrop = await subscribeDesktopFilesDropped(vi.fn())

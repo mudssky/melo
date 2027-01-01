@@ -32,7 +32,11 @@ use crate::events::{
 use crate::media_controls::OsMediaControlsState;
 use crate::native_player::NativePlayerState;
 use crate::offline_cache::OfflineCacheManager;
-use crate::window_mode::DesktopWindowState;
+use crate::window_mode::{
+    CloseWindowAction, DesktopWindowState, MAIN_WINDOW_LABEL, apply_startup_window_policy,
+    handle_main_window_close_requested, resolve_close_action,
+    should_keep_process_alive_on_zero_windows,
+};
 
 /// 构造 `tauri-specta` 强类型命令与事件注册器（运行期与 TypeScript 绑定导出共用同一真源）。
 ///
@@ -48,6 +52,11 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::daemon_status,
             commands::desktop_get_prefs,
             commands::desktop_set_close_to_tray,
+            commands::desktop_set_window_memory_policy,
+            commands::desktop_open_webui_in_browser,
+            commands::desktop_enter_webui_tray_mode,
+            commands::desktop_restore_desktop_window,
+            commands::desktop_set_browser_audio_active,
             commands::desktop_pick_music_folder,
             commands::desktop_update_media_metadata,
             commands::desktop_quit_app,
@@ -180,14 +189,34 @@ pub fn run() {
             let native_player = handle.state::<NativePlayerState>();
             native_player.attach_app(handle.clone());
 
+            let startup_prefs = handle.state::<DesktopPrefsState>();
+            let startup_win_state = handle.state::<DesktopWindowState>();
+            apply_startup_window_policy(&handle, startup_prefs.inner(), startup_win_state.inner());
+
             Ok(())
         })
         .on_window_event(|window, event| match event {
-            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
-                let prefs_state = window.app_handle().state::<DesktopPrefsState>();
-                if !prefs_state.is_quitting() && prefs_state.snapshot().close_to_tray {
+            WindowEvent::CloseRequested { api, .. } if window.label() == MAIN_WINDOW_LABEL => {
+                let app_handle = window.app_handle();
+                let prefs_state = app_handle.state::<DesktopPrefsState>();
+                let win_state = app_handle.state::<DesktopWindowState>();
+                let planned = resolve_close_action(
+                    &prefs_state.snapshot(),
+                    prefs_state.is_quitting(),
+                    win_state.is_browser_audio_active(),
+                );
+                if planned != CloseWindowAction::AllowClose {
                     api.prevent_close();
-                    let _ = window.hide();
+                    if let Some(webview) = app_handle.get_webview_window(MAIN_WINDOW_LABEL) {
+                        let _ = handle_main_window_close_requested(
+                            app_handle,
+                            &webview,
+                            prefs_state.inner(),
+                            win_state.inner(),
+                        );
+                    }
+                } else {
+                    win_state.cancel_idle_destroy_timer();
                 }
             }
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
@@ -205,8 +234,18 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(|app_handle, event| {
-        if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+    app.run(|app_handle, event| match event {
+        RunEvent::ExitRequested { api, .. } => {
+            if let Some(prefs_state) = app_handle.try_state::<DesktopPrefsState>()
+                && should_keep_process_alive_on_zero_windows(
+                    &prefs_state.snapshot(),
+                    prefs_state.is_quitting(),
+                )
+            {
+                // 销毁主 WebView 释放内存或处于纯 WebUI 托盘模式时，保持后台托盘、原生播放器与 sidecar 存活
+                api.prevent_exit();
+                return;
+            }
             if let Some(native) = app_handle.try_state::<NativePlayerState>() {
                 native.shutdown();
             }
@@ -214,5 +253,14 @@ pub fn run() {
                 stop_daemon_sidecar(state.inner());
             }
         }
+        RunEvent::Exit => {
+            if let Some(native) = app_handle.try_state::<NativePlayerState>() {
+                native.shutdown();
+            }
+            if let Some(state) = app_handle.try_state::<DaemonState>() {
+                stop_daemon_sidecar(state.inner());
+            }
+        }
+        _ => {}
     });
 }

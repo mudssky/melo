@@ -51,6 +51,69 @@ export const commands = {
 	 */
 	desktopSetCloseToTray: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPrefs_Serialize>("desktop_set_close_to_tray", { enabled }, options),
 	/**
+	 * 更新桌面主窗口驻留与 WebView 内存治理策略（4 档）并原子落盘。
+	 * 
+	 * 若切换离开 `idle_destroy_webview`，自动取消尚未到期的闲置销毁倒计时。
+	 * 
+	 * # 参数
+	 * - `policy`：目标内存治理策略
+	 * - `idle_destroy_minutes`：可选闲置销毁倒计时分钟数（夹紧至 `[1, 240]`）
+	 * - `close_lyrics_on_webui_mode`：可选「进入 WebUI 模式时同步关闭桌面歌词窗」开关
+	 * - `prefs`：偏好状态容器
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopPrefs, String>`：保存后的最新偏好快照
+	 */
+	desktopSetWindowMemoryPolicy: (policy: DesktopWindowMemoryPolicy, idleDestroyMinutes: number | null, closeLyricsOnWebuiMode: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPrefs_Serialize>("desktop_set_window_memory_policy", { policy, idleDestroyMinutes, closeLyricsOnWebuiMode }, options),
+	/**
+	 * 在系统默认浏览器中打开当前活跃 Melo 服务端的 WebUI（本地模式为 sidecar 地址，远端模式为当前 Profile 地址）。
+	 * 
+	 * # 参数
+	 * - `app`：Tauri 应用句柄
+	 * 
+	 * # 返回值
+	 * - `Result<String, String>`：已打开的 WebUI URL
+	 */
+	desktopOpenWebuiInBrowser: (options?: InvokeOptions) => __TAURI_INVOKE<string>("desktop_open_webui_in_browser", undefined, options),
+	/**
+	 * 立即切换至「纯 WebUI 省内存托盘模式」：持久化策略、保护浏览器音频播放并释放主 WebView、按需关闭歌词窗与打开浏览器。
+	 * 
+	 * # 参数
+	 * - `open_browser`：是否同步在系统默认浏览器中打开 WebUI
+	 * - `app`：Tauri 应用句柄
+	 * - `prefs`：偏好状态容器
+	 * - `daemon`：daemon 状态容器
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopPrefs, String>`：更新后的最新偏好快照
+	 */
+	desktopEnterWebuiTrayMode: (openBrowser: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPrefs_Serialize>("desktop_enter_webui_tray_mode", { openBrowser }, options),
+	/**
+	 * 从纯 WebUI 托盘模式或已释放状态恢复桌面主窗口（按需动态重建并恢复窗口几何位置）。
+	 * 
+	 * # 参数
+	 * - `app`：Tauri 应用句柄
+	 * - `prefs`：偏好状态容器
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopPrefs, String>`：更新后的最新偏好快照
+	 */
+	desktopRestoreDesktopWindow: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPrefs_Serialize>("desktop_restore_desktop_window", undefined, options),
+	/**
+	 * 由前端实时上报「当前是否正在主 WebView 中使用浏览器 `<audio>` 播放」，供 Rust 层在销毁 WebView 前保护不断播。
+	 * 
+	 * # 参数
+	 * - `active`：`outputTarget === 'browser' && isPlaying` 时为 `true`
+	 * - `window_state`：窗口模式状态容器
+	 * 
+	 * # 返回值
+	 * - 无
+	 */
+	desktopSetBrowserAudioActive: (active: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("desktop_set_browser_audio_active", { active }, options),
+	/**
 	 * 唤起操作系统原生文件夹选择器，用于添加本机曲库根目录。
 	 * 
 	 * # 参数
@@ -390,7 +453,7 @@ export const commands = {
 	 */
 	desktopSyncLyricsOverlay: (payload: DesktopLyricsSyncEvent_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_sync_lyrics_overlay", { payload }, options),
 	/**
-	 * 从桌面歌词窗口等次级视图向主播放器派发播控动作（原生引擎归属时直连 Rust 播放队列，否则转发主窗口）。
+	 * 从桌面歌词窗口等次级视图派发播控动作（优先直连 Rust 原生播放队列；否则主窗存在时发往前端，无主窗时转发至活跃服务端）。
 	 * 
 	 * # 参数
 	 * - `action`：目标播控动作
@@ -735,13 +798,19 @@ export type DesktopPrefs = DesktopPrefs_Serialize | DesktopPrefs_Deserialize;
 export type DesktopPrefs_Deserialize = {
 	/**  点击主窗口关闭按钮（`×`）时是否最小化到系统托盘继续后台播放（默认 true）。 */
 	close_to_tray?: boolean,
+	/**  主窗口驻留与 WebView 内存治理策略（默认 `hide_to_tray`）。 */
+	window_memory_policy?: DesktopWindowMemoryPolicy,
+	/**  闲置自动销毁主 WebView 的倒计时分钟数（范围 `[1, 240]`，默认 15）。 */
+	idle_destroy_minutes?: number,
+	/**  进入纯 WebUI 省内存模式时是否同步关闭独立桌面悬浮歌词窗（默认 false）。 */
+	close_lyrics_on_webui_mode?: boolean,
 	/**  当前数据源连接模式（本机独立 vs 远端服务端）。 */
 	connection_mode?: ConnectionMode,
 	/**  远端模式下当前激活的 Profile ID。 */
 	active_profile_id?: string | null,
 	/**  已保存的远端 Melo 服务端 Profile 列表。 */
 	remote_profiles?: RemoteServerProfile_Deserialize[],
-	/**  进入迷你模式前记忆的主窗口尺寸与坐标。 */
+	/**  进入迷你模式或销毁主 WebView 前记忆的主窗口尺寸与坐标。 */
 	main_bounds?: WindowBounds | null,
 	/**  上一次迷你胶囊窗口的屏幕坐标。 */
 	mini_position?: WindowPosition | null,
@@ -755,13 +824,19 @@ export type DesktopPrefs_Deserialize = {
 export type DesktopPrefs_Serialize = {
 	/**  点击主窗口关闭按钮（`×`）时是否最小化到系统托盘继续后台播放（默认 true）。 */
 	close_to_tray: boolean,
+	/**  主窗口驻留与 WebView 内存治理策略（默认 `hide_to_tray`）。 */
+	window_memory_policy: DesktopWindowMemoryPolicy,
+	/**  闲置自动销毁主 WebView 的倒计时分钟数（范围 `[1, 240]`，默认 15）。 */
+	idle_destroy_minutes: number,
+	/**  进入纯 WebUI 省内存模式时是否同步关闭独立桌面悬浮歌词窗（默认 false）。 */
+	close_lyrics_on_webui_mode: boolean,
 	/**  当前数据源连接模式（本机独立 vs 远端服务端）。 */
 	connection_mode: ConnectionMode,
 	/**  远端模式下当前激活的 Profile ID。 */
 	active_profile_id: string | null,
 	/**  已保存的远端 Melo 服务端 Profile 列表。 */
 	remote_profiles: RemoteServerProfile_Serialize[],
-	/**  进入迷你模式前记忆的主窗口尺寸与坐标。 */
+	/**  进入迷你模式或销毁主 WebView 前记忆的主窗口尺寸与坐标。 */
 	main_bounds: WindowBounds | null,
 	/**  上一次迷你胶囊窗口的屏幕坐标。 */
 	mini_position: WindowPosition | null,
@@ -771,12 +846,14 @@ export type DesktopPrefs_Serialize = {
 	lyrics_bounds: WindowBounds | null,
 };
 
-/**  托盘二级菜单触发的运维/导航动作。 */
+/**  托盘二级菜单及窗口生命周期护栏触发的运维/导航动作。 */
 export type DesktopTrayAction = 
 /**  触发一次桌面端更新检查并反馈结果。 */
 "check_update" | 
 /**  打开系统设置页（用于排查连接或管理远端档案）。 */
-"open_settings";
+"open_settings" | 
+/**  浏览器 `<audio>` 正在播放时触发销毁主 WebView 被自动降级为仅隐藏窗口的通知。 */
+"browser_audio_protected_hide";
 
 /**  系统托盘菜单发往前端的运维动作事件。 */
 export type DesktopTrayActionEvent = {
@@ -818,6 +895,17 @@ export type DesktopUpdateInfo_Serialize = {
 	/**  是否已配置有效的 Ed25519 更新公钥（未配置时提示仅展示占位，不打断正常使用）。 */
 	configured: boolean,
 };
+
+/**  桌面主窗口驻留与 WebView 内存治理策略（与本地/远端连接模式正交）。 */
+export type DesktopWindowMemoryPolicy = 
+/**  常驻秒开（默认）：关闭主窗口仅执行 `hide()`，保留 WebView 实例，恢复零延迟。 */
+"hide_to_tray" | 
+/**  闲置自动释放 WebView：隐藏到托盘超过可配置分钟数后自动销毁主 WebView，再次打开按需重建。 */
+"idle_destroy_webview" | 
+/**  关闭即释放 WebView：点击关闭按钮直接销毁主 WebView，仅保留轻量 Rust 托盘壳与后台播放。 */
+"destroy_on_close" | 
+/**  纯 WebUI 无头托盘模式：启动不展示主 WebView，通过托盘在系统浏览器访问服务端 WebUI。 */
+"webui_tray_only";
 
 /**  主窗口 ↔ 迷你胶囊模式切换事件（驱动单 WebView 原地切换 `<MiniPlayer />` 与主界面）。 */
 export type DesktopWindowModeEvent = {

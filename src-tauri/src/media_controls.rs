@@ -14,8 +14,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::config::DesktopPrefsState;
 use crate::events::DesktopMediaAction;
-use crate::native_player::dispatch_media_action;
 use crate::tray::show_main_window;
+use crate::window_mode::dispatch_media_action;
 
 /// 前端同步至 OS 媒体中心的当前曲目与播放状态。
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]

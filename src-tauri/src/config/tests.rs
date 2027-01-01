@@ -1,16 +1,116 @@
 use tempfile::TempDir;
 
 use super::{
-    ConnectionMode, DesktopPrefs, DesktopPrefsState, OfflineCacheFormat, OfflineCacheQuality,
-    RemoteServerProfile, WindowBounds, WindowPosition, load_from_path, save_to_path,
+    ConnectionMode, DEFAULT_IDLE_DESTROY_MINUTES, DesktopPrefs, DesktopPrefsState,
+    DesktopWindowMemoryPolicy, MAX_IDLE_DESTROY_MINUTES, MIN_IDLE_DESTROY_MINUTES,
+    OfflineCacheFormat, OfflineCacheQuality, RemoteServerProfile, WindowBounds, WindowPosition,
+    load_from_path, resolve_active_server_target, resolve_active_webui_url, save_to_path,
 };
 
 #[test]
 fn desktop_prefs_defaults_to_close_to_tray_enabled_and_local_mode() {
     let prefs = DesktopPrefs::default();
     assert!(prefs.close_to_tray);
+    assert_eq!(
+        prefs.window_memory_policy,
+        DesktopWindowMemoryPolicy::HideToTray
+    );
+    assert_eq!(prefs.idle_destroy_minutes, DEFAULT_IDLE_DESTROY_MINUTES);
+    assert!(!prefs.close_lyrics_on_webui_mode);
     assert_eq!(prefs.connection_mode, ConnectionMode::Local);
     assert!(prefs.remote_profiles.is_empty());
+}
+
+#[test]
+fn desktop_prefs_migrates_legacy_json_and_clamps_idle_minutes() {
+    let tmp = TempDir::new().expect("tempdir");
+    let path = tmp.path().join("desktop.json");
+
+    // 模拟历史版本 desktop.json（缺少新增的内存策略字段）
+    let legacy_json = r#"{
+        "close_to_tray": true,
+        "connection_mode": "local",
+        "active_profile_id": null,
+        "remote_profiles": []
+    }"#;
+    std::fs::write(&path, legacy_json).expect("write legacy prefs");
+    let migrated = load_from_path(&path);
+    assert!(migrated.close_to_tray);
+    assert_eq!(
+        migrated.window_memory_policy,
+        DesktopWindowMemoryPolicy::HideToTray
+    );
+    assert_eq!(migrated.idle_destroy_minutes, 15);
+    assert!(!migrated.close_lyrics_on_webui_mode);
+
+    // 越界分钟数在加载与 setter 中都应被夹紧至 [1, 240]
+    let out_of_range = r#"{
+        "window_memory_policy": "idle_destroy_webview",
+        "idle_destroy_minutes": 0,
+        "close_lyrics_on_webui_mode": true
+    }"#;
+    std::fs::write(&path, out_of_range).expect("write out of range prefs");
+    let clamped = load_from_path(&path);
+    assert_eq!(
+        clamped.window_memory_policy,
+        DesktopWindowMemoryPolicy::IdleDestroyWebview
+    );
+    assert_eq!(clamped.idle_destroy_minutes, MIN_IDLE_DESTROY_MINUTES);
+    assert!(clamped.close_lyrics_on_webui_mode);
+
+    let state = DesktopPrefsState::load_at(path.clone());
+    let updated = state
+        .set_window_memory_policy(
+            DesktopWindowMemoryPolicy::WebuiTrayOnly,
+            Some(999),
+            Some(true),
+        )
+        .expect("set memory policy");
+    assert_eq!(
+        updated.window_memory_policy,
+        DesktopWindowMemoryPolicy::WebuiTrayOnly
+    );
+    assert_eq!(updated.idle_destroy_minutes, MAX_IDLE_DESTROY_MINUTES);
+    assert!(updated.close_lyrics_on_webui_mode);
+    assert_eq!(load_from_path(&path), updated);
+}
+
+#[test]
+fn resolve_active_webui_url_switches_between_local_and_remote_profiles() {
+    let mut prefs = DesktopPrefs::default();
+    assert_eq!(
+        resolve_active_webui_url(&prefs, "http://127.0.0.1:38123/"),
+        "http://127.0.0.1:38123"
+    );
+
+    prefs.remote_profiles.push(RemoteServerProfile {
+        id: "srv-nas".to_string(),
+        name: "家庭 NAS".to_string(),
+        base_url: "https://music.example.com/".to_string(),
+        token: "secret-token".to_string(),
+        ..RemoteServerProfile::default()
+    });
+    prefs.connection_mode = ConnectionMode::Remote;
+    prefs.active_profile_id = Some("srv-nas".to_string());
+
+    assert_eq!(
+        resolve_active_webui_url(&prefs, "http://127.0.0.1:38123"),
+        "https://music.example.com"
+    );
+    assert_eq!(
+        resolve_active_server_target(&prefs, "http://127.0.0.1:38123"),
+        (
+            "https://music.example.com".to_string(),
+            Some("secret-token".to_string())
+        )
+    );
+
+    // 若激活 Profile 不存在，安全回退到本机 daemon 地址
+    prefs.active_profile_id = Some("missing-profile".to_string());
+    assert_eq!(
+        resolve_active_webui_url(&prefs, "http://127.0.0.1:38123"),
+        "http://127.0.0.1:38123"
+    );
 }
 
 #[test]

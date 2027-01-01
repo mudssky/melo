@@ -108,7 +108,7 @@ pub struct DesktopLyricsStateEvent {
     pub locked: bool,
 }
 
-/// 托盘二级菜单触发的运维/导航动作。
+/// 托盘二级菜单及窗口生命周期护栏触发的运维/导航动作。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum DesktopTrayAction {
@@ -116,6 +116,8 @@ pub enum DesktopTrayAction {
     CheckUpdate,
     /// 打开系统设置页（用于排查连接或管理远端档案）。
     OpenSettings,
+    /// 浏览器 `<audio>` 正在播放时触发销毁主 WebView 被自动降级为仅隐藏窗口的通知。
+    BrowserAudioProtectedHide,
 }
 
 /// 系统托盘菜单发往前端的运维动作事件。

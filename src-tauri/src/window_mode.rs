@@ -1,18 +1,27 @@
-//! 桌面端单 WebView 迷你胶囊形态变换、多屏安全磁吸定位与按需透明穿透桌面歌词窗口管理。
+//! 桌面端单 WebView 迷你胶囊形态变换、多屏安全磁吸定位、4 档 WebView 内存治理生命周期、
+//! WebUI 无头托盘模式与按需透明穿透桌面歌词窗口管理。
 
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{
-    AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
+    AppHandle, LogicalSize, Manager, PhysicalPosition, Theme, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 use tauri_specta::Event;
 
-use crate::config::{DesktopPrefsState, WindowBounds, WindowPosition};
-use crate::events::{DesktopLyricsLockEvent, DesktopLyricsStateEvent, DesktopWindowModeEvent};
+use crate::config::{
+    DesktopPrefs, DesktopPrefsState, DesktopWindowMemoryPolicy, WindowBounds, WindowPosition,
+    clamp_idle_destroy_minutes, resolve_active_server_target, resolve_active_webui_url,
+};
+use crate::daemon::DaemonState;
+use crate::events::{
+    DesktopLyricsLockEvent, DesktopLyricsStateEvent, DesktopMediaAction, DesktopMediaActionEvent,
+    DesktopTrayAction, DesktopTrayActionEvent, DesktopWindowModeEvent,
+};
 
 #[cfg(test)]
 mod tests;
@@ -69,9 +78,259 @@ pub struct DesktopWindowStateSnapshot {
     pub desktop_lyrics_locked: bool,
 }
 
-/// 托管在 Tauri State 中的桌面窗口模式状态。
+/// 可即时取消的闲置销毁计时器状态（通过代际号 + `Condvar` 保证取消后等待线程立刻退出、零泄漏）。
+struct IdleTimerState {
+    generation: u64,
+    pending: bool,
+}
+
+/// 闲置自动销毁主 WebView 计时器控制器。
+#[derive(Clone)]
+pub struct IdleDestroyTimer {
+    shared: Arc<(Mutex<IdleTimerState>, Condvar)>,
+}
+
+impl Default for IdleDestroyTimer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl IdleDestroyTimer {
+    /// 构造空闲状态的计时器控制器。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `Self`：初始控制器
+    pub fn new() -> Self {
+        Self {
+            shared: Arc::new((
+                Mutex::new(IdleTimerState {
+                    generation: 0,
+                    pending: false,
+                }),
+                Condvar::new(),
+            )),
+        }
+    }
+
+    /// 武装一次新的闲置倒计时；若之前存在未到期的倒计时，自动作废并立即唤醒旧等待线程退出。
+    ///
+    /// # 参数
+    /// - `delay`：倒计时等待时长
+    /// - `on_fire`：仅当倒计时自然到期且未被取消或覆写时执行的回调
+    ///
+    /// # 返回值
+    /// - `u64`：本次倒计时的代际编号
+    pub fn arm<F>(&self, delay: Duration, on_fire: F) -> u64
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let (lock, cvar) = &*self.shared;
+        let target_gen = {
+            let mut guard = match lock.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            guard.generation = guard.generation.wrapping_add(1);
+            guard.pending = true;
+            let generation = guard.generation;
+            // 通知上一代等待线程立即退出，避免反复开关窗口残留多个阻塞线程
+            cvar.notify_all();
+            generation
+        };
+
+        let shared = Arc::clone(&self.shared);
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + delay;
+            let (lock, cvar) = &*shared;
+            let mut guard = match lock.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            loop {
+                if !guard.pending || guard.generation != target_gen {
+                    return;
+                }
+                let now = Instant::now();
+                if now >= deadline {
+                    guard.pending = false;
+                    break;
+                }
+                let remaining = deadline.saturating_duration_since(now);
+                let (next_guard, _) = match cvar.wait_timeout(guard, remaining) {
+                    Ok(res) => res,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                guard = next_guard;
+            }
+            drop(guard);
+            on_fire();
+        });
+
+        target_gen
+    }
+
+    /// 取消当前挂起的闲置倒计时并唤醒等待线程立刻退出。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `bool`：取消前确实存在挂起倒计时返回 `true`
+    pub fn cancel(&self) -> bool {
+        let (lock, cvar) = &*self.shared;
+        let mut guard = match lock.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if !guard.pending {
+            return false;
+        }
+        guard.generation = guard.generation.wrapping_add(1);
+        guard.pending = false;
+        cvar.notify_all();
+        true
+    }
+
+    /// 查询当前是否有尚未触发的闲置倒计时。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `bool`：挂起中返回 `true`
+    pub fn is_pending(&self) -> bool {
+        let (lock, _) = &*self.shared;
+        lock.lock().map(|g| g.pending).unwrap_or(false)
+    }
+}
+
+/// 主窗口收到关闭请求（`CloseRequested`）时的纯决策动作。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseWindowAction {
+    /// 允许窗口正常关闭/退出（未开启 `close_to_tray` 或已进入显式退出流程）。
+    AllowClose,
+    /// 仅隐藏主窗口到系统托盘（保留 WebView 实例）。
+    HideOnly,
+    /// 隐藏主窗口并武装闲置自动销毁倒计时。
+    HideAndArmIdleDestroy { delay_minutes: u32 },
+    /// 立即保存窗口几何并销毁主 WebView 释放渲染进程内存。
+    DestroyImmediately,
+    /// 原策略需立即销毁 WebView，但当前浏览器 `<audio>` 正在播放，自动降级为仅隐藏以免断播。
+    FallbackHideForBrowserAudio,
+}
+
+/// 纯函数决策：当主窗口触发 `CloseRequested` 时应执行何种生命周期动作。
+///
+/// # 参数
+/// - `prefs`：当前桌面偏好快照
+/// - `is_quitting`：是否处于显式退出流程
+/// - `browser_audio_active`：当前是否正在使用主 WebView 内浏览器 `<audio>` 播放音乐
+///
+/// # 返回值
+/// - `CloseWindowAction`：目标执行动作
+pub fn resolve_close_action(
+    prefs: &DesktopPrefs,
+    is_quitting: bool,
+    browser_audio_active: bool,
+) -> CloseWindowAction {
+    if is_quitting || !prefs.close_to_tray {
+        return CloseWindowAction::AllowClose;
+    }
+
+    match prefs.window_memory_policy {
+        DesktopWindowMemoryPolicy::HideToTray => CloseWindowAction::HideOnly,
+        DesktopWindowMemoryPolicy::IdleDestroyWebview => CloseWindowAction::HideAndArmIdleDestroy {
+            delay_minutes: clamp_idle_destroy_minutes(prefs.idle_destroy_minutes),
+        },
+        DesktopWindowMemoryPolicy::DestroyOnClose | DesktopWindowMemoryPolicy::WebuiTrayOnly => {
+            if browser_audio_active {
+                CloseWindowAction::FallbackHideForBrowserAudio
+            } else {
+                CloseWindowAction::DestroyImmediately
+            }
+        }
+    }
+}
+
+/// 纯函数判定：闲置倒计时到期时是否仍满足安全销毁主 WebView 的全部前提。
+///
+/// # 参数
+/// - `policy`：当前生效的窗口内存策略
+/// - `is_quitting`：应用是否已进入退出流程
+/// - `is_window_visible`：主窗口此刻是否已重新可见
+/// - `browser_audio_active`：此刻浏览器 `<audio>` 是否处于播放中
+///
+/// # 返回值
+/// - `bool`：允许销毁主 WebView 时返回 `true`
+pub fn should_destroy_on_idle_timeout(
+    policy: DesktopWindowMemoryPolicy,
+    is_quitting: bool,
+    is_window_visible: bool,
+    browser_audio_active: bool,
+) -> bool {
+    !is_quitting
+        && policy == DesktopWindowMemoryPolicy::IdleDestroyWebview
+        && !is_window_visible
+        && !browser_audio_active
+}
+
+/// 纯函数判定：当所有窗口被销毁触发 `RunEvent::ExitRequested` 时，是否应阻止进程退出以保活托盘与后台服务。
+///
+/// # 参数
+/// - `prefs`：当前桌面偏好快照
+/// - `is_quitting`：是否显式触发了「退出 Melo」或「重启 Melo」
+///
+/// # 返回值
+/// - `bool`：需要保持后台托盘进程存活时返回 `true`
+pub fn should_keep_process_alive_on_zero_windows(prefs: &DesktopPrefs, is_quitting: bool) -> bool {
+    if is_quitting {
+        return false;
+    }
+    match prefs.window_memory_policy {
+        DesktopWindowMemoryPolicy::WebuiTrayOnly => true,
+        DesktopWindowMemoryPolicy::IdleDestroyWebview
+        | DesktopWindowMemoryPolicy::DestroyOnClose => prefs.close_to_tray,
+        DesktopWindowMemoryPolicy::HideToTray => false,
+    }
+}
+
+/// 解析无主 WebView 状态下，桌面播控动作对应的活跃服务端 HTTP 端点与可选 Bearer Token。
+///
+/// # 参数
+/// - `prefs`：当前桌面偏好快照
+/// - `daemon_base_url`：本机 daemon sidecar 基础地址
+/// - `action`：待派发的播控动作
+///
+/// # 返回值
+/// - `(String, Option<String>)`：完整 POST 请求 URL 与可选 Bearer Token
+pub fn resolve_headless_media_endpoint(
+    prefs: &DesktopPrefs,
+    daemon_base_url: &str,
+    action: DesktopMediaAction,
+) -> (String, Option<String>) {
+    let (base, token) = resolve_active_server_target(prefs, daemon_base_url);
+    let path = match action {
+        DesktopMediaAction::PlayPause => "/api/player/toggle",
+        DesktopMediaAction::Play => "/api/player/play",
+        DesktopMediaAction::Pause => "/api/player/pause",
+        DesktopMediaAction::Stop => "/api/player/stop",
+        DesktopMediaAction::Next => "/api/player/next",
+        DesktopMediaAction::Previous => "/api/player/prev",
+    };
+    (format!("{base}{path}"), token)
+}
+
+/// 托管在 Tauri State 中的桌面窗口模式与 WebView 生命周期状态。
 pub struct DesktopWindowState {
     inner: Mutex<DesktopWindowStateSnapshot>,
+    /// 前端汇报的浏览器 `<audio>` 活跃播放标志，避免销毁正在出声的 WebView。
+    active_output_is_browser: AtomicBool,
+    /// 闲置自动释放主 WebView 的可取消计时器。
+    idle_timer: IdleDestroyTimer,
 }
 
 impl Default for DesktopWindowState {
@@ -91,6 +350,8 @@ impl DesktopWindowState {
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(DesktopWindowStateSnapshot::default()),
+            active_output_is_browser: AtomicBool::new(false),
+            idle_timer: IdleDestroyTimer::new(),
         }
     }
 
@@ -103,6 +364,51 @@ impl DesktopWindowState {
     /// - `DesktopWindowStateSnapshot`：状态快照
     pub fn snapshot(&self) -> DesktopWindowStateSnapshot {
         self.inner.lock().map(|g| *g).unwrap_or_default()
+    }
+
+    /// 更新「当前是否正在使用主 WebView 内浏览器 `<audio>` 播放」标志。
+    ///
+    /// # 参数
+    /// - `active`：浏览器 `<audio>` 正在播放时为 `true`
+    ///
+    /// # 返回值
+    /// - 无
+    pub fn set_browser_audio_active(&self, active: bool) {
+        self.active_output_is_browser
+            .store(active, Ordering::SeqCst);
+    }
+
+    /// 读取浏览器 `<audio>` 活跃播放标志。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `bool`：浏览器 `<audio>` 正在播放时为 `true`
+    pub fn is_browser_audio_active(&self) -> bool {
+        self.active_output_is_browser.load(Ordering::SeqCst)
+    }
+
+    /// 取消当前挂起的闲置自动销毁主 WebView 倒计时。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `bool`：取消前存在挂起倒计时返回 `true`
+    pub fn cancel_idle_destroy_timer(&self) -> bool {
+        self.idle_timer.cancel()
+    }
+
+    /// 查询当前是否存在挂起的闲置自动销毁倒计时。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `bool`：存在挂起倒计时返回 `true`
+    pub fn has_pending_idle_destroy(&self) -> bool {
+        self.idle_timer.is_pending()
     }
 
     fn update<F>(&self, f: F) -> DesktopWindowStateSnapshot
@@ -238,6 +544,439 @@ fn collect_monitor_rects(app: &AppHandle) -> Vec<MonitorRect> {
         .collect()
 }
 
+/// 保存主窗口当前的尺寸与坐标（仅在非迷你模式下记录，防止迷你胶囊尺寸污染主窗尺寸）。
+///
+/// # 参数
+/// - `window`：主窗口句柄
+/// - `prefs`：偏好状态容器
+/// - `state`：窗口模式状态容器
+///
+/// # 返回值
+/// - 无
+pub fn save_main_window_bounds(
+    window: &WebviewWindow,
+    prefs: &DesktopPrefsState,
+    state: &DesktopWindowState,
+) {
+    if state.snapshot().mini_mode {
+        return;
+    }
+    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+        let _ = prefs.save_main_bounds(WindowBounds {
+            x: pos.x,
+            y: pos.y,
+            width: size.width.max(MAIN_MIN_WIDTH),
+            height: size.height.max(MAIN_MIN_HEIGHT),
+        });
+    }
+}
+
+/// 应用启动阶段根据 `window_memory_policy` 决定主窗口初始可见性：
+/// - `WebuiTrayOnly`：销毁初始主窗口，保持无头托盘驻留；
+/// - 其余策略：若有保存的 `main_bounds` 则夹紧后恢复尺寸与位置，并显示聚焦主窗口。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `state`：窗口模式状态容器
+///
+/// # 返回值
+/// - 无
+pub fn apply_startup_window_policy(
+    app: &AppHandle,
+    prefs: &DesktopPrefsState,
+    state: &DesktopWindowState,
+) {
+    let snapshot = prefs.snapshot();
+    if snapshot.window_memory_policy == DesktopWindowMemoryPolicy::WebuiTrayOnly {
+        if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+            let _ = window.destroy();
+            log::info!("started in webui_tray_only mode; destroyed initial main webview window");
+        }
+        return;
+    }
+
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        if let Some(bounds) = snapshot.main_bounds {
+            let width = bounds.width.max(MAIN_MIN_WIDTH);
+            let height = bounds.height.max(MAIN_MIN_HEIGHT);
+            let _ = window.set_size(LogicalSize::new(f64::from(width), f64::from(height)));
+            let monitors = collect_monitor_rects(app);
+            let safe_pos = clamp_position_to_monitors(
+                WindowPosition {
+                    x: bounds.x,
+                    y: bounds.y,
+                },
+                width,
+                height,
+                &monitors,
+            );
+            let _ = window.set_position(PhysicalPosition::new(safe_pos.x, safe_pos.y));
+        }
+        let _ = state.cancel_idle_destroy_timer();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// 确保主窗口存在且可见聚焦；若主 WebView 已被销毁释放，按保存的几何信息动态按需重建。
+///
+/// 说明：应用级 `Builder::on_window_event` 钩子会自动覆盖新创建的 `main` 窗口（包含 `CloseRequested` 与文件拖拽）。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<WebviewWindow, String>`：已恢复或新建的主窗口句柄
+pub fn ensure_main_window(
+    app: &AppHandle,
+    prefs: &DesktopPrefsState,
+    state: &DesktopWindowState,
+) -> Result<WebviewWindow, String> {
+    state.cancel_idle_destroy_timer();
+
+    if let Some(existing) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(existing);
+    }
+
+    let saved_bounds = prefs.snapshot().main_bounds;
+    let width = saved_bounds
+        .map(|b| b.width.max(MAIN_MIN_WIDTH))
+        .unwrap_or(MAIN_DEFAULT_WIDTH);
+    let height = saved_bounds
+        .map(|b| b.height.max(MAIN_MIN_HEIGHT))
+        .unwrap_or(MAIN_DEFAULT_HEIGHT);
+
+    let mut builder =
+        WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
+            .title("Melo")
+            .inner_size(f64::from(width), f64::from(height))
+            .min_inner_size(f64::from(MAIN_MIN_WIDTH), f64::from(MAIN_MIN_HEIGHT))
+            .resizable(true)
+            .fullscreen(false)
+            .transparent(true)
+            .theme(Some(Theme::Dark));
+
+    let safe_pos = if let Some(bounds) = saved_bounds {
+        let monitors = collect_monitor_rects(app);
+        let clamped = clamp_position_to_monitors(
+            WindowPosition {
+                x: bounds.x,
+                y: bounds.y,
+            },
+            width,
+            height,
+            &monitors,
+        );
+        builder = builder.position(f64::from(clamped.x), f64::from(clamped.y));
+        Some(clamped)
+    } else {
+        builder = builder.center();
+        None
+    };
+
+    let window = builder
+        .build()
+        .map_err(|err| format!("recreate main window failed: {err}"))?;
+
+    if let Some(pos) = safe_pos {
+        let _ = window.set_position(PhysicalPosition::new(pos.x, pos.y));
+    }
+
+    let _ = state.update(|s| {
+        s.mini_mode = false;
+        s.mini_playlist_expanded = false;
+    });
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(window)
+}
+
+/// 保存主窗口几何位置并销毁主 WebView 释放渲染进程内存。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `bool`：主窗口原本存在且已触发销毁返回 `true`
+pub fn destroy_main_window(
+    app: &AppHandle,
+    prefs: &DesktopPrefsState,
+    state: &DesktopWindowState,
+) -> bool {
+    state.cancel_idle_destroy_timer();
+    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
+        return false;
+    };
+    save_main_window_bounds(&window, prefs, state);
+    state.set_browser_audio_active(false);
+    let _ = state.update(|s| {
+        s.mini_mode = false;
+        s.mini_playlist_expanded = false;
+    });
+    if let Err(err) = window.destroy() {
+        log::warn!("destroy main webview window failed: {err}");
+        return false;
+    }
+    log::info!("main webview window destroyed to reclaim renderer memory");
+    true
+}
+
+/// 武装一次闲置自动释放主 WebView 倒计时：到期时若窗口仍隐藏、未退出且无浏览器 `<audio>` 播放则销毁主窗口。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `state`：窗口模式状态容器
+/// - `delay`：倒计时等待时长
+///
+/// # 返回值
+/// - 无
+pub fn arm_main_window_idle_destroy(app: &AppHandle, state: &DesktopWindowState, delay: Duration) {
+    let app_handle = app.clone();
+    let _ = state.idle_timer.arm(delay, move || {
+        let Some(prefs) = app_handle.try_state::<DesktopPrefsState>() else {
+            return;
+        };
+        let Some(win_state) = app_handle.try_state::<DesktopWindowState>() else {
+            return;
+        };
+        let Some(window) = app_handle.get_webview_window(MAIN_WINDOW_LABEL) else {
+            return;
+        };
+        let is_visible = window.is_visible().unwrap_or(false);
+        let policy = prefs.snapshot().window_memory_policy;
+        let is_quitting = prefs.is_quitting();
+        let browser_audio = win_state.is_browser_audio_active();
+        if should_destroy_on_idle_timeout(policy, is_quitting, is_visible, browser_audio) {
+            destroy_main_window(&app_handle, prefs.inner(), win_state.inner());
+        } else {
+            log::debug!(
+                "skip idle webview destroy (policy={policy:?}, quitting={is_quitting}, visible={is_visible}, browser_audio={browser_audio})"
+            );
+        }
+    });
+}
+
+/// 执行主窗口关闭请求的策略决策与副作用（调用方在非 `AllowClose` 时需 `api.prevent_close()`）。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `window`：触发关闭的主窗口句柄
+/// - `prefs`：偏好状态容器
+/// - `state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `CloseWindowAction`：已执行的动作分类
+pub fn handle_main_window_close_requested(
+    app: &AppHandle,
+    window: &WebviewWindow,
+    prefs: &DesktopPrefsState,
+    state: &DesktopWindowState,
+) -> CloseWindowAction {
+    let snapshot = prefs.snapshot();
+    let action = resolve_close_action(
+        &snapshot,
+        prefs.is_quitting(),
+        state.is_browser_audio_active(),
+    );
+
+    match action {
+        CloseWindowAction::AllowClose => {
+            state.cancel_idle_destroy_timer();
+        }
+        CloseWindowAction::HideOnly => {
+            state.cancel_idle_destroy_timer();
+            save_main_window_bounds(window, prefs, state);
+            let _ = window.hide();
+        }
+        CloseWindowAction::HideAndArmIdleDestroy { delay_minutes } => {
+            save_main_window_bounds(window, prefs, state);
+            let _ = window.hide();
+            arm_main_window_idle_destroy(
+                app,
+                state,
+                Duration::from_secs(u64::from(delay_minutes) * 60),
+            );
+        }
+        CloseWindowAction::FallbackHideForBrowserAudio => {
+            state.cancel_idle_destroy_timer();
+            save_main_window_bounds(window, prefs, state);
+            log::info!(
+                "browser <audio> is actively playing; falling back to hide() instead of destroying main webview"
+            );
+            let _ = DesktopTrayActionEvent {
+                action: DesktopTrayAction::BrowserAudioProtectedHide,
+            }
+            .emit(app);
+            let _ = window.hide();
+        }
+        CloseWindowAction::DestroyImmediately => {
+            let _ = destroy_main_window(app, prefs, state);
+        }
+    }
+
+    action
+}
+
+/// 在系统默认浏览器中打开当前活跃服务端的 Melo WebUI。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+///
+/// # 返回值
+/// - `Result<String, String>`：已打开的 WebUI URL
+pub fn open_webui_in_browser(app: &AppHandle) -> Result<String, String> {
+    let prefs = app
+        .try_state::<DesktopPrefsState>()
+        .map(|s| s.snapshot())
+        .unwrap_or_default();
+    let daemon_base = app
+        .try_state::<DaemonState>()
+        .map(|d| d.base_url())
+        .unwrap_or_else(|| crate::daemon::DEFAULT_DAEMON_BASE_URL.to_string());
+    let url = resolve_active_webui_url(&prefs, &daemon_base);
+    open::that(&url).map_err(|err| format!("open webui in browser failed ({url}): {err}"))?;
+    Ok(url)
+}
+
+/// 一键切入「纯 WebUI 省内存托盘模式」：持久化策略、保护浏览器播放并释放主 WebView、按需关闭歌词窗并打开浏览器 WebUI。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `daemon`：daemon 状态容器
+/// - `state`：窗口模式状态容器
+/// - `open_browser`：切入后是否立即在系统默认浏览器打开当前 WebUI
+///
+/// # 返回值
+/// - `Result<DesktopPrefs, String>`：更新后的最新偏好快照
+pub fn enter_webui_tray_mode(
+    app: &AppHandle,
+    prefs: &DesktopPrefsState,
+    daemon: &DaemonState,
+    state: &DesktopWindowState,
+    open_browser: bool,
+) -> Result<DesktopPrefs, String> {
+    let updated =
+        prefs.set_window_memory_policy(DesktopWindowMemoryPolicy::WebuiTrayOnly, None, None)?;
+
+    if state.is_browser_audio_active() {
+        log::info!(
+            "entering webui_tray_only while browser <audio> is playing; hiding main window instead of destroying"
+        );
+        if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+            save_main_window_bounds(&window, prefs, state);
+            let _ = window.hide();
+        }
+        let _ = DesktopTrayActionEvent {
+            action: DesktopTrayAction::BrowserAudioProtectedHide,
+        }
+        .emit(app);
+    } else {
+        let _ = destroy_main_window(app, prefs, state);
+    }
+
+    if updated.close_lyrics_on_webui_mode {
+        let _ = set_desktop_lyrics_open(app, prefs, state, false);
+    }
+
+    if open_browser {
+        let url = resolve_active_webui_url(&updated, &daemon.base_url());
+        if let Err(err) = open::that(&url) {
+            log::warn!("open webui in browser failed ({url}): {err}");
+        }
+    }
+
+    Ok(updated)
+}
+
+/// 从纯 WebUI 省内存模式或已释放 WebView 状态恢复桌面主窗口：
+/// - 若当前策略为 `WebuiTrayOnly`，同步切回 `HideToTray` 以便下次启动正常展示桌面主窗；
+/// - 若主 WebView 已销毁，按保存的窗口尺寸与位置动态重建并聚焦。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `prefs`：偏好状态容器
+/// - `state`：窗口模式状态容器
+///
+/// # 返回值
+/// - `Result<DesktopPrefs, String>`：更新后的最新偏好快照
+pub fn restore_desktop_window(
+    app: &AppHandle,
+    prefs: &DesktopPrefsState,
+    state: &DesktopWindowState,
+) -> Result<DesktopPrefs, String> {
+    let current = prefs.snapshot();
+    let updated = if current.window_memory_policy == DesktopWindowMemoryPolicy::WebuiTrayOnly {
+        prefs.set_window_memory_policy(DesktopWindowMemoryPolicy::HideToTray, None, None)?
+    } else {
+        current
+    };
+    let _ = ensure_main_window(app, prefs, state)?;
+    Ok(updated)
+}
+
+/// 统一派发桌面播控动作（来源：系统托盘、全局媒体键、OS 媒体中心、桌面歌词窗）：
+/// - 主 WebView 存在时发送强类型 `DesktopMediaActionEvent` 由前端协同处理；
+/// - 主 WebView 不存在（已被销毁或处于纯 WebUI 托盘模式）时，除广播事件外自动向当前活跃 Melo 服务端
+///   发起 `/api/player/{toggle,play,pause,stop,next,prev}` 请求，保证无头托盘态播控不断链、不 panic。
+///
+/// # 参数
+/// - `app`：Tauri 应用句柄
+/// - `action`：目标播控动作
+///
+/// # 返回值
+/// - 无
+pub fn dispatch_media_action(app: &AppHandle, action: DesktopMediaAction) {
+    // 1. 若进程内嵌原生播放器正在接管队列，直接由 Rust 引擎处理（即使主 WebView 已销毁也零断链）
+    if let Some(native) = app.try_state::<crate::native_player::NativePlayerState>()
+        && native.handle_media_action(action)
+    {
+        return;
+    }
+
+    // 2. 转发前端（浏览器 `<audio>` 或显式远端扬声器模式）
+    let _ = DesktopMediaActionEvent { action }.emit(app);
+
+    if app.get_webview_window(MAIN_WINDOW_LABEL).is_some() {
+        return;
+    }
+
+    // 3. 主 WebView 不存在且原生播放器空闲时，回退至活跃服务端 HTTP 播控接口
+    let prefs = app
+        .try_state::<DesktopPrefsState>()
+        .map(|s| s.snapshot())
+        .unwrap_or_default();
+    let daemon_base = app
+        .try_state::<DaemonState>()
+        .map(|d| d.base_url())
+        .unwrap_or_else(|| crate::daemon::DEFAULT_DAEMON_BASE_URL.to_string());
+    let (url, token) = resolve_headless_media_endpoint(&prefs, &daemon_base, action);
+
+    tauri::async_runtime::spawn(async move {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(3))
+            .build();
+        let Ok(client) = client else {
+            return;
+        };
+        let mut req = client.post(&url);
+        if let Some(bearer) = token {
+            req = req.bearer_auth(bearer);
+        }
+        if let Err(err) = req.send().await {
+            log::debug!("headless media action dispatch to {url} skipped: {err}");
+        }
+    });
+}
+
 /// 将主窗口单 WebView 原地变形为 `340×68` 无边框置顶迷你胶囊。
 ///
 /// # 参数
@@ -252,9 +991,7 @@ pub fn enter_mini_mode(
     prefs: &DesktopPrefsState,
     state: &DesktopWindowState,
 ) -> Result<DesktopWindowStateSnapshot, String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW_LABEL)
-        .ok_or_else(|| "main window not found".to_string())?;
+    let window = ensure_main_window(app, prefs, state)?;
 
     // 离开主窗前记住完整尺寸与位置
     if !state.snapshot().mini_mode
@@ -317,9 +1054,7 @@ pub fn exit_mini_mode(
     prefs: &DesktopPrefsState,
     state: &DesktopWindowState,
 ) -> Result<DesktopWindowStateSnapshot, String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW_LABEL)
-        .ok_or_else(|| "main window not found".to_string())?;
+    let window = ensure_main_window(app, prefs, state)?;
 
     if state.snapshot().mini_mode
         && let Ok(pos) = window.outer_position()
