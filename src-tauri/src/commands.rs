@@ -11,8 +11,12 @@ use crate::config::{
     default_prefs_path,
 };
 use crate::daemon::{DaemonSidecarStatus, DaemonState, stop_daemon_sidecar, sync_sidecar_for_mode};
-use crate::events::{DesktopLyricsSyncEvent, DesktopMediaAction, DesktopMediaActionEvent};
+use crate::events::{DesktopLyricsSyncEvent, DesktopMediaAction};
 use crate::media_controls::{MediaMetadataPayload, OsMediaControlsState};
+use crate::native_player::{
+    DesktopPlaybackStateEvent, NativeAudioOutputDeviceDto, NativePlayerState, NativeQueueTrack,
+    NativeRepeatMode, dispatch_media_action,
+};
 use crate::offline_cache::{
     CacheTrackRequest, OfflineCacheManager, OfflineCacheSummary, OfflineFlushResult,
     OfflinePlayEvent, OfflineTrackEntry,
@@ -627,7 +631,7 @@ pub fn desktop_sync_lyrics_overlay(
         .map_err(|err| format!("emit lyrics sync event failed: {err}"))
 }
 
-/// 从桌面歌词窗口等次级视图向主窗口派发播控动作（播停/切歌）。
+/// 从桌面歌词窗口等次级视图向主播放器派发播控动作（原生引擎归属时直连 Rust 播放队列，否则转发主窗口）。
 ///
 /// # 参数
 /// - `action`：目标播控动作
@@ -637,9 +641,156 @@ pub fn desktop_sync_lyrics_overlay(
 /// - `Result<(), String>`：派发结果
 #[tauri::command]
 pub fn desktop_emit_media_action(action: DesktopMediaAction, app: AppHandle) -> Result<(), String> {
-    DesktopMediaActionEvent { action }
-        .emit(&app)
-        .map_err(|err| format!("emit media action failed: {err}"))
+    dispatch_media_action(&app, action);
+    Ok(())
+}
+
+/// 替换桌面端内嵌原生播放队列并从指定索引开始播放（支持本地路径直读与远端 HTTP Progressive 边下边播）。
+#[tauri::command]
+pub fn desktop_player_play_queue(
+    tracks: Vec<NativeQueueTrack>,
+    start_index: u32,
+    initial_position_seconds: Option<f64>,
+    repeat_mode: Option<NativeRepeatMode>,
+    volume: Option<u8>,
+    muted: Option<bool>,
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.play_queue(
+        tracks,
+        start_index,
+        initial_position_seconds,
+        repeat_mode,
+        volume,
+        muted,
+    )
+}
+
+/// 在不中断当前曲目播放的前提下更新桌面端内嵌播放队列。
+#[tauri::command]
+pub fn desktop_player_update_queue(
+    tracks: Vec<NativeQueueTrack>,
+    current_index: i32,
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.update_queue(tracks, current_index)
+}
+
+/// 切换桌面端内嵌播放器播放/暂停状态。
+#[tauri::command]
+pub fn desktop_player_toggle_play(
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.toggle_play()
+}
+
+/// 恢复或开始桌面端内嵌播放器播放。
+#[tauri::command]
+pub fn desktop_player_play(
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.play()
+}
+
+/// 暂停桌面端内嵌播放器并保留进度断点。
+#[tauri::command]
+pub fn desktop_player_pause(
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.pause()
+}
+
+/// 停止桌面端内嵌播放器并释放声卡；`release_owner` 为 `true` 时交还媒体键归属权。
+#[tauri::command]
+pub fn desktop_player_stop(
+    release_owner: Option<bool>,
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.stop(release_owner.unwrap_or(false))
+}
+
+/// 在桌面端内嵌播放队列中切至下一首。
+#[tauri::command]
+pub fn desktop_player_next(
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.next()
+}
+
+/// 在桌面端内嵌播放队列中切至上一首（播超 4 秒优先回本曲开头）。
+#[tauri::command]
+pub fn desktop_player_previous(
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.previous()
+}
+
+/// 跳转到目标秒数（活跃会话执行解码器精准 Seek）。
+#[tauri::command]
+pub fn desktop_player_seek(
+    position_seconds: f64,
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.seek(position_seconds)
+}
+
+/// 更新桌面端内嵌播放器音量（`0..=100`）。
+#[tauri::command]
+pub fn desktop_player_set_volume(
+    volume: u8,
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.set_volume(volume)
+}
+
+/// 更新桌面端内嵌播放器静音状态。
+#[tauri::command]
+pub fn desktop_player_set_mute(
+    muted: bool,
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.set_mute(muted)
+}
+
+/// 更新桌面端内嵌播放器循环/随机模式。
+#[tauri::command]
+pub fn desktop_player_set_repeat(
+    repeat_mode: NativeRepeatMode,
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.set_repeat(repeat_mode)
+}
+
+/// 切换桌面端内嵌播放器的本机输出声卡（`None` 或空字符串恢复系统默认）。
+#[tauri::command]
+pub fn desktop_player_set_device(
+    device: Option<String>,
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.set_device(device)
+}
+
+/// 切换桌面端内嵌播放器的独占 / Bit-Perfect 输出偏好。
+#[tauri::command]
+pub fn desktop_player_set_exclusive(
+    enabled: bool,
+    state: State<'_, NativePlayerState>,
+) -> Result<DesktopPlaybackStateEvent, String> {
+    state.set_exclusive(enabled)
+}
+
+/// 读取桌面端内嵌播放器当前完整状态快照。
+#[tauri::command]
+pub fn desktop_player_status(state: State<'_, NativePlayerState>) -> DesktopPlaybackStateEvent {
+    state.status()
+}
+
+/// 枚举当前主机所有可用音频输出设备（由进程内 `melo-audio-engine` 直接探测）。
+#[tauri::command]
+pub fn desktop_player_list_devices(
+    state: State<'_, NativePlayerState>,
+) -> Vec<NativeAudioOutputDeviceDto> {
+    state.list_devices()
 }
 
 /// 枚举本机操作系统已安装的字体家族名称（纯 Rust `fontdb` 跨平台扫描，去重排序）。

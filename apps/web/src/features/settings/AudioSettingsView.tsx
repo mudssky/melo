@@ -6,6 +6,8 @@ import {
   Globe,
   KeyRound,
   LogOut,
+  RefreshCw,
+  SlidersHorizontal,
   Speaker,
 } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
@@ -14,11 +16,19 @@ import {
   fetchSystemStreamCapabilities,
   getApiBaseUrl,
   getApiToken,
+  isTauriDesktop,
   STREAM_QUALITY_OPTIONS,
   setApiBaseUrl,
   setApiToken,
   unwrapApiData,
 } from '../../api/client'
+import {
+  getDesktopNativePlayerStatus,
+  listDesktopNativeAudioDevices,
+  setDesktopNativeDevice,
+  setDesktopNativeExclusive,
+} from '../../desktop/bridge'
+import { useDesktopOfflineStore } from '../../desktop/offlineStore'
 import { DuplicatesSummaryCard } from '../library/DuplicatesSummaryCard'
 import { LibraryRootsPanel } from '../library/LibraryRootsPanel'
 import { SidecarPackPanel } from '../library/SidecarPackPanel'
@@ -56,10 +66,16 @@ interface AudioSettingsViewProps {
  */
 export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
   const queryClient = useQueryClient()
+  const isDesktop = isTauriDesktop()
+  const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const setOutputTarget = usePlayerStore((s) => s.setOutputTarget)
+  const nativeAudioStatus = usePlayerStore((s) => s.nativeAudioStatus)
+  const setNativeAudioStatus = usePlayerStore((s) => s.setNativeAudioStatus)
   const streamQuality = usePlayerStore((s) => s.streamQuality)
   const setStreamQuality = usePlayerStore((s) => s.setStreamQuality)
+
+  const useNativeEngine = isDesktop && outputTarget !== 'remote-daemon'
 
   const [baseUrl, setBaseUrlInput] = useState(() => getApiBaseUrl())
   const [token, setTokenInput] = useState(() => getApiToken())
@@ -71,8 +87,9 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
     staleTime: 60_000,
   })
 
-  const { data: audioStatus } = useQuery({
+  const { data: serverAudioStatus } = useQuery({
     queryKey: ['audio-status'],
+    enabled: !useNativeEngine,
     queryFn: async () => {
       const api = createApiClient()
       const resp = await api.GET('/api/audio/status')
@@ -80,8 +97,19 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
     },
   })
 
-  const { data: devicesData } = useQuery({
+  const { data: nativeStatusQuery } = useQuery({
+    queryKey: ['desktop-native-audio-status'],
+    enabled: useNativeEngine,
+    queryFn: async () => {
+      const snap = await getDesktopNativePlayerStatus()
+      if (snap) setNativeAudioStatus(snap.audio_status)
+      return snap?.audio_status ?? null
+    },
+  })
+
+  const { data: serverDevicesData } = useQuery({
     queryKey: ['audio-devices'],
+    enabled: !useNativeEngine,
     queryFn: async () => {
       const api = createApiClient()
       const resp = await api.GET('/api/audio/devices')
@@ -89,17 +117,66 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
     },
   })
 
+  const {
+    data: nativeDevices = [],
+    refetch: refetchNativeDevices,
+    isFetching: nativeDevicesFetching,
+  } = useQuery({
+    queryKey: ['desktop-native-audio-devices'],
+    enabled: useNativeEngine,
+    queryFn: listDesktopNativeAudioDevices,
+  })
+
+  const audioStatus = useNativeEngine
+    ? (nativeAudioStatus ?? nativeStatusQuery ?? undefined)
+    : serverAudioStatus
+  const deviceList = useNativeEngine
+    ? nativeDevices
+    : (serverDevicesData?.devices ?? [])
+
   const configMutation = useMutation({
     mutationFn: async (body: {
       exclusive_mode?: boolean | null
       output_device?: string | null
     }) => {
+      if (useNativeEngine) {
+        let snap = null
+        if (body.exclusive_mode !== undefined && body.exclusive_mode !== null) {
+          snap = await setDesktopNativeExclusive(body.exclusive_mode)
+        }
+        if (body.output_device !== undefined) {
+          const normalized =
+            body.output_device && body.output_device.trim().length > 0
+              ? body.output_device.trim()
+              : null
+          snap = await setDesktopNativeDevice(normalized)
+        }
+        const resolved = snap?.audio_status ?? nativeAudioStatus
+        if (resolved) {
+          setNativeAudioStatus(resolved)
+        }
+        return resolved ?? { exclusive_mode: Boolean(body.exclusive_mode) }
+      }
       const api = createApiClient()
       const resp = await api.POST('/api/audio/config', { body })
       return unwrapApiData(resp)
     },
-    onSuccess: (next) => {
-      void queryClient.invalidateQueries({ queryKey: ['audio-status'] })
+    onSuccess: (next, variables) => {
+      if (useNativeEngine) {
+        void queryClient.invalidateQueries({
+          queryKey: ['desktop-native-audio-status'],
+        })
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['audio-status'] })
+      }
+      if (variables.output_device !== undefined) {
+        onNotify(
+          variables.output_device
+            ? `✓ 已切换输出声卡：${variables.output_device}`
+            : '✓ 已恢复系统默认输出声卡',
+        )
+        return
+      }
       onNotify(
         next.exclusive_mode
           ? '✓ 已开启独占 / Bit-Perfect 模式（下一次切歌生效）'
@@ -274,7 +351,7 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Output Channel Selection */}
+          {/* Output Devices（桌面端与原生引擎置顶突出） */}
           <div
             className="rounded-[10px] border p-4"
             style={{
@@ -282,76 +359,90 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
               borderColor: 'var(--border-subtle)',
             }}
           >
-            <div className="mb-1 flex items-center gap-2 font-semibold">
-              <Globe
-                className="h-4 w-4"
-                style={{ color: 'var(--accent-primary)' }}
-              />
-              <span>播放出声方式</span>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <Speaker
+                  className="h-4 w-4"
+                  style={{ color: 'var(--accent-primary)' }}
+                />
+                <span>
+                  {useNativeEngine
+                    ? '本机音频输出设备（原生引擎）'
+                    : '远端主机音频输出设备'}
+                </span>
+              </div>
+              {useNativeEngine && (
+                <button
+                  type="button"
+                  disabled={nativeDevicesFetching}
+                  onClick={() => void refetchNativeDevices()}
+                  className="inline-flex h-6 items-center gap-1 rounded border px-2 text-[11px] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${nativeDevicesFetching ? 'animate-spin' : ''}`}
+                  />
+                  <span>刷新声卡</span>
+                </button>
+              )}
             </div>
-            <p
-              className="mb-3 text-xs"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Web 页面默认由当前浏览器前端拉流播放；也可切换为遥控运行 daemon
-              的主机直接出声。
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setOutputTarget('browser')
-                  onNotify('已切换：在当前浏览器前端出声')
-                }}
-                className="rounded-lg border p-3 text-left transition"
-                style={{
-                  background:
-                    outputTarget === 'browser'
-                      ? 'var(--accent-soft)'
-                      : 'var(--bg-elevated)',
-                  borderColor:
-                    outputTarget === 'browser'
-                      ? 'var(--accent-primary)'
-                      : 'var(--border-subtle)',
-                }}
-              >
-                <div className="font-medium">浏览器前端播放（Web 默认）</div>
-                <div
-                  className="mt-0.5 text-[11px]"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  拉取 `/stream` 在打开网页的本机出声
+            <div className="space-y-2">
+              {deviceList.length === 0 ? (
+                <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  未枚举到声卡设备（无头服务器环境或暂未检测到音频输出设备）
                 </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOutputTarget('daemon')
-                  onNotify('已切换：遥控 Daemon 纯 Rust 引擎出声')
-                }}
-                className="rounded-lg border p-3 text-left transition"
-                style={{
-                  background:
-                    outputTarget === 'daemon'
-                      ? 'var(--signal-exclusive-soft)'
-                      : 'var(--bg-elevated)',
-                  borderColor:
-                    outputTarget === 'daemon'
-                      ? 'var(--signal-exclusive)'
-                      : 'var(--border-subtle)',
-                }}
-              >
-                <div className="font-medium">
-                  Daemon 纯 Rust 引擎（桌面默认）
-                </div>
-                <div
-                  className="mt-0.5 text-[11px]"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  支持独占 Bit-Perfect 直出与 Gapless
-                </div>
-              </button>
+              ) : (
+                deviceList.map((dev) => {
+                  const selected =
+                    audioStatus?.configured_device === dev.name ||
+                    (!audioStatus?.configured_device && dev.is_default)
+                  return (
+                    <button
+                      key={dev.id}
+                      type="button"
+                      onClick={() =>
+                        configMutation.mutate({
+                          output_device: dev.is_default ? '' : dev.name,
+                        })
+                      }
+                      className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition"
+                      style={{
+                        background: selected
+                          ? 'var(--signal-exclusive-soft)'
+                          : 'var(--bg-elevated)',
+                        borderColor: selected
+                          ? 'var(--signal-exclusive)'
+                          : 'var(--border-subtle)',
+                      }}
+                    >
+                      <div>
+                        <div className="font-medium">
+                          {dev.name} {dev.is_default ? '（系统默认）' : ''}
+                        </div>
+                        <div
+                          className="font-mono-num text-[11px]"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          {dev.supported_sample_rates.join(' / ')} Hz
+                        </div>
+                      </div>
+                      <span
+                        className="font-mono-num text-[11px]"
+                        style={{
+                          color: selected
+                            ? 'var(--signal-exclusive)'
+                            : 'var(--text-muted)',
+                        }}
+                      >
+                        {selected ? '● 已选' : '选择'}
+                      </span>
+                    </button>
+                  )
+                })
+              )}
             </div>
           </div>
 
@@ -419,77 +510,212 @@ export function AudioSettingsView({ onNotify }: AudioSettingsViewProps) {
             </div>
           </div>
 
-          {/* Output Devices */}
-          <div
-            className="rounded-[10px] border p-4"
-            style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
-            }}
-          >
-            <div className="mb-2 flex items-center gap-2 font-semibold">
-              <Speaker
-                className="h-4 w-4"
-                style={{ color: 'var(--accent-primary)' }}
-              />
-              <span>本机音频输出设备（cpal 0.18）</span>
-            </div>
-            <div className="space-y-2">
-              {(devicesData?.devices ?? []).length === 0 ? (
-                <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  未枚举到声卡设备（无头服务器环境或未连接 daemon）
-                </div>
-              ) : (
-                (devicesData?.devices ?? []).map((dev) => {
-                  const selected =
-                    audioStatus?.configured_device === dev.name ||
-                    (!audioStatus?.configured_device && dev.is_default)
-                  return (
-                    <button
-                      key={dev.id}
-                      type="button"
-                      onClick={() =>
-                        configMutation.mutate({
-                          output_device: dev.is_default ? '' : dev.name,
-                        })
-                      }
-                      className="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition"
-                      style={{
-                        background: selected
-                          ? 'var(--signal-exclusive-soft)'
+          {/* Output Channel Selection：桌面端收敛进默认折叠的高级选项；Web 端直接展示常规双通道 */}
+          {isDesktop ? (
+            <details
+              className="rounded-[10px] border p-4 lg:col-span-2"
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-semibold">
+                <span className="flex items-center gap-2">
+                  <SlidersHorizontal
+                    className="h-4 w-4"
+                    style={{ color: 'var(--accent-primary)' }}
+                  />
+                  <span>高级选项（非常规出声通道）</span>
+                </span>
+                <span
+                  className="font-normal text-[11px]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  当前：
+                  {outputTarget === 'desktop-native'
+                    ? '本机原生引擎（默认）'
+                    : outputTarget === 'browser'
+                      ? '浏览器音频'
+                      : '远端主机扬声器（遥控）'}
+                </span>
+              </summary>
+              <p
+                className="mt-2 mb-3 text-xs"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                桌面端默认始终使用进程内嵌纯 Rust
+                引擎驱动本机声卡。仅在排障兜底或显式遥控远端服务器扬声器时，才需要在此切换非常规出声通道。
+              </p>
+              <div
+                className={`grid grid-cols-1 gap-2 ${
+                  connectionMode === 'remote'
+                    ? 'sm:grid-cols-3'
+                    : 'sm:grid-cols-2'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOutputTarget('desktop-native')
+                    onNotify('✓ 已切换：本机原生引擎（默认）')
+                  }}
+                  className="rounded-lg border p-3 text-left transition"
+                  style={{
+                    background:
+                      outputTarget === 'desktop-native'
+                        ? 'var(--signal-exclusive-soft)'
+                        : 'var(--bg-elevated)',
+                    borderColor:
+                      outputTarget === 'desktop-native'
+                        ? 'var(--signal-exclusive)'
+                        : 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="font-medium">本机原生引擎（默认）</div>
+                  <div
+                    className="mt-0.5 text-[11px]"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    进程内直驱本机声卡，无损解码、低延迟边下边播与后台队列推进
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOutputTarget('browser')
+                    onNotify('已切换：浏览器音频（WebView 兜底）')
+                  }}
+                  className="rounded-lg border p-3 text-left transition"
+                  style={{
+                    background:
+                      outputTarget === 'browser'
+                        ? 'var(--accent-soft)'
+                        : 'var(--bg-elevated)',
+                    borderColor:
+                      outputTarget === 'browser'
+                        ? 'var(--accent-primary)'
+                        : 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="font-medium">浏览器音频</div>
+                  <div
+                    className="mt-0.5 text-[11px]"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    通过 WebView 内置音频元素拉流播放，用于轻量排查兼容问题
+                  </div>
+                </button>
+
+                {connectionMode === 'remote' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOutputTarget('remote-daemon')
+                      onNotify('已切换：远端主机扬声器（遥控）')
+                    }}
+                    className="rounded-lg border p-3 text-left transition"
+                    style={{
+                      background:
+                        outputTarget === 'remote-daemon'
+                          ? 'var(--accent-soft)'
                           : 'var(--bg-elevated)',
-                        borderColor: selected
-                          ? 'var(--signal-exclusive)'
+                      borderColor:
+                        outputTarget === 'remote-daemon'
+                          ? 'var(--accent-primary)'
                           : 'var(--border-subtle)',
-                      }}
+                    }}
+                  >
+                    <div className="font-medium">远端主机扬声器（遥控）</div>
+                    <div
+                      className="mt-0.5 text-[11px]"
+                      style={{ color: 'var(--text-secondary)' }}
                     >
-                      <div>
-                        <div className="font-medium">
-                          {dev.name} {dev.is_default ? '（系统默认）' : ''}
-                        </div>
-                        <div
-                          className="font-mono-num text-[11px]"
-                          style={{ color: 'var(--text-secondary)' }}
-                        >
-                          {dev.supported_sample_rates.join(' / ')} Hz
-                        </div>
-                      </div>
-                      <span
-                        className="font-mono-num text-[11px]"
-                        style={{
-                          color: selected
-                            ? 'var(--signal-exclusive)'
-                            : 'var(--text-muted)',
-                        }}
-                      >
-                        {selected ? '● 已选' : '选择'}
-                      </span>
-                    </button>
-                  )
-                })
-              )}
+                      遥控当前连接的远端服务端本机声卡直接出声
+                    </div>
+                  </button>
+                )}
+              </div>
+            </details>
+          ) : (
+            <div
+              className="rounded-[10px] border p-4 lg:col-span-2"
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              <div className="mb-1 flex items-center gap-2 font-semibold">
+                <Globe
+                  className="h-4 w-4"
+                  style={{ color: 'var(--accent-primary)' }}
+                />
+                <span>播放出声方式</span>
+              </div>
+              <p
+                className="mb-3 text-xs"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Web 页面默认由当前浏览器前端拉流播放；也可切换为遥控运行 daemon
+                的远端主机直接出声。
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOutputTarget('browser')
+                    onNotify('已切换：在当前浏览器前端出声')
+                  }}
+                  className="rounded-lg border p-3 text-left transition"
+                  style={{
+                    background:
+                      outputTarget === 'browser'
+                        ? 'var(--accent-soft)'
+                        : 'var(--bg-elevated)',
+                    borderColor:
+                      outputTarget === 'browser'
+                        ? 'var(--accent-primary)'
+                        : 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="font-medium">浏览器前端播放（Web 默认）</div>
+                  <div
+                    className="mt-0.5 text-[11px]"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    拉取 `/stream` 在打开网页的本机出声
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOutputTarget('remote-daemon')
+                    onNotify('已切换：遥控远端主机扬声器出声')
+                  }}
+                  className="rounded-lg border p-3 text-left transition"
+                  style={{
+                    background:
+                      outputTarget === 'remote-daemon'
+                        ? 'var(--signal-exclusive-soft)'
+                        : 'var(--bg-elevated)',
+                    borderColor:
+                      outputTarget === 'remote-daemon'
+                        ? 'var(--signal-exclusive)'
+                        : 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="font-medium">远端主机扬声器（遥控）</div>
+                  <div
+                    className="mt-0.5 text-[11px]"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    遥控服务端纯 Rust 引擎输出，支持独占直出与 Gapless
+                  </div>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* External CLI Toolchain (ffmpeg / yt-dlp) */}
           <ExternalToolsCard onNotify={onNotify} />

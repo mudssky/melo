@@ -6,12 +6,28 @@ import {
   createApiClient,
   detectPreferredStreamFormat,
   ensureMediaTicket,
+  getApiBaseUrl,
   getApiToken,
+  isTauriDesktop,
   prewarmSongStream,
   probeSongStreamSignal,
   type StreamQuality,
   unwrapApiData,
 } from '../../api/client'
+import {
+  getDesktopNativePlayerStatus,
+  type NativeQueueTrackInput,
+  pauseDesktopNative,
+  playDesktopNative,
+  playDesktopNativeQueue,
+  seekDesktopNative,
+  setDesktopNativeMute,
+  setDesktopNativeRepeat,
+  setDesktopNativeVolume,
+  stopDesktopNative,
+  subscribeDesktopPlaybackState,
+  updateDesktopNativeQueue,
+} from '../../desktop/bridge'
 import {
   ensureLocalDeviceRegistered,
   reportPlayEvent,
@@ -19,6 +35,7 @@ import {
 } from '../stats/deviceIdentity'
 import { registerAudioElementForSpectrum } from './audioAnalyser'
 import {
+  type OutputTarget,
   type PlayableTrack,
   type RepeatMode,
   usePlayerStore,
@@ -177,10 +194,48 @@ export function resolveNextPrewarmTrackId(
 }
 
 /**
- * 双通道音频播放桥接器（零 DOM 视觉输出）：
- * - `browser` 模式（Web 浏览器默认）：直接驱动前端 `<audio>` 播放 `/api/library/songs/{id}/stream`
- *   （自动协商 Opus/MP3 实时低延迟流式起播、支持缓存 HTTP Range 拖动与未缓存偏移 Seek、以及下一首静默预热）；
- * - `daemon` 模式（Tauri 桌面端默认 / Web 远程遥控可选）：通过 v2 HTTP API 驱动本机纯 Rust 音频引擎并同步播放进度。
+ * 构造供桌面端内嵌纯 Rust 引擎消费的完整绝对音频流 URL（确保 `reqwest` 始终拿到带协议与主机的地址）。
+ * 非原音质转码时显式协商 `mp3` 格式以保证 Symphonia 渐进式秒开与任意 Seek。
+ */
+function buildNativeQueueTracks(
+  tracks: PlayableTrack[],
+  streamQuality: StreamQuality,
+): NativeQueueTrackInput[] {
+  const token = getApiToken() || null
+  const base =
+    getApiBaseUrl() ||
+    (typeof window !== 'undefined' ? window.location.origin : '')
+  const normalizedBase = base.replace(/\/+$/, '')
+  const transcodeFormat = streamQuality !== 'original' ? 'mp3' : undefined
+
+  return tracks.map((track) => {
+    const rawUrl = buildSongStreamUrl(track.id, streamQuality, {
+      format: transcodeFormat,
+      version: track.fileMtime ?? undefined,
+    })
+    const streamUrl = /^https?:\/\//i.test(rawUrl)
+      ? rawUrl
+      : `${normalizedBase}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`
+    return {
+      id: track.id,
+      title: track.title,
+      artist: track.artist,
+      album: track.album ?? null,
+      duration_seconds: track.durationSeconds ?? null,
+      stream_url: streamUrl,
+      bearer_token: token,
+      ext_hint: transcodeFormat ?? null,
+      local_path: null,
+    }
+  })
+}
+
+/**
+ * 三模式音频播放桥接器（零 DOM 视觉输出）：
+ * - `desktop-native` 模式（Tauri 桌面端默认）：通过 Tauri IPC 驱动进程内嵌 `melo-audio-engine` 独立队列播放器，
+ *   支持本地与远端 HTTP Progressive 边下边播，且脱离 WebView 存活；
+ * - `browser` 模式（Web 浏览器默认 / 桌面端高级兜底）：直接驱动前端 `<audio>` 播放 `/api/library/songs/{id}/stream`；
+ * - `remote-daemon` 模式（远端主机扬声器遥控）：通过 v2 HTTP API 遥控服务端纯 Rust 音频引擎并同步播放进度。
  *
  * # 参数
  * - 无
@@ -197,6 +252,14 @@ export function AudioPlaybackBridge() {
   const pendingSeekRef = useRef<number | null>(null)
   const lastSeekSeqRef = useRef<number>(0)
   const lastPrewarmedKeyRef = useRef<string | null>(null)
+  const prevOutputTargetRef = useRef<OutputTarget | null>(null)
+  const nativeLoadedTrackIdRef = useRef<number | null>(null)
+  const nativeLoadedQualityRef = useRef<StreamQuality | null>(null)
+  const nativeLoadedBaseUrlRef = useRef<string | null>(null)
+  const nativeQueueSigRef = useRef<string>('')
+  const nativeLastPlayingRef = useRef<boolean | null>(null)
+  const nativeCommandInFlightRef = useRef<boolean>(false)
+  const nativeLastFinishedKeyRef = useRef<string | null>(null)
   const telemetryRef = useRef<{
     songId: number
     startedAtIso: string
@@ -225,6 +288,8 @@ export function AudioPlaybackBridge() {
   const muted = usePlayerStore((s) => s.muted)
   const seekRequest = usePlayerStore((s) => s.seekRequest)
   const syncClock = usePlayerStore((s) => s.syncClock)
+  const setNativeAudioStatus = usePlayerStore((s) => s.setNativeAudioStatus)
+  const syncFromNativePlayback = usePlayerStore((s) => s.syncFromNativePlayback)
   const setPlaying = usePlayerStore((s) => s.setPlaying)
   const stepNext = usePlayerStore((s) => s.stepNext)
   const stepPrev = usePlayerStore((s) => s.stepPrev)
@@ -673,6 +738,12 @@ export function AudioPlaybackBridge() {
       return
     }
 
+    if (outputTarget === 'desktop-native') {
+      void setDesktopNativeVolume(volume).catch(() => {})
+      void setDesktopNativeMute(muted).catch(() => {})
+      return
+    }
+
     const api = createApiClient()
     void api.POST('/api/player/volume', { body: { volume_percent: volume } })
     if (muted) {
@@ -682,10 +753,22 @@ export function AudioPlaybackBridge() {
     }
   }, [outputTarget, volume, muted])
 
+  // 2.5 桌面原生引擎循环模式同步
+  useEffect(() => {
+    if (outputTarget !== 'desktop-native' || !isTauriDesktop()) return
+    void setDesktopNativeRepeat(repeatMode).catch(() => {})
+  }, [outputTarget, repeatMode])
+
   // 3. 显式 Seek 同步（缓存/原文件走本地 Range，实时流未落盘时走服务端 ?offset= 毫秒起播）
   useEffect(() => {
     if (!seekRequest || seekRequest.seq === lastSeekSeqRef.current) return
     lastSeekSeqRef.current = seekRequest.seq
+
+    if (outputTarget === 'desktop-native') {
+      if (!Number.isFinite(seekRequest.seconds)) return
+      void seekDesktopNative(Math.max(0, seekRequest.seconds)).catch(() => {})
+      return
+    }
 
     if (outputTarget === 'browser') {
       const el = audioRef.current
@@ -784,9 +867,200 @@ export function AudioPlaybackBridge() {
     syncClock,
   ])
 
-  // 4. Daemon 遥控模式：将曲目切歌与播停下发给纯 Rust 音频引擎
+  // 3.5 桌面端内嵌纯 Rust 引擎事件订阅与状态双向同步（仅 Tauri 桌面端生效）
   useEffect(() => {
-    if (outputTarget !== 'daemon' || !currentTrack) return
+    if (!isTauriDesktop()) return
+    let disposed = false
+    let unlisten: (() => void) | null = null
+
+    void getDesktopNativePlayerStatus().then((snap) => {
+      if (!disposed && snap) {
+        setNativeAudioStatus(snap.audio_status)
+      }
+    })
+
+    void subscribeDesktopPlaybackState((evt) => {
+      if (disposed) return
+      setNativeAudioStatus(evt.audio_status)
+
+      const store = usePlayerStore.getState()
+      if (store.outputTarget !== 'desktop-native') return
+
+      if (evt.finished_track_id != null) {
+        const finishedKey = `${evt.finished_track_id}:${evt.current_index}:${evt.current_track_id ?? 'none'}`
+        if (nativeLastFinishedKeyRef.current !== finishedKey) {
+          nativeLastFinishedKeyRef.current = finishedKey
+          syncListeningSession('finalize', true)
+        }
+      }
+
+      const trackChangedByNative =
+        evt.current_index >= 0 &&
+        evt.current_index < store.tracks.length &&
+        evt.current_index !== store.currentIndex &&
+        (evt.current_track_id == null ||
+          store.tracks[evt.current_index]?.id === evt.current_track_id)
+
+      if (trackChangedByNative) {
+        nativeLoadedTrackIdRef.current =
+          evt.current_track_id ?? store.tracks[evt.current_index]?.id ?? null
+        nativeLastPlayingRef.current = evt.is_playing
+        syncFromNativePlayback({
+          currentIndex: evt.current_index,
+          isPlaying: evt.is_playing,
+          positionSeconds: evt.position_seconds ?? undefined,
+          durationSeconds: evt.duration_seconds ?? undefined,
+          audioStatus: evt.audio_status,
+        })
+        return
+      }
+
+      const shouldSyncPlaying =
+        !evt.is_loading &&
+        !nativeCommandInFlightRef.current &&
+        (evt.error != null || evt.is_playing !== store.isPlaying)
+
+      if (shouldSyncPlaying) {
+        nativeLastPlayingRef.current = evt.is_playing
+      }
+
+      syncFromNativePlayback({
+        ...(shouldSyncPlaying ? { isPlaying: evt.is_playing } : {}),
+        positionSeconds: evt.position_seconds ?? undefined,
+        durationSeconds: evt.duration_seconds ?? undefined,
+        audioStatus: evt.audio_status,
+      })
+    }).then((fn) => {
+      if (disposed) fn()
+      else unlisten = fn
+    })
+
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [setNativeAudioStatus, syncFromNativePlayback, syncListeningSession])
+
+  // 3.6 切离 desktop-native 时停止内嵌引擎并交还媒体键归属权
+  useEffect(() => {
+    const prev = prevOutputTargetRef.current
+    prevOutputTargetRef.current = outputTarget
+    if (prev === 'desktop-native' && outputTarget !== 'desktop-native') {
+      nativeLoadedTrackIdRef.current = null
+      nativeLoadedQualityRef.current = null
+      nativeLoadedBaseUrlRef.current = null
+      nativeQueueSigRef.current = ''
+      nativeLastPlayingRef.current = null
+      void stopDesktopNative(true).catch(() => {})
+    }
+  }, [outputTarget])
+
+  // 3.7 desktop-native 模式：将队列、切歌、音质与播停下发给进程内嵌纯 Rust 引擎
+  useEffect(() => {
+    if (outputTarget !== 'desktop-native' || !isTauriDesktop()) return
+
+    if (!currentTrack) {
+      nativeLoadedTrackIdRef.current = null
+      nativeLoadedQualityRef.current = null
+      nativeLoadedBaseUrlRef.current = null
+      nativeQueueSigRef.current = ''
+      nativeLastPlayingRef.current = false
+      void stopDesktopNative(false).catch(() => {})
+      return
+    }
+
+    let cancelled = false
+    const currentBaseUrl = getApiBaseUrl()
+    const queueSig = tracks.map((t) => t.id).join(',')
+    const needsLoad =
+      nativeLoadedTrackIdRef.current !== currentTrack.id ||
+      nativeLoadedQualityRef.current !== streamQuality ||
+      nativeLoadedBaseUrlRef.current !== currentBaseUrl
+
+    if (needsLoad) {
+      if (!isPlaying) {
+        return
+      }
+      const resumePos =
+        nativeLoadedTrackIdRef.current === currentTrack.id ||
+        nativeLoadedTrackIdRef.current === null
+          ? usePlayerStore.getState().positionSeconds
+          : 0
+      const nativeTracks = buildNativeQueueTracks(tracks, streamQuality)
+      nativeLoadedTrackIdRef.current = currentTrack.id
+      nativeLoadedQualityRef.current = streamQuality
+      nativeLoadedBaseUrlRef.current = currentBaseUrl
+      nativeQueueSigRef.current = queueSig
+      nativeLastPlayingRef.current = true
+      nativeLastFinishedKeyRef.current = null
+      nativeCommandInFlightRef.current = true
+
+      void playDesktopNativeQueue({
+        tracks: nativeTracks,
+        startIndex: currentIndex,
+        initialPositionSeconds: resumePos > 0.5 ? resumePos : null,
+        repeatMode,
+        volume,
+        muted,
+      })
+        .then((snap) => {
+          if (!cancelled && snap) {
+            setNativeAudioStatus(snap.audio_status)
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            nativeLoadedTrackIdRef.current = null
+            setPlaying(false)
+          }
+        })
+        .finally(() => {
+          nativeCommandInFlightRef.current = false
+        })
+      return () => {
+        cancelled = true
+      }
+    }
+
+    if (nativeQueueSigRef.current !== queueSig) {
+      nativeQueueSigRef.current = queueSig
+      const nativeTracks = buildNativeQueueTracks(tracks, streamQuality)
+      void updateDesktopNativeQueue(nativeTracks, currentIndex).catch(() => {})
+    }
+
+    if (nativeLastPlayingRef.current !== isPlaying) {
+      nativeLastPlayingRef.current = isPlaying
+      nativeCommandInFlightRef.current = true
+      const req = isPlaying ? playDesktopNative() : pauseDesktopNative()
+      void req
+        .catch(() => {
+          if (!cancelled && isPlaying) setPlaying(false)
+        })
+        .finally(() => {
+          nativeCommandInFlightRef.current = false
+        })
+    }
+
+    return () => {
+      cancelled = true
+    }
+  }, [
+    outputTarget,
+    currentTrack,
+    currentIndex,
+    tracks,
+    streamQuality,
+    isPlaying,
+    repeatMode,
+    volume,
+    muted,
+    setNativeAudioStatus,
+    setPlaying,
+  ])
+
+  // 4. 远端主机扬声器遥控模式（remote-daemon）：将曲目切歌与播停下发给服务端纯 Rust 音频引擎
+  useEffect(() => {
+    if (outputTarget !== 'remote-daemon' || !currentTrack) return
     const api = createApiClient()
     let cancelled = false
 
@@ -839,9 +1113,9 @@ export function AudioPlaybackBridge() {
     }
   }, [outputTarget, currentTrack, isPlaying, setPlaying])
 
-  // 5. Daemon 遥控模式进度轮询（保证沉浸歌词平滑滚动；加取消守卫、在途防并发锁与异常兜底）
+  // 5. 远端主机扬声器遥控模式进度轮询（保证沉浸歌词平滑滚动；加取消守卫、在途防并发锁与异常兜底）
   useEffect(() => {
-    if (outputTarget !== 'daemon' || !isPlaying) return
+    if (outputTarget !== 'remote-daemon' || !isPlaying) return
     const api = createApiClient()
     let cancelled = false
     let inFlight = false

@@ -25,6 +25,7 @@ import {
   getDesktopPrefs,
   getDesktopWindowState,
   type RemoteConnectionTestResult,
+  refreshDesktopNativeAudioDevice,
   subscribeDesktopFilesDropped,
   subscribeDesktopLyricsState,
   subscribeDesktopMediaActions,
@@ -119,6 +120,10 @@ export function DesktopRuntimeBridge({
             activeProfileId: null,
             activeProfileName: null,
           })
+          // 本地模式下若历史停留在远端主机扬声器，自动切回本机原生引擎
+          if (usePlayerStore.getState().outputTarget === 'remote-daemon') {
+            usePlayerStore.getState().setOutputTarget('desktop-native')
+          }
           if (!getApiBaseUrl()) {
             const localUrl = await getDesktopDaemonBaseUrl()
             if (!disposed && localUrl) {
@@ -254,6 +259,33 @@ export function DesktopRuntimeBridge({
       }
     }
   }, [queryClient])
+
+  // 1.5 本地 ↔ 远端后端上下文变化时自动确保桌面端输出目标安全收敛并刷新原生声卡设备
+  useEffect(() => {
+    if (!isTauriDesktop()) return
+    void activeProfileId
+    void connectionRevision
+    const player = usePlayerStore.getState()
+    if (connectionMode === 'local' && player.outputTarget === 'remote-daemon') {
+      player.setOutputTarget('desktop-native')
+    }
+    let disposed = false
+    void refreshDesktopNativeAudioDevice().then(({ status }) => {
+      if (disposed) return
+      if (status) {
+        usePlayerStore.getState().setNativeAudioStatus(status.audio_status)
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ['desktop-native-audio-devices'],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['desktop-native-audio-status'],
+      })
+    })
+    return () => {
+      disposed = true
+    }
+  }, [connectionMode, activeProfileId, connectionRevision, queryClient])
 
   // 2. 远端模式连通性探活、离线只读降级、精准错误诊断与重连自动幂等补报离线播放事件
   useEffect(() => {

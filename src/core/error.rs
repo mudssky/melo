@@ -20,3 +20,9 @@ pub enum MeloError {
 
 /// 项目级 Result 别名。
 pub type MeloResult<T> = Result<T, MeloError>;
+
+impl From<melo_audio_engine::AudioEngineError> for MeloError {
+    fn from(err: melo_audio_engine::AudioEngineError) -> Self {
+        Self::Message(err.to_string())
+    }
+}

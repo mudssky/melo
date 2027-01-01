@@ -124,3 +124,5 @@ pub struct DesktopTrayActionEvent {
     /// 目标托盘动作。
     pub action: DesktopTrayAction,
 }
+
+pub use crate::native_player::DesktopPlaybackStateEvent;

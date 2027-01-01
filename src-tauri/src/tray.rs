@@ -9,9 +9,8 @@ use tauri_specta::Event;
 
 use crate::config::{ConnectionMode, DesktopPrefsState, default_prefs_path};
 use crate::daemon::{DaemonState, start_daemon_sidecar, stop_daemon_sidecar};
-use crate::events::{
-    DesktopMediaAction, DesktopMediaActionEvent, DesktopTrayAction, DesktopTrayActionEvent,
-};
+use crate::events::{DesktopMediaAction, DesktopTrayAction, DesktopTrayActionEvent};
+use crate::native_player::dispatch_media_action;
 use crate::window_mode::{
     DesktopWindowState, enter_mini_mode, exit_mini_mode, set_desktop_lyrics_locked,
     set_desktop_lyrics_open,
@@ -233,24 +232,9 @@ pub fn setup_system_tray(app: &AppHandle) -> Result<(), String> {
                     }
                 }
             }
-            MENU_PLAY_PAUSE => {
-                let _ = DesktopMediaActionEvent {
-                    action: DesktopMediaAction::PlayPause,
-                }
-                .emit(app);
-            }
-            MENU_PREV => {
-                let _ = DesktopMediaActionEvent {
-                    action: DesktopMediaAction::Previous,
-                }
-                .emit(app);
-            }
-            MENU_NEXT => {
-                let _ = DesktopMediaActionEvent {
-                    action: DesktopMediaAction::Next,
-                }
-                .emit(app);
-            }
+            MENU_PLAY_PAUSE => dispatch_media_action(app, DesktopMediaAction::PlayPause),
+            MENU_PREV => dispatch_media_action(app, DesktopMediaAction::Previous),
+            MENU_NEXT => dispatch_media_action(app, DesktopMediaAction::Next),
             MENU_RELOAD => {
                 show_main_window(app);
                 if let Some(window) = app.get_webview_window("main") {

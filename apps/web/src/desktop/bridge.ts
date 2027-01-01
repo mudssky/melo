@@ -12,6 +12,7 @@ import {
   type DesktopLyricWord,
   type DesktopMediaAction,
   type DesktopMediaActionEvent,
+  type DesktopPlaybackStateEvent_Serialize,
   type DesktopPrefs_Serialize,
   type DesktopTrayAction,
   type DesktopTrayActionEvent,
@@ -20,6 +21,10 @@ import {
   type DesktopWindowStateSnapshot,
   events,
   type MediaMetadataPayload_Deserialize,
+  type NativeAudioEngineStatusDto_Serialize,
+  type NativeAudioOutputDeviceDto,
+  type NativeQueueTrack_Deserialize,
+  type NativeRepeatMode,
   type OfflineCacheFormat,
   type OfflineCacheQuality,
   type OfflineCacheSummary,
@@ -45,6 +50,8 @@ export type {
   DesktopUpdateInfo,
   DesktopWindowModeEvent,
   DesktopWindowStateSnapshot,
+  NativeAudioOutputDeviceDto,
+  NativeRepeatMode,
   OfflineCacheFormat,
   OfflineCacheQuality,
   OfflineCacheSummary,
@@ -52,6 +59,9 @@ export type {
 }
 export type DesktopLyricsSyncEvent = DesktopLyricsSyncEvent_Serialize
 export type DesktopLyricsSyncPayload = DesktopLyricsSyncEvent_Deserialize
+export type DesktopPlaybackStateEvent = DesktopPlaybackStateEvent_Serialize
+export type NativeAudioEngineStatus = NativeAudioEngineStatusDto_Serialize
+export type NativeQueueTrackInput = NativeQueueTrack_Deserialize
 export type DesktopPrefs = DesktopPrefs_Serialize
 export type MediaMetadataPayload = MediaMetadataPayload_Deserialize
 export type RemoteServerProfile = RemoteServerProfile_Serialize
@@ -519,6 +529,186 @@ export async function listDesktopSystemFonts(): Promise<string[] | null> {
     return await commands.desktopListSystemFonts()
   } catch {
     return null
+  }
+}
+
+/** 替换桌面端内嵌纯 Rust 播放队列并从指定索引起播。 */
+export async function playDesktopNativeQueue(opts: {
+  tracks: NativeQueueTrackInput[]
+  startIndex: number
+  initialPositionSeconds?: number | null
+  repeatMode?: NativeRepeatMode | null
+  volume?: number | null
+  muted?: boolean | null
+}): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerPlayQueue(
+    opts.tracks,
+    opts.startIndex,
+    opts.initialPositionSeconds ?? null,
+    opts.repeatMode ?? null,
+    opts.volume ?? null,
+    opts.muted ?? null,
+  )
+}
+
+/** 在不中断当前曲目播放的前提下更新桌面端内嵌播放队列。 */
+export async function updateDesktopNativeQueue(
+  tracks: NativeQueueTrackInput[],
+  currentIndex: number,
+): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerUpdateQueue(tracks, currentIndex)
+}
+
+/** 切换桌面端内嵌播放器播放/暂停状态。 */
+export async function toggleDesktopNativePlay(): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerTogglePlay()
+}
+
+/** 恢复或开始桌面端内嵌播放器播放。 */
+export async function playDesktopNative(): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerPlay()
+}
+
+/** 暂停桌面端内嵌播放器播放。 */
+export async function pauseDesktopNative(): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerPause()
+}
+
+/** 停止桌面端内嵌播放器并释放声卡（切离原生引擎时传 `releaseOwner = true`）。 */
+export async function stopDesktopNative(
+  releaseOwner = false,
+): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerStop(releaseOwner)
+}
+
+/** 在桌面端内嵌播放队列切至下一首。 */
+export async function nextDesktopNative(): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerNext()
+}
+
+/** 在桌面端内嵌播放队列切至上一首。 */
+export async function previousDesktopNative(): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerPrevious()
+}
+
+/** 桌面端内嵌播放器跳转到目标秒数。 */
+export async function seekDesktopNative(
+  positionSeconds: number,
+): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerSeek(positionSeconds)
+}
+
+/** 设置桌面端内嵌播放器音量（`0..=100`）。 */
+export async function setDesktopNativeVolume(
+  volume: number,
+): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerSetVolume(
+    Math.max(0, Math.min(100, Math.round(volume))),
+  )
+}
+
+/** 设置桌面端内嵌播放器静音状态。 */
+export async function setDesktopNativeMute(
+  muted: boolean,
+): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerSetMute(muted)
+}
+
+/** 设置桌面端内嵌播放器循环/随机模式。 */
+export async function setDesktopNativeRepeat(
+  repeatMode: NativeRepeatMode,
+): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerSetRepeat(repeatMode)
+}
+
+/** 切换桌面端内嵌播放器目标输出设备（`null` 表示系统默认设备）。 */
+export async function setDesktopNativeDevice(
+  device: string | null,
+): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerSetDevice(device)
+}
+
+/** 切换桌面端内嵌播放器独占 / Bit-Perfect 偏好。 */
+export async function setDesktopNativeExclusive(
+  enabled: boolean,
+): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopPlayerSetExclusive(enabled)
+}
+
+/** 读取桌面端内嵌播放器最新状态快照。 */
+export async function getDesktopNativePlayerStatus(): Promise<DesktopPlaybackStateEvent | null> {
+  if (!isTauriDesktop()) return null
+  try {
+    return await commands.desktopPlayerStatus()
+  } catch {
+    return null
+  }
+}
+
+/** 枚举本机可用音频输出设备（由桌面端内嵌引擎直接探测，无须依赖本地 sidecar）。 */
+export async function listDesktopNativeAudioDevices(): Promise<
+  NativeAudioOutputDeviceDto[]
+> {
+  if (!isTauriDesktop()) return []
+  try {
+    return await commands.desktopPlayerListDevices()
+  } catch {
+    return []
+  }
+}
+
+/** 订阅桌面端内嵌播放器的实时状态推送事件（播放中 ~4Hz，状态变更即时推送）。 */
+export async function subscribeDesktopPlaybackState(
+  handler: (payload: DesktopPlaybackStateEvent) => void,
+): Promise<() => void> {
+  if (!isTauriDesktop()) return () => {}
+  return await events.desktopPlaybackStateEvent.listen((event) => {
+    handler(event.payload)
+  })
+}
+
+/**
+ * 刷新并重新校验本机原生音频设备选择（在本地 ↔ 远端后端切换时自动调用，
+ * 确保已配置声卡仍然有效或优雅回退系统默认设备，实现零手动重配）。
+ */
+export async function refreshDesktopNativeAudioDevice(): Promise<{
+  status: DesktopPlaybackStateEvent | null
+  devices: NativeAudioOutputDeviceDto[]
+}> {
+  if (!isTauriDesktop()) {
+    return { status: null, devices: [] }
+  }
+  try {
+    const [devices, status] = await Promise.all([
+      listDesktopNativeAudioDevices(),
+      getDesktopNativePlayerStatus(),
+    ])
+    const configured = status?.audio_status.configured_device ?? null
+    if (
+      configured &&
+      devices.length > 0 &&
+      !devices.some((d) => d.name === configured || d.id === configured)
+    ) {
+      const resetStatus = await setDesktopNativeDevice(null)
+      return { status: resetStatus ?? status, devices }
+    }
+    return { status, devices }
+  } catch {
+    return { status: null, devices: [] }
   }
 }
 

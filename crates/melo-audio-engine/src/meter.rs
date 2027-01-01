@@ -1,10 +1,10 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
 
 /// 实时音频电平与轻量 16 段频谱能量快照（供桌面端/Web 播放页动效订阅）。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AudioLevelSnapshot {
     /// 左声道峰值（0.0..=1.0）。
     pub peak_left: f32,

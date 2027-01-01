@@ -6,27 +6,28 @@ use std::time::{Duration, Instant};
 
 use ringbuf::traits::{Observer, Producer};
 
-use super::{
-    ActiveEngineWorker, AudioLevelMeter, DecodeControl, PcmResampler, SymphoniaTrackDecoder,
-    remix_channels,
+use crate::decoder::SymphoniaTrackDecoder;
+use crate::error::AudioEngineError;
+use crate::meter::AudioLevelMeter;
+use crate::resampler::PcmResampler;
+use crate::{
+    ActiveEngineWorker, DecodeControl, EngineRuntimeEvent, EngineStopReason, remix_channels,
 };
-use crate::core::error::MeloError;
-use crate::domain::player::runtime::{PlaybackRuntimeEvent, PlaybackStopReason};
 
 /// 纯解码循环不依赖声卡；设备只由外层线程保活。
-pub(super) struct DecodePump {
-    pub(super) decoder: SymphoniaTrackDecoder,
-    pub(super) resampler: PcmResampler,
-    pub(super) producer: ringbuf::HeapProd<f32>,
-    pub(super) control_rx: mpsc::Receiver<DecodeControl>,
-    pub(super) worker: Arc<ActiveEngineWorker>,
-    pub(super) meter: Arc<AudioLevelMeter>,
-    pub(super) active_generation: Arc<AtomicU64>,
-    pub(super) out_channels: usize,
+pub(crate) struct DecodePump {
+    pub(crate) decoder: SymphoniaTrackDecoder,
+    pub(crate) resampler: PcmResampler,
+    pub(crate) producer: ringbuf::HeapProd<f32>,
+    pub(crate) control_rx: mpsc::Receiver<DecodeControl>,
+    pub(crate) worker: Arc<ActiveEngineWorker>,
+    pub(crate) meter: Arc<AudioLevelMeter>,
+    pub(crate) active_generation: Arc<AtomicU64>,
+    pub(crate) out_channels: usize,
 }
 
 impl DecodePump {
-    pub(super) fn run(self) {
+    pub(crate) fn run(self) {
         let Self {
             mut decoder,
             mut resampler,
@@ -55,7 +56,7 @@ impl DecodePump {
                 return;
             }
             if cb_state.device_failed.load(Ordering::Acquire) {
-                break PlaybackStopReason::BackendAborted;
+                break EngineStopReason::BackendAborted;
             }
             while let Ok(cmd) = control_rx.try_recv() {
                 match cmd {
@@ -69,8 +70,8 @@ impl DecodePump {
                         reply,
                     } => {
                         if Instant::now() >= deadline {
-                            let _ =
-                                reply.send(Err(MeloError::Message("audio_seek_expired".into())));
+                            let _ = reply
+                                .send(Err(AudioEngineError::Seek("audio_seek_expired".into())));
                             continue;
                         }
                         let actual = match decoder.seek(target) {
@@ -89,7 +90,7 @@ impl DecodePump {
                             if Instant::now() >= deadline
                                 || cb_state.device_failed.load(Ordering::Acquire)
                             {
-                                let _ = reply.send(Err(MeloError::Message(
+                                let _ = reply.send(Err(AudioEngineError::Seek(
                                     "audio_seek_flush_failed".into(),
                                 )));
                                 cb_state.device_failed.store(true, Ordering::Release);
@@ -111,7 +112,7 @@ impl DecodePump {
                 }
             }
             if cb_state.device_failed.load(Ordering::Acquire) {
-                break PlaybackStopReason::BackendAborted;
+                break EngineStopReason::BackendAborted;
             }
             if cb_state.paused.load(Ordering::Relaxed) {
                 thread::sleep(Duration::from_millis(10));
@@ -138,16 +139,16 @@ impl DecodePump {
                     cb_state.played_frames.store(0, Ordering::Relaxed);
                     cb_state.decoder_finished.store(false, Ordering::Release);
                     cb_state.playback_drained.store(false, Ordering::Release);
-                    let _ = runtime_tx.send(PlaybackRuntimeEvent::PlaybackStopped {
+                    let _ = runtime_tx.send(EngineRuntimeEvent::PlaybackStopped {
                         generation: finished_gen,
-                        reason: PlaybackStopReason::NaturalEof,
+                        reason: EngineStopReason::NaturalEof,
                     });
                     eof = false;
                     continue;
                 }
                 cb_state.decoder_finished.store(true, Ordering::Release);
                 if cb_state.playback_drained.load(Ordering::Acquire) {
-                    break PlaybackStopReason::NaturalEof;
+                    break EngineStopReason::NaturalEof;
                 }
                 thread::sleep(Duration::from_millis(5));
                 continue;
@@ -171,8 +172,12 @@ impl DecodePump {
                 Err(err) => Err(err),
             };
             if let Err(err) = result {
-                tracing::error!(target: "melo::player::audio_engine", error = %err, "audio decode thread aborted");
-                break PlaybackStopReason::BackendAborted;
+                tracing::error!(
+                    target: "melo::audio_engine",
+                    error = %err,
+                    "audio decode thread aborted"
+                );
+                break EngineStopReason::BackendAborted;
             }
             meter.observe_interleaved(&resampled_buf, out_channels);
         };
@@ -180,7 +185,7 @@ impl DecodePump {
             && active_generation.load(Ordering::SeqCst) == current_generation
         {
             meter.reset();
-            let _ = runtime_tx.send(PlaybackRuntimeEvent::PlaybackStopped {
+            let _ = runtime_tx.send(EngineRuntimeEvent::PlaybackStopped {
                 generation: current_generation,
                 reason,
             });

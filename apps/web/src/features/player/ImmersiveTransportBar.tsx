@@ -128,7 +128,6 @@ export function ImmersiveTransportBar({
   onTogglePlaylistDrawer,
 }: ImmersiveTransportBarProps) {
   const [seekPreview, setSeekPreview] = useState<number | null>(null)
-  const daemonSpecShort = audioStatus?.exclusive_mode ? '独占' : '引擎'
   const activeQualityMeta = formatStreamQualityLabel(
     streamQuality,
     detectPreferredStreamFormat(),
@@ -455,7 +454,9 @@ export function ImmersiveTransportBar({
           title={
             outputTarget === 'browser'
               ? `音质与通道：${activeQualityMeta.compact}（点击弹出选择）`
-              : `当前出声：Daemon ${audioStatus?.exclusive_mode ? '独占直出' : '共享重采样'}（点击切换）`
+              : outputTarget === 'desktop-native'
+                ? `本机原生引擎 · ${audioStatus?.exclusive_mode ? '独占直出' : '共享重采样'}（点击查看）`
+                : `远端主机扬声器 · ${audioStatus?.exclusive_mode ? '独占直出' : '共享重采样'}（点击查看）`
           }
           className="melo-pressable mx-0.5 inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 text-[10.5px] font-medium transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
           style={{
@@ -466,8 +467,12 @@ export function ImmersiveTransportBar({
         >
           {outputTarget === 'browser' ? (
             <span>{activeQualityMeta.short}</span>
+          ) : outputTarget === 'desktop-native' ? (
+            <span>
+              {audioStatus?.exclusive_mode ? '独占' : activeQualityMeta.short}
+            </span>
           ) : (
-            <span>{daemonSpecShort}</span>
+            <span>{audioStatus?.exclusive_mode ? '远端独占' : '远端'}</span>
           )}
         </button>
 

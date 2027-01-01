@@ -6,6 +6,7 @@ pub mod config;
 pub mod daemon;
 pub mod events;
 pub mod media_controls;
+pub mod native_player;
 pub mod offline_cache;
 pub mod remote_probe;
 pub mod shortcuts;
@@ -25,10 +26,11 @@ use crate::daemon::{
 };
 use crate::events::{
     DesktopFilesDroppedEvent, DesktopLyricsLockEvent, DesktopLyricsStateEvent,
-    DesktopLyricsSyncEvent, DesktopMediaActionEvent, DesktopTrayActionEvent,
-    DesktopWindowModeEvent,
+    DesktopLyricsSyncEvent, DesktopMediaActionEvent, DesktopPlaybackStateEvent,
+    DesktopTrayActionEvent, DesktopWindowModeEvent,
 };
 use crate::media_controls::OsMediaControlsState;
+use crate::native_player::NativePlayerState;
 use crate::offline_cache::OfflineCacheManager;
 use crate::window_mode::DesktopWindowState;
 
@@ -77,9 +79,26 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_sync_lyrics_overlay,
             commands::desktop_emit_media_action,
             commands::desktop_list_system_fonts,
+            commands::desktop_player_play_queue,
+            commands::desktop_player_update_queue,
+            commands::desktop_player_toggle_play,
+            commands::desktop_player_play,
+            commands::desktop_player_pause,
+            commands::desktop_player_stop,
+            commands::desktop_player_next,
+            commands::desktop_player_previous,
+            commands::desktop_player_seek,
+            commands::desktop_player_set_volume,
+            commands::desktop_player_set_mute,
+            commands::desktop_player_set_repeat,
+            commands::desktop_player_set_device,
+            commands::desktop_player_set_exclusive,
+            commands::desktop_player_status,
+            commands::desktop_player_list_devices,
         ])
         .events(collect_events![
             DesktopMediaActionEvent,
+            DesktopPlaybackStateEvent,
             DesktopFilesDroppedEvent,
             DesktopWindowModeEvent,
             DesktopLyricsSyncEvent,
@@ -103,6 +122,7 @@ pub fn run() {
     let daemon_state = DaemonState::new();
     let prefs_state = DesktopPrefsState::load_default();
     let media_controls_state = OsMediaControlsState::new();
+    let native_player_state = NativePlayerState::new();
     let offline_cache_state = OfflineCacheManager::new_default();
     let window_state = DesktopWindowState::new();
 
@@ -114,6 +134,7 @@ pub fn run() {
         .manage(daemon_state)
         .manage(prefs_state)
         .manage(media_controls_state)
+        .manage(native_player_state)
         .manage(offline_cache_state)
         .manage(window_state)
         .invoke_handler(specta_builder.invoke_handler())
@@ -156,6 +177,9 @@ pub fn run() {
             let media_state = handle.state::<OsMediaControlsState>();
             media_state.attach(&handle);
 
+            let native_player = handle.state::<NativePlayerState>();
+            native_player.attach_app(handle.clone());
+
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -182,10 +206,13 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
-        if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. })
-            && let Some(state) = app_handle.try_state::<DaemonState>()
-        {
-            stop_daemon_sidecar(state.inner());
+        if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+            if let Some(native) = app_handle.try_state::<NativePlayerState>() {
+                native.shutdown();
+            }
+            if let Some(state) = app_handle.try_state::<DaemonState>() {
+                stop_daemon_sidecar(state.inner());
+            }
         }
     });
 }

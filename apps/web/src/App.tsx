@@ -42,7 +42,10 @@ import {
   MotionTabIndicator,
   PopoverShell,
 } from './components/MotionPrimitives'
-import { enterDesktopMiniMode } from './desktop/bridge'
+import {
+  enterDesktopMiniMode,
+  setDesktopNativeExclusive,
+} from './desktop/bridge'
 import { useDesktopOfflineStore } from './desktop/offlineStore'
 import { AuthGate } from './features/auth/AuthGate'
 import {
@@ -492,8 +495,15 @@ export function App() {
     [sidebarStoredPlaylists, sidebarFolders],
   )
 
-  const { data: audioStatus } = useQuery({
+  const outputTarget = usePlayerStore((s) => s.outputTarget)
+  const nativeAudioStatus = usePlayerStore((s) => s.nativeAudioStatus)
+  const setNativeAudioStatus = usePlayerStore((s) => s.setNativeAudioStatus)
+  const useDesktopNativeAudio =
+    isTauriDesktop() && outputTarget !== 'remote-daemon'
+
+  const { data: serverAudioStatus } = useQuery({
     queryKey: ['audio-status'],
+    enabled: !useDesktopNativeAudio,
     queryFn: async () => {
       const api = createApiClient()
       const resp = await api.GET('/api/audio/status')
@@ -501,16 +511,33 @@ export function App() {
     },
   })
 
+  const audioStatus = useDesktopNativeAudio
+    ? (nativeAudioStatus ?? undefined)
+    : serverAudioStatus
+
   const toggleExclusiveMutation = useMutation({
     mutationFn: async () => {
+      const nextExclusive = !(audioStatus?.exclusive_mode ?? false)
+      if (useDesktopNativeAudio) {
+        const snap = await setDesktopNativeExclusive(nextExclusive)
+        const resolved = snap?.audio_status ?? nativeAudioStatus
+        if (resolved) setNativeAudioStatus(resolved)
+        return resolved ?? { exclusive_mode: nextExclusive }
+      }
       const api = createApiClient()
       const resp = await api.POST('/api/audio/config', {
-        body: { exclusive_mode: !(audioStatus?.exclusive_mode ?? false) },
+        body: { exclusive_mode: nextExclusive },
       })
       return unwrapApiData(resp)
     },
     onSuccess: (next) => {
-      void queryClient.invalidateQueries({ queryKey: ['audio-status'] })
+      if (useDesktopNativeAudio) {
+        void queryClient.invalidateQueries({
+          queryKey: ['desktop-native-audio-status'],
+        })
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['audio-status'] })
+      }
       notify(
         next.exclusive_mode
           ? '✓ 已切换为独占直出模式'

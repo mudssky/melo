@@ -390,7 +390,7 @@ export const commands = {
 	 */
 	desktopSyncLyricsOverlay: (payload: DesktopLyricsSyncEvent_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_sync_lyrics_overlay", { payload }, options),
 	/**
-	 * 从桌面歌词窗口等次级视图向主窗口派发播控动作（播停/切歌）。
+	 * 从桌面歌词窗口等次级视图向主播放器派发播控动作（原生引擎归属时直连 Rust 播放队列，否则转发主窗口）。
 	 * 
 	 * # 参数
 	 * - `action`：目标播控动作
@@ -410,6 +410,38 @@ export const commands = {
 	 * - `Result<Vec<String>, String>`：去重排序后的系统字体家族名列表
 	 */
 	desktopListSystemFonts: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("desktop_list_system_fonts", undefined, options),
+	/** 替换桌面端内嵌原生播放队列并从指定索引开始播放（支持本地路径直读与远端 HTTP Progressive 边下边播）。 */
+	desktopPlayerPlayQueue: (tracks: NativeQueueTrack_Deserialize[], startIndex: number, initialPositionSeconds: number | null, repeatMode: NativeRepeatMode | null, volume: number | null, muted: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_play_queue", { tracks, startIndex, initialPositionSeconds, repeatMode, volume, muted }, options),
+	/** 在不中断当前曲目播放的前提下更新桌面端内嵌播放队列。 */
+	desktopPlayerUpdateQueue: (tracks: NativeQueueTrack_Deserialize[], currentIndex: number, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_update_queue", { tracks, currentIndex }, options),
+	/** 切换桌面端内嵌播放器播放/暂停状态。 */
+	desktopPlayerTogglePlay: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_toggle_play", undefined, options),
+	/** 恢复或开始桌面端内嵌播放器播放。 */
+	desktopPlayerPlay: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_play", undefined, options),
+	/** 暂停桌面端内嵌播放器并保留进度断点。 */
+	desktopPlayerPause: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_pause", undefined, options),
+	/** 停止桌面端内嵌播放器并释放声卡；`release_owner` 为 `true` 时交还媒体键归属权。 */
+	desktopPlayerStop: (releaseOwner: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_stop", { releaseOwner }, options),
+	/** 在桌面端内嵌播放队列中切至下一首。 */
+	desktopPlayerNext: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_next", undefined, options),
+	/** 在桌面端内嵌播放队列中切至上一首（播超 4 秒优先回本曲开头）。 */
+	desktopPlayerPrevious: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_previous", undefined, options),
+	/** 跳转到目标秒数（活跃会话执行解码器精准 Seek）。 */
+	desktopPlayerSeek: (positionSeconds: number | null, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_seek", { positionSeconds }, options),
+	/** 更新桌面端内嵌播放器音量（`0..=100`）。 */
+	desktopPlayerSetVolume: (volume: number, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_set_volume", { volume }, options),
+	/** 更新桌面端内嵌播放器静音状态。 */
+	desktopPlayerSetMute: (muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_set_mute", { muted }, options),
+	/** 更新桌面端内嵌播放器循环/随机模式。 */
+	desktopPlayerSetRepeat: (repeatMode: NativeRepeatMode, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_set_repeat", { repeatMode }, options),
+	/** 切换桌面端内嵌播放器的本机输出声卡（`None` 或空字符串恢复系统默认）。 */
+	desktopPlayerSetDevice: (device: string | null, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_set_device", { device }, options),
+	/** 切换桌面端内嵌播放器的独占 / Bit-Perfect 输出偏好。 */
+	desktopPlayerSetExclusive: (enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_set_exclusive", { enabled }, options),
+	/** 读取桌面端内嵌播放器当前完整状态快照。 */
+	desktopPlayerStatus: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPlaybackStateEvent_Serialize>("desktop_player_status", undefined, options),
+	/** 枚举当前主机所有可用音频输出设备（由进程内 `melo-audio-engine` 直接探测）。 */
+	desktopPlayerListDevices: (options?: InvokeOptions) => __TAURI_INVOKE<NativeAudioOutputDeviceDto[]>("desktop_player_list_devices", undefined, options),
 };
 
 /** Events */
@@ -419,6 +451,7 @@ export const events = {
 	desktopLyricsStateEvent: makeEvent<DesktopLyricsStateEvent, DesktopLyricsStateEvent>("desktop-lyrics-state-event"),
 	desktopLyricsSyncEvent: makeEvent<DesktopLyricsSyncEvent_Serialize, DesktopLyricsSyncEvent_Deserialize>("desktop-lyrics-sync-event"),
 	desktopMediaActionEvent: makeEvent<DesktopMediaActionEvent, DesktopMediaActionEvent>("desktop-media-action-event"),
+	desktopPlaybackStateEvent: makeEvent<DesktopPlaybackStateEvent_Serialize, DesktopPlaybackStateEvent_Deserialize>("desktop-playback-state-event"),
 	desktopTrayActionEvent: makeEvent<DesktopTrayActionEvent, DesktopTrayActionEvent>("desktop-tray-action-event"),
 	desktopWindowModeEvent: makeEvent<DesktopWindowModeEvent, DesktopWindowModeEvent>("desktop-window-mode-event"),
 };
@@ -632,6 +665,69 @@ export type DesktopMediaActionEvent = {
 	action: DesktopMediaAction,
 };
 
+/**  桌面端内嵌播放器向前端推送的完整状态快照事件（播放中 ~4Hz，状态变更即时推送）。 */
+export type DesktopPlaybackStateEvent = DesktopPlaybackStateEvent_Serialize | DesktopPlaybackStateEvent_Deserialize;
+
+/**  桌面端内嵌播放器向前端推送的完整状态快照事件（播放中 ~4Hz，状态变更即时推送）。 */
+export type DesktopPlaybackStateEvent_Deserialize = {
+	/**  当前是否处于播放态。 */
+	is_playing: boolean,
+	/**  当前是否正在缓冲/探测音频流头部。 */
+	is_loading: boolean,
+	/**  当前曲目在队列中的索引（`-1` 表示无当前曲目）。 */
+	current_index: number,
+	/**  当前曲目 ID（为空表示无曲目）。 */
+	current_track_id?: number | null,
+	/**  队列总长度。 */
+	queue_len: number,
+	/**  当前播放进度（秒）。 */
+	position_seconds: number | null,
+	/**  当前曲目总时长（秒）。 */
+	duration_seconds: number | null,
+	/**  音量（`0..=100`）。 */
+	volume: number,
+	/**  是否静音。 */
+	muted: boolean,
+	/**  循环/随机模式。 */
+	repeat_mode: NativeRepeatMode,
+	/**  底层纯 Rust 音频引擎状态快照。 */
+	audio_status: NativeAudioEngineStatusDto_Deserialize,
+	/**  最近一次错误消息（正常时为 `None`）。 */
+	error?: string | null,
+	/**  刚刚自然播完的曲目 ID（仅在自动切歌或列表播完瞬间携带，供前端补报 `naturally_ended` 统计）。 */
+	finished_track_id?: number | null,
+};
+
+/**  桌面端内嵌播放器向前端推送的完整状态快照事件（播放中 ~4Hz，状态变更即时推送）。 */
+export type DesktopPlaybackStateEvent_Serialize = {
+	/**  当前是否处于播放态。 */
+	is_playing: boolean,
+	/**  当前是否正在缓冲/探测音频流头部。 */
+	is_loading: boolean,
+	/**  当前曲目在队列中的索引（`-1` 表示无当前曲目）。 */
+	current_index: number,
+	/**  当前曲目 ID（为空表示无曲目）。 */
+	current_track_id: number | null,
+	/**  队列总长度。 */
+	queue_len: number,
+	/**  当前播放进度（秒）。 */
+	position_seconds: number | null,
+	/**  当前曲目总时长（秒）。 */
+	duration_seconds: number | null,
+	/**  音量（`0..=100`）。 */
+	volume: number,
+	/**  是否静音。 */
+	muted: boolean,
+	/**  循环/随机模式。 */
+	repeat_mode: NativeRepeatMode,
+	/**  底层纯 Rust 音频引擎状态快照。 */
+	audio_status: NativeAudioEngineStatusDto_Serialize,
+	/**  最近一次错误消息（正常时为 `None`）。 */
+	error: string | null,
+	/**  刚刚自然播完的曲目 ID（仅在自动切歌或列表播完瞬间携带，供前端补报 `naturally_ended` 统计）。 */
+	finished_track_id: number | null,
+};
+
 /**  桌面端壳体持久化偏好。 */
 export type DesktopPrefs = DesktopPrefs_Serialize | DesktopPrefs_Deserialize;
 
@@ -779,6 +875,120 @@ export type MediaMetadataPayload_Serialize = {
 	/**  当前播放进度（秒）。 */
 	position_seconds: number | null,
 	/**  曲目总时长（秒）。 */
+	duration_seconds: number | null,
+};
+
+/**  原生音频引擎实时状态 DTO（与前端 `AudioEngineStatus` 同构）。 */
+export type NativeAudioEngineStatusDto = NativeAudioEngineStatusDto_Serialize | NativeAudioEngineStatusDto_Deserialize;
+
+/**  原生音频引擎实时状态 DTO（与前端 `AudioEngineStatus` 同构）。 */
+export type NativeAudioEngineStatusDto_Deserialize = {
+	configured_device?: string | null,
+	active_device?: string | null,
+	exclusive_mode: boolean,
+	exclusive_active: boolean,
+	source_spec?: NativeStreamSpecDto_Deserialize | null,
+	output_sample_rate?: number | null,
+	output_channels?: number | null,
+	resampled: boolean,
+};
+
+/**  原生音频引擎实时状态 DTO（与前端 `AudioEngineStatus` 同构）。 */
+export type NativeAudioEngineStatusDto_Serialize = {
+	configured_device: string | null,
+	active_device: string | null,
+	exclusive_mode: boolean,
+	exclusive_active: boolean,
+	source_spec: NativeStreamSpecDto_Serialize | null,
+	output_sample_rate: number | null,
+	output_channels: number | null,
+	resampled: boolean,
+};
+
+/**  本机可用音频输出设备 DTO（与前端 `AudioOutputDeviceInfo` 同构）。 */
+export type NativeAudioOutputDeviceDto = {
+	id: string,
+	name: string,
+	is_default: boolean,
+	supported_sample_rates: number[],
+};
+
+/**  桌面端原生播放队列中的单首曲目描述。 */
+export type NativeQueueTrack = NativeQueueTrack_Serialize | NativeQueueTrack_Deserialize;
+
+/**  桌面端原生播放队列中的单首曲目描述。 */
+export type NativeQueueTrack_Deserialize = {
+	/**  曲目 ID（来自 Melo 服务端 SQLite）。 */
+	id: number,
+	/**  曲目标题。 */
+	title: string,
+	/**  艺人名。 */
+	artist: string,
+	/**  可选专辑名。 */
+	album?: string | null,
+	/**  估算总时长（秒）。 */
+	duration_seconds?: number | null,
+	/**  音频流完整 HTTP URL（本机 sidecar 或远端服务端）。 */
+	stream_url: string,
+	/**  可选 Bearer Token（远端鉴权用）。 */
+	bearer_token?: string | null,
+	/**  可选格式扩展名提示（如 `flac` / `mp3` / `m4a` / `ogg`）。 */
+	ext_hint?: string | null,
+	/**  可选本机磁盘直读路径（文件存在时优先直接打开，跳过 HTTP 下载）。 */
+	local_path?: string | null,
+};
+
+/**  桌面端原生播放队列中的单首曲目描述。 */
+export type NativeQueueTrack_Serialize = {
+	/**  曲目 ID（来自 Melo 服务端 SQLite）。 */
+	id: number,
+	/**  曲目标题。 */
+	title: string,
+	/**  艺人名。 */
+	artist: string,
+	/**  可选专辑名。 */
+	album: string | null,
+	/**  估算总时长（秒）。 */
+	duration_seconds: number | null,
+	/**  音频流完整 HTTP URL（本机 sidecar 或远端服务端）。 */
+	stream_url: string,
+	/**  可选 Bearer Token（远端鉴权用）。 */
+	bearer_token: string | null,
+	/**  可选格式扩展名提示（如 `flac` / `mp3` / `m4a` / `ogg`）。 */
+	ext_hint: string | null,
+	/**  可选本机磁盘直读路径（文件存在时优先直接打开，跳过 HTTP 下载）。 */
+	local_path: string | null,
+};
+
+/**  桌面端内嵌播放器循环/随机模式。 */
+export type NativeRepeatMode = 
+/**  顺序播放至列表末尾停止。 */
+"off" | 
+/**  单曲循环。 */
+"one" | 
+/**  列表循环（默认）。 */
+"list" | 
+/**  随机播放。 */
+"shuffle";
+
+/**  源音频流技术规格 DTO（与前端 `AudioStreamSpec` 同构）。 */
+export type NativeStreamSpecDto = NativeStreamSpecDto_Serialize | NativeStreamSpecDto_Deserialize;
+
+/**  源音频流技术规格 DTO（与前端 `AudioStreamSpec` 同构）。 */
+export type NativeStreamSpecDto_Deserialize = {
+	sample_rate: number,
+	channels: number,
+	bit_depth?: number | null,
+	codec: string,
+	duration_seconds?: number | null,
+};
+
+/**  源音频流技术规格 DTO（与前端 `AudioStreamSpec` 同构）。 */
+export type NativeStreamSpecDto_Serialize = {
+	sample_rate: number,
+	channels: number,
+	bit_depth: number | null,
+	codec: string,
 	duration_seconds: number | null,
 };
 
