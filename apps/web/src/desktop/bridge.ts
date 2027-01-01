@@ -40,6 +40,7 @@ import {
   type RemoteConnectionTestResult_Serialize,
   type RemoteServerProfile_Deserialize,
   type RemoteServerProfile_Serialize,
+  type RemoteUploadSummary,
 } from './bindings'
 
 export type {
@@ -67,6 +68,7 @@ export type {
   OfflineMigrationMode,
   OfflineMigrationReport,
   OfflineMigrationScope,
+  RemoteUploadSummary,
 }
 export type DesktopLyricsSyncEvent = DesktopLyricsSyncEvent_Serialize
 export type DesktopLyricsSyncPayload = DesktopLyricsSyncEvent_Deserialize
@@ -369,6 +371,26 @@ export async function testDesktopRemoteConnection(
     token,
     resolvedOrigin,
   )
+}
+
+/**
+ * 远端模式下递归展开并将桌面拖放的音频文件流式上传到远端 Melo 服务端曲库。
+ *
+ * # 参数
+ * - `paths`：拖放文件或文件夹绝对路径列表
+ * - `baseUrl`：远端服务端基础 URL
+ * - `token`：Bearer Token（免登服务传空字符串）
+ *
+ * # 返回值
+ * - `Promise<RemoteUploadSummary | null>`：上传汇总结果；非桌面端返回 `null`
+ */
+export async function uploadDesktopFilesToRemote(
+  paths: string[],
+  baseUrl: string,
+  token: string,
+): Promise<RemoteUploadSummary | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopUploadFilesToRemote(paths, baseUrl, token)
 }
 
 /** 获取指定远端 Profile 的离线缓存池统计摘要。 */

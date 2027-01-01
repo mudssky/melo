@@ -81,6 +81,30 @@ impl AudioCallbackState {
         }
     }
 
+    /// 返回底层 `cpal` 音频输出流是否已触发不可继续的故障（如休眠唤醒、耳机拔出或蓝牙断连）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - `bool`：输出流已失效返回 `true`
+    #[inline]
+    pub fn has_output_fault(&self) -> bool {
+        self.device_failed.load(Ordering::Acquire)
+    }
+
+    /// 标记底层音频输出流已失效（仅由 `cpal` 错误回调或单元测试调用，全程无锁）。
+    ///
+    /// # 参数
+    /// - 无
+    ///
+    /// # 返回值
+    /// - 无
+    #[inline]
+    pub fn mark_output_fault(&self) {
+        self.device_failed.store(true, Ordering::Release);
+    }
+
     // 只有消费者能推进读指针。确认前生产者不得写新位置的样本；暂停期间也必须响应。
     pub(crate) fn flush_if_requested(&self, consumer: &mut HeapCons<f32>) -> bool {
         if !self.flush_requested.load(Ordering::Acquire) {
@@ -243,7 +267,7 @@ pub fn open_cpal_output(
                 | cpal::ErrorKind::RealtimeDenied
                 | cpal::ErrorKind::Xrun
         ) {
-            error_state.device_failed.store(true, Ordering::Release);
+            error_state.mark_output_fault();
         }
     };
 

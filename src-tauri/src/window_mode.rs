@@ -614,6 +614,7 @@ pub fn apply_startup_window_policy(
             let _ = window.set_position(PhysicalPosition::new(safe_pos.x, safe_pos.y));
         }
         let _ = state.cancel_idle_destroy_timer();
+        let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
@@ -993,8 +994,15 @@ pub fn enter_mini_mode(
 ) -> Result<DesktopWindowStateSnapshot, String> {
     let window = ensure_main_window(app, prefs, state)?;
 
-    // 离开主窗前记住完整尺寸与位置
+    // 若主窗口正处于原生全屏态，先退出全屏再变形为迷你胶囊，避免 macOS/Windows 将迷你窗困在全屏空间
+    let was_fullscreen = window.is_fullscreen().unwrap_or(false);
+    if was_fullscreen {
+        let _ = window.set_fullscreen(false);
+    }
+
+    // 离开主窗前记住完整尺寸与位置（全屏态不覆盖常规窗口尺寸）
     if !state.snapshot().mini_mode
+        && !was_fullscreen
         && let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size())
     {
         let _ = prefs.save_main_bounds(WindowBounds {
@@ -1006,6 +1014,7 @@ pub fn enter_mini_mode(
     }
 
     let _ = window.unmaximize();
+    let _ = window.unminimize();
     let _ = window.set_decorations(false);
     let _ = window.set_always_on_top(true);
     let _ = window.set_resizable(false);
@@ -1092,6 +1101,7 @@ pub fn exit_mini_mode(
         &monitors,
     );
     let _ = window.set_position(PhysicalPosition::new(safe_pos.x, safe_pos.y));
+    let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
 

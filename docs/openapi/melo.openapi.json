@@ -3738,6 +3738,69 @@
         }
       }
     },
+    "/api/library/upload": {
+      "post": {
+        "tags": [
+          "crate::api::library"
+        ],
+        "summary": "接收客户端直传的原始音频二进制流，原子落盘至服务端可写曲库根目录并立即索引入库。",
+        "description": "# 参数\n- `state`：应用状态\n- `query`：包含 `filename` 的查询参数\n- `bytes`：音频原始二进制数据（上限 256 MiB）\n\n# 返回值\n- `Result<Json<ApiResponse<UploadLibraryAudioResponse>>, ApiError>`：入库后的曲目 ID、落盘路径与体积",
+        "operationId": "library_upload_audio",
+        "parameters": [
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "原始音频文件名（必须含受支持音频扩展名，禁止路径分隔符与目录穿越）。",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "音频文件原始二进制流（最大 256 MiB）",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "音频文件上传并即时索引入库成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_UploadLibraryAudioResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "文件名非法、扩展名不受支持、空文件或超过大小上限"
+          },
+          "401": {
+            "description": "未提供有效鉴权凭据"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/open": {
       "post": {
         "tags": [
@@ -16153,6 +16216,61 @@
               },
               "version": {
                 "type": "string"
+              }
+            }
+          },
+          "msg": {
+            "type": "string",
+            "description": "对调用方稳定的文本消息。"
+          }
+        }
+      },
+      "ApiResponse_UploadLibraryAudioResponse": {
+        "type": "object",
+        "description": "HTTP API 统一响应壳。\n\n# 参数\n- `T`：实际业务数据类型\n\n# 返回值\n- 无",
+        "required": [
+          "code",
+          "msg"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "description": "业务错误码，`0` 表示成功。"
+          },
+          "data": {
+            "type": "object",
+            "description": "服务端接收音频文件上传并即时索引入库后的响应体。",
+            "required": [
+              "song_id",
+              "path",
+              "filename",
+              "size_bytes",
+              "already_existed"
+            ],
+            "properties": {
+              "already_existed": {
+                "type": "boolean",
+                "description": "若目标目录已存在同字节数且内容 SHA-256 相同的同名文件，返回 `true` 并复用既有文件。"
+              },
+              "filename": {
+                "type": "string",
+                "description": "最终落盘文件名（发生同名不同内容冲突时自动追加 `(2)` 等序号）。"
+              },
+              "path": {
+                "type": "string",
+                "description": "服务端最终落盘绝对路径。"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "写入（或复用）的音频文件字节数。",
+                "minimum": 0
+              },
+              "song_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "入库后的曲目 ID。"
               }
             }
           },
@@ -30692,6 +30810,42 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "UploadLibraryAudioResponse": {
+        "type": "object",
+        "description": "服务端接收音频文件上传并即时索引入库后的响应体。",
+        "required": [
+          "song_id",
+          "path",
+          "filename",
+          "size_bytes",
+          "already_existed"
+        ],
+        "properties": {
+          "already_existed": {
+            "type": "boolean",
+            "description": "若目标目录已存在同字节数且内容 SHA-256 相同的同名文件，返回 `true` 并复用既有文件。"
+          },
+          "filename": {
+            "type": "string",
+            "description": "最终落盘文件名（发生同名不同内容冲突时自动追加 `(2)` 等序号）。"
+          },
+          "path": {
+            "type": "string",
+            "description": "服务端最终落盘绝对路径。"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "写入（或复用）的音频文件字节数。",
+            "minimum": 0
+          },
+          "song_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "入库后的曲目 ID。"
           }
         }
       },

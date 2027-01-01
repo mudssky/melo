@@ -9,6 +9,7 @@ pub mod media_controls;
 pub mod native_player;
 pub mod offline_cache;
 pub mod remote_probe;
+pub mod remote_upload;
 pub mod shortcuts;
 pub mod tray;
 pub mod updater;
@@ -67,6 +68,7 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_upsert_remote_profile,
             commands::desktop_delete_remote_profile,
             commands::desktop_test_remote_connection,
+            commands::desktop_upload_files_to_remote,
             commands::desktop_offline_cache_summary,
             commands::desktop_set_auto_cache_mode,
             commands::desktop_offline_list_tracks,

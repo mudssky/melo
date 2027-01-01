@@ -447,6 +447,12 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(crate::api::library::scan),
         )
         .route(
+            "/api/library/upload",
+            axum::routing::post(crate::api::library::upload_audio).layer(
+                axum::extract::DefaultBodyLimit::max(crate::api::library::MAX_LIBRARY_UPLOAD_BYTES),
+            ),
+        )
+        .route(
             "/api/library/scan/start",
             axum::routing::post(crate::api::library::start_scan_job),
         )

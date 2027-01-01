@@ -22,6 +22,7 @@ use crate::offline_cache::{
     OfflineFlushResult, OfflineMigrationReport, OfflinePlayEvent, OfflineTrackEntry,
 };
 use crate::remote_probe::{RemoteConnectionTestResult, probe_remote_server};
+use crate::remote_upload::{RemoteUploadSummary, upload_files_to_remote};
 use crate::updater::{DesktopUpdateInfo, check_desktop_update, install_desktop_update};
 use crate::window_mode::{
     DesktopWindowState, DesktopWindowStateSnapshot, dispatch_media_action, enter_mini_mode,
@@ -931,6 +932,24 @@ pub fn desktop_player_list_devices(
     state: State<'_, NativePlayerState>,
 ) -> Vec<NativeAudioOutputDeviceDto> {
     state.list_devices()
+}
+
+/// 批量递归展开并将桌面拖放的本地音频文件流式上传到远端 Melo 服务端曲库。
+///
+/// # 参数
+/// - `paths`：拖放文件或文件夹路径列表
+/// - `base_url`：远端 Melo 服务端基础 URL
+/// - `token`：Bearer Token（免登服务传空字符串）
+///
+/// # 返回值
+/// - `Result<RemoteUploadSummary, String>`：上传汇总（成功/跳过/失败数、曲目 ID 与错误摘要）
+#[tauri::command]
+pub async fn desktop_upload_files_to_remote(
+    paths: Vec<String>,
+    base_url: String,
+    token: String,
+) -> Result<RemoteUploadSummary, String> {
+    upload_files_to_remote(paths, base_url, token).await
 }
 
 /// 枚举本机操作系统已安装的字体家族名称（纯 Rust `fontdb` 跨平台扫描，去重排序）。

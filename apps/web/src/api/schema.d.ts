@@ -1852,6 +1852,32 @@ export interface paths {
         patch: operations["update_library_tag"];
         trace?: never;
     };
+    "/api/library/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 接收客户端直传的原始音频二进制流，原子落盘至服务端可写曲库根目录并立即索引入库。
+         * @description # 参数
+         *     - `state`：应用状态
+         *     - `query`：包含 `filename` 的查询参数
+         *     - `bytes`：音频原始二进制数据（上限 256 MiB）
+         *
+         *     # 返回值
+         *     - `Result<Json<ApiResponse<UploadLibraryAudioResponse>>, ApiError>`：入库后的曲目 ID、落盘路径与体积
+         */
+        post: operations["library_upload_audio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/open": {
         parameters: {
             query?: never;
@@ -9244,6 +9270,43 @@ export interface components {
          *     # 返回值
          *     - 无
          */
+        ApiResponse_UploadLibraryAudioResponse: {
+            /**
+             * Format: int32
+             * @description 业务错误码，`0` 表示成功。
+             */
+            code: number;
+            /** @description 服务端接收音频文件上传并即时索引入库后的响应体。 */
+            data?: {
+                /** @description 若目标目录已存在同字节数且内容 SHA-256 相同的同名文件，返回 `true` 并复用既有文件。 */
+                already_existed: boolean;
+                /** @description 最终落盘文件名（发生同名不同内容冲突时自动追加 `(2)` 等序号）。 */
+                filename: string;
+                /** @description 服务端最终落盘绝对路径。 */
+                path: string;
+                /**
+                 * Format: int64
+                 * @description 写入（或复用）的音频文件字节数。
+                 */
+                size_bytes: number;
+                /**
+                 * Format: int64
+                 * @description 入库后的曲目 ID。
+                 */
+                song_id: number;
+            };
+            /** @description 对调用方稳定的文本消息。 */
+            msg: string;
+        };
+        /**
+         * @description HTTP API 统一响应壳。
+         *
+         *     # 参数
+         *     - `T`：实际业务数据类型
+         *
+         *     # 返回值
+         *     - 无
+         */
         ApiResponse_UserPreferenceRecord: {
             /**
              * Format: int32
@@ -15344,6 +15407,25 @@ export interface components {
             source: components["schemas"]["ToolSource"];
             version: string;
         };
+        /** @description 服务端接收音频文件上传并即时索引入库后的响应体。 */
+        UploadLibraryAudioResponse: {
+            /** @description 若目标目录已存在同字节数且内容 SHA-256 相同的同名文件，返回 `true` 并复用既有文件。 */
+            already_existed: boolean;
+            /** @description 最终落盘文件名（发生同名不同内容冲突时自动追加 `(2)` 等序号）。 */
+            filename: string;
+            /** @description 服务端最终落盘绝对路径。 */
+            path: string;
+            /**
+             * Format: int64
+             * @description 写入（或复用）的音频文件字节数。
+             */
+            size_bytes: number;
+            /**
+             * Format: int64
+             * @description 入库后的曲目 ID。
+             */
+            song_id: number;
+        };
         /** @description 上传歌单自定义封面请求。 */
         UploadPlaylistCoverRequest: {
             /** @description 封面图片（支持纯 Base64 或 `data:image/...;base64,...` Data URL，上限 10 MiB）。 */
@@ -18035,6 +18117,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponse_Value"];
                 };
+            };
+        };
+    };
+    library_upload_audio: {
+        parameters: {
+            query: {
+                /** @description 原始音频文件名（必须含受支持音频扩展名，禁止路径分隔符与目录穿越）。 */
+                filename: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 音频文件原始二进制流（最大 256 MiB） */
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description 音频文件上传并即时索引入库成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse_UploadLibraryAudioResponse"];
+                };
+            };
+            /** @description 文件名非法、扩展名不受支持、空文件或超过大小上限 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未提供有效鉴权凭据 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
