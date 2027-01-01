@@ -1,7 +1,11 @@
 import { create } from 'zustand'
-import { isTauriDesktop, type StreamQuality } from '../../api/client'
+import {
+  type AudioEngineStatus,
+  isTauriDesktop,
+  type StreamQuality,
+} from '../../api/client'
 
-export type OutputTarget = 'browser' | 'daemon'
+export type OutputTarget = 'desktop-native' | 'browser' | 'remote-daemon'
 export type RepeatMode = 'list' | 'one' | 'shuffle'
 
 /** 播放来源上下文（用于精确统计歌单、文件夹、专辑与全库收听归属）。 */
@@ -57,9 +61,11 @@ export interface ScrapePreviewPlaybackSnapshot {
 }
 
 interface PlayerStoreState {
-  /** 出声通道：Web 浏览器默认 `browser` 前端本地播放，Tauri 桌面端默认 `daemon` 纯 Rust 音频引擎。 */
+  /** 出声通道：Tauri 桌面端默认 `desktop-native` 内嵌纯 Rust 引擎，Web 浏览器默认 `browser`，也支持遥控 `remote-daemon`。 */
   outputTarget: OutputTarget
-  /** 远程流媒体音质档位：Web 默认 `balanced`（192k AAC 省流快起播），桌面端默认 `original`（原文件无损）。 */
+  /** 桌面端内嵌原生音频引擎实时状态快照（由 `DesktopPlaybackStateEvent` 实时推送）。 */
+  nativeAudioStatus: AudioEngineStatus | null
+  /** 远程流媒体音质档位：Web 默认 `balanced`（192k 省流快起播），桌面端默认 `original`（原文件无损）。 */
   streamQuality: StreamQuality
   /** 当前播放列表来源名称（如「全部歌曲」或「歌单 · 夏日精选」）。 */
   playlistLabel: string
@@ -95,6 +101,14 @@ interface PlayerStoreState {
   scrapePreviewSuppressStats: boolean
 
   setOutputTarget: (target: OutputTarget) => void
+  setNativeAudioStatus: (status: AudioEngineStatus | null) => void
+  syncFromNativePlayback: (patch: {
+    currentIndex?: number
+    isPlaying?: boolean
+    positionSeconds?: number
+    durationSeconds?: number
+    audioStatus?: AudioEngineStatus | null
+  }) => void
   setStreamQuality: (quality: StreamQuality) => void
   playFromList: (
     tracks: PlayableTrack[],
@@ -471,22 +485,39 @@ function resolveInitialFloatingLyricsOpen(): boolean {
 }
 
 /**
- * 读取默认出声目标：Tauri 桌面端默认直连本地纯 Rust `daemon`，浏览器 Web 默认前端 `browser` 播放。
+ * 读取默认出声目标并迁移旧 `'daemon'` 持久化值：
+ * - Tauri 桌面端默认 `'desktop-native'`，旧 `'daemon'` 自动迁移为 `'desktop-native'`；
+ * - Web 浏览器默认 `'browser'`，旧 `'daemon'` 自动迁移为 `'remote-daemon'`（且不允许停留于 `'desktop-native'`）。
  *
  * # 参数
  * - 无
  *
  * # 返回值
- * - `OutputTarget`：默认出声模式
+ * - `OutputTarget`：规范化后的初始出声模式
  */
-function resolveInitialOutputTarget(): OutputTarget {
+export function resolveInitialOutputTarget(): OutputTarget {
+  const desktop = isTauriDesktop()
   if (typeof window !== 'undefined') {
     const saved = window.localStorage.getItem(OUTPUT_STORAGE_KEY)
-    if (saved === 'browser' || saved === 'daemon') {
+    if (saved === 'desktop-native') {
+      return desktop ? 'desktop-native' : 'browser'
+    }
+    if (saved === 'browser' || saved === 'remote-daemon') {
       return saved
     }
+    if (saved === 'daemon') {
+      const migrated: OutputTarget = desktop
+        ? 'desktop-native'
+        : 'remote-daemon'
+      try {
+        window.localStorage.setItem(OUTPUT_STORAGE_KEY, migrated)
+      } catch {
+        // 忽略无痕/受限存储环境
+      }
+      return migrated
+    }
   }
-  return isTauriDesktop() ? 'daemon' : 'browser'
+  return desktop ? 'desktop-native' : 'browser'
 }
 
 /**
@@ -555,6 +586,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
 
   return {
     outputTarget: resolveInitialOutputTarget(),
+    nativeAudioStatus: null,
     streamQuality: resolveInitialStreamQuality(),
     playlistLabel: initialSession.playlistLabel,
     playlistContext:
@@ -576,9 +608,71 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => {
     scrapePreviewSuppressStats: false,
 
     setOutputTarget: (outputTarget) => {
-      set({ outputTarget, isPlaying: false })
+      const normalized: OutputTarget =
+        outputTarget === 'desktop-native' && !isTauriDesktop()
+          ? 'browser'
+          : outputTarget
+      set({ outputTarget: normalized, isPlaying: false })
       if (typeof window !== 'undefined') {
-        window.localStorage.setItem(OUTPUT_STORAGE_KEY, outputTarget)
+        try {
+          window.localStorage.setItem(OUTPUT_STORAGE_KEY, normalized)
+        } catch {
+          // 忽略无痕/受限存储环境
+        }
+      }
+    },
+
+    setNativeAudioStatus: (nativeAudioStatus) => set({ nativeAudioStatus }),
+
+    syncFromNativePlayback: (patch) => {
+      let structuralChanged = false
+      set((prev) => {
+        const nextIndex =
+          patch.currentIndex !== undefined &&
+          patch.currentIndex >= 0 &&
+          patch.currentIndex < prev.tracks.length
+            ? patch.currentIndex
+            : prev.currentIndex
+        if (nextIndex !== prev.currentIndex) {
+          structuralChanged = true
+        }
+        const nextPlaying =
+          patch.isPlaying !== undefined ? patch.isPlaying : prev.isPlaying
+        if (nextPlaying !== prev.isPlaying) {
+          structuralChanged = true
+        }
+        const nextPosition =
+          patch.positionSeconds !== undefined &&
+          Number.isFinite(patch.positionSeconds)
+            ? Math.max(0, patch.positionSeconds)
+            : prev.positionSeconds
+        const nextDuration =
+          patch.durationSeconds !== undefined &&
+          Number.isFinite(patch.durationSeconds) &&
+          patch.durationSeconds > 0
+            ? patch.durationSeconds
+            : nextIndex !== prev.currentIndex
+              ? (prev.tracks[nextIndex]?.durationSeconds ??
+                prev.durationSeconds)
+              : prev.durationSeconds
+        return {
+          currentIndex: nextIndex,
+          isPlaying: nextPlaying,
+          positionSeconds: nextPosition,
+          durationSeconds: nextDuration,
+          ...(patch.audioStatus !== undefined
+            ? { nativeAudioStatus: patch.audioStatus }
+            : {}),
+        }
+      })
+      const now = Date.now()
+      const currentPos = get().positionSeconds
+      if (
+        structuralChanged ||
+        now - lastClockPersistedAt >= CLOCK_PERSIST_INTERVAL_MS ||
+        Math.abs(currentPos - lastClockPersistedPosition) >= 2
+      ) {
+        persistStateNow()
       }
     },
 

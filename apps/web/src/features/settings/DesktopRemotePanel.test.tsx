@@ -13,6 +13,7 @@ import type {
   RemoteServerProfile,
 } from '../../desktop/bridge'
 import { useDesktopOfflineStore } from '../../desktop/offlineStore'
+import { usePlayerStore } from '../player/playerStore'
 import { DesktopRemotePanel } from './DesktopRemotePanel'
 
 const mockSetApiBaseUrl = vi.fn()
@@ -21,6 +22,10 @@ const mockGetDesktopPrefs = vi.fn<() => Promise<DesktopPrefs | null>>()
 const mockUpsertRemoteProfile = vi.fn()
 const mockDeleteRemoteProfile = vi.fn()
 const mockSetConnectionMode = vi.fn()
+const mockRefreshNativeDevice = vi.fn().mockResolvedValue({
+  status: null,
+  devices: [],
+})
 const mockTestRemoteConnection =
   vi.fn<
     (
@@ -57,6 +62,8 @@ vi.mock('../../desktop/bridge', () => ({
   getDesktopPrefs: () => mockGetDesktopPrefs(),
   listDesktopOfflineTracks: vi.fn().mockResolvedValue([]),
   pickDesktopMusicFolder: vi.fn().mockResolvedValue(null),
+  refreshDesktopNativeAudioDevice: (...args: unknown[]) =>
+    mockRefreshNativeDevice(...args),
   revealDesktopOfflineTrack: vi.fn().mockResolvedValue(undefined),
   setDesktopConnectionMode: (...args: unknown[]) =>
     mockSetConnectionMode(...args),
@@ -312,5 +319,26 @@ describe('DesktopRemotePanel edit, test connection & diagnostics', () => {
     await screen.findByText('连接正常 · 鉴权通过（v2.5.0 · 9ms）')
     expect(useDesktopOfflineStore.getState().offlineMode).toBe(false)
     expect(useDesktopOfflineStore.getState().connectionDiagnostic).toBeNull()
+  })
+
+  it('从远端模式切回本机独立模式时，自动退出 remote-daemon 回到 desktop-native 并刷新原生声卡', async () => {
+    usePlayerStore.setState({ outputTarget: 'remote-daemon' })
+    mockSetConnectionMode.mockResolvedValue({
+      ...samplePrefs,
+      connection_mode: 'local',
+      active_profile_id: null,
+    })
+
+    renderPanel()
+    const localBtn = await screen.findByRole('button', {
+      name: '本机独立模式',
+    })
+    fireEvent.click(localBtn)
+
+    await waitFor(() => {
+      expect(mockSetConnectionMode).toHaveBeenCalledWith('local', null)
+      expect(usePlayerStore.getState().outputTarget).toBe('desktop-native')
+      expect(mockRefreshNativeDevice).toHaveBeenCalled()
+    })
   })
 })

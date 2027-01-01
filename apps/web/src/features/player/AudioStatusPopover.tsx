@@ -5,6 +5,7 @@ import {
   Gauge,
   Globe,
   Radio,
+  RotateCcw,
   Speaker,
   X,
 } from 'lucide-react'
@@ -14,6 +15,7 @@ import {
   detectPreferredStreamFormat,
   fetchSystemStreamCapabilities,
   formatStreamQualityLabel,
+  isTauriDesktop,
   probeSongStreamSignal,
   STREAM_QUALITY_OPTIONS,
   type StreamFormat,
@@ -100,6 +102,7 @@ export function AudioStatusPopover({
   onOpenSettings,
   onNotify,
 }: AudioStatusPopoverProps) {
+  const isDesktop = isTauriDesktop()
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const setOutputTarget = usePlayerStore((s) => s.setOutputTarget)
   const streamQuality = usePlayerStore((s) => s.streamQuality)
@@ -111,6 +114,17 @@ export function AudioStatusPopover({
       ? tracks[currentIndex]
       : null
   const preferredFormat = detectPreferredStreamFormat()
+  const nativeSpecText = (() => {
+    const spec = audioStatus?.source_spec
+    if (!spec) return null
+    const parts: string[] = []
+    if (spec.codec) parts.push(spec.codec.toUpperCase())
+    if (spec.bit_depth) parts.push(`${spec.bit_depth}-bit`)
+    if (spec.sample_rate) {
+      parts.push(`${(spec.sample_rate / 1000).toFixed(1)} kHz`)
+    }
+    return parts.length > 0 ? parts.join(' · ') : null
+  })()
 
   const { data: streamCaps } = useQuery({
     queryKey: ['system-stream-capabilities'],
@@ -225,70 +239,171 @@ export function AudioStatusPopover({
         </button>
       </div>
 
-      {/* 出声通道切换 */}
-      <div className="mb-3">
-        <div
-          className="mb-1.5 text-[11px] font-medium"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          出声通道
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setOutputTarget('browser')
-              onNotify('✓ 已切换为浏览器本地出声')
-            }}
-            className="melo-pressable flex items-center justify-center gap-1.5 rounded-md border py-1.5 text-xs font-medium"
+      {/* 出声通道区：桌面端默认收口为本机原生引擎（仅非常规通道时显示恢复入口）；Web 端保留常规双通道切换 */}
+      {isDesktop ? (
+        outputTarget !== 'desktop-native' && (
+          <div
+            className="mb-3 flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-[11px]"
             style={{
-              background:
-                outputTarget === 'browser'
-                  ? 'var(--accent-soft)'
-                  : 'var(--bg-elevated)',
-              borderColor:
-                outputTarget === 'browser'
-                  ? 'var(--accent-primary)'
-                  : 'var(--border-subtle)',
-              color:
-                outputTarget === 'browser'
-                  ? 'var(--accent-primary)'
-                  : 'var(--text-secondary)',
+              background: 'rgba(245, 158, 11, 0.1)',
+              borderColor: 'rgba(245, 158, 11, 0.4)',
+              color: 'var(--text-primary)',
             }}
           >
-            <Globe className="h-3.5 w-3.5" />
-            <span>浏览器播放</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOutputTarget('daemon')
-              onNotify('✓ 已切换为遥控 Daemon 引擎')
-            }}
-            className="melo-pressable flex items-center justify-center gap-1.5 rounded-md border py-1.5 text-xs font-medium"
-            style={{
-              background:
-                outputTarget === 'daemon'
-                  ? 'var(--accent-soft)'
-                  : 'var(--bg-elevated)',
-              borderColor:
-                outputTarget === 'daemon'
-                  ? 'var(--accent-primary)'
-                  : 'var(--border-subtle)',
-              color:
-                outputTarget === 'daemon'
-                  ? 'var(--accent-primary)'
-                  : 'var(--text-secondary)',
-            }}
+            <span className="truncate font-medium">
+              高级通道：
+              {outputTarget === 'browser' ? '浏览器音频' : '远端主机扬声器'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setOutputTarget('desktop-native')
+                onNotify('✓ 已恢复本机原生引擎播放')
+              }}
+              className="melo-pressable inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium"
+              style={{
+                background: 'var(--accent-soft)',
+                borderColor: 'var(--accent-primary)',
+                color: 'var(--accent-primary)',
+              }}
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>恢复本机原生播放</span>
+            </button>
+          </div>
+        )
+      ) : (
+        <div className="mb-3">
+          <div
+            className="mb-1.5 text-[11px] font-medium"
+            style={{ color: 'var(--text-secondary)' }}
           >
-            <Speaker className="h-3.5 w-3.5" />
-            <span>遥控 Daemon</span>
-          </button>
+            出声通道
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setOutputTarget('browser')
+                onNotify('✓ 已切换为浏览器本地出声')
+              }}
+              className="melo-pressable flex items-center justify-center gap-1.5 rounded-md border py-1.5 text-xs font-medium"
+              style={{
+                background:
+                  outputTarget === 'browser'
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-elevated)',
+                borderColor:
+                  outputTarget === 'browser'
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)',
+                color:
+                  outputTarget === 'browser'
+                    ? 'var(--accent-primary)'
+                    : 'var(--text-secondary)',
+              }}
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>浏览器播放</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOutputTarget('remote-daemon')
+                onNotify('✓ 已切换为远端主机扬声器（遥控）')
+              }}
+              className="melo-pressable flex items-center justify-center gap-1.5 rounded-md border py-1.5 text-xs font-medium"
+              style={{
+                background:
+                  outputTarget === 'remote-daemon'
+                    ? 'var(--accent-soft)'
+                    : 'var(--bg-elevated)',
+                borderColor:
+                  outputTarget === 'remote-daemon'
+                    ? 'var(--accent-primary)'
+                    : 'var(--border-subtle)',
+                color:
+                  outputTarget === 'remote-daemon'
+                    ? 'var(--accent-primary)'
+                    : 'var(--text-secondary)',
+              }}
+            >
+              <Speaker className="h-3.5 w-3.5" />
+              <span>远端主机扬声器</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* 按通道展示对应控制 */}
-      {outputTarget === 'browser' ? (
+      {/* 原生引擎或远端主机的声卡与独占直出摘要 */}
+      {(outputTarget === 'desktop-native' ||
+        outputTarget === 'remote-daemon') && (
+        <div
+          className="mb-3 space-y-1.5 rounded-md border p-2.5 text-xs"
+          style={{
+            background: 'var(--bg-elevated)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span style={{ color: 'var(--text-secondary)' }}>
+              {outputTarget === 'desktop-native'
+                ? '本机原生引擎独占直出'
+                : '远端主机独占直出'}
+            </span>
+            <button
+              type="button"
+              onClick={onToggleExclusive}
+              className="melo-pressable rounded border px-2 py-0.5 text-[11px] font-medium"
+              style={{
+                borderColor: audioStatus?.exclusive_mode
+                  ? 'var(--signal-exclusive)'
+                  : 'var(--border-strong)',
+                color: audioStatus?.exclusive_mode
+                  ? 'var(--signal-exclusive)'
+                  : 'var(--text-primary)',
+              }}
+            >
+              {audioStatus?.exclusive_mode ? '独占已开启' : '当前共享模式'}
+            </button>
+          </div>
+          <div
+            className="flex items-center justify-between gap-2 text-[11px]"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            <span style={{ color: 'var(--text-muted)' }}>输出设备</span>
+            <span className="font-mono-num truncate">
+              {audioStatus?.active_device ??
+                audioStatus?.configured_device ??
+                '系统默认设备'}
+            </span>
+          </div>
+          {(nativeSpecText || audioStatus?.output_sample_rate) && (
+            <div
+              className="flex items-center justify-between gap-2 text-[11px]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <span style={{ color: 'var(--text-muted)' }}>输出规格</span>
+              <span
+                className="font-mono-num truncate"
+                style={{ color: 'var(--signal-exclusive)' }}
+              >
+                {[
+                  nativeSpecText,
+                  audioStatus?.output_sample_rate
+                    ? `${(audioStatus.output_sample_rate / 1000).toFixed(1)} kHz${audioStatus.resampled ? ' 重采样' : ' 直出'}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' → ')}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 流媒体音质档位（桌面原生引擎与浏览器播放均支持按网络/存储场景调节） */}
+      {(outputTarget === 'browser' || outputTarget === 'desktop-native') && (
         <div className="mb-3">
           <div className="mb-1.5 flex items-center justify-between text-[11px]">
             <span
@@ -318,7 +433,7 @@ export function AudioStatusPopover({
               const active = streamQuality === opt.value
               const resolved = formatStreamQualityLabel(
                 opt.value,
-                preferredFormat,
+                outputTarget === 'desktop-native' ? 'mp3' : preferredFormat,
               )
               return (
                 <button
@@ -359,76 +474,49 @@ export function AudioStatusPopover({
             })}
           </div>
 
-          {currentTrack && (sourceSpecText || signalProbe) && (
-            <div
-              className="mt-2.5 space-y-1 rounded-md border p-2 text-[11px]"
-              style={{
-                background: 'var(--bg-elevated)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <div className="flex items-center gap-1 font-medium">
-                <Activity
-                  className="h-3 w-3"
-                  style={{ color: 'var(--signal-exclusive)' }}
-                />
-                <span className="truncate">当前信号链路</span>
-              </div>
-              {sourceSpecText && (
-                <div className="flex items-center justify-between gap-2">
-                  <span style={{ color: 'var(--text-muted)' }}>源文件</span>
-                  <span className="font-mono-num truncate">
-                    {sourceSpecText}
-                  </span>
-                </div>
-              )}
-              {signalProbe && (
-                <div className="flex items-center justify-between gap-2">
-                  <span style={{ color: 'var(--text-muted)' }}>实际交付</span>
-                  <span
-                    className="font-mono-num truncate"
+          {outputTarget === 'browser' &&
+            currentTrack &&
+            (sourceSpecText || signalProbe) && (
+              <div
+                className="mt-2.5 space-y-1 rounded-md border p-2 text-[11px]"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <div className="flex items-center gap-1 font-medium">
+                  <Activity
+                    className="h-3 w-3"
                     style={{ color: 'var(--signal-exclusive)' }}
-                  >
-                    {formatDeliveryLabel(
-                      signalProbe.mode,
-                      signalProbe.format,
-                      signalProbe.quality,
-                    )}
-                  </span>
+                  />
+                  <span className="truncate">当前信号链路</span>
                 </div>
-              )}
-            </div>
-          )}
-        </div>
-      ) : (
-        <div
-          className="mb-3 rounded-md border p-2.5 text-xs"
-          style={{
-            background: 'var(--bg-elevated)',
-            borderColor: 'var(--border-subtle)',
-          }}
-        >
-          <div className="flex items-center justify-between">
-            <span style={{ color: 'var(--text-secondary)' }}>
-              Daemon 独占直出
-            </span>
-            <button
-              type="button"
-              onClick={onToggleExclusive}
-              className="melo-pressable rounded border px-2 py-0.5 text-[11px] font-medium"
-              style={{
-                borderColor: audioStatus?.exclusive_mode
-                  ? 'var(--signal-exclusive)'
-                  : 'var(--border-strong)',
-                color: audioStatus?.exclusive_mode
-                  ? 'var(--signal-exclusive)'
-                  : 'var(--text-primary)',
-              }}
-            >
-              {audioStatus?.exclusive_mode ? '独占已开启' : '当前共享模式'}
-            </button>
-          </div>
+                {sourceSpecText && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>源文件</span>
+                    <span className="font-mono-num truncate">
+                      {sourceSpecText}
+                    </span>
+                  </div>
+                )}
+                {signalProbe && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>实际交付</span>
+                    <span
+                      className="font-mono-num truncate"
+                      style={{ color: 'var(--signal-exclusive)' }}
+                    >
+                      {formatDeliveryLabel(
+                        signalProbe.mode,
+                        signalProbe.format,
+                        signalProbe.quality,
+                      )}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
         </div>
       )}
 

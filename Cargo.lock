@@ -2239,6 +2239,7 @@ dependencies = [
  "jobloom",
  "lofty",
  "md-5",
+ "melo-audio-engine",
  "melo-web-assets",
  "mime_guess",
  "opendal",
@@ -2278,6 +2279,22 @@ dependencies = [
  "uuid",
  "walkdir 3.1.1",
  "zip",
+]
+
+[[package]]
+name = "melo-audio-engine"
+version = "0.1.0"
+dependencies = [
+ "cpal",
+ "ringbuf",
+ "rubato 5.2.0",
+ "serde",
+ "symphonia",
+ "tempfile",
+ "thiserror 2.0.27",
+ "tokio",
+ "tracing",
+ "utoipa",
 ]
 
 [[package]]

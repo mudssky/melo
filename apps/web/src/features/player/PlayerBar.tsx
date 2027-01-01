@@ -234,9 +234,11 @@ export function PlayerBar({
               >
                 {current
                   ? `${current.artist || '未知艺人'}${current.album ? ` · ${current.album}` : ''}`
-                  : outputTarget === 'browser'
-                    ? '当前出声：本机浏览器音频'
-                    : '当前出声：Daemon 纯 Rust 引擎'}
+                  : outputTarget === 'desktop-native'
+                    ? '当前出声：本机原生引擎'
+                    : outputTarget === 'browser'
+                      ? '当前出声：浏览器音频'
+                      : '当前出声：远端主机扬声器（遥控）'}
               </m.span>
             </AnimatePresence>
             {current && (
@@ -440,7 +442,9 @@ export function PlayerBar({
               ? transcodeFallback
                 ? '服务端未检测到 ffmpeg，已自动降级为原音质直出（点击切换音质或出声通道）'
                 : `音质与通道：${activeQualityMeta.compact}（点击弹出选择）`
-              : '当前出声：Daemon 纯 Rust 引擎（点击切换通道或独占模式）'
+              : outputTarget === 'desktop-native'
+                ? `本机原生引擎 · ${activeQualityMeta.compact}（点击查看声卡与音质）`
+                : '当前出声：远端主机扬声器（点击查看独占或恢复本机原生播放）'
           }
           className="melo-pressable inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 text-[10.5px] font-medium transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)]"
           style={{
@@ -464,10 +468,17 @@ export function PlayerBar({
                 {activeQualityMeta.short}
               </span>
             </>
+          ) : outputTarget === 'desktop-native' ? (
+            <>
+              <Speaker className="h-3 w-3 shrink-0 sm:hidden" />
+              <span className="hidden sm:inline">
+                {activeQualityMeta.short}
+              </span>
+            </>
           ) : (
             <>
               <Speaker className="h-3 w-3 shrink-0 sm:hidden" />
-              <span className="hidden sm:inline">引擎</span>
+              <span className="hidden sm:inline">远端</span>
             </>
           )}
         </button>

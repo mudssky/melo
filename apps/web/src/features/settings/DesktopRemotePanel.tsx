@@ -35,6 +35,7 @@ import {
   pickDesktopMusicFolder,
   type RemoteConnectionTestResult,
   type RemoteServerProfile,
+  refreshDesktopNativeAudioDevice,
   revealDesktopOfflineTrack,
   setDesktopConnectionMode,
   setDesktopOfflinePinned,
@@ -42,8 +43,8 @@ import {
   upsertDesktopRemoteProfile,
 } from '../../desktop/bridge'
 import { useDesktopOfflineStore } from '../../desktop/offlineStore'
-
 import { formatBytes } from '../../lib/format'
+import { usePlayerStore } from '../player/playerStore'
 
 interface DesktopRemotePanelProps {
   onNotify: (msg: string) => void
@@ -205,7 +206,7 @@ function ConnectionDiagnosticBox({
  * 桌面端远端服务端档案（Profile）与三件套离线缓存池管理面板（仅 Tauri 桌面端展示）：
  * - 在「本机独立模式」与多个远端服务端档案（如家庭 NAS）之间一键切换；
  * - 支持新建与编辑已有档案、保存前与卡片内一键测试连接（精准诊断网络/TLS/CORS 403/401 鉴权）；
- * - 按设备配置默认缓存音质与封装（Windows/Linux 推荐原音质无损，macOS 推荐 AAC 256k `.m4a`）及 Auto LRU 容量上限；
+ * - 按网络与存储场景配置默认缓存音质与封装（局域网充裕存储可选原音质无损，节省空间可选 AAC `.m4a`）及 Auto LRU 容量上限；
  * - 展示 Auto LRU 与 Pinned 固定离线池体积占用、清理自动缓存、补报离线听歌统计、导出可读副本与打开缓存目录。
  *
  * # 参数
@@ -320,6 +321,24 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
     setFormOpen(true)
   }
 
+  /** 切换本地 ↔ 远端后端后自动收敛桌面端至本机原生引擎并刷新/校验声卡，确保零手动重配即可续播。 */
+  const syncDesktopNativePlaybackAfterSwitch = async () => {
+    const player = usePlayerStore.getState()
+    if (player.outputTarget !== 'desktop-native') {
+      player.setOutputTarget('desktop-native')
+    }
+    const { status } = await refreshDesktopNativeAudioDevice()
+    if (status) {
+      usePlayerStore.getState().setNativeAudioStatus(status.audio_status)
+    }
+    void queryClient.invalidateQueries({
+      queryKey: ['desktop-native-audio-devices'],
+    })
+    void queryClient.invalidateQueries({
+      queryKey: ['desktop-native-audio-status'],
+    })
+  }
+
   const switchLocalMutation = useMutation({
     mutationFn: async () => {
       const updated = await setDesktopConnectionMode('local', null)
@@ -334,6 +353,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
         activeProfileName: null,
       })
       setConnectionDiagnostic(null)
+      await syncDesktopNativePlaybackAfterSwitch()
       return updated
     },
     onSuccess: () => {
@@ -354,6 +374,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
       })
       setConnectionDiagnostic(null)
       bumpConnectionRevision()
+      await syncDesktopNativePlaybackAfterSwitch()
       return { updated, profile }
     },
     onSuccess: ({ profile }) => {
@@ -471,6 +492,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
         })
         setConnectionDiagnostic(null)
         bumpConnectionRevision()
+        await syncDesktopNativePlaybackAfterSwitch()
       }
 
       return { updated, savedProfile, isEditing, shouldConnect }
@@ -521,6 +543,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
           activeProfileName: null,
         })
         setConnectionDiagnostic(null)
+        await syncDesktopNativePlaybackAfterSwitch()
       }
       return { updated, profileId, wasActive }
     },
@@ -817,11 +840,13 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
                 }}
               >
                 <option value="original:original">
-                  原音质无损（台式机推荐）
+                  原音质无损（局域网 / 充裕存储）
                 </option>
-                <option value="high:m4a">AAC 256k .m4a（macOS 推荐）</option>
-                <option value="balanced:m4a">AAC 192k .m4a（省空间）</option>
-                <option value="saver:m4a">省流 .m4a</option>
+                <option value="high:m4a">AAC 256k .m4a（高音质省空间）</option>
+                <option value="balanced:m4a">
+                  AAC 192k .m4a（均衡省空间）
+                </option>
+                <option value="saver:m4a">省流 .m4a（弱网低流量）</option>
               </select>
               <input
                 type="number"

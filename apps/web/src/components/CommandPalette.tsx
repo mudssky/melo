@@ -12,7 +12,12 @@ import {
   Sparkles,
   Speaker,
 } from 'lucide-react'
-import { usePlayerStore } from '../features/player/playerStore'
+import { isTauriDesktop } from '../api/client'
+import { useDesktopOfflineStore } from '../desktop/offlineStore'
+import {
+  type OutputTarget,
+  usePlayerStore,
+} from '../features/player/playerStore'
 import {
   MOTION_MODE_OPTIONS,
   SKIN_PRESETS,
@@ -61,6 +66,23 @@ export function CommandPalette({
   const setFloatingLyricsOpen = usePlayerStore((s) => s.setFloatingLyricsOpen)
   const outputTarget = usePlayerStore((s) => s.outputTarget)
   const setOutputTarget = usePlayerStore((s) => s.setOutputTarget)
+  const connectionMode = useDesktopOfflineStore((s) => s.connectionMode)
+  const isDesktop = isTauriDesktop()
+  const nextOutputTarget: OutputTarget = isDesktop
+    ? outputTarget === 'desktop-native'
+      ? 'browser'
+      : outputTarget === 'browser' && connectionMode === 'remote'
+        ? 'remote-daemon'
+        : 'desktop-native'
+    : outputTarget === 'browser'
+      ? 'remote-daemon'
+      : 'browser'
+  const outputTargetLabel =
+    outputTarget === 'desktop-native'
+      ? '本机原生引擎'
+      : outputTarget === 'browser'
+        ? '浏览器音频'
+        : '远端主机扬声器'
   const setSkin = useSkinStore((s) => s.setSkin)
   const motionMode = useSkinStore((s) => s.motionMode)
   const setMotionMode = useSkinStore((s) => s.setMotionMode)
@@ -172,19 +194,12 @@ export function CommandPalette({
             </Command.Item>
             <Command.Item
               onSelect={() =>
-                runAndClose(() =>
-                  setOutputTarget(
-                    outputTarget === 'browser' ? 'daemon' : 'browser',
-                  ),
-                )
+                runAndClose(() => setOutputTarget(nextOutputTarget))
               }
               className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-xs aria-selected:bg-[var(--bg-hover)]"
             >
               <Globe className="h-3.5 w-3.5" />
-              <span>
-                切换出声方式（当前：
-                {outputTarget === 'browser' ? '浏览器前端' : 'Daemon 纯 Rust'}）
-              </span>
+              <span>切换出声方式（当前：{outputTargetLabel}）</span>
             </Command.Item>
             <Command.Item
               onSelect={() => runAndClose(onToggleExclusive)}

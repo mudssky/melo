@@ -11,12 +11,12 @@ use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, Tr
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase};
-use utoipa::ToSchema;
 
-use crate::core::error::{MeloError, MeloResult};
+use crate::error::{AudioEngineError, AudioEngineResult};
 
 /// 当前解码音频流的技术规格（供 UI 展示 Hi-Res / Exclusive 徽标与声卡配置）。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AudioStreamSpec {
     /// 源采样率（Hz，例如 44100 / 48000 / 96000 / 192000）。
     pub sample_rate: u32,
@@ -49,10 +49,9 @@ impl SymphoniaTrackDecoder {
     /// - `path`：本地音频文件路径（支持 FLAC / M4A(AAC/ALAC) / MP3 / OGG / WAV / AIFF）
     ///
     /// # 返回值
-    /// - `MeloResult<Self>`：就绪的解码器实例
-    pub fn open(path: &Path) -> MeloResult<Self> {
-        let file = File::open(path)
-            .map_err(|err| MeloError::Message(format!("open_audio_failed: {err}")))?;
+    /// - `AudioEngineResult<Self>`：就绪的解码器实例
+    pub fn open(path: &Path) -> AudioEngineResult<Self> {
+        let file = File::open(path).map_err(|err| AudioEngineError::Io(err.to_string()))?;
         let ext = path.extension().and_then(|e| e.to_str());
         Self::open_media_source(Box::new(file), path.to_path_buf(), ext)
     }
@@ -64,18 +63,26 @@ impl SymphoniaTrackDecoder {
     /// - `ext_hint`：可选扩展名提示（如 `"wav"`、`"mp3"`、`"flac"`、`"m4a"`）
     ///
     /// # 返回值
-    /// - `MeloResult<Self>`：就绪的解码器实例
-    pub fn open_bytes(bytes: Vec<u8>, ext_hint: Option<&str>) -> MeloResult<Self> {
+    /// - `AudioEngineResult<Self>`：就绪的解码器实例
+    pub fn open_bytes(bytes: Vec<u8>, ext_hint: Option<&str>) -> AudioEngineResult<Self> {
         let cursor = std::io::Cursor::new(bytes);
         Self::open_media_source(Box::new(cursor), PathBuf::from("<memory>"), ext_hint)
     }
 
-    /// 内部共享构造入口：基于任意 `MediaSource` 完成探测与解码器构建。
-    fn open_media_source(
+    /// 基于任意 `symphonia::core::io::MediaSource`（例如 `ProgressiveFileSource`）初始化流式解码器。
+    ///
+    /// # 参数
+    /// - `source`：可读（可 Seek）媒体源
+    /// - `label`：日志/状态标识路径或 URL
+    /// - `ext_hint`：可选扩展名提示（如 `"flac"`、`"mp3"`、`"m4a"`、`"ogg"`）
+    ///
+    /// # 返回值
+    /// - `AudioEngineResult<Self>`：就绪的解码器实例
+    pub fn open_media_source(
         source: Box<dyn symphonia::core::io::MediaSource>,
-        path: PathBuf,
+        label: PathBuf,
         ext_hint: Option<&str>,
-    ) -> MeloResult<Self> {
+    ) -> AudioEngineResult<Self> {
         let mss = MediaSourceStream::new(source, Default::default());
 
         let mut hint = Hint::new();
@@ -89,11 +96,11 @@ impl SymphoniaTrackDecoder {
 
         let format = symphonia::default::get_probe()
             .probe(&hint, mss, fmt_opts, meta_opts)
-            .map_err(|err| MeloError::Message(format!("probe_audio_failed: {err}")))?;
+            .map_err(|err| AudioEngineError::Probe(err.to_string()))?;
 
         let track = format
             .default_track(TrackType::Audio)
-            .ok_or_else(|| MeloError::Message("no_audio_track_found".to_string()))?;
+            .ok_or_else(|| AudioEngineError::Probe("no_audio_track_found".to_string()))?;
 
         let track_id = track.id;
         let time_base = track.time_base;
@@ -101,12 +108,12 @@ impl SymphoniaTrackDecoder {
             .codec_params
             .as_ref()
             .and_then(|params| params.audio())
-            .ok_or_else(|| MeloError::Message("missing_audio_codec_params".to_string()))?
+            .ok_or_else(|| AudioEngineError::Probe("missing_audio_codec_params".to_string()))?
             .clone();
 
         let sample_rate = audio_params
             .sample_rate
-            .ok_or_else(|| MeloError::Message("missing_sample_rate".to_string()))?;
+            .ok_or_else(|| AudioEngineError::Probe("missing_sample_rate".to_string()))?;
         let channels = audio_params
             .channels
             .as_ref()
@@ -128,10 +135,10 @@ impl SymphoniaTrackDecoder {
 
         let decoder = symphonia::default::get_codecs()
             .make_audio_decoder(&audio_params, &dec_opts)
-            .map_err(|err| MeloError::Message(format!("make_decoder_failed: {err}")))?;
+            .map_err(|err| AudioEngineError::Decode(format!("make_decoder_failed: {err}")))?;
 
         Ok(Self {
-            path,
+            path: label,
             format,
             decoder,
             track_id,
@@ -153,7 +160,7 @@ impl SymphoniaTrackDecoder {
         &self.spec
     }
 
-    /// 返回当前音频文件路径。
+    /// 返回当前音频文件路径或流标识。
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -169,7 +176,7 @@ impl SymphoniaTrackDecoder {
     /// 解码下一个音频帧包，输出交错排列的 `f32` PCM 样本（范围 `-1.0..=1.0`）。
     ///
     /// 返回 `Ok(None)` 表示自然到达文件末尾（EOF）。
-    pub fn next_pcm_packet(&mut self) -> MeloResult<Option<&[f32]>> {
+    pub fn next_pcm_packet(&mut self) -> AudioEngineResult<Option<&[f32]>> {
         loop {
             let packet = match self.format.next_packet() {
                 Ok(Some(packet)) => packet,
@@ -184,7 +191,9 @@ impl SymphoniaTrackDecoder {
                     continue;
                 }
                 Err(err) => {
-                    return Err(MeloError::Message(format!("demux_packet_failed: {err}")));
+                    return Err(AudioEngineError::Decode(format!(
+                        "demux_packet_failed: {err}"
+                    )));
                 }
             };
 
@@ -213,7 +222,9 @@ impl SymphoniaTrackDecoder {
                     continue;
                 }
                 Err(err) => {
-                    return Err(MeloError::Message(format!("decode_packet_failed: {err}")));
+                    return Err(AudioEngineError::Decode(format!(
+                        "decode_packet_failed: {err}"
+                    )));
                 }
             }
         }
@@ -225,11 +236,11 @@ impl SymphoniaTrackDecoder {
     /// - `position`：目标播放位置
     ///
     /// # 返回值
-    /// - `MeloResult<Duration>`：跳转后实际落点时间
-    pub fn seek(&mut self, position: Duration) -> MeloResult<Duration> {
+    /// - `AudioEngineResult<Duration>`：跳转后实际落点时间
+    pub fn seek(&mut self, position: Duration) -> AudioEngineResult<Duration> {
         let secs = i64::try_from(position.as_secs()).unwrap_or(i64::MAX);
         let time = Time::try_new(secs, position.subsec_nanos())
-            .ok_or_else(|| MeloError::Message("invalid_seek_time".to_string()))?;
+            .ok_or_else(|| AudioEngineError::Seek("invalid_seek_time".to_string()))?;
         let seeked = self
             .format
             .seek(
@@ -239,7 +250,7 @@ impl SymphoniaTrackDecoder {
                     track_id: Some(self.track_id),
                 },
             )
-            .map_err(|err| MeloError::Message(format!("seek_failed: {err}")))?;
+            .map_err(|err| AudioEngineError::Seek(err.to_string()))?;
         self.decoder.reset();
         self.decoded_frames = if let Some(tb) = self.time_base
             && let Some(actual_time) = tb.calc_time(seeked.actual_ts)

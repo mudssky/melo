@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/melo-web-assets"]
+members = [".", "crates/melo-audio-engine", "crates/melo-web-assets"]
 exclude = ["src-tauri"]
 
 [package]
@@ -49,6 +49,7 @@ iocraft = "0.9.7"
 jobloom = { version = "0.1.0", features = ["sqlite", "axum", "webui"] }
 lofty = "0.26.0"
 md-5 = "0.11.0"
+melo-audio-engine = { path = "crates/melo-audio-engine", features = ["utoipa"] }
 melo-web-assets = { path = "crates/melo-web-assets" }
 mime_guess = "2.0.5"
 opendal = { version = "0.60.0", default-features = false, features = ["services-fs"] }

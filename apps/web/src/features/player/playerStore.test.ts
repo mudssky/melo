@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   loadPersistedPlayerSession,
   type PlayableTrack,
+  resolveInitialOutputTarget,
   resolveInitialStreamQuality,
   savePersistedPlayerSession,
   usePlayerStore,
@@ -80,10 +81,71 @@ describe('playerStore 播放列表与双出声通道模型', () => {
     expect(usePlayerStore.getState().currentIndex).toBe(0)
   })
 
-  it('支持在 browser 前端播放与 daemon 纯 Rust 引擎间切换并持久化', () => {
-    usePlayerStore.getState().setOutputTarget('daemon')
-    expect(usePlayerStore.getState().outputTarget).toBe('daemon')
-    expect(window.localStorage.getItem('melo.v2.outputTarget')).toBe('daemon')
+  it('支持在 browser 与 remote-daemon 间切换并持久化，Web 端自动拦截 desktop-native', () => {
+    usePlayerStore.getState().setOutputTarget('remote-daemon')
+    expect(usePlayerStore.getState().outputTarget).toBe('remote-daemon')
+    expect(window.localStorage.getItem('melo.v2.outputTarget')).toBe(
+      'remote-daemon',
+    )
+
+    // 非 Tauri Web 浏览器不允许停留在 desktop-native
+    usePlayerStore.getState().setOutputTarget('desktop-native')
+    expect(usePlayerStore.getState().outputTarget).toBe('browser')
+  })
+
+  it('兼容迁移旧版 localStorage 中的 daemon 值：Web 迁为 remote-daemon，Tauri 桌面迁为 desktop-native', () => {
+    window.localStorage.setItem('melo.v2.outputTarget', 'daemon')
+    expect(resolveInitialOutputTarget()).toBe('remote-daemon')
+    expect(window.localStorage.getItem('melo.v2.outputTarget')).toBe(
+      'remote-daemon',
+    )
+
+    const win = window as unknown as { __TAURI_INTERNALS__?: object }
+    win.__TAURI_INTERNALS__ = {}
+    try {
+      window.localStorage.setItem('melo.v2.outputTarget', 'daemon')
+      expect(resolveInitialOutputTarget()).toBe('desktop-native')
+      expect(window.localStorage.getItem('melo.v2.outputTarget')).toBe(
+        'desktop-native',
+      )
+
+      window.localStorage.removeItem('melo.v2.outputTarget')
+      expect(resolveInitialOutputTarget()).toBe('desktop-native')
+    } finally {
+      delete win.__TAURI_INTERNALS__
+    }
+  })
+
+  it('syncFromNativePlayback 同步 Rust 原生引擎的自动切歌、进度与引擎状态', () => {
+    usePlayerStore.getState().playFromList(SAMPLE_TRACKS, 0, '全部歌曲')
+    usePlayerStore.getState().syncFromNativePlayback({
+      currentIndex: 2,
+      isPlaying: true,
+      positionSeconds: 18.5,
+      durationSeconds: 259,
+      audioStatus: {
+        configured_device: 'USB DAC',
+        active_device: 'USB DAC',
+        exclusive_mode: true,
+        exclusive_active: false,
+        source_spec: {
+          sample_rate: 96000,
+          channels: 2,
+          bit_depth: 24,
+          codec: 'flac',
+          duration_seconds: 259,
+        },
+        output_sample_rate: 96000,
+        output_channels: 2,
+        resampled: false,
+      },
+    })
+    const state = usePlayerStore.getState()
+    expect(state.currentIndex).toBe(2)
+    expect(state.positionSeconds).toBeCloseTo(18.5, 1)
+    expect(state.durationSeconds).toBe(259)
+    expect(state.nativeAudioStatus?.active_device).toBe('USB DAC')
+    expect(state.nativeAudioStatus?.source_spec?.sample_rate).toBe(96000)
   })
 
   it('Web 端默认使用 balanced 省流档位，并支持切档持久化至 localStorage', () => {
