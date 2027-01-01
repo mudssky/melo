@@ -22,8 +22,15 @@ use specta::Type;
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+use crate::config::{
+    AutoCacheMode, DesktopPrefs, DesktopPrefsState, OfflineCacheFormat, OfflineCacheQuality,
+    default_cache_policy,
+};
 use crate::events::{DesktopMediaAction, DesktopMediaActionEvent};
 use crate::media_controls::{MediaMetadataPayload, OsMediaControlsState};
+use crate::offline_cache::{
+    CacheTrackRequest, OfflineCacheManager, fetch_remote_sidecars_best_effort,
+};
 
 /// 进度节流推送间隔（约 4Hz）。
 const PROGRESS_TICK_INTERVAL: Duration = Duration::from_millis(250);
@@ -70,6 +77,27 @@ pub struct NativeQueueTrack {
     /// 可选本机磁盘直读路径（文件存在时优先直接打开，跳过 HTTP 下载）。
     #[serde(default)]
     pub local_path: Option<String>,
+    /// 可选远端 Profile ID（远端模式播放时传入，用于缓存命中优先与边播边存）。
+    #[serde(default)]
+    pub profile_id: Option<String>,
+    /// 可选稳定音频内容哈希（用于生成稳定缓存键）。
+    #[serde(default)]
+    pub audio_hash: Option<String>,
+    /// 可选封面 HTTP URL（边播边存完整落盘时尽力拉取去重封面）。
+    #[serde(default)]
+    pub artwork_url: Option<String>,
+    /// 可选歌词 HTTP URL（边播边存完整落盘时尽力拉取原样歌词）。
+    #[serde(default)]
+    pub lyrics_url: Option<String>,
+    /// 可选缓存音质档位（缺省沿用 Profile 配置或中性默认值）。
+    #[serde(default)]
+    pub cache_quality: Option<OfflineCacheQuality>,
+    /// 可选缓存封装格式（缺省沿用 Profile 配置或中性默认值）。
+    #[serde(default)]
+    pub cache_format: Option<OfflineCacheFormat>,
+    /// 可选边播边存开关（为 `Some(false)` 时显式跳过自动写入；缺省按 Profile `auto_cache_mode` 决定）。
+    #[serde(default)]
+    pub auto_cache_on_play: Option<bool>,
 }
 
 /// 源音频流技术规格 DTO（与前端 `AudioStreamSpec` 同构）。
@@ -174,6 +202,9 @@ pub struct DesktopPlaybackStateEvent {
     #[serde(default)]
     #[specta(type = Option<specta_typescript::Number>)]
     pub finished_track_id: Option<i64>,
+    /// 当前曲目是否直接命中本地离线缓存池播放（零远端网络流量）。
+    #[serde(default)]
+    pub playing_from_cache: bool,
 }
 
 /// 播放器内部可变状态（全部操作均不跨锁执行阻塞 I/O）。
@@ -185,6 +216,7 @@ pub(crate) struct NativePlayerInner {
     pub(crate) muted: bool,
     pub(crate) is_playing: bool,
     pub(crate) is_loading: bool,
+    pub(crate) playing_from_cache: bool,
     pub(crate) position_seconds: f64,
     pub(crate) duration_seconds: f64,
     pub(crate) generation: u64,
@@ -211,6 +243,7 @@ impl Default for NativePlayerInner {
             muted: false,
             is_playing: false,
             is_loading: false,
+            playing_from_cache: false,
             position_seconds: 0.0,
             duration_seconds: 0.0,
             generation: 0,
@@ -356,6 +389,7 @@ impl NativePlayerInner {
             audio_status: audio_status.into(),
             error: self.error.clone(),
             finished_track_id,
+            playing_from_cache: self.playing_from_cache,
         }
     }
 
@@ -379,6 +413,7 @@ pub struct NativePlayerState {
     engine: Arc<AudioEngine>,
     inner: Arc<Mutex<NativePlayerInner>>,
     app_handle: Arc<Mutex<Option<AppHandle>>>,
+    offline_cache: Arc<Mutex<Option<OfflineCacheManager>>>,
     http_client: reqwest::Client,
     monitor_started: Arc<AtomicBool>,
     shutdown_flag: Arc<AtomicBool>,
@@ -407,10 +442,51 @@ impl NativePlayerState {
             engine: Arc::new(AudioEngine::new(AudioEngineConfig::default())),
             inner: Arc::new(Mutex::new(NativePlayerInner::default())),
             app_handle: Arc::new(Mutex::new(None)),
+            offline_cache: Arc::new(Mutex::new(None)),
             http_client,
             monitor_started: Arc::new(AtomicBool::new(false)),
             shutdown_flag: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// 绑定离线缓存管理器（`lib.rs` 启动期与单元测试可直接注入同一管理器实例）。
+    pub fn attach_offline_cache(&self, cache: OfflineCacheManager) {
+        *self
+            .offline_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(cache);
+    }
+
+    fn resolve_offline_cache(&self) -> Option<OfflineCacheManager> {
+        if let Some(cache) = self
+            .offline_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        {
+            return Some(cache);
+        }
+        let app = self
+            .app_handle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        app.try_state::<OfflineCacheManager>()
+            .map(|s| s.inner().clone())
+    }
+
+    fn resolve_prefs_snapshot(&self) -> DesktopPrefs {
+        let app = self
+            .app_handle
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        app.and_then(|handle| {
+            handle
+                .try_state::<DesktopPrefsState>()
+                .map(|s| s.snapshot())
+        })
+        .unwrap_or_default()
     }
 
     /// 绑定 Tauri `AppHandle` 并启动后台 ~4Hz 进度广播监视线程。
@@ -622,6 +698,7 @@ impl NativePlayerState {
             inner.generation = inner.generation.saturating_add(1);
             inner.is_playing = false;
             inner.is_loading = false;
+            inner.playing_from_cache = false;
             inner.position_seconds = 0.0;
             inner.error = None;
             if release_owner {
@@ -899,6 +976,7 @@ impl NativePlayerState {
                 .unwrap_or(0.0);
             inner.is_playing = true;
             inner.is_loading = true;
+            inner.playing_from_cache = false;
             inner.position_seconds = start_pos;
             inner.duration_seconds = track.duration_seconds.unwrap_or(0.0);
             inner.error = None;
@@ -921,7 +999,7 @@ impl NativePlayerState {
         immediate_snap
     }
 
-    /// 异步解析本地文件或建立 HTTP Progressive 流，并在阻塞池启动 `AudioEngine` 解码会话。
+    /// 异步解析本地文件、离线缓存池命中或建立 HTTP Progressive 边播边存流，并在阻塞池启动 `AudioEngine` 解码会话。
     async fn load_and_run_track(
         self,
         gen_id: u64,
@@ -937,10 +1015,39 @@ impl NativePlayerState {
             .map(PathBuf::from)
             .filter(|p| p.is_file());
 
+        let offline_cache = self.resolve_offline_cache();
+        let profile_id = track
+            .profile_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(str::to_string);
+
+        // 1. 优先本地直读路径；其次远端模式下优先命中本地离线缓存池（刷新 LRU，零远端网络流量）
+        let cached_hit = if local_file.is_none()
+            && let (Some(cache), Some(pid)) = (offline_cache.as_ref(), profile_id.as_deref())
+        {
+            cache.find_cached_audio_with_path(pid, track.id, track.cache_quality)
+        } else {
+            None
+        };
+
         let start_source = if let Some(path) = local_file {
             AudioStartSource::FilePath(path)
+        } else if let Some((_entry, cached_path)) = cached_hit {
+            {
+                let mut inner = self
+                    .inner
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if inner.generation != gen_id {
+                    return;
+                }
+                inner.playing_from_cache = true;
+            }
+            AudioStartSource::FilePath(cached_path)
         } else {
-            // 发起 HTTP 流式拉取（携带可选 Bearer Token）并立即交由 ProgressiveFileSource 边下边播
+            // 2. 缓存未命中：发起 HTTP 流式拉取（携带可选 Bearer Token）并立即交由 ProgressiveFileSource 边下边播
             let mut req = self.http_client.get(&track.stream_url);
             if let Some(token) = track
                 .bearer_token
@@ -988,6 +1095,29 @@ impl NativePlayerState {
             };
             let cancel_handle = progressive_source.cancel_handle();
 
+            // 3. 远端模式且 auto_cache_mode == Auto 时准备边播边存暂存分片（仅完整 EOF 才原子提交）
+            let prefs_snapshot = self.resolve_prefs_snapshot();
+            let stream_cache_plan = offline_cache.as_ref().and_then(|cache| {
+                resolve_stream_cache_plan(&track, &prefs_snapshot).map(|plan| (cache.clone(), plan))
+            });
+            let mut staged_cache =
+                stream_cache_plan.as_ref().and_then(|(cache, plan)| {
+                    match cache.begin_staged_audio(&plan.profile_id) {
+                        Ok(staged) => Some(staged),
+                        Err(err) => {
+                            log::warn!("failed to create staged cache file: {err}");
+                            None
+                        }
+                    }
+                });
+
+            let http_client_for_sidecars = self.http_client.clone();
+            let track_for_cache = track.clone();
+            let audio_ext_for_cache = content_type_hint
+                .map(ToString::to_string)
+                .or_else(|| ext_hint.clone())
+                .unwrap_or_else(|| "mp3".to_string());
+
             // 确认代次未过期后再登记取消句柄与后台下载任务
             let download_handle = tauri::async_runtime::spawn(async move {
                 let mut stream = response.bytes_stream();
@@ -1000,6 +1130,14 @@ impl NativePlayerState {
                             if writer.write_chunk(&bytes).is_err() {
                                 return;
                             }
+                            if let Some(staged) = staged_cache.as_mut()
+                                && let Err(err) = staged.write_chunk(&bytes)
+                            {
+                                log::warn!(
+                                    "staged stream cache write failed (disabling for track): {err}"
+                                );
+                                staged_cache = None;
+                            }
                         }
                         Err(err) => {
                             writer.fail(format!("stream_read_failed: {err}"));
@@ -1007,7 +1145,54 @@ impl NativePlayerState {
                         }
                     }
                 }
+                let cancelled = writer.is_cancelled();
                 writer.finish();
+
+                // 仅在流完整到达 EOF、未被取消且字节数与 Content-Length 匹配时原子提交 Auto LRU 缓存
+                if !cancelled
+                    && let (Some((cache, plan)), Some(staged)) = (stream_cache_plan, staged_cache)
+                {
+                    let written = staged.bytes_written();
+                    let complete =
+                        written > 0 && total_len.is_none_or(|expected| written == expected);
+                    if complete {
+                        let (artwork_owned, lyrics_owned) = fetch_remote_sidecars_best_effort(
+                            &http_client_for_sidecars,
+                            track_for_cache.artwork_url.as_deref(),
+                            track_for_cache.lyrics_url.as_deref(),
+                            track_for_cache.bearer_token.as_deref(),
+                        )
+                        .await;
+                        let cache_req = CacheTrackRequest {
+                            profile_id: plan.profile_id.clone(),
+                            song_id: track_for_cache.id,
+                            audio_hash: track_for_cache.audio_hash.clone(),
+                            title: track_for_cache.title.clone(),
+                            artist: track_for_cache.artist.clone(),
+                            album: track_for_cache.album.clone(),
+                            duration_seconds: track_for_cache.duration_seconds,
+                            source_format: Some(audio_ext_for_cache.clone()),
+                            pinned: false,
+                        };
+                        if let Err(err) = cache.commit_staged_audio(
+                            &plan.profile_id,
+                            plan.max_auto_cache_bytes,
+                            &cache_req,
+                            plan.quality,
+                            plan.format,
+                            &audio_ext_for_cache,
+                            staged,
+                            artwork_owned
+                                .as_ref()
+                                .map(|(ext, bytes)| (ext.as_str(), bytes.as_slice())),
+                            lyrics_owned
+                                .as_ref()
+                                .map(|(ext, text)| (ext.as_str(), text.as_str())),
+                        ) {
+                            log::warn!("commit stream-while-caching entry failed: {err}");
+                        }
+                    }
+                }
             });
 
             {
@@ -1286,6 +1471,51 @@ pub(crate) fn infer_ext_from_content_type(content_type: &str) -> Option<&'static
         "audio/aiff" | "audio/x-aiff" => Some("aiff"),
         _ => None,
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StreamCachePlan {
+    pub(crate) profile_id: String,
+    pub(crate) quality: OfflineCacheQuality,
+    pub(crate) format: OfflineCacheFormat,
+    pub(crate) max_auto_cache_bytes: u64,
+}
+
+/// 根据当前播放曲目与桌面偏好快照决定是否启用「边播边存」以及目标音质/封装/Auto LRU 上限。
+pub(crate) fn resolve_stream_cache_plan(
+    track: &NativeQueueTrack,
+    prefs: &DesktopPrefs,
+) -> Option<StreamCachePlan> {
+    if track.auto_cache_on_play == Some(false) {
+        return None;
+    }
+    let profile_id = track
+        .profile_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let profile = prefs.remote_profiles.iter().find(|p| p.id == profile_id);
+    let effective_mode = profile
+        .map(|p| p.auto_cache_mode)
+        .unwrap_or(prefs.auto_cache_mode);
+    if effective_mode != AutoCacheMode::Auto {
+        return None;
+    }
+    let (def_quality, def_format, def_max_bytes) = default_cache_policy();
+    Some(StreamCachePlan {
+        profile_id: profile_id.to_string(),
+        quality: track
+            .cache_quality
+            .or_else(|| profile.map(|p| p.cache_quality))
+            .unwrap_or(def_quality),
+        format: track
+            .cache_format
+            .or_else(|| profile.map(|p| p.cache_format))
+            .unwrap_or(def_format),
+        max_auto_cache_bytes: profile
+            .map(|p| p.max_auto_cache_bytes)
+            .unwrap_or(def_max_bytes),
+    })
 }
 
 /// 从流 URL 路径提取可选扩展名提示。

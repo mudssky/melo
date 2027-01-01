@@ -49,6 +49,7 @@ function createPrefs(overrides: Partial<DesktopPrefs> = {}): DesktopPrefs {
     idle_destroy_minutes: 15,
     close_lyrics_on_webui_mode: false,
     connection_mode: 'local',
+    auto_cache_mode: 'auto',
     active_profile_id: null,
     remote_profiles: [],
     main_bounds: null,

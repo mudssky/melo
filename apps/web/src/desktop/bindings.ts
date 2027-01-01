@@ -240,6 +240,18 @@ export const commands = {
 	 */
 	desktopOfflineCacheSummary: (profileId: string, options?: InvokeOptions) => __TAURI_INVOKE<OfflineCacheSummary>("desktop_offline_cache_summary", { profileId }, options),
 	/**
+	 * 更新自动边播边存策略（指定 `profile_id` 时更新对应远端 Profile，否则更新全局默认策略）并原子落盘。
+	 * 
+	 * # 参数
+	 * - `profile_id`：可选远端 Profile ID
+	 * - `mode`：自动缓存策略（`auto` / `manual` / `off`）
+	 * - `prefs`：偏好状态容器
+	 * 
+	 * # 返回值
+	 * - `Result<DesktopPrefs, String>`：更新后的完整偏好快照
+	 */
+	desktopSetAutoCacheMode: (profileId: string | null, mode: AutoCacheMode, options?: InvokeOptions) => __TAURI_INVOKE<DesktopPrefs_Serialize>("desktop_set_auto_cache_mode", { profileId, mode }, options),
+	/**
 	 * 列出指定远端 Profile 当前所有已缓存的离线曲目。
 	 * 
 	 * # 参数
@@ -312,6 +324,18 @@ export const commands = {
 	 * - `Result<(), String>`：打开成功返回 `Ok(())`
 	 */
 	desktopOfflineRevealTrack: (profileId: string, cacheKey: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("desktop_offline_reveal_track", { profileId, cacheKey }, options),
+	/**
+	 * 显式将远端离线缓存按结构化目录迁移到本地音乐曲库目录（支持复制 / 硬链接 / 移动，以及可选联网优先拉取原档无损）。
+	 * 
+	 * # 参数
+	 * - `req`：迁移范围、方式、目标本地目录与原档优先标记
+	 * - `prefs`：偏好状态容器（用于解析远端 Profile 连接信息）
+	 * - `cache`：离线缓存管理器
+	 * 
+	 * # 返回值
+	 * - `Result<OfflineMigrationReport, String>`：迁移汇总报告（含无损/转码计数、字节数与错误列表）
+	 */
+	desktopMigrateOfflineCacheToLocal: (req: MigrateOfflineCacheRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OfflineMigrationReport>("desktop_migrate_offline_cache_to_local", { req }, options),
 	/**
 	 * 将离线听歌事件追加记账到本地队列（自动分配 UUID `client_event_id`）。
 	 * 
@@ -556,6 +580,15 @@ export const tauriEvents = {
 };
 
 /* Types */
+/**  远端模式播放时的自动边播边存策略。 */
+export type AutoCacheMode = 
+/**  边播边存：远端播放未命中缓存时流式写入 Auto LRU 缓存池（默认）。 */
+"auto" | 
+/**  仅手动固定：仅在用户显式点击「固定离线」或手动下载时落盘。 */
+"manual" | 
+/**  关闭自动缓存：不自动写入新缓存（已存在的缓存/固定曲目仍可优先命中播放）。 */
+"off";
+
 /**  前端触发单曲缓存/离线固定时传入的曲目元数据。 */
 export type CacheTrackRequest = CacheTrackRequest_Serialize | CacheTrackRequest_Deserialize;
 
@@ -759,6 +792,8 @@ export type DesktopPlaybackStateEvent_Deserialize = {
 	error?: string | null,
 	/**  刚刚自然播完的曲目 ID（仅在自动切歌或列表播完瞬间携带，供前端补报 `naturally_ended` 统计）。 */
 	finished_track_id?: number | null,
+	/**  当前曲目是否直接命中本地离线缓存池播放（零远端网络流量）。 */
+	playing_from_cache?: boolean,
 };
 
 /**  桌面端内嵌播放器向前端推送的完整状态快照事件（播放中 ~4Hz，状态变更即时推送）。 */
@@ -789,6 +824,8 @@ export type DesktopPlaybackStateEvent_Serialize = {
 	error: string | null,
 	/**  刚刚自然播完的曲目 ID（仅在自动切歌或列表播完瞬间携带，供前端补报 `naturally_ended` 统计）。 */
 	finished_track_id: number | null,
+	/**  当前曲目是否直接命中本地离线缓存池播放（零远端网络流量）。 */
+	playing_from_cache: boolean,
 };
 
 /**  桌面端壳体持久化偏好。 */
@@ -818,6 +855,8 @@ export type DesktopPrefs_Deserialize = {
 	lyrics_position?: WindowPosition | null,
 	/**  上一次独立桌面悬浮歌词窗口的完整尺寸与坐标快照。 */
 	lyrics_bounds?: WindowBounds | null,
+	/**  全局默认自动缓存策略（新建远端 Profile 沿用或未指定 Profile 时兜底）。 */
+	auto_cache_mode?: AutoCacheMode,
 };
 
 /**  桌面端壳体持久化偏好。 */
@@ -844,6 +883,8 @@ export type DesktopPrefs_Serialize = {
 	lyrics_position: WindowPosition | null,
 	/**  上一次独立桌面悬浮歌词窗口的完整尺寸与坐标快照。 */
 	lyrics_bounds: WindowBounds | null,
+	/**  全局默认自动缓存策略（新建远端 Profile 沿用或未指定 Profile 时兜底）。 */
+	auto_cache_mode: AutoCacheMode,
 };
 
 /**  托盘二级菜单及窗口生命周期护栏触发的运维/导航动作。 */
@@ -966,6 +1007,37 @@ export type MediaMetadataPayload_Serialize = {
 	duration_seconds: number | null,
 };
 
+/**  显式「迁移远端缓存到本地曲库」请求参数。 */
+export type MigrateOfflineCacheRequest = MigrateOfflineCacheRequest_Serialize | MigrateOfflineCacheRequest_Deserialize;
+
+/**  显式「迁移远端缓存到本地曲库」请求参数。 */
+export type MigrateOfflineCacheRequest_Deserialize = {
+	/**  可选远端 Profile ID；传 `None` 表示遍历迁移全部远端档案的离线缓存。 */
+	profile_id?: string | null,
+	/**  迁移范围（仅固定离线 vs 全部缓存）。 */
+	scope?: OfflineMigrationScope,
+	/**  文件落地方式（复制 / 硬链接 / 移动）。 */
+	mode?: OfflineMigrationMode,
+	/**  目标本地音乐曲库目录（绝对路径）。 */
+	target_dir: string,
+	/**  联网时是否优先尝试为转码副本拉取远端原档无损落地（离线或失败时自动回退迁移本地转码副本）。 */
+	prefer_original_when_online?: boolean,
+};
+
+/**  显式「迁移远端缓存到本地曲库」请求参数。 */
+export type MigrateOfflineCacheRequest_Serialize = {
+	/**  可选远端 Profile ID；传 `None` 表示遍历迁移全部远端档案的离线缓存。 */
+	profile_id: string | null,
+	/**  迁移范围（仅固定离线 vs 全部缓存）。 */
+	scope: OfflineMigrationScope,
+	/**  文件落地方式（复制 / 硬链接 / 移动）。 */
+	mode: OfflineMigrationMode,
+	/**  目标本地音乐曲库目录（绝对路径）。 */
+	target_dir: string,
+	/**  联网时是否优先尝试为转码副本拉取远端原档无损落地（离线或失败时自动回退迁移本地转码副本）。 */
+	prefer_original_when_online: boolean,
+};
+
 /**  原生音频引擎实时状态 DTO（与前端 `AudioEngineStatus` 同构）。 */
 export type NativeAudioEngineStatusDto = NativeAudioEngineStatusDto_Serialize | NativeAudioEngineStatusDto_Deserialize;
 
@@ -1024,6 +1096,20 @@ export type NativeQueueTrack_Deserialize = {
 	ext_hint?: string | null,
 	/**  可选本机磁盘直读路径（文件存在时优先直接打开，跳过 HTTP 下载）。 */
 	local_path?: string | null,
+	/**  可选远端 Profile ID（远端模式播放时传入，用于缓存命中优先与边播边存）。 */
+	profile_id?: string | null,
+	/**  可选稳定音频内容哈希（用于生成稳定缓存键）。 */
+	audio_hash?: string | null,
+	/**  可选封面 HTTP URL（边播边存完整落盘时尽力拉取去重封面）。 */
+	artwork_url?: string | null,
+	/**  可选歌词 HTTP URL（边播边存完整落盘时尽力拉取原样歌词）。 */
+	lyrics_url?: string | null,
+	/**  可选缓存音质档位（缺省沿用 Profile 配置或中性默认值）。 */
+	cache_quality?: OfflineCacheQuality | null,
+	/**  可选缓存封装格式（缺省沿用 Profile 配置或中性默认值）。 */
+	cache_format?: OfflineCacheFormat | null,
+	/**  可选边播边存开关（为 `Some(false)` 时显式跳过自动写入；缺省按 Profile `auto_cache_mode` 决定）。 */
+	auto_cache_on_play?: boolean | null,
 };
 
 /**  桌面端原生播放队列中的单首曲目描述。 */
@@ -1046,6 +1132,20 @@ export type NativeQueueTrack_Serialize = {
 	ext_hint: string | null,
 	/**  可选本机磁盘直读路径（文件存在时优先直接打开，跳过 HTTP 下载）。 */
 	local_path: string | null,
+	/**  可选远端 Profile ID（远端模式播放时传入，用于缓存命中优先与边播边存）。 */
+	profile_id: string | null,
+	/**  可选稳定音频内容哈希（用于生成稳定缓存键）。 */
+	audio_hash: string | null,
+	/**  可选封面 HTTP URL（边播边存完整落盘时尽力拉取去重封面）。 */
+	artwork_url: string | null,
+	/**  可选歌词 HTTP URL（边播边存完整落盘时尽力拉取原样歌词）。 */
+	lyrics_url: string | null,
+	/**  可选缓存音质档位（缺省沿用 Profile 配置或中性默认值）。 */
+	cache_quality: OfflineCacheQuality | null,
+	/**  可选缓存封装格式（缺省沿用 Profile 配置或中性默认值）。 */
+	cache_format: OfflineCacheFormat | null,
+	/**  可选边播边存开关（为 `Some(false)` 时显式跳过自动写入；缺省按 Profile `auto_cache_mode` 决定）。 */
+	auto_cache_on_play: boolean | null,
 };
 
 /**  桌面端内嵌播放器循环/随机模式。 */
@@ -1084,10 +1184,10 @@ export type NativeStreamSpecDto_Serialize = {
 export type OfflineCacheFormat = 
 /**  保留原文件编码封装（FLAC / WAV / MP3 等）。 */
 "original" | 
-/**  256k / 192k AAC（`.m4a` + faststart，macOS 省空间且跨播放器 100% 明文可读）。 */
+/**  256k / 192k AAC（`.m4a` + faststart，兼顾省空间与跨播放器 100% 明文可读）。 */
 "m4a";
 
-/**  桌面端离线音频缓存音质档位（按设备独立配置）。 */
+/**  桌面端离线音频缓存音质档位（按网络带宽与本地存储空间场景配置）。 */
 export type OfflineCacheQuality = "original" | "high" | "balanced" | "saver";
 
 /**  单个远端 Profile 离线缓存池统计摘要。 */
@@ -1127,6 +1227,42 @@ export type OfflineFlushResult = {
 	/**  本地队列剩余待补报条数。 */
 	remaining: number,
 };
+
+/**  显式迁移远端缓存到本地曲库的文件落地方式。 */
+export type OfflineMigrationMode = 
+/**  复制音频与伴生文件到目标曲库目录，保留缓存池不变（默认安全）。 */
+"copy" | 
+/**  同分区硬链接秒级迁移，跨分区 `EXDEV` 时自动回退为安全复制。 */
+"hardlink" | 
+/**  移动音频至目标曲库目录，并从离线缓存池台账移除对应条目。 */
+"move";
+
+/**  显式「迁移远端缓存到本地曲库」执行汇总报告。 */
+export type OfflineMigrationReport = {
+	/**  成功迁移落盘的曲目数。 */
+	migrated_count: number,
+	/**  因目标目录已存在同内容文件而幂等跳过的曲目数。 */
+	skipped_count: number,
+	/**  迁移失败的曲目数。 */
+	failed_count: number,
+	/**  成功迁移中属于「原档无损」的曲目数。 */
+	lossless_count: number,
+	/**  成功迁移中属于「转码副本」的曲目数。 */
+	transcoded_count: number,
+	/**  成功迁移的音频总字节数。 */
+	total_bytes: number,
+	/**  目标本地音乐曲库目录路径。 */
+	target_dir: string,
+	/**  迁移过程中收集到的非致命错误明细。 */
+	errors: string[],
+};
+
+/**  显式迁移远端缓存到本地曲库的筛选范围。 */
+export type OfflineMigrationScope = 
+/**  仅迁移已显式固定离线（Pinned）的曲目（默认安全）。 */
+"pinned_only" | 
+/**  迁移全部已缓存曲目（包含 Auto LRU 与 Pinned）。 */
+"all_cached";
 
 /**  离线期间本地追加记账、待重连幂等补报的单条播放事件。 */
 export type OfflinePlayEvent = OfflinePlayEvent_Serialize | OfflinePlayEvent_Deserialize;
@@ -1348,6 +1484,8 @@ export type RemoteServerProfile_Deserialize = {
 	cache_format?: OfflineCacheFormat,
 	/**  自动边听边缓存池（Auto LRU）字节上限；固定离线区不受此上限淘汰。 */
 	max_auto_cache_bytes?: number,
+	/**  远端播放时的自动缓存策略（`auto` 边播边存 / `manual` 仅手动固定 / `off` 关闭）。 */
+	auto_cache_mode?: AutoCacheMode,
 };
 
 /**  单个远端自托管 Melo 服务端档案（Profile）。 */
@@ -1366,6 +1504,8 @@ export type RemoteServerProfile_Serialize = {
 	cache_format: OfflineCacheFormat,
 	/**  自动边听边缓存池（Auto LRU）字节上限；固定离线区不受此上限淘汰。 */
 	max_auto_cache_bytes: number,
+	/**  远端播放时的自动缓存策略（`auto` 边播边存 / `manual` 仅手动固定 / `off` 关闭）。 */
+	auto_cache_mode: AutoCacheMode,
 };
 
 /**  桌面主窗口几何信息快照（尺寸 + 坐标）。 */

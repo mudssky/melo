@@ -68,12 +68,14 @@ pub fn build_specta_builder() -> SpectaBuilder<tauri::Wry> {
             commands::desktop_delete_remote_profile,
             commands::desktop_test_remote_connection,
             commands::desktop_offline_cache_summary,
+            commands::desktop_set_auto_cache_mode,
             commands::desktop_offline_list_tracks,
             commands::desktop_offline_cache_track,
             commands::desktop_offline_set_pinned,
             commands::desktop_offline_clear_auto_cache,
             commands::desktop_offline_export_track,
             commands::desktop_offline_reveal_track,
+            commands::desktop_migrate_offline_cache_to_local,
             commands::desktop_offline_enqueue_play_event,
             commands::desktop_offline_flush_play_events,
             commands::desktop_check_update,
@@ -133,6 +135,7 @@ pub fn run() {
     let media_controls_state = OsMediaControlsState::new();
     let native_player_state = NativePlayerState::new();
     let offline_cache_state = OfflineCacheManager::new_default();
+    native_player_state.attach_offline_cache(offline_cache_state.clone());
     let window_state = DesktopWindowState::new();
 
     let app = tauri::Builder::default()

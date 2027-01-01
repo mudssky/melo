@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
   AlertTriangle,
+  ArrowRightLeft,
   CheckCircle2,
   Cloud,
   CloudOff,
@@ -18,10 +19,18 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  X,
 } from 'lucide-react'
-import { useState } from 'react'
-import { isTauriDesktop, setApiBaseUrl, setApiToken } from '../../api/client'
+import { useMemo, useState } from 'react'
 import {
+  createApiClient,
+  isTauriDesktop,
+  setApiBaseUrl,
+  setApiToken,
+  unwrapApiData,
+} from '../../api/client'
+import {
+  type AutoCacheMode,
   clearDesktopAutoCache,
   deleteDesktopRemoteProfile,
   exportDesktopOfflineTrack,
@@ -30,13 +39,19 @@ import {
   getDesktopOfflineCacheSummary,
   getDesktopPrefs,
   listDesktopOfflineTracks,
+  migrateDesktopOfflineCacheToLocal,
   type OfflineCacheFormat,
   type OfflineCacheQuality,
+  type OfflineMigrationMode,
+  type OfflineMigrationReport,
+  type OfflineMigrationScope,
+  type OfflineTrackEntry,
   pickDesktopMusicFolder,
   type RemoteConnectionTestResult,
   type RemoteServerProfile,
   refreshDesktopNativeAudioDevice,
   revealDesktopOfflineTrack,
+  setDesktopAutoCacheMode,
   setDesktopConnectionMode,
   setDesktopOfflinePinned,
   testDesktopRemoteConnection,
@@ -45,6 +60,43 @@ import {
 import { useDesktopOfflineStore } from '../../desktop/offlineStore'
 import { formatBytes } from '../../lib/format'
 import { usePlayerStore } from '../player/playerStore'
+
+const AUTO_CACHE_MODE_OPTIONS: ReadonlyArray<{
+  value: AutoCacheMode
+  label: string
+  hint: string
+}> = [
+  {
+    value: 'auto',
+    label: '边播边存',
+    hint: '远端听歌自动写入 Auto LRU',
+  },
+  {
+    value: 'manual',
+    label: '仅手动固定',
+    hint: '仅手动 Pin 时下载落盘',
+  },
+  {
+    value: 'off',
+    label: '关闭',
+    hint: '停止自动缓存（已缓存曲目仍优先命中）',
+  },
+]
+
+function formatAutoCacheModeLabel(mode: AutoCacheMode | undefined): string {
+  switch (mode) {
+    case 'manual':
+      return '仅手动固定'
+    case 'off':
+      return '关闭自动缓存'
+    default:
+      return '边播边存'
+  }
+}
+
+function isOfflineTrackLossless(track: OfflineTrackEntry): boolean {
+  return track.quality === 'original' && track.format === 'original'
+}
 
 interface DesktopRemotePanelProps {
   onNotify: (msg: string) => void
@@ -245,13 +297,28 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
   const [cacheQuality, setCacheQuality] =
     useState<OfflineCacheQuality>('original')
   const [cacheFormat, setCacheFormat] = useState<OfflineCacheFormat>('original')
-  const [maxAutoGb, setMaxAutoGb] = useState('10')
+  const [autoCacheMode, setAutoCacheMode] = useState<AutoCacheMode>('auto')
+  const [maxAutoGb, setMaxAutoGb] = useState('2')
   const [formTestResult, setFormTestResult] =
     useState<RemoteConnectionTestResult | null>(null)
   const [profileTestResults, setProfileTestResults] = useState<
     Record<string, RemoteConnectionTestResult>
   >({})
   const [testingProfileId, setTestingProfileId] = useState<string | null>(null)
+
+  // 显式「迁移远端缓存到本地曲库」向导状态
+  const [migrationOpen, setMigrationOpen] = useState(false)
+  const [migrationProfileId, setMigrationProfileId] = useState<string>('')
+  const [migrationScope, setMigrationScope] =
+    useState<OfflineMigrationScope>('pinned_only')
+  const [migrationMode, setMigrationMode] =
+    useState<OfflineMigrationMode>('copy')
+  const [migrationTargetDir, setMigrationTargetDir] = useState('')
+  const [migrationPreferOriginal, setMigrationPreferOriginal] = useState(false)
+  const [migrationReport, setMigrationReport] =
+    useState<OfflineMigrationReport | null>(null)
+
+  const streamQuality = usePlayerStore((s) => s.streamQuality)
 
   const { data: prefs } = useQuery({
     queryKey: ['desktop-prefs'],
@@ -277,6 +344,48 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
     enabled: isDesktop && Boolean(activeProfileId),
   })
 
+  const migrationPreviewProfileIds = useMemo(() => {
+    if (migrationProfileId) return [migrationProfileId]
+    return (prefs?.remote_profiles ?? []).map((p) => p.id)
+  }, [migrationProfileId, prefs?.remote_profiles])
+
+  const { data: migrationPreviewTracks = [] } = useQuery({
+    queryKey: [
+      'desktop-offline-migration-preview',
+      migrationPreviewProfileIds.join(','),
+    ],
+    queryFn: async () => {
+      if (migrationPreviewProfileIds.length === 0) return []
+      const lists = await Promise.all(
+        migrationPreviewProfileIds.map((pid) => listDesktopOfflineTracks(pid)),
+      )
+      return lists.flat()
+    },
+    enabled:
+      isDesktop && migrationOpen && migrationPreviewProfileIds.length > 0,
+  })
+
+  const migrationPreviewStats = useMemo(() => {
+    const filtered =
+      migrationScope === 'pinned_only'
+        ? migrationPreviewTracks.filter((t) => t.pinned)
+        : migrationPreviewTracks
+    let losslessCount = 0
+    let transcodedCount = 0
+    let totalBytes = 0
+    for (const track of filtered) {
+      if (isOfflineTrackLossless(track)) losslessCount += 1
+      else transcodedCount += 1
+      totalBytes += track.audio_bytes
+    }
+    return {
+      totalCount: filtered.length,
+      losslessCount,
+      transcodedCount,
+      totalBytes,
+    }
+  }, [migrationPreviewTracks, migrationScope])
+
   const resetForm = () => {
     setFormOpen(false)
     setEditingProfileId(null)
@@ -284,9 +393,10 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
     setBaseUrl('')
     setToken('')
     setShowToken(false)
-    setCacheQuality('original')
-    setCacheFormat('original')
-    setMaxAutoGb('10')
+    setCacheQuality(streamQuality)
+    setCacheFormat(streamQuality === 'original' ? 'original' : 'm4a')
+    setAutoCacheMode('auto')
+    setMaxAutoGb('2')
     setFormTestResult(null)
   }
 
@@ -296,9 +406,10 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
     setBaseUrl('')
     setToken('')
     setShowToken(false)
-    setCacheQuality('original')
-    setCacheFormat('original')
-    setMaxAutoGb('10')
+    setCacheQuality(streamQuality)
+    setCacheFormat(streamQuality === 'original' ? 'original' : 'm4a')
+    setAutoCacheMode(prefs?.auto_cache_mode ?? 'auto')
+    setMaxAutoGb('2')
     setFormTestResult(null)
     setFormOpen(true)
   }
@@ -311,6 +422,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
     setShowToken(false)
     setCacheQuality(profile.cache_quality)
     setCacheFormat(profile.cache_format)
+    setAutoCacheMode(profile.auto_cache_mode ?? 'auto')
     const gb = Math.max(
       0.25,
       Math.round((profile.max_auto_cache_bytes / (1024 * 1024 * 1024)) * 10) /
@@ -319,6 +431,12 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
     setMaxAutoGb(String(gb))
     setFormTestResult(null)
     setFormOpen(true)
+  }
+
+  const openMigrationPanel = (initialProfileId?: string | null) => {
+    setMigrationProfileId(initialProfileId ?? activeProfileId ?? '')
+    setMigrationReport(null)
+    setMigrationOpen(true)
   }
 
   /** 切换本地 ↔ 远端后端后自动收敛桌面端至本机原生引擎并刷新/校验声卡，确保零手动重配即可续播。 */
@@ -454,7 +572,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
 
   const saveProfileMutation = useMutation({
     mutationFn: async (options?: { connectAfterSave?: boolean }) => {
-      const parsedGb = Math.max(0.25, Number(maxAutoGb) || 4)
+      const parsedGb = Math.max(0.25, Number(maxAutoGb) || 2)
       const isEditing = Boolean(editingProfileId)
       const prevIds = new Set((prefs?.remote_profiles ?? []).map((p) => p.id))
       const updated = await upsertDesktopRemoteProfile({
@@ -465,6 +583,7 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
         cache_quality: cacheQuality,
         cache_format: cacheFormat,
         max_auto_cache_bytes: Math.round(parsedGb * 1024 * 1024 * 1024),
+        auto_cache_mode: autoCacheMode,
       })
       const savedProfile =
         (editingProfileId
@@ -613,6 +732,87 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
       void queryClient.invalidateQueries({
         queryKey: ['desktop-offline-tracks', activeProfileId],
       })
+      void queryClient.invalidateQueries({
+        queryKey: ['desktop-offline-migration-preview'],
+      })
+    },
+  })
+
+  const setAutoCacheModeMutation = useMutation({
+    mutationFn: ({
+      profileId,
+      mode,
+    }: {
+      profileId: string
+      mode: AutoCacheMode
+    }) => setDesktopAutoCacheMode(profileId, mode),
+    onSuccess: (_updated, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ['desktop-prefs'] })
+      onNotify(`✓ 已切换离线缓存策略：${formatAutoCacheModeLabel(vars.mode)}`)
+    },
+    onError: (err) => {
+      onNotify(
+        `切换自动缓存策略失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
+
+  const migrateCacheMutation = useMutation({
+    mutationFn: async () => {
+      if (!migrationTargetDir.trim()) {
+        throw new Error('请先选择目标本地音乐目录')
+      }
+      return await migrateDesktopOfflineCacheToLocal({
+        profile_id: migrationProfileId || null,
+        scope: migrationScope,
+        mode: migrationMode,
+        target_dir: migrationTargetDir.trim(),
+        prefer_original_when_online: migrationPreferOriginal,
+      })
+    },
+    onSuccess: (report) => {
+      if (!report) return
+      setMigrationReport(report)
+      void queryClient.invalidateQueries({
+        queryKey: ['desktop-offline-summary'],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['desktop-offline-tracks'],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: ['desktop-offline-migration-preview'],
+      })
+      onNotify(
+        `✓ 迁移完成：成功 ${report.migrated_count} 首（原档无损 ${report.lossless_count} · 转码副本 ${report.transcoded_count}），跳过 ${report.skipped_count} 首`,
+      )
+    },
+    onError: (err) => {
+      onNotify(
+        `迁移远端缓存失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    },
+  })
+
+  const scanLocalLibraryMutation = useMutation({
+    mutationFn: async () => {
+      const api = createApiClient()
+      const resp = await api.POST('/api/library/scan/start', {
+        body: {
+          root_id: null,
+          mode: 'incremental',
+          prune_missing: true,
+        },
+      })
+      return unwrapApiData(resp)
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['library-scan-status'] })
+      onNotify('✓ 已启动本地曲库增量扫描，迁移曲目将很快入库')
+    },
+    onError: (err) => {
+      onNotify(
+        `启动本地扫描失败：${err instanceof Error ? err.message : String(err)}`,
+      )
     },
   })
 
@@ -669,7 +869,21 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
             远端服务端与离线缓存池（三件套明文存储）
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {profiles.length > 0 && (
+            <button
+              type="button"
+              onClick={() => openMigrationPanel(activeProfileId)}
+              className="melo-pressable inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11px] hover:bg-[var(--bg-hover)]"
+              style={{
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <ArrowRightLeft className="h-3 w-3" />
+              <span>迁移到本地曲库</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => switchLocalMutation.mutate()}
@@ -821,53 +1035,95 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
                 填入服务端 MELO_API_TOKEN（与 Web 端登录密钥相同）
               </div>
             </div>
-            <div className="flex items-start gap-1.5">
-              <select
-                value={`${cacheQuality}:${cacheFormat}`}
-                onChange={(e) => {
-                  const [q, f] = e.target.value.split(':') as [
-                    OfflineCacheQuality,
-                    OfflineCacheFormat,
-                  ]
-                  setCacheQuality(q)
-                  setCacheFormat(f)
-                }}
-                className="h-8 flex-1 rounded-md border px-2 text-xs outline-none"
-                style={{
-                  background: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <option value="original:original">
-                  原音质无损（局域网 / 充裕存储）
-                </option>
-                <option value="high:m4a">AAC 256k .m4a（高音质省空间）</option>
-                <option value="balanced:m4a">
-                  AAC 192k .m4a（均衡省空间）
-                </option>
-                <option value="saver:m4a">省流 .m4a（弱网低流量）</option>
-              </select>
-              <input
-                type="number"
-                min={1}
-                max={500}
-                value={maxAutoGb}
-                onChange={(e) => setMaxAutoGb(e.target.value)}
-                className="h-8 w-20 rounded-md border px-2 text-xs outline-none"
-                style={{
-                  background: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-                title="Auto LRU 上限（GB）"
-              />
-              <span
-                className="mt-2 text-[11px]"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                GB
-              </span>
+            <div className="space-y-1.5">
+              <div className="flex items-start gap-1.5">
+                <select
+                  aria-label="离线缓存音质与封装"
+                  value={`${cacheQuality}:${cacheFormat}`}
+                  onChange={(e) => {
+                    const [q, f] = e.target.value.split(':') as [
+                      OfflineCacheQuality,
+                      OfflineCacheFormat,
+                    ]
+                    setCacheQuality(q)
+                    setCacheFormat(f)
+                  }}
+                  className="h-8 flex-1 rounded-md border px-2 text-xs outline-none"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <option value="original:original">
+                    原音质无损（局域网 / 充裕存储）
+                  </option>
+                  <option value="high:m4a">
+                    高音质 AAC 256k .m4a（音质与空间均衡）
+                  </option>
+                  <option value="balanced:m4a">
+                    均衡 AAC 192k .m4a（移动网络 / 省空间）
+                  </option>
+                  <option value="saver:m4a">
+                    省流 .m4a（弱网低流量 / 极限省空间）
+                  </option>
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={maxAutoGb}
+                  onChange={(e) => setMaxAutoGb(e.target.value)}
+                  className="h-8 w-20 rounded-md border px-2 text-xs outline-none"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                  title="Auto LRU 上限（GB）"
+                />
+                <span
+                  className="mt-2 text-[11px]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  GB
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <select
+                  aria-label="自动边播边存策略"
+                  value={autoCacheMode}
+                  onChange={(e) =>
+                    setAutoCacheMode(e.target.value as AutoCacheMode)
+                  }
+                  className="h-7 flex-1 rounded-md border px-2 text-[11px] outline-none"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <option value="auto">边播边存（Auto LRU，推荐）</option>
+                  <option value="manual">仅手动固定（Manual）</option>
+                  <option value="off">关闭自动缓存（Off）</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCacheQuality(streamQuality)
+                    setCacheFormat(
+                      streamQuality === 'original' ? 'original' : 'm4a',
+                    )
+                  }}
+                  className="h-7 rounded-md border px-2 text-[10.5px] hover:bg-[var(--bg-hover)]"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  跟随流式音质
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1000,9 +1256,13 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
                       className="mt-0.5 text-[11px]"
                       style={{ color: 'var(--text-muted)' }}
                     >
-                      缓存策略：{profile.cache_quality} / {profile.cache_format}{' '}
-                      · Auto LRU 上限{' '}
-                      {formatBytes(profile.max_auto_cache_bytes)}
+                      缓存策略：
+                      {profile.cache_quality === 'original' &&
+                      profile.cache_format === 'original'
+                        ? '原档无损'
+                        : `${profile.cache_quality} / ${profile.cache_format}`}{' '}
+                      · {formatAutoCacheModeLabel(profile.auto_cache_mode)} ·
+                      Auto LRU 上限 {formatBytes(profile.max_auto_cache_bytes)}
                       {profile.token ? ' · 已配置 Token' : ' · 免登'}
                     </div>
                   </div>
@@ -1112,6 +1372,44 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              <fieldset
+                className="inline-flex rounded-md border p-0.5 text-[10.5px]"
+                style={{
+                  background: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+                aria-label="自动边播边存策略"
+              >
+                {AUTO_CACHE_MODE_OPTIONS.map((opt) => {
+                  const selected =
+                    (activeProfile.auto_cache_mode ?? 'auto') === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      title={opt.hint}
+                      disabled={setAutoCacheModeMutation.isPending}
+                      onClick={() =>
+                        setAutoCacheModeMutation.mutate({
+                          profileId: activeProfile.id,
+                          mode: opt.value,
+                        })
+                      }
+                      className="rounded px-2 py-0.5 font-medium transition"
+                      style={{
+                        background: selected
+                          ? 'var(--accent-soft)'
+                          : 'transparent',
+                        color: selected
+                          ? 'var(--accent-primary)'
+                          : 'var(--text-secondary)',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </fieldset>
               {cacheSummary.pending_play_events > 0 && (
                 <button
                   type="button"
@@ -1127,6 +1425,19 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
                   <span>补报离线统计 ({cacheSummary.pending_play_events})</span>
                 </button>
               )}
+              <button
+                type="button"
+                disabled={cacheSummary.total_tracks === 0}
+                onClick={() => openMigrationPanel(activeProfile.id)}
+                className="inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium disabled:opacity-45"
+                style={{
+                  borderColor: 'var(--accent-primary)',
+                  color: 'var(--accent-primary)',
+                }}
+              >
+                <ArrowRightLeft className="h-3 w-3" />
+                <span>迁移到本地曲库</span>
+              </button>
               <button
                 type="button"
                 disabled={
@@ -1147,99 +1458,477 @@ export function DesktopRemotePanel({ onNotify }: DesktopRemotePanelProps) {
 
           {offlineTracks.length > 0 && (
             <div className="max-h-48 space-y-1 overflow-y-auto pt-1">
-              {offlineTracks.map((track) => (
-                <div
-                  key={track.cache_key}
-                  className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs"
-                  style={{
-                    background: 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
-                >
-                  <div className="min-w-0">
-                    <div className="truncate font-medium">
-                      {track.title} · {track.artist}
+              {offlineTracks.map((track) => {
+                const lossless = isOfflineTrackLossless(track)
+                return (
+                  <div
+                    key={track.cache_key}
+                    className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs"
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate font-medium">
+                          {track.title} · {track.artist}
+                        </span>
+                        <span
+                          className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{
+                            background: track.pinned
+                              ? 'var(--accent-soft)'
+                              : 'var(--bg-elevated)',
+                            color: track.pinned
+                              ? 'var(--accent-primary)'
+                              : 'var(--text-secondary)',
+                          }}
+                        >
+                          {track.pinned ? 'Pinned 固定离线' : 'Auto LRU'}
+                        </span>
+                        <span
+                          className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{
+                            background: lossless
+                              ? 'rgba(16, 185, 129, 0.14)'
+                              : 'rgba(245, 158, 11, 0.14)',
+                            color: lossless ? '#10b981' : '#d97706',
+                          }}
+                        >
+                          {lossless ? '原档无损' : '转码副本'}
+                        </span>
+                      </div>
+                      <div
+                        className="font-mono-num mt-0.5 text-[10px]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {formatBytes(track.audio_bytes)} · {track.quality}/
+                        {track.format}
+                      </div>
                     </div>
-                    <div
-                      className="font-mono-num text-[10px]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {track.pinned ? '已固定保护' : '自动 LRU'} ·{' '}
-                      {formatBytes(track.audio_bytes)} · {track.quality}/
-                      {track.format}
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={
+                          track.pinned
+                            ? `取消固定 ${track.title}`
+                            : `固定离线 ${track.title}`
+                        }
+                        title={
+                          track.pinned ? '取消固定离线' : '固定离线（防淘汰）'
+                        }
+                        onClick={() =>
+                          togglePinMutation.mutate({
+                            profileId: activeProfile.id,
+                            cacheKey: track.cache_key,
+                            pinned: !track.pinned,
+                          })
+                        }
+                        className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+                        style={{
+                          color: track.pinned
+                            ? 'var(--accent-primary)'
+                            : 'var(--text-muted)',
+                        }}
+                      >
+                        {track.pinned ? (
+                          <PinOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Pin className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        title="导出可读明文副本（含歌词）"
+                        onClick={() => {
+                          void pickDesktopMusicFolder().then(async (dir) => {
+                            if (!dir) return
+                            try {
+                              const out = await exportDesktopOfflineTrack(
+                                activeProfile.id,
+                                track.cache_key,
+                                dir,
+                              )
+                              if (out) onNotify(`✓ 已导出可读副本：${out}`)
+                            } catch (err) {
+                              onNotify(
+                                `导出失败：${err instanceof Error ? err.message : String(err)}`,
+                              )
+                            }
+                          })
+                        }}
+                        className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="在文件管理器中显示"
+                        onClick={() =>
+                          void revealDesktopOfflineTrack(
+                            activeProfile.id,
+                            track.cache_key,
+                          )
+                        }
+                        className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      title={
-                        track.pinned ? '取消固定离线' : '固定离线（防淘汰）'
-                      }
-                      onClick={() =>
-                        togglePinMutation.mutate({
-                          profileId: activeProfile.id,
-                          cacheKey: track.cache_key,
-                          pinned: !track.pinned,
-                        })
-                      }
-                      className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
-                      style={{
-                        color: track.pinned
-                          ? 'var(--accent-primary)'
-                          : 'var(--text-muted)',
-                      }}
-                    >
-                      {track.pinned ? (
-                        <PinOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Pin className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      title="导出可读明文副本（含歌词）"
-                      onClick={() => {
-                        void pickDesktopMusicFolder().then(async (dir) => {
-                          if (!dir) return
-                          try {
-                            const out = await exportDesktopOfflineTrack(
-                              activeProfile.id,
-                              track.cache_key,
-                              dir,
-                            )
-                            if (out) onNotify(`✓ 已导出可读副本：${out}`)
-                          } catch (err) {
-                            onNotify(
-                              `导出失败：${err instanceof Error ? err.message : String(err)}`,
-                            )
-                          }
-                        })
-                      }}
-                      className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="在文件管理器中显示"
-                      onClick={() =>
-                        void revealDesktopOfflineTrack(
-                          activeProfile.id,
-                          track.cache_key,
-                        )
-                      }
-                      className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-[var(--bg-hover)]"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      <FolderOpen className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
+      )}
+
+      {/* Explicit "Migrate Remote Cache to Local Library" Tool */}
+      {migrationOpen && (
+        <section
+          aria-label="迁移远端缓存到本地曲库"
+          className="mt-3 space-y-3 rounded-lg border p-3.5 text-xs"
+          style={{
+            background: 'var(--bg-elevated)',
+            borderColor: 'var(--accent-primary)',
+          }}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 font-semibold">
+                <ArrowRightLeft
+                  className="h-3.5 w-3.5"
+                  style={{ color: 'var(--accent-primary)' }}
+                />
+                <span>迁移远端缓存到本地曲库</span>
+              </div>
+              <p
+                className="mt-0.5 text-[11px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                将明文三件套缓存（音频 + 封面 + 歌词）按「艺人 / 专辑 /
+                曲名」结构显式迁入本地音乐目录，绝不自动混入污染本地无损曲库。
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label="关闭迁移工具"
+              onClick={() => setMigrationOpen(false)}
+              className="rounded p-1 hover:bg-[var(--bg-hover)]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            <label className="flex flex-col gap-1">
+              <span
+                className="text-[11px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                来源远端档案
+              </span>
+              <select
+                aria-label="来源远端档案"
+                value={migrationProfileId}
+                onChange={(e) => {
+                  setMigrationProfileId(e.target.value)
+                  setMigrationReport(null)
+                }}
+                className="h-8 rounded-md border px-2 text-xs outline-none"
+                style={{
+                  background: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <option value="">全部远端档案（汇总）</option>
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="flex flex-col gap-1">
+              <span
+                className="text-[11px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                目标本地音乐目录
+              </span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  readOnly
+                  value={migrationTargetDir}
+                  placeholder="点击右侧按钮选择本地曲库目录"
+                  className="h-8 min-w-0 flex-1 rounded-md border px-2.5 text-xs outline-none"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    void pickDesktopMusicFolder().then((dir) => {
+                      if (dir) {
+                        setMigrationTargetDir(dir)
+                        setMigrationReport(null)
+                      }
+                    })
+                  }}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border px-2.5 text-xs hover:bg-[var(--bg-hover)]"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>选择目标目录</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            <div className="space-y-1">
+              <div
+                className="text-[11px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                迁移范围
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { value: 'pinned_only', label: '仅已固定（Pinned）' },
+                    { value: 'all_cached', label: '全部缓存' },
+                  ] as const
+                ).map((opt) => {
+                  const selected = migrationScope === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setMigrationScope(opt.value)
+                        setMigrationReport(null)
+                      }}
+                      className="rounded-md border px-2.5 py-1.5 text-[11px] font-medium"
+                      style={{
+                        background: selected
+                          ? 'var(--accent-soft)'
+                          : 'var(--bg-surface)',
+                        borderColor: selected
+                          ? 'var(--accent-primary)'
+                          : 'var(--border-subtle)',
+                        color: selected
+                          ? 'var(--accent-primary)'
+                          : 'var(--text-secondary)',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <div
+                className="text-[11px]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                文件落地方式
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { value: 'copy', label: '复制（推荐）' },
+                    { value: 'hardlink', label: '硬链接（同盘秒迁）' },
+                    { value: 'move', label: '移动' },
+                  ] as const
+                ).map((opt) => {
+                  const selected = migrationMode === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setMigrationMode(opt.value)
+                        setMigrationReport(null)
+                      }}
+                      className="rounded-md border px-2 py-1.5 text-[11px] font-medium"
+                      style={{
+                        background: selected
+                          ? 'var(--accent-soft)'
+                          : 'var(--bg-surface)',
+                        borderColor: selected
+                          ? 'var(--accent-primary)'
+                          : 'var(--border-subtle)',
+                        color: selected
+                          ? 'var(--accent-primary)'
+                          : 'var(--text-secondary)',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-[11px]">
+            <input
+              type="checkbox"
+              checked={migrationPreferOriginal}
+              onChange={(e) => setMigrationPreferOriginal(e.target.checked)}
+            />
+            <span style={{ color: 'var(--text-secondary)' }}>
+              联网时优先拉取远端原档无损替换转码副本（离线时自动回退本地缓存副本）
+            </span>
+          </label>
+
+          {/* Preview Breakdown */}
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-[11px]"
+            style={{
+              background: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <div style={{ color: 'var(--text-secondary)' }}>
+              预计迁移：
+              <span
+                className="font-mono-num mx-1 font-semibold"
+                style={{ color: 'var(--text-primary)' }}
+              >
+                {migrationPreviewStats.totalCount} 首
+              </span>
+              （
+              <span style={{ color: '#10b981' }}>
+                原档无损 {migrationPreviewStats.losslessCount} 首
+              </span>
+              {' · '}
+              <span style={{ color: '#d97706' }}>
+                转码副本 {migrationPreviewStats.transcodedCount} 首
+              </span>
+              {' · '}
+              <span className="font-mono-num">
+                {formatBytes(migrationPreviewStats.totalBytes)}
+              </span>
+              ）
+            </div>
+            <button
+              type="button"
+              disabled={
+                !migrationTargetDir.trim() ||
+                migrationPreviewStats.totalCount === 0 ||
+                migrateCacheMutation.isPending
+              }
+              onClick={() => migrateCacheMutation.mutate()}
+              className="inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-medium disabled:opacity-45"
+              style={{ background: 'var(--accent-primary)', color: '#fff' }}
+            >
+              {migrateCacheMutation.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ArrowRightLeft className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {migrateCacheMutation.isPending ? '正在迁移...' : '开始迁移'}
+              </span>
+            </button>
+          </div>
+
+          {/* Execution Report + Post-Migration Local Scan Action */}
+          {migrationReport && (
+            <div
+              role="status"
+              className="space-y-2 rounded-md border px-3 py-2.5 text-[11px]"
+              style={{
+                background: 'rgba(16, 185, 129, 0.08)',
+                borderColor: 'rgba(16, 185, 129, 0.4)',
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-medium">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>
+                    迁移完成：成功 {migrationReport.migrated_count} 首 · 跳过{' '}
+                    {migrationReport.skipped_count} 首 · 失败{' '}
+                    {migrationReport.failed_count} 首
+                  </span>
+                </div>
+                <span
+                  className="font-mono-num"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {formatBytes(migrationReport.total_bytes)}
+                </span>
+              </div>
+              <div style={{ color: 'var(--text-secondary)' }}>
+                音质分布：原档无损 {migrationReport.lossless_count} 首 ·
+                转码副本 {migrationReport.transcoded_count} 首 · 目标目录：
+                <span className="font-mono-num">
+                  {migrationReport.target_dir}
+                </span>
+              </div>
+              {migrationReport.errors.length > 0 && (
+                <div className="space-y-0.5 text-amber-600 dark:text-amber-300">
+                  {migrationReport.errors.slice(0, 5).map((errMsg) => (
+                    <div key={errMsg}>• {errMsg}</div>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {connectionMode === 'local' ? (
+                  <button
+                    type="button"
+                    disabled={scanLocalLibraryMutation.isPending}
+                    onClick={() => scanLocalLibraryMutation.mutate()}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium"
+                    style={{
+                      borderColor: 'var(--accent-primary)',
+                      background: 'var(--bg-surface)',
+                      color: 'var(--accent-primary)',
+                    }}
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${scanLocalLibraryMutation.isPending ? 'animate-spin' : ''}`}
+                    />
+                    <span>立即扫描本地曲库</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={switchLocalMutation.isPending}
+                    onClick={() => switchLocalMutation.mutate()}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11px] font-medium"
+                    style={{
+                      borderColor: 'var(--accent-primary)',
+                      background: 'var(--bg-surface)',
+                      color: 'var(--accent-primary)',
+                    }}
+                  >
+                    <HardDrive className="h-3 w-3" />
+                    <span>切换至本机模式并扫描本地曲库</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
       )}
     </div>
   )

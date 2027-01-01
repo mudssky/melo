@@ -1,5 +1,6 @@
 import { isTauriDesktop } from '../api/client'
 import {
+  type AutoCacheMode,
   type CacheTrackRequest_Deserialize,
   type ConnectionMode,
   commands,
@@ -22,6 +23,7 @@ import {
   type DesktopWindowStateSnapshot,
   events,
   type MediaMetadataPayload_Deserialize,
+  type MigrateOfflineCacheRequest_Deserialize,
   type NativeAudioEngineStatusDto_Serialize,
   type NativeAudioOutputDeviceDto,
   type NativeQueueTrack_Deserialize,
@@ -30,6 +32,9 @@ import {
   type OfflineCacheQuality,
   type OfflineCacheSummary,
   type OfflineFlushResult,
+  type OfflineMigrationMode,
+  type OfflineMigrationReport,
+  type OfflineMigrationScope,
   type OfflinePlayEvent_Deserialize,
   type OfflineTrackEntry_Serialize,
   type RemoteConnectionTestResult_Serialize,
@@ -38,6 +43,7 @@ import {
 } from './bindings'
 
 export type {
+  AutoCacheMode,
   ConnectionMode,
   DaemonSidecarStatus,
   DesktopFilesDroppedEvent,
@@ -58,6 +64,9 @@ export type {
   OfflineCacheQuality,
   OfflineCacheSummary,
   OfflineFlushResult,
+  OfflineMigrationMode,
+  OfflineMigrationReport,
+  OfflineMigrationScope,
 }
 export type DesktopLyricsSyncEvent = DesktopLyricsSyncEvent_Serialize
 export type DesktopLyricsSyncPayload = DesktopLyricsSyncEvent_Deserialize
@@ -66,6 +75,7 @@ export type NativeAudioEngineStatus = NativeAudioEngineStatusDto_Serialize
 export type NativeQueueTrackInput = NativeQueueTrack_Deserialize
 export type DesktopPrefs = DesktopPrefs_Serialize
 export type MediaMetadataPayload = MediaMetadataPayload_Deserialize
+export type MigrateOfflineCacheRequest = MigrateOfflineCacheRequest_Deserialize
 export type RemoteServerProfile = RemoteServerProfile_Serialize
 export type RemoteServerProfileInput = RemoteServerProfile_Deserialize
 export type CacheTrackRequest = CacheTrackRequest_Deserialize
@@ -369,12 +379,29 @@ export async function getDesktopOfflineCacheSummary(
   return await commands.desktopOfflineCacheSummary(profileId)
 }
 
+/** 更新远端 Profile（或全局默认）的自动边播边存策略（`auto` / `manual` / `off`）。 */
+export async function setDesktopAutoCacheMode(
+  profileId: string | null,
+  mode: AutoCacheMode,
+): Promise<DesktopPrefs | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopSetAutoCacheMode(profileId, mode)
+}
+
 /** 列出指定远端 Profile 已缓存的离线曲目列表。 */
 export async function listDesktopOfflineTracks(
   profileId: string,
 ): Promise<OfflineTrackEntry[]> {
   if (!isTauriDesktop()) return []
   return await commands.desktopOfflineListTracks(profileId)
+}
+
+/** 显式从远端拉取单曲三件套写入离线缓存池（支持立即固定离线 Pinned）。 */
+export async function cacheDesktopOfflineTrack(
+  req: CacheTrackRequest,
+): Promise<OfflineTrackEntry | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopOfflineCacheTrack(req)
 }
 
 /** 切换离线曲目的固定保护（Pinned）状态。 */
@@ -385,6 +412,14 @@ export async function setDesktopOfflinePinned(
 ): Promise<OfflineTrackEntry | null> {
   if (!isTauriDesktop()) return null
   return await commands.desktopOfflineSetPinned(profileId, cacheKey, pinned)
+}
+
+/** 显式将远端离线缓存（Pinned 或全部）迁移到本地音乐曲库目录。 */
+export async function migrateDesktopOfflineCacheToLocal(
+  req: MigrateOfflineCacheRequest,
+): Promise<OfflineMigrationReport | null> {
+  if (!isTauriDesktop()) return null
+  return await commands.desktopMigrateOfflineCacheToLocal(req)
 }
 
 /** 清空自动边听边缓存池（保留全部固定离线曲目）。 */

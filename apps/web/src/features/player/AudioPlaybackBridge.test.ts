@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { setApiBaseUrl, setApiToken } from '../../api/client'
 import {
+  buildNativeQueueTracks,
   canSeekAudioNatively,
   resolveNextPrewarmTrackId,
   resolveResumePosition,
@@ -124,5 +126,50 @@ describe('AudioPlaybackBridge 流式 Seek 与下一首预热助手', () => {
     expect(resolveNextPrewarmTrackId(tracks, 0, 'one')).toBeNull()
     expect(resolveNextPrewarmTrackId(tracks, 0, 'shuffle')).toBeNull()
     expect(resolveNextPrewarmTrackId([tracks[0]], 0, 'list')).toBeNull()
+  })
+
+  it('远端模式构造原生队列曲目时透传 profile_id / artwork_url / lyrics_url 与缓存音质策略', () => {
+    setApiBaseUrl('http://nas.example.local')
+    setApiToken('demo-token')
+    const remoteItems = buildNativeQueueTracks(
+      [
+        {
+          id: 42,
+          title: '晴天',
+          artist: '周杰伦',
+          album: '叶惠美',
+          durationSeconds: 269,
+          audioHash: 'abc123',
+          sourceFormat: 'flac',
+        },
+      ],
+      'original',
+      { connectionMode: 'remote', activeProfileId: 'srv-nas' },
+    )
+    expect(remoteItems).toHaveLength(1)
+    expect(remoteItems[0]?.profile_id).toBe('srv-nas')
+    expect(remoteItems[0]?.audio_hash).toBe('abc123')
+    expect(remoteItems[0]?.artwork_url).toContain(
+      '/api/library/songs/42/artwork',
+    )
+    expect(remoteItems[0]?.lyrics_url).toBe(
+      'http://nas.example.local/api/library/songs/42/lyrics',
+    )
+    expect(remoteItems[0]?.cache_quality).toBe('original')
+    expect(remoteItems[0]?.cache_format).toBe('original')
+    expect(remoteItems[0]?.auto_cache_on_play).toBeNull()
+
+    // 本地模式下不启用远端离线缓存写入
+    const localItems = buildNativeQueueTracks(
+      [{ id: 42, title: '晴天', artist: '周杰伦' }],
+      'original',
+      { connectionMode: 'local', activeProfileId: null },
+    )
+    expect(localItems[0]?.profile_id).toBeNull()
+    expect(localItems[0]?.artwork_url).toBeNull()
+    expect(localItems[0]?.lyrics_url).toBeNull()
+    expect(localItems[0]?.auto_cache_on_play).toBe(false)
+    setApiToken('')
+    setApiBaseUrl('')
   })
 })

@@ -9,6 +9,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   DesktopPrefs,
+  OfflineMigrationReport,
+  OfflineTrackEntry,
   RemoteConnectionTestResult,
   RemoteServerProfile,
 } from '../../desktop/bridge'
@@ -22,6 +24,11 @@ const mockGetDesktopPrefs = vi.fn<() => Promise<DesktopPrefs | null>>()
 const mockUpsertRemoteProfile = vi.fn()
 const mockDeleteRemoteProfile = vi.fn()
 const mockSetConnectionMode = vi.fn()
+const mockSetAutoCacheMode = vi.fn()
+const mockListOfflineTracks = vi.fn<() => Promise<OfflineTrackEntry[]>>()
+const mockPickMusicFolder = vi.fn<() => Promise<string | null>>()
+const mockMigrateOfflineCache =
+  vi.fn<() => Promise<OfflineMigrationReport | null>>()
 const mockRefreshNativeDevice = vi.fn().mockResolvedValue({
   status: null,
   devices: [],
@@ -35,9 +42,13 @@ const mockTestRemoteConnection =
   >()
 
 vi.mock('../../api/client', () => ({
+  createApiClient: () => ({
+    POST: vi.fn().mockResolvedValue({ data: { data: { started: true } } }),
+  }),
   isTauriDesktop: () => true,
   setApiBaseUrl: (...args: unknown[]) => mockSetApiBaseUrl(...args),
   setApiToken: (...args: unknown[]) => mockSetApiToken(...args),
+  unwrapApiData: <T,>(resp: { data?: { data?: T } }) => resp.data?.data,
 }))
 
 vi.mock('../../desktop/bridge', () => ({
@@ -49,22 +60,27 @@ vi.mock('../../desktop/bridge', () => ({
   getDesktopDaemonBaseUrl: vi.fn().mockResolvedValue('http://127.0.0.1:38123'),
   getDesktopOfflineCacheSummary: vi.fn().mockResolvedValue({
     profile_id: 'srv-nas',
-    total_tracks: 0,
-    auto_tracks: 0,
-    pinned_tracks: 0,
-    auto_bytes: 0,
-    pinned_bytes: 0,
-    artwork_bytes: 0,
-    lyrics_bytes: 0,
-    max_auto_cache_bytes: 10 * 1024 * 1024 * 1024,
+    cache_dir: '/tmp/melo/profiles/srv-nas',
+    total_tracks: 2,
+    auto_tracks: 1,
+    pinned_tracks: 1,
+    auto_bytes: 5 * 1024 * 1024,
+    pinned_bytes: 30 * 1024 * 1024,
+    artwork_bytes: 1024,
+    lyrics_bytes: 512,
+    max_auto_cache_bytes: 2 * 1024 * 1024 * 1024,
     pending_play_events: 0,
   }),
   getDesktopPrefs: () => mockGetDesktopPrefs(),
-  listDesktopOfflineTracks: vi.fn().mockResolvedValue([]),
-  pickDesktopMusicFolder: vi.fn().mockResolvedValue(null),
+  listDesktopOfflineTracks: () => mockListOfflineTracks(),
+  migrateDesktopOfflineCacheToLocal: (...args: unknown[]) =>
+    mockMigrateOfflineCache(...(args as [])),
+  pickDesktopMusicFolder: () => mockPickMusicFolder(),
   refreshDesktopNativeAudioDevice: (...args: unknown[]) =>
     mockRefreshNativeDevice(...args),
   revealDesktopOfflineTrack: vi.fn().mockResolvedValue(undefined),
+  setDesktopAutoCacheMode: (...args: unknown[]) =>
+    mockSetAutoCacheMode(...args),
   setDesktopConnectionMode: (...args: unknown[]) =>
     mockSetConnectionMode(...args),
   setDesktopOfflinePinned: vi.fn().mockResolvedValue(null),
@@ -81,7 +97,8 @@ const sampleProfile: RemoteServerProfile = {
   token: 'demo-secret-key',
   cache_quality: 'original',
   cache_format: 'original',
-  max_auto_cache_bytes: 10 * 1024 * 1024 * 1024,
+  max_auto_cache_bytes: 2 * 1024 * 1024 * 1024,
+  auto_cache_mode: 'auto',
 }
 
 const samplePrefs: DesktopPrefs = {
@@ -96,7 +113,47 @@ const samplePrefs: DesktopPrefs = {
   mini_position: null,
   lyrics_position: null,
   lyrics_bounds: null,
+  auto_cache_mode: 'auto',
 }
+
+const sampleOfflineTracks: OfflineTrackEntry[] = [
+  {
+    cache_key: 'h1_original_orig',
+    song_id: 1,
+    audio_hash: 'h1',
+    title: '晴天',
+    artist: '周杰伦',
+    album: '叶惠美',
+    duration_seconds: 269,
+    quality: 'original',
+    format: 'original',
+    audio_rel_path: 'audio/h1_original_orig.flac',
+    audio_bytes: 30 * 1024 * 1024,
+    artwork_rel_path: 'artwork/a1.jpg',
+    lyrics_rel_path: 'lyrics/h1.lrc',
+    pinned: true,
+    last_accessed_ms: 2000,
+    cached_at_ms: 1000,
+  },
+  {
+    cache_key: 'h2_high_m4a',
+    song_id: 2,
+    audio_hash: 'h2',
+    title: '七里香',
+    artist: '周杰伦',
+    album: '七里香',
+    duration_seconds: 299,
+    quality: 'high',
+    format: 'm4a',
+    audio_rel_path: 'audio/h2_high_m4a.m4a',
+    audio_bytes: 5 * 1024 * 1024,
+    artwork_rel_path: null,
+    lyrics_rel_path: null,
+    pinned: false,
+    last_accessed_ms: 1500,
+    cached_at_ms: 1000,
+  },
+]
 
 function renderPanel(onNotify = vi.fn()) {
   const qc = new QueryClient({
@@ -113,6 +170,10 @@ describe('DesktopRemotePanel edit, test connection & diagnostics', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockGetDesktopPrefs.mockResolvedValue(samplePrefs)
+    mockListOfflineTracks.mockResolvedValue([])
+    mockPickMusicFolder.mockResolvedValue(null)
+    mockSetAutoCacheMode.mockResolvedValue(samplePrefs)
+    mockMigrateOfflineCache.mockResolvedValue(null)
     useDesktopOfflineStore.setState({
       connectionMode: 'remote',
       activeProfileId: 'srv-nas',
@@ -344,5 +405,85 @@ describe('DesktopRemotePanel edit, test connection & diagnostics', () => {
       expect(usePlayerStore.getState().outputTarget).toBe('desktop-native')
       expect(mockRefreshNativeDevice).toHaveBeenCalled()
     })
+  })
+
+  it('展示缓存列表 Pinned/Auto LRU 与原档无损/转码副本徽章，并支持快速切换自动缓存模式', async () => {
+    mockListOfflineTracks.mockResolvedValue(sampleOfflineTracks)
+    const onNotify = vi.fn()
+
+    renderPanel(onNotify)
+
+    await screen.findByText('Pinned 固定离线')
+    expect(screen.getByText('Auto LRU')).toBeTruthy()
+    expect(screen.getByText('原档无损')).toBeTruthy()
+    expect(screen.getByText('转码副本')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '仅手动固定' }))
+    await waitFor(() => {
+      expect(mockSetAutoCacheMode).toHaveBeenCalledWith('srv-nas', 'manual')
+    })
+  })
+
+  it('支持显式打开迁移向导、预览无损/转码拆分并执行远端缓存到本地曲库迁移', async () => {
+    mockListOfflineTracks.mockResolvedValue(sampleOfflineTracks)
+    mockPickMusicFolder.mockResolvedValue('/music/local-library')
+    mockMigrateOfflineCache.mockResolvedValue({
+      migrated_count: 2,
+      skipped_count: 0,
+      failed_count: 0,
+      lossless_count: 1,
+      transcoded_count: 1,
+      total_bytes: 35 * 1024 * 1024,
+      target_dir: '/music/local-library',
+      errors: [],
+    })
+    const onNotify = vi.fn()
+
+    renderPanel(onNotify)
+
+    const migrateButtons = await screen.findAllByRole('button', {
+      name: '迁移到本地曲库',
+    })
+    const firstMigrateBtn = migrateButtons[0]
+    expect(firstMigrateBtn).toBeDefined()
+    if (firstMigrateBtn) {
+      fireEvent.click(firstMigrateBtn)
+    }
+
+    // 默认仅迁移已固定 Pinned（1 首原档无损、0 首转码副本）
+    await screen.findByText('原档无损 1 首')
+    expect(screen.getByText('转码副本 0 首')).toBeTruthy()
+
+    // 切换为全部缓存 + 硬链接（同盘秒迁）
+    fireEvent.click(screen.getByRole('button', { name: '全部缓存' }))
+    expect(screen.getByText('原档无损 1 首')).toBeTruthy()
+    expect(screen.getByText('转码副本 1 首')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '硬链接（同盘秒迁）' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择目标目录' }))
+    await waitFor(() => {
+      expect(
+        (
+          screen.getByPlaceholderText(
+            '点击右侧按钮选择本地曲库目录',
+          ) as HTMLInputElement
+        ).value,
+      ).toBe('/music/local-library')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '开始迁移' }))
+    await waitFor(() => {
+      expect(mockMigrateOfflineCache).toHaveBeenCalledWith({
+        profile_id: 'srv-nas',
+        scope: 'all_cached',
+        mode: 'hardlink',
+        target_dir: '/music/local-library',
+        prefer_original_when_online: false,
+      })
+    })
+    await screen.findByText(/迁移完成：成功 2 首/)
+    expect(
+      screen.getByRole('button', { name: '切换至本机模式并扫描本地曲库' }),
+    ).toBeTruthy()
   })
 })
