@@ -2213,7 +2213,7 @@ dependencies = [
 
 [[package]]
 name = "melo"
-version = "2.5.0"
+version = "2.5.1"
 dependencies = [
  "aes",
  "assert_cmd",

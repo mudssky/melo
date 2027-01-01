@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Melo",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "identifier": "dev.mudssky.melo",
   "build": {
     "frontendDist": "../apps/web/dist",
