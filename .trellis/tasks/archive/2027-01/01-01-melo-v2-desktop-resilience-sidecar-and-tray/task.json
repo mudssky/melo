@@ -1,0 +1,43 @@
+{
+  "id": "melo-v2-desktop-resilience-sidecar-and-tray",
+  "name": "melo-v2-desktop-resilience-sidecar-and-tray",
+  "title": "桌面端启动防卡死、远端模式 Sidecar 按需启停与系统托盘实用控制方案",
+  "description": "系统梳理并解决桌面端四大核心问题：(1) 启动卡在 AuthGate 正在连接/WebView 断连白屏与 macOS ATS HTTP 兼容；(2) 远端模式下本机 sidecar 按需启停策略；(3) 系统托盘右键实用菜单（刷新页面、重启应用、切换连接模式、打开配置/日志目录等）；(4) WebView 壳层兜底恢复机制。",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "fernflow",
+  "assignee": "fernflow",
+  "createdAt": "2027-01-01",
+  "completedAt": "2027-01-01",
+  "branch": null,
+  "base_branch": null,
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "fernflow": {
+      "write_scope": [
+        "src-tauri/src/**",
+        "src-tauri/tauri.conf.json",
+        "src-tauri/Info.plist",
+        "apps/web/src/features/auth/AuthGate*",
+        "apps/web/src/desktop/**",
+        "apps/web/src/App.tsx"
+      ],
+      "contributors": [
+        {
+          "model": "gemini-4-neon",
+          "host": "claude"
+        }
+      ]
+    }
+  }
+}
